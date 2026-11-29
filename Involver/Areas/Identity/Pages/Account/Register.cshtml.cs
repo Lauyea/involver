@@ -8,6 +8,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Services;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -28,19 +30,22 @@ namespace Involver.Areas.Identity.Pages.Account
         private readonly ILogger<RegisterModel> _logger;
         private readonly IEmailSender _emailSender;
         private readonly ApplicationDbContext _context;
+        private readonly IConfiguration _configuration;
 
         public RegisterModel(
             UserManager<InvolverUser> userManager,
             SignInManager<InvolverUser> signInManager,
             ILogger<RegisterModel> logger,
             ApplicationDbContext context,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            IConfiguration configuration)
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _logger = logger;
             _context = context;
             _emailSender = emailSender;
+            _configuration = configuration;
         }
 
         [BindProperty]
@@ -74,14 +79,27 @@ namespace Involver.Areas.Identity.Pages.Account
             public string ConfirmPassword { get; set; }
         }
 
-        public async Task OnGetAsync(string returnUrl = null)
+        public async Task<IActionResult> OnGetAsync(string returnUrl = null)
         {
+            if (!RegistrationSettings.IsOpen(_configuration))
+            {
+                return RedirectToPage("./RegistrationClosed");
+            }
+
             ReturnUrl = returnUrl;
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+            return Page();
         }
 
         public async Task<IActionResult> OnPostAsync(string returnUrl = null)
         {
+            // 暫停註冊時，直接送出 POST（例如機器人）也不能建立帳號或寄信
+            if (!RegistrationSettings.IsOpen(_configuration))
+            {
+                _logger.LogInformation("Registration rejected because registration is closed.");
+                return RedirectToPage("./RegistrationClosed");
+            }
+
             returnUrl = returnUrl ?? Url.Content("~/");
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             if (ModelState.IsValid)

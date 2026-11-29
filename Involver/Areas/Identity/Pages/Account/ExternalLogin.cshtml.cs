@@ -10,6 +10,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Services;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
@@ -27,17 +29,20 @@ namespace Involver.Areas.Identity.Pages.Account
         private readonly UserManager<InvolverUser> _userManager;
         private readonly IEmailSender _emailSender;
         private readonly ILogger<ExternalLoginModel> _logger;
+        private readonly IConfiguration _configuration;
 
         public ExternalLoginModel(
             SignInManager<InvolverUser> signInManager,
             UserManager<InvolverUser> userManager,
             ILogger<ExternalLoginModel> logger,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            IConfiguration configuration)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _logger = logger;
             _emailSender = emailSender;
+            _configuration = configuration;
         }
 
         [BindProperty]
@@ -98,6 +103,12 @@ namespace Involver.Areas.Identity.Pages.Account
             }
             else
             {
+                // 還沒有帳號：暫停註冊時不讓外部登入建立新帳號，已連結的帳號在上面已經登入
+                if (!RegistrationSettings.IsOpen(_configuration))
+                {
+                    return RedirectToPage("./RegistrationClosed");
+                }
+
                 // If the user does not have an account, then ask the user to create an account.
                 ReturnUrl = returnUrl;
                 LoginProvider = info.LoginProvider;
@@ -121,6 +132,12 @@ namespace Involver.Areas.Identity.Pages.Account
             {
                 ErrorMessage = "Error loading external login information during confirmation.";
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
+            }
+
+            if (!RegistrationSettings.IsOpen(_configuration))
+            {
+                _logger.LogInformation("External registration rejected because registration is closed.");
+                return RedirectToPage("./RegistrationClosed");
             }
 
             if (ModelState.IsValid)
