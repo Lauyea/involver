@@ -1,0 +1,20 @@
+@page
+@model RegistrationClosedModel
+@{
+    ViewData["Title"] = "暫停開放註冊";
+}
+
+<div class="feed-empty">
+    <div class="feed-empty__icon"><i class="fas fa-user-clock" aria-hidden="true"></i></div>
+    <h1 class="feed-empty__title">目前暫停開放註冊</h1>
+    <p class="feed-empty__text">我們正在調整帳號驗證與寄信機制，完成後會重新開放註冊。已經有帳號的使用者可以照常登入。</p>
+    <div class="d-flex flex-wrap justify-content-center gap-2">
+        <a asp-page="./Login" class="btn btn-primary btn-lg px-4">登入</a>
+        <a asp-area="" asp-page="/Index" class="btn btn-outline-primary btn-lg px-4">回首頁</a>
+    </div>
+</div>
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}
