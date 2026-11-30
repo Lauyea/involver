@@ -10,19 +10,24 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Common;
 using Involver.Services;
+using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
 namespace Involver.Areas.Identity.Pages.Account
 {
     [AllowAnonymous]
+    [RequireRecaptcha("ExternalLoginConfirmation", Handlers = ["Confirmation"])]
+    [EnableRateLimiting(RateLimitPolicies.AccountEmail)]
     public class ExternalLoginModel : PageModel
     {
         private readonly SignInManager<InvolverUser> _signInManager;

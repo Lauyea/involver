@@ -8,14 +8,20 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Common;
+using Involver.Services.Recaptcha;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Involver.Areas.Identity.Pages.Account.Manage
 {
+    [RequireRecaptcha("ChangeEmail")]
+    [EnableRateLimiting(RateLimitPolicies.AccountEmail)]
     public partial class EmailModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;

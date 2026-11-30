@@ -4,12 +4,15 @@ using Azure.Monitor.OpenTelemetry.AspNetCore;
 using DataAccess.Data;
 
 using Involver.Authorization.Admin;
+using Involver.Common;
 using Involver.Services;
 using Involver.Services.Admin;
 using Involver.Services.Profiles;
+using Involver.Services.Recaptcha;
 using Involver.Services.Recommendations;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc.Authorization;
@@ -52,6 +55,20 @@ services.Configure<CookiePolicyOptions>(options =>
 
 // Add services to the container.
 services.AddHttpClient();
+services.AddHttpClient<IRecaptchaVerifier, RecaptchaVerifier>(client => client.Timeout = TimeSpan.FromSeconds(5));
+
+// App Service 前面有 Azure 的前端 proxy，RemoteIpAddress 要從 X-Forwarded-For 取得，rate limit 才能依使用者 IP 分區。
+// 只取最右邊一筆（Azure 前端加上的），使用者自己偽造的前面幾筆不會被採用。
+// 只在 App Service 上啟用（WEBSITE_SITE_NAME），而且平台已經用 ASPNETCORE_FORWARDEDHEADERS_ENABLED 處理過時不再處理第二次：
+// 處理第二次會採用使用者自己寫的那一筆，IP 就能被偽造；沒有 Azure 前端時（本機、直接對外的容器）也不能相信這個 header。
+var useForwardedHeaders = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME"))
+    && !string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED"), "true", StringComparison.OrdinalIgnoreCase);
+services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 services.AddDbContext<ApplicationDbContext>(options =>
 {
@@ -123,13 +140,43 @@ services.AddSingleton<IPasswordHasher<DataAccess.Models.Preview>, PasswordHasher
 services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddPolicy("preview-auth", httpContext =>
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var httpContext = context.HttpContext;
+        httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("Involver.RateLimiting")
+            .LogWarning("Rate limit exceeded: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+
+        // API 只回 429；帳號頁面是一般表單送出，給一段看得懂的文字
+        if (httpContext.Request.Path.StartsWithSegments("/Identity"))
+        {
+            httpContext.Response.ContentType = "text/plain; charset=utf-8";
+            await httpContext.Response.WriteAsync("嘗試次數過多，請 10 分鐘後再試。", cancellationToken);
+        }
+    };
+    options.AddPolicy(RateLimitPolicies.PreviewAuth, httpContext =>
     {
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = 15,
             Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+    });
+    // 只限制 POST：打開頁面（GET）不算次數
+    options.AddPolicy(RateLimitPolicies.AccountEmail, httpContext =>
+    {
+        if (!HttpMethods.IsPost(httpContext.Request.Method))
+        {
+            return RateLimitPartition.GetNoLimiter("not-post");
+        }
+
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(10),
             QueueLimit = 0
         });
     });
@@ -240,6 +287,11 @@ var app = builder.Build();
 //}
 
 // Configure the HTTP request pipeline.
+if (useForwardedHeaders)
+{
+    app.UseForwardedHeaders();
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error");
