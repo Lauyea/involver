@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DataAccess.Data;
@@ -30,31 +31,37 @@ namespace InvolverRecommendationWork
         /// </summary>
         /// <param name="myTimer">計時器資訊</param>
         /// <param name="log">記錄器</param>
+        /// <param name="cancellationToken">取消權杖</param>
         [Function("InvolverRecommendationWork")]
-        public async Task Run([TimerTrigger("0 15 * * * *")] TimerInfo myTimer, ILogger log)
+        public async Task RunAsync([TimerTrigger("0 15 * * * *")] TimerInfo myTimer, ILogger log, CancellationToken cancellationToken)
         {
             try
             {
-                await ComputeAsync(log);
+                await ComputeAsync(log, cancellationToken);
             }
             catch (Exception ex)
             {
                 log.LogError(RoutineLogEventIds.FunctionFailed, ex, "InvolverRecommendationWork failed.");
                 await RoutineImportantEvents.TryRecordAsync(
                     _context, log, nameof(InvolverRecommendationWork), LogLevel.Error, RoutineLogEventIds.FunctionFailed,
-                    "InvolverRecommendationWork failed.", ex);
+                    "InvolverRecommendationWork failed.", ex, cancellationToken: cancellationToken);
                 // 讓這次執行在 Azure 上標記為失敗
                 throw;
             }
         }
 
-        private async Task ComputeAsync(ILogger log)
+        /// <summary>
+        /// 計算並寫入所有會員的推薦
+        /// </summary>
+        /// <param name="log">記錄器</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task ComputeAsync(ILogger log, CancellationToken cancellationToken)
         {
             // For use ef core to excute raw SQL
-            await _context.Database.ExecuteSqlRawAsync("USE [Involver]");
+            await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken);
             _context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
 
-            var result = await new RecommendationEngine(_context).RunAsync(DateTime.Now);
+            var result = await new RecommendationEngine(_context).RunAsync(DateTime.Now, cancellationToken);
             log.LogInformation(
                 $"Recommendations computed with setting version {result.SettingVersion?.ToString() ?? "default"}: {result.Rows} rows for {result.Users} users.");
         }

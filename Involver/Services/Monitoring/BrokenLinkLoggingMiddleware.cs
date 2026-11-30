@@ -6,15 +6,14 @@ namespace Involver.Services.Monitoring;
 /// Issue #259：從本站頁面連過來（Referer 是本站）卻回 404 的 request，代表網站上有壞掉的連結，
 /// 寫一筆 Warning（<see cref="LogEventIds.BrokenInternalLink"/>）。重要事件依路徑各存一筆，不即時警示。
 /// </summary>
-/// <param name="next">下一個 middleware</param>
+/// <remarks>
+/// 實作 <see cref="IMiddleware"/>（由 DI 建立），要在 services 註冊。
+/// </remarks>
 /// <param name="logger">記錄器</param>
-public sealed class BrokenLinkLoggingMiddleware(RequestDelegate next, ILogger<BrokenLinkLoggingMiddleware> logger)
+public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddleware> logger) : IMiddleware
 {
-    /// <summary>
-    /// 處理 request
-    /// </summary>
-    /// <param name="context">HTTP 內容</param>
-    public async Task InvokeAsync(HttpContext context)
+    /// <inheritdoc />
+    public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         await next(context);
 

@@ -46,6 +46,7 @@ if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_
 // Issue #259：Error 以上的 Log 與指定 EventId 的業務事件另存到資料庫，給管理員後台的「重要事件」頁面使用
 builder.Services.AddSingleton<ImportantEventQueue>();
 builder.Services.AddHostedService<ImportantEventWriter>();
+builder.Services.AddSingleton<BrokenLinkLoggingMiddleware>();
 builder.Logging.Services.AddSingleton<ILoggerProvider, ImportantEventLoggerProvider>();
 
 if (builder.Environment.IsProduction())

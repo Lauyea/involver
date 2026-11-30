@@ -42,7 +42,7 @@ namespace InvolverDailyWork
 
             // 快照的瀏覽數取自 DailyView，必須在歸零之前寫入
             const string snapshotStep = "Write daily snapshot";
-            await RunStepAsync(snapshotStep, failedSteps, log, async () =>
+            await RunStepAsync(snapshotStep, failedSteps, log, cancellationToken, async () =>
             {
                 var date = SnapshotWindow.PreviousDay(DateTime.Now);
                 var result = await new DailySnapshotService(_context).WriteSnapshotAsync(date);
@@ -57,7 +57,7 @@ namespace InvolverDailyWork
             }
             else
             {
-                await RunStepAsync("Reset daily views", failedSteps, log, async () =>
+                await RunStepAsync("Reset daily views", failedSteps, log, cancellationToken, async () =>
                 {
                     var resetViewsSql = "UPDATE [dbo].[Articles] SET [DailyView] = 0; UPDATE [dbo].[Novels] SET [DailyView] = 0;";
                     int resetViewsRows = await _context.Database.ExecuteSqlRawAsync(resetViewsSql);
@@ -65,31 +65,31 @@ namespace InvolverDailyWork
                 });
             }
 
-            await RunStepAsync("Reset daily login mission", failedSteps, log, async () =>
+            await RunStepAsync("Reset daily login mission", failedSteps, log, cancellationToken, async () =>
             {
                 var resetMissionSql = "UPDATE [dbo].[Missions] SET [DailyLogin] = 'False';";
                 int missionRows = await _context.Database.ExecuteSqlRawAsync(resetMissionSql);
                 log.LogInformation($"Update missions, {missionRows} rows were updated");
             });
 
-            await RunStepAsync("Delete old view records", failedSteps, log, async () =>
+            await RunStepAsync("Delete old view records", failedSteps, log, cancellationToken, async () =>
             {
                 int deletedViewRows = await DeleteOldViewRecordsAsync(DateTime.Now.AddDays(Parameters.ViewRecordDays));
                 log.LogInformation($"Delete old view records, {deletedViewRows} rows were deleted.");
             });
 
-            await RunStepAsync("Delete old recommendation impressions", failedSteps, log, async () =>
+            await RunStepAsync("Delete old recommendation impressions", failedSteps, log, cancellationToken, async () =>
             {
                 var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.RecommendationImpressionRetentionDays);
                 int deletedImpressionRows = await DeleteOldImpressionsAsync(cutoff);
                 log.LogInformation($"Delete old recommendation impressions, {deletedImpressionRows} rows were deleted.");
             });
 
-            await RunStepAsync("Delete expired unconfirmed users", failedSteps, log, () => DeleteExpiredUnconfirmedUsersAsync(log, cancellationToken));
+            await RunStepAsync("Delete expired unconfirmed users", failedSteps, log, cancellationToken, () => DeleteExpiredUnconfirmedUsersAsync(log, cancellationToken));
 
-            await RunStepAsync("Check unconfirmed ratio", failedSteps, log, () => CheckUnconfirmedRatioAsync(log, cancellationToken));
+            await RunStepAsync("Check unconfirmed ratio", failedSteps, log, cancellationToken, () => CheckUnconfirmedRatioAsync(log, cancellationToken));
 
-            await RunStepAsync("Delete handled important events", failedSteps, log, async () =>
+            await RunStepAsync("Delete handled important events", failedSteps, log, cancellationToken, async () =>
             {
                 var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.ImportantEventRetentionDays);
                 int deleted = await new ImportantEventRecorder(_context).DeleteHandledBeforeAsync(cutoff, cancellationToken);
@@ -230,8 +230,9 @@ namespace InvolverDailyWork
         /// <param name="stepName">步驟名稱</param>
         /// <param name="failedSteps">失敗步驟清單</param>
         /// <param name="log">記錄器</param>
+        /// <param name="cancellationToken">取消權杖</param>
         /// <param name="step">步驟內容</param>
-        private async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, Func<Task> step)
+        private async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, CancellationToken cancellationToken, Func<Task> step)
         {
             try
             {
@@ -243,7 +244,7 @@ namespace InvolverDailyWork
                 log.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverDailyWork step failed: {StepName}", stepName);
                 await RoutineImportantEvents.TryRecordAsync(
                     _context, log, nameof(InvolverDailyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
-                    $"InvolverDailyWork step failed: {stepName}", ex, stepName);
+                    $"InvolverDailyWork step failed: {stepName}", ex, stepName, cancellationToken);
             }
         }
     }

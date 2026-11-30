@@ -244,6 +244,10 @@ namespace InvolverTest.Services
             });
         }
 
+        /// <summary>
+        /// 寫入一筆事件，再改成指定的處理狀態（處理人 admin）
+        /// </summary>
+        /// <param name="status">處理狀態</param>
         private async Task SeedAsync(ImportantEventStatus status)
         {
             using (var context = _database.CreateContext())
@@ -259,6 +263,15 @@ namespace InvolverTest.Services
             await update.SaveChangesAsync();
         }
 
+        /// <summary>
+        /// 建立一筆資料庫分類的 Error 事件
+        /// </summary>
+        /// <param name="message">訊息</param>
+        /// <param name="occurredAt">發生時間</param>
+        /// <param name="exceptionType">例外類型</param>
+        /// <param name="traceId">TraceId</param>
+        /// <param name="detail">指紋的額外資訊</param>
+        /// <returns>事件</returns>
         private static ImportantEventEntry Entry(
             string message,
             DateTime occurredAt,
@@ -276,6 +289,11 @@ namespace InvolverTest.Services
                 FingerprintDetail = detail,
             };
 
+        /// <summary>
+        /// 建立一筆站內連結壞掉的事件（依路徑分開）
+        /// </summary>
+        /// <param name="path">壞掉的路徑</param>
+        /// <returns>事件</returns>
         private static ImportantEventEntry BrokenLink(string path) => new()
         {
             Category = ImportantEventCategory.BrokenLink,
@@ -288,6 +306,13 @@ namespace InvolverTest.Services
             FingerprintDetail = path,
         };
 
+        /// <summary>
+        /// 建立一筆已存在資料庫的事件
+        /// </summary>
+        /// <param name="fingerprint">指紋</param>
+        /// <param name="status">處理狀態</param>
+        /// <param name="lastOccurredAt">最後發生時間</param>
+        /// <returns>事件</returns>
         private static ImportantEvent Stored(string fingerprint, ImportantEventStatus status, DateTime lastOccurredAt) => new()
         {
             Fingerprint = fingerprint,

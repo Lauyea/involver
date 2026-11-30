@@ -95,6 +95,11 @@ namespace InvolverTest.Services
             Assert.That(result.TotalCount, Is.Zero);
         }
 
+        /// <summary>
+        /// 在檢查期間內建立已驗證與未驗證的帳號
+        /// </summary>
+        /// <param name="confirmed">已驗證的帳號數</param>
+        /// <param name="unconfirmed">未驗證的帳號數</param>
         private async Task SeedAsync(int confirmed, int unconfirmed)
         {
             using var context = _database.CreateContext();

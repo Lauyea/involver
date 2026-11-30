@@ -70,10 +70,21 @@ namespace InvolverTest.Services
             Assert.That(ImportantEventFingerprint.GetDetail(ImportantEventCategory.BrokenLink, "/missing", null!), Is.EqualTo("/missing"));
         }
 
+        /// <summary>
+        /// 在這個方法丟出例外（丟出位置不同於 <see cref="ThrowFromSecond"/>）
+        /// </summary>
         private static void ThrowFromFirst() => throw new InvalidOperationException("first");
 
+        /// <summary>
+        /// 在這個方法丟出例外（丟出位置不同於 <see cref="ThrowFromFirst"/>）
+        /// </summary>
         private static void ThrowFromSecond() => throw new InvalidOperationException("second");
 
+        /// <summary>
+        /// 執行並取得丟出的例外（保留堆疊與丟出位置）
+        /// </summary>
+        /// <param name="action">會丟出例外的動作</param>
+        /// <returns>丟出的例外</returns>
         private static Exception Capture(Action action)
         {
             try
