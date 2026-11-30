@@ -284,7 +284,7 @@
   * 本機資料庫快照：`Tools/DbSnapshot`
   * migration 部署前檢查：`Tools/MigrationCheck`
   * 頁面路由與權限清單：`Tools/PageInventory`
-  * C# 格式與命名檢查：`Tools/FormatCheck`（CI 也會檢查 PR 改到的行）
+  * C# 格式、命名、CancellationToken 與 XML 註解檢查：`Tools/FormatCheck`（CI 也會檢查 PR 改到的行）
   * 前端規範檢查：`Tools/FrontendLint`
   * 瀏覽器 UI 檢查：`Tools/UiAudit`
   * 只跑受影響的測試：`Tools/AffectedTests`
