@@ -8,7 +8,9 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Common;
 using Involver.Services;
+using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -16,6 +18,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -23,6 +26,8 @@ using Microsoft.Extensions.Logging;
 namespace Involver.Areas.Identity.Pages.Account
 {
     [AllowAnonymous]
+    [RequireRecaptcha("Register")]
+    [EnableRateLimiting(RateLimitPolicies.AccountEmail)]
     public class RegisterModel : PageModel
     {
         private readonly SignInManager<InvolverUser> _signInManager;

@@ -3,6 +3,9 @@ using System.ComponentModel.DataAnnotations;
 using System.Threading.Tasks;
 using DataAccess.Data;
 using DataAccess.Models;
+
+using Involver.Common;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -17,7 +20,7 @@ namespace Involver.Controllers
     [AllowAnonymous]
     // 試閱以密碼保護，讀者多半沒有登入；跨站請求不知道密碼就做不了任何事，所以不驗證 anti-forgery token
     [IgnoreAntiforgeryToken]
-    [EnableRateLimiting("preview-auth")]
+    [EnableRateLimiting(RateLimitPolicies.PreviewAuth)]
     public class PreviewsApiController : ControllerBase
     {
         private readonly ApplicationDbContext _context;
