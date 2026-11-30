@@ -9,7 +9,7 @@
 | `DbSnapshot` | 本機 Involver 資料庫的備份與還原（還原成另一個資料庫或覆蓋原本的） | `dotnet run dbsnap.cs -- backup <名稱>` |
 | `MigrationCheck` | 部署前模擬 deploy.yml 的 idempotent script：靜態檢查 EXEC 包裝，並在測試資料庫跑「已套用全部」與「停在前一版」兩個情境 | `dotnet run migcheck.cs` |
 | `PageInventory` | 列出所有 Razor Pages 的路由、需要的登入、policy 或角色，以及 handler | `dotnet run pages.cs -- --filter Admin` |
-| `FormatCheck` | 只檢查改到的 C# 行：空白格式與命名規則（.editorconfig）。CI 也會對 PR 執行；`--all` 檢查全部 | `dotnet run fmtcheck.cs` |
+| `FormatCheck` | 只檢查改到的 C# 行：空白格式、命名規則（.editorconfig）、沒傳下去的 CancellationToken（CA2016），以及新增成員缺 XML 註解（XMLDOC）、新增或修改的 `…Async` 方法缺 CancellationToken 參數（ASYNCTOKEN）。CI 也會對 PR 執行；`--all` 檢查全部（不含 XMLDOC、ASYNCTOKEN） | `dotnet run fmtcheck.cs` |
 | `FrontendLint` | 前端規範檢查：寫死的顏色、CSS 屬性排序、`var`、雙引號、`==`、全域 Vue、import map | `dotnet run felint.cs` |
 | `AffectedTests` | 從變更找出相關的測試類別，只跑那些測試 | `dotnet run affected.cs -- --run` |
 | `UiAudit` | 在瀏覽器執行的 UI 檢查（水平捲動、aria-label、觸控目標、alt、對比），不是 .NET 程式 | 把 `ui-audit.js` 的內容貼到 DevTools Console |

@@ -76,6 +76,10 @@ dotnet_code_quality_unused_parameters = all:suggestion
 # Suppression preferences
 dotnet_remove_unnecessary_suppression_exclusions = none
 
+# 有 CancellationToken 卻沒有傳給呼叫的非同步方法（AGENTS.md 第 4 節）。
+# 維持 suggestion，不讓既有程式碼在建置時多出警告；Tools/FormatCheck 只回報改到的行
+dotnet_diagnostic.CA2016.severity = suggestion
+
 #### C# Coding Conventions ####
 [*.cs]
 
