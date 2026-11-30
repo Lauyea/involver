@@ -8,15 +8,14 @@ using System.Threading.Tasks;
 using DataAccess.Data;
 
 using Involver.Common;
+using Involver.Services.Email;
 using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Involver.Areas.Identity.Pages.Account
 {
@@ -26,12 +25,12 @@ namespace Involver.Areas.Identity.Pages.Account
     public class ForgotPasswordModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;
-        private readonly IEmailSender _emailSender;
+        private readonly IAccountEmailService _accountEmails;
 
-        public ForgotPasswordModel(UserManager<InvolverUser> userManager, IEmailSender emailSender)
+        public ForgotPasswordModel(UserManager<InvolverUser> userManager, IAccountEmailService accountEmails)
         {
             _userManager = userManager;
-            _emailSender = emailSender;
+            _accountEmails = accountEmails;
         }
 
         [BindProperty]
@@ -55,20 +54,11 @@ namespace Involver.Areas.Identity.Pages.Account
                     return RedirectToPage("./ForgotPasswordConfirmation");
                 }
 
-                // For more information on how to enable account confirmation and password reset please 
-                // visit https://go.microsoft.com/fwlink/?LinkID=532713
-                var code = await _userManager.GeneratePasswordResetTokenAsync(user);
-                code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                var callbackUrl = Url.Page(
-                    "/Account/ResetPassword",
-                    pageHandler: null,
-                    values: new { area = "Identity", code },
-                    protocol: Request.Scheme);
-
-                await _emailSender.SendEmailAsync(
-                    Input.Email,
-                    "密碼重置",
-                    $"請 <a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>點擊此連結</a>以重置你的密碼");
+                if (!await _accountEmails.SendPasswordResetAsync(user, HttpContext.RequestAborted))
+                {
+                    ModelState.AddModelError(string.Empty, "重設密碼信寄送失敗，請稍後再試一次。");
+                    return Page();
+                }
 
                 return RedirectToPage("./ForgotPasswordConfirmation");
             }

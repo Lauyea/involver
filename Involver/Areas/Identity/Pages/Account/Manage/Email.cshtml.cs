@@ -9,14 +9,13 @@ using System.Threading.Tasks;
 using DataAccess.Data;
 
 using Involver.Common;
+using Involver.Services.Email;
 using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace Involver.Areas.Identity.Pages.Account.Manage
 {
@@ -26,16 +25,16 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
     {
         private readonly UserManager<InvolverUser> _userManager;
         private readonly SignInManager<InvolverUser> _signInManager;
-        private readonly IEmailSender _emailSender;
+        private readonly IAccountEmailService _accountEmails;
 
         public EmailModel(
             UserManager<InvolverUser> userManager,
             SignInManager<InvolverUser> signInManager,
-            IEmailSender emailSender)
+            IAccountEmailService accountEmails)
         {
             _userManager = userManager;
             _signInManager = signInManager;
-            _emailSender = emailSender;
+            _accountEmails = accountEmails;
         }
 
         public string Username { get; set; }
@@ -100,19 +99,10 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             var email = await _userManager.GetEmailAsync(user);
             if (Input.NewEmail != email)
             {
-                var userId = await _userManager.GetUserIdAsync(user);
-                var code = await _userManager.GenerateChangeEmailTokenAsync(user, Input.NewEmail);
-                var callbackUrl = Url.Page(
-                    "/Account/ConfirmEmailChange",
-                    pageHandler: null,
-                    values: new { userId = userId, email = Input.NewEmail, code = code },
-                    protocol: Request.Scheme);
-                await _emailSender.SendEmailAsync(
-                    Input.NewEmail,
-                    "確認你的Email",
-                    $"請<a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>點擊此連結</a>以確認你的Email");
-
-                StatusMessage = "已寄出確認信，請到新的信箱點連結完成變更。";
+                // 驗證碼要先轉成 Base64Url：ConfirmEmailChange 會用 Base64UrlDecode 還原，以前沒有轉，變更 Email 一定會失敗
+                StatusMessage = await _accountEmails.SendEmailChangeConfirmationAsync(user, Input.NewEmail, HttpContext.RequestAborted)
+                    ? "已寄出確認信，請到新的信箱點連結完成變更。"
+                    : "Error 確認信寄送失敗，請稍後再試一次。";
                 return RedirectToPage();
             }
 
@@ -134,21 +124,9 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
                 return Page();
             }
 
-            var userId = await _userManager.GetUserIdAsync(user);
-            var email = await _userManager.GetEmailAsync(user);
-            var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-            code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-            var callbackUrl = Url.Page(
-                "/Account/ConfirmEmail",
-                pageHandler: null,
-                values: new { area = "Identity", userId = userId, code = code },
-                protocol: Request.Scheme);
-            await _emailSender.SendEmailAsync(
-                email,
-                "確認你的Email",
-                $"請<a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>點擊此連結</a>以確認你的Email");
-
-            StatusMessage = "已寄出驗證信，請到信箱收信。";
+            StatusMessage = await _accountEmails.SendEmailConfirmationAsync(user, HttpContext.RequestAborted)
+                ? "已寄出驗證信，請到信箱收信。"
+                : "Error 驗證信寄送失敗，請稍後再試一次。";
             return RedirectToPage();
         }
     }

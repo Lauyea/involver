@@ -7,14 +7,15 @@ using Involver.Authorization.Admin;
 using Involver.Common;
 using Involver.Services;
 using Involver.Services.Admin;
+using Involver.Services.Email;
 using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 using Involver.Services.Recommendations;
 
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Rewrite;
@@ -22,7 +23,7 @@ using Microsoft.EntityFrameworkCore;
 
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
-using WebPWrecover.Services;
+using SendGrid;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -85,9 +86,16 @@ services.AddDefaultIdentity<InvolverUser>(
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>();
 
-//SendGrid function
-services.AddTransient<IEmailSender, EmailSender>();
+// 寄信：SendGrid 用戶端只在有 API Key 時註冊；沒有時 EmailSender 在開發環境改存成本機檔案，正式環境寫 Error log
 services.Configure<AuthMessageSenderOptions>(builder.Configuration);
+var sendGridKey = builder.Configuration["SendGridKey"];
+if (!string.IsNullOrWhiteSpace(sendGridKey))
+{
+    services.AddSingleton<ISendGridClient>(new SendGridClient(sendGridKey));
+}
+services.AddScoped<IEmailDeliveryService, EmailSender>();
+services.AddScoped<IEmailTemplateRenderer, RazorEmailTemplateRenderer>();
+services.AddScoped<IAccountEmailService, AccountEmailService>();
 
 //services.AddRazorPages();
 services.AddMvc()
@@ -124,6 +132,7 @@ services.AddScoped<ICoinService, CoinService>();
 services.AddScoped<IMissionService, MissionService>();
 services.AddScoped<IViewCountService, ViewCountService>();
 services.AddScoped<IUserAccountService, UserAccountService>();
+services.AddScoped<IProfileSetupService, ProfileSetupService>();
 services.AddScoped<ITagService, TagService>();
 services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<IAdminAuditService, AdminAuditService>();
@@ -245,6 +254,9 @@ if (!string.IsNullOrEmpty(googleClientId) && !string.IsNullOrEmpty(googleClientS
     {
         options.ClientId = googleClientId;
         options.ClientSecret = googleClientSecret;
+        // Google 已驗證的 Email 可以直接視為已驗證，不用再寄驗證信
+        options.ClaimActions.MapJsonKey(ExternalLoginClaims.EmailVerified, "email_verified");
+        options.ClaimActions.MapJsonKey(ExternalLoginClaims.EmailVerified, "verified_email");
     });
 }
 

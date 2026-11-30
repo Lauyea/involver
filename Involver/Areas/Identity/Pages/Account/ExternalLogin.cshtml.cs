@@ -12,15 +12,15 @@ using DataAccess.Data;
 
 using Involver.Common;
 using Involver.Services;
+using Involver.Services.Email;
+using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
 namespace Involver.Areas.Identity.Pages.Account
@@ -32,7 +32,8 @@ namespace Involver.Areas.Identity.Pages.Account
     {
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly UserManager<InvolverUser> _userManager;
-        private readonly IEmailSender _emailSender;
+        private readonly IAccountEmailService _accountEmails;
+        private readonly IProfileSetupService _profileSetup;
         private readonly ILogger<ExternalLoginModel> _logger;
         private readonly IConfiguration _configuration;
 
@@ -40,13 +41,15 @@ namespace Involver.Areas.Identity.Pages.Account
             SignInManager<InvolverUser> signInManager,
             UserManager<InvolverUser> userManager,
             ILogger<ExternalLoginModel> logger,
-            IEmailSender emailSender,
+            IAccountEmailService accountEmails,
+            IProfileSetupService profileSetup,
             IConfiguration configuration)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _logger = logger;
-            _emailSender = emailSender;
+            _accountEmails = accountEmails;
+            _profileSetup = profileSetup;
             _configuration = configuration;
         }
 
@@ -150,7 +153,9 @@ namespace Involver.Areas.Identity.Pages.Account
                 //只取@前字串的作為用戶名
                 string pattern = @"@\S+$";
                 string UserNameWithoutAddress = Regex.Replace(Input.Email, pattern, String.Empty);
-                var user = new InvolverUser { UserName = UserNameWithoutAddress, Email = Input.Email };
+                // Google 已經驗證過、而且跟填寫的相同的 Email，直接視為已驗證，不用再寄驗證信
+                var emailVerifiedByProvider = ExternalLoginClaims.IsVerifiedEmail(info.Principal, Input.Email);
+                var user = new InvolverUser { UserName = UserNameWithoutAddress, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider };
                 var result = await _userManager.CreateAsync(user);
                 if (result.Succeeded)
                 {
@@ -159,28 +164,17 @@ namespace Involver.Areas.Identity.Pages.Account
                     {
                         _logger.LogInformation("User created an account using {Name} provider.", info.LoginProvider);
 
-
-
-                        await _signInManager.SignInAsync(user, isPersistent: false);
-                        var userId = await _userManager.GetUserIdAsync(user);
-                        var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-                        code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                        var callbackUrl = Url.Page(
-                            "/Account/ConfirmEmail",
-                            pageHandler: null,
-                            values: new { area = "Identity", userId = userId, code = code },
-                            protocol: Request.Scheme);
-
-                        await _emailSender.SendEmailAsync(Input.Email, "確認你的Email",
-                            $"請<a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>點擊此連結</a>以確認你的Email");
-
-                        // If account confirmation is required, we need to show the link if we don't have a real email sender
-                        if (_userManager.Options.SignIn.RequireConfirmedAccount)
+                        if (emailVerifiedByProvider)
                         {
-                            return RedirectToPage("./RegisterConfirmation", new { Email = Input.Email });
+                            await _profileSetup.EnsureProfileAsync(user, CancellationToken.None);
+                            await _signInManager.SignInAsync(user, isPersistent: false, info.LoginProvider);
+                            return LocalRedirect(returnUrl);
                         }
 
-                        return LocalRedirect(returnUrl);
+                        // 還沒驗證 Email 不能登入（以前這裡會先登入，帳號卻沒有 Profile）
+                        // 帳號已經建立，使用者中途離開也要把驗證信寄完，所以不跟著 request 取消
+                        var emailSent = await _accountEmails.SendEmailConfirmationAsync(user, CancellationToken.None);
+                        return RedirectToPage("./RegisterConfirmation", new { email = Input.Email, sendFailed = !emailSent });
                     }
                 }
                 foreach (var error in result.Errors)

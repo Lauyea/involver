@@ -1,88 +1,84 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.Text;
 
 using DataAccess.Data;
-using DataAccess.Models;
-using DataAccess.Models.AchievementModel;
-using DataAccess.Models.StatisticalData;
 
-using Involver.Services;
-
+using Involver.Services.Profiles;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.EntityFrameworkCore;
 
-namespace Involver.Areas.Identity.Pages.Account
+namespace Involver.Areas.Identity.Pages.Account;
+
+/// <summary>
+/// 點驗證信連結後的頁面：驗證成功才建立 Profile 並發註冊獎勵。
+/// </summary>
+/// <param name="userManager">驗證 Email</param>
+/// <param name="profileSetup">建立 Profile（已經有就不重複建立）</param>
+[AllowAnonymous]
+public class ConfirmEmailModel(
+    UserManager<InvolverUser> userManager,
+    IProfileSetupService profileSetup) : PageModel
 {
-    [AllowAnonymous]
-    public class ConfirmEmailModel : PageModel
-    {
-        private readonly UserManager<InvolverUser> _userManager;
-        private readonly ApplicationDbContext Context;
-        private readonly ICoinService _coinService;
+    /// <summary>
+    /// Email 是否已經完成驗證（這次驗證成功，或之前就驗證過）。
+    /// </summary>
+    public bool IsConfirmed { get; private set; }
 
-        public ConfirmEmailModel(UserManager<InvolverUser> userManager, ApplicationDbContext context, ICoinService coinService)
+    /// <summary>
+    /// 驗證連結被點第二次，Email 之前就已經驗證過。
+    /// </summary>
+    public bool WasAlreadyConfirmed { get; private set; }
+
+    /// <summary>
+    /// 驗證 Email。
+    /// </summary>
+    /// <param name="userId">帳號 ID</param>
+    /// <param name="code">Base64Url 編碼的驗證碼</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>驗證結果頁面</returns>
+    public async Task<IActionResult> OnGetAsync(string userId, string code, CancellationToken cancellationToken)
+    {
+        if (userId == null || code == null)
         {
-            _userManager = userManager;
-            Context = context;
-            _coinService = coinService;
+            return RedirectToPage("/Index");
         }
 
-        [TempData]
-        public string StatusMessage { get; set; }
-
-        public async Task<IActionResult> OnGetAsync(string userId, string code)
+        var user = await userManager.FindByIdAsync(userId);
+        if (user == null)
         {
-            if (userId == null || code == null)
-            {
-                return RedirectToPage("/Index");
-            }
-
-            var user = await _userManager.FindByIdAsync(userId);
-            if (user == null)
-            {
-                return NotFound($"Unable to load user with ID '{userId}'.");
-            }
-
-            code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
-            var result = await _userManager.ConfirmEmailAsync(user, code);
-            StatusMessage = result.Succeeded ? "感謝確認你的Email" : "Error 確認Emil發生錯誤";
-            //外部登入者可以變更用戶名一次
-            DataAccess.Models.Profile profile = new DataAccess.Models.Profile
-            {
-                ProfileID = user.Id,
-                UserName = user.UserName,
-                RealCoins = 0,
-                VirtualCoins = 0,
-                EnrollmentDate = DateTime.Now,
-                LastTimeLogin = DateTime.Now,
-                Professional = false,
-                Prime = false,
-                Banned = false,
-                Missions = new Missions() { ProfileID = user.Id },
-                Achievements = new List<Achievement>(),
-                CanChangeUserName = user.PasswordHash == null
-            };
-
-            await using var transaction = await Context.Database.BeginTransactionAsync();
-            Context.Profiles.Add(profile);
-            await Context.SaveChangesAsync();
-
-            // 註冊獎勵經過 CoinService，才會留下流水帳
-            await _coinService.AddVirtualCoinsAsync(
-                profile.ProfileID,
-                300,
-                new CoinTransactionInfo(CoinTransactionType.SignUpBonus, Note: "註冊獎勵"));
-            await transaction.CommitAsync();
-
             return Page();
         }
+
+        if (user.EmailConfirmed)
+        {
+            // 連結點第二次：第一次已經建立 Profile。這裡沒有驗證碼的檢查，所以不能建立 Profile 或發獎勵
+            IsConfirmed = true;
+            WasAlreadyConfirmed = true;
+            return Page();
+        }
+
+        IdentityResult result;
+        try
+        {
+            var decoded = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
+            result = await userManager.ConfirmEmailAsync(user, decoded);
+        }
+        catch (FormatException)
+        {
+            // 網址被截斷或改過，驗證碼無法還原
+            result = IdentityResult.Failed();
+        }
+
+        if (!result.Succeeded)
+        {
+            return Page();
+        }
+
+        await profileSetup.EnsureProfileAsync(user, cancellationToken);
+        IsConfirmed = true;
+        return Page();
     }
 }

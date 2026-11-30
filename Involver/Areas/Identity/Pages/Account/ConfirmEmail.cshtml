@@ -1,8 +1,34 @@
 ﻿@page
 @model ConfirmEmailModel
 @{
-    ViewData["Title"] = "Confirm email";
+    ViewData["Title"] = "驗證電子郵件";
 }
 
-<h1>@ViewData["Title"]</h1>
-<partial name="_StatusMessage" model="Model.StatusMessage" />
+@if (Model.IsConfirmed)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-circle-check" aria-hidden="true"></i></div>
+        <h1 class="feed-empty__title">@(Model.WasAlreadyConfirmed ? "這個 Email 已經驗證過了" : "Email 驗證完成")</h1>
+        <p class="feed-empty__text">現在可以登入 Involver，開始閱讀與創作。</p>
+        <div class="d-flex flex-wrap justify-content-center gap-2">
+            <a asp-page="./Login" class="btn btn-primary btn-lg px-4">登入</a>
+        </div>
+    </div>
+}
+else
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-link-slash" aria-hidden="true"></i></div>
+        <h1 class="feed-empty__title">驗證連結已失效</h1>
+        <p class="feed-empty__text">連結可能已經過期（有效期限 24 小時）、被截斷，或帳號已不存在。請重新寄送驗證信。</p>
+        <div class="d-flex flex-wrap justify-content-center gap-2">
+            <a asp-page="./ResendEmailConfirmation" class="btn btn-primary btn-lg px-4">重寄驗證信</a>
+            <a asp-page="./Login" class="btn btn-outline-primary btn-lg px-4">登入</a>
+        </div>
+    </div>
+}
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}
