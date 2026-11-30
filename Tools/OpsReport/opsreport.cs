@@ -2,7 +2,8 @@
 #:property PublishAot=false
 
 // 開發維運排程報告（#271）：套件與弱點、master 健康檢查、待部署的 migration、分支清理。
-// GitHub Actions 的 .github/workflows/ops-*.yml 每週執行，報告寫進 job summary，並留言到固定的 issue「開發維運排程報告」。
+// GitHub Actions 的 .github/workflows/ops-*.yml 每週執行，報告寫進 job summary 與固定的 issue「開發維運排程報告」：
+// issue 內文是每份報告的最新結果，有要處理的事才另外留言（舊的留言下一次會刪掉）。
 // 只讀取與產生報告：不修改檔案、不 commit、不推送、不連資料庫。
 //
 // 用法（在這個資料夾執行，需要 .NET 10 SDK 與已登入的 gh）：
@@ -13,7 +14,8 @@
 //
 // 選項：
 //   --out <檔案>           報告另存成 Markdown
-//   --post                 寫進 job summary（GITHUB_STEP_SUMMARY），並留言到 issue「開發維運排程報告」（沒有開著的就建立一個）
+//   --post                 寫進 job summary（GITHUB_STEP_SUMMARY），更新 issue「開發維運排程報告」的內文（沒有開著的就建立一個），
+//                          刪掉同一份報告之前的留言，有要處理的事才留言
 //   --metrics <檔案>       health：把這次的數字存成 JSON，下次用 --previous 比較
 //   --previous <檔案>      health：上次的數字（檔案不存在時當作第一次執行）
 //
@@ -31,6 +33,15 @@ Console.OutputEncoding = Encoding.UTF8;
 const string IssueTitle = "開發維運排程報告";
 const int FrameworkMajor = 10;
 const int StaleDays = 30;
+
+// 報告的指令與名稱，也是 issue 內文段落的順序
+var reportTitles = new Dictionary<string, string>
+{
+    ["packages"] = "套件與弱點檢查",
+    ["health"] = "master 健康檢查",
+    ["migrations"] = "待部署 migration 提醒",
+    ["branches"] = "分支清理報告",
+};
 
 if (args.Length == 0 || args.Contains("--help") || args.Contains("-h"))
 {
@@ -78,7 +89,7 @@ if (Option("--out") is { } outPath)
 
 if (args.Contains("--post"))
 {
-    Post(markdown);
+    Post(report, markdown);
 }
 
 return 0;
@@ -177,11 +188,16 @@ async Task<Report> PackagesAsync()
         }
     }
 
+    // 要處理的事只有弱點與主版號（要評估 breaking changes）；修補版與次版號列在報告裡，但不急著處理、不留言通知
+    var majors = upgrades.Count(u => u.Kind == UpgradeKind.Major);
+    var needsAction = vulnerabilities.Count > 0 || majors > 0;
     var conclusion = vulnerabilities.Count > 0
-        ? $"有 {vulnerabilities.Count} 個已知弱點要盡快處理" + (upgrades.Count > 0 ? $"，另有 {upgrades.Count} 個套件可以升級" : "")
-        : upgrades.Count > 0
-            ? $"沒有已知弱點；{upgrades.Count} 個套件可以升級（{CountByKind(upgrades)}）"
-            : "沒有已知弱點，套件都是最新版";
+        ? $"有 {vulnerabilities.Count} 個已知弱點要盡快處理" + (upgrades.Count > 0 ? $"，另有 {upgrades.Count} 個套件可以升級（{CountByKind(upgrades)}）" : "")
+        : majors > 0
+            ? $"沒有已知弱點；{majors} 個套件有新的主版號，要先評估 breaking changes（全部可升級：{CountByKind(upgrades)}）"
+            : upgrades.Count > 0
+                ? $"沒有已知弱點；{upgrades.Count} 個套件可以升級（{CountByKind(upgrades)}），不急"
+                : "沒有已知弱點，套件都是最新版";
     var body = new StringBuilder();
     if (vulnerabilities.Count > 0)
     {
@@ -220,7 +236,7 @@ async Task<Report> PackagesAsync()
         body.AppendLine("升級流程見 `.agents/skills/dependency-upgrade/SKILL.md`。");
     }
 
-    return new Report("套件與弱點檢查", vulnerabilities.Count > 0 || upgrades.Count > 0, conclusion, body.ToString());
+    return new Report(reportTitles["packages"], needsAction, conclusion, body.ToString());
 }
 
 JsonDocument ListPackages(params string[] options)
@@ -500,7 +516,7 @@ Report Health()
     AppendTop(body, "前端規範問題（依規則）", frontend.Findings.GroupBy(f => f.Rule));
     body.AppendLine("</details>");
 
-    return new Report("master 健康檢查", actions.Count > 0, conclusion, body.ToString());
+    return new Report(reportTitles["health"], actions.Count > 0, conclusion, body.ToString());
 }
 
 ToolResult RunTool(string folder, string file, params string[] options)
@@ -584,7 +600,7 @@ Report Migrations()
 
     if (deployed is null)
     {
-        return new Report("待部署 migration 提醒", true, "找不到套用過 migration 的部署紀錄（最近 50 次成功的 Deploy to production 都沒有勾 run_migration），無法判斷哪些 migration 還沒部署", "");
+        return new Report(reportTitles["migrations"], true, "找不到套用過 migration 的部署紀錄（最近 50 次成功的 Deploy to production 都沒有勾 run_migration），無法判斷哪些 migration 還沒部署", "");
     }
 
     if (Run(root, "git", "cat-file", "-e", $"{deployed.Sha}^{{commit}}").ExitCode != 0)
@@ -602,7 +618,7 @@ Report Migrations()
     var baseNote = $"比較基準：上次套用 migration 的部署（{deployed.Date}，commit `{deployed.Sha[..7]}`，[執行紀錄]({deployed.Url})）";
     if (pending.Count == 0)
     {
-        return new Report("待部署 migration 提醒", false, "沒有待部署的 migration", baseNote);
+        return new Report(reportTitles["migrations"], false, "沒有待部署的 migration", baseNote);
     }
 
     // 手寫 SQL 的 EXEC 包裝：沿用 MigrationCheck 的靜態檢查（不連資料庫）
@@ -644,7 +660,7 @@ Report Migrations()
     body.AppendLine(baseNote);
 
     var conclusion = $"有 {pending.Count} 個 migration 還沒部署到正式環境" + (unwrapped.Count > 0 ? $"，其中 {unwrapped.Count} 處手寫 SQL 沒有包 EXEC" : "");
-    return new Report("待部署 migration 提醒", true, conclusion, body.ToString());
+    return new Report(reportTitles["migrations"], true, conclusion, body.ToString());
 }
 
 // ── 4. 分支清理 ──────────────────────────────
@@ -699,7 +715,7 @@ Report Branches()
 
     if (deletable.Count == 0 && stale.Count == 0)
     {
-        return new Report("分支清理報告", false, $"沒有可以刪除或太久沒更新的分支（共 {branchCount} 個遠端分支）", "");
+        return new Report(reportTitles["branches"], false, $"沒有可以刪除或太久沒更新的分支（共 {branchCount} 個遠端分支）", "");
     }
 
     var body = new StringBuilder();
@@ -745,12 +761,14 @@ Report Branches()
         deletable.Count > 0 ? $"{deletable.Count} 個分支已合併、可以刪除" : null,
         stale.Count > 0 ? $"{stale.Count} 個未合併的分支超過 {StaleDays} 天沒有 commit" : null,
     }.OfType<string>());
-    return new Report("分支清理報告", true, conclusion, body.ToString());
+    return new Report(reportTitles["branches"], true, conclusion, body.ToString());
 }
 
 // ── 發布：job summary 與固定的 issue ──────────────────────────────
 
-void Post(string markdown)
+// issue 只保留最新狀態：內文是四份報告的最新結果（編輯不會寄通知）；有要處理的事才另外留言（會寄通知），
+// 下一次同一份報告執行時刪掉那則留言，所以留言區只剩還沒處理的事。
+void Post(Report report, string markdown)
 {
     if (Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") is { Length: > 0 } summary)
     {
@@ -758,11 +776,8 @@ void Post(string markdown)
     }
 
     var footer = Environment.GetEnvironmentVariable("GITHUB_RUN_ID") is { Length: > 0 } runId
-        ? $"{Environment.NewLine}{Environment.NewLine}<sub>[執行紀錄]({Environment.GetEnvironmentVariable("GITHUB_SERVER_URL")}/{Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")}/actions/runs/{runId})</sub>"
+        ? $"\n\n<sub>[執行紀錄]({Environment.GetEnvironmentVariable("GITHUB_SERVER_URL")}/{Environment.GetEnvironmentVariable("GITHUB_REPOSITORY")}/actions/runs/{runId})</sub>"
         : "";
-
-    // issue 留言上限 65536 字元
-    var body = markdown.Length > 60000 ? Truncate(markdown, 60000) : markdown;
     var issue = GhJson("issue", "list", "--state", "open", "--search", $"{IssueTitle} in:title", "--json", "number,title", "--limit", "20")
         .EnumerateArray()
         .Where(i => i.GetProperty("title").GetString() == IssueTitle)
@@ -774,24 +789,67 @@ void Post(string markdown)
     {
         if (issue == 0)
         {
-            File.WriteAllText(bodyFile, $"""
-                `.github/workflows/ops-*.yml` 每週產生的開發維運報告會留言在這裡（#271）：套件與弱點、master 健康檢查、待部署的 migration、分支清理。
-
-                報告只列出要處理的事，不會修改程式碼或分支。請不要關閉這個 issue；關閉後，下一次排程會再建立一個新的。
-                """);
+            File.WriteAllText(bodyFile, BuildIssueBody("", args[0], ""));
             var created = RunOrThrow(root, "gh", "issue", "create", "--title", IssueTitle, "--body-file", bodyFile).Output.Trim();
             issue = int.Parse(created.Split('/').Last());
             Console.WriteLine($"已建立 issue #{issue}");
         }
 
-        File.WriteAllText(bodyFile, body + footer);
-        RunOrThrow(root, "gh", "issue", "comment", issue.ToString(), "--body-file", bodyFile);
-        Console.WriteLine($"已留言到 issue #{issue}");
+        // 1. 內文：只換掉這份報告的段落（issue 內文上限 65536 字元，四份報告各留 15000）
+        var current = GhJson("issue", "view", issue.ToString(), "--json", "body").GetProperty("body").GetString() ?? "";
+        var section = (markdown.Length > 15000 ? Truncate(markdown, 15000) : markdown) + footer;
+        File.WriteAllText(bodyFile, BuildIssueBody(current, args[0], section));
+        RunOrThrow(root, "gh", "issue", "edit", issue.ToString(), "--body-file", bodyFile);
+        Console.WriteLine($"已更新 issue #{issue} 的內文");
+
+        // 2. 刪掉這份報告之前的留言：以「### 報告名稱（」開頭辨識，改版前每週留的報告也會一併清掉
+        var heading = $"### {report.Title}（";
+        var oldComments = RunOrThrow(root, "gh", "api", "--paginate", $"repos/{{owner}}/{{repo}}/issues/{issue}/comments",
+            "--jq", $".[] | select(.body | startswith(\"{heading}\")) | .id").Output
+            .Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToList();
+        foreach (var id in oldComments)
+        {
+            RunOrThrow(root, "gh", "api", "-X", "DELETE", $"repos/{{owner}}/{{repo}}/issues/comments/{id}");
+        }
+
+        if (oldComments.Count > 0)
+        {
+            Console.WriteLine($"已刪除 {oldComments.Count} 則之前的「{report.Title}」留言");
+        }
+
+        // 3. 有要處理的事才留言（issue 留言上限 65536 字元）
+        if (report.NeedsAction)
+        {
+            File.WriteAllText(bodyFile, (markdown.Length > 60000 ? Truncate(markdown, 60000) : markdown) + footer);
+            RunOrThrow(root, "gh", "issue", "comment", issue.ToString(), "--body-file", bodyFile);
+            Console.WriteLine($"有要處理的事，已留言到 issue #{issue}");
+        }
     }
     finally
     {
         File.Delete(bodyFile);
     }
+}
+
+// issue 內文：說明＋四份報告的段落（以 HTML 註解標記範圍），換掉 key 的段落，其他沿用目前的內容
+string BuildIssueBody(string current, string key, string section)
+{
+    var parts = reportTitles.Keys.ToDictionary(k => k, k =>
+    {
+        var match = Regex.Match(current, $@"<!-- ops:{k} -->\s*(.*?)\s*<!-- /ops:{k} -->", RegexOptions.Singleline);
+        return match.Success ? match.Groups[1].Value.Replace("\r\n", "\n") : $"### {reportTitles[k]}\n尚未執行";
+    });
+    if (section.Length > 0)
+    {
+        parts[key] = section.Replace("\r\n", "\n").Trim();
+    }
+
+    var header = """
+        `.github/workflows/ops-*.yml` 每週更新這裡的開發維運報告（#271）。下面是每份報告的最新結果；有要處理的事時才會另外留言（會寄通知），下一次同一份報告執行時會刪掉那則留言，所以留言區只剩還沒處理的事。
+
+        報告只列出要處理的事，不會修改程式碼或分支。請不要關閉這個 issue，關閉後下一次排程會再建立一個新的。手動執行時請一個一個跑，同時執行可能互相覆蓋內文。
+        """;
+    return header + "\n\n" + string.Join("\n\n---\n\n", reportTitles.Keys.Select(k => $"<!-- ops:{k} -->\n{parts[k]}\n<!-- /ops:{k} -->")) + "\n";
 }
 
 // 在行尾截斷，補上沒有關閉的 ``` 與 </details>，避免後面的內容（執行紀錄連結）被吃掉

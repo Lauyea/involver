@@ -1,7 +1,7 @@
 name: 'Ops report: packages'
 
 # 套件與弱點檢查（#271）：NuGet 的弱點與可升級版本、libman.json 的前端函式庫。
-# 報告寫進 job summary，並留言到 issue「開發維運排程報告」。只產生報告，不修改程式碼。
+# 報告寫進 job summary 與 issue「開發維運排程報告」的內文（只保留最新結果），有要處理的事才另外留言。只產生報告，不修改程式碼。
 # 報告內容由 Tools/OpsReport/opsreport.cs 產生，本機也可以執行同一份報告。
 on:
   schedule:
@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  issues: write # 留言到報告的 issue
+  issues: write # 更新報告的 issue 內文、留言與刪除舊留言
 
 jobs:
   report:
