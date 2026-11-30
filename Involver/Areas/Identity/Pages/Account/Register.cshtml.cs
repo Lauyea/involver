@@ -100,7 +100,7 @@ namespace Involver.Areas.Identity.Pages.Account
             // 暫停註冊時，直接送出 POST（例如機器人）也不能建立帳號或寄信
             if (!RegistrationSettings.IsOpen(_configuration))
             {
-                _logger.LogInformation("Registration rejected because registration is closed.");
+                _logger.LogWarning(LogEventIds.RegistrationClosedRejected, "Registration rejected because registration is closed.");
                 return RedirectToPage("./RegistrationClosed");
             }
 

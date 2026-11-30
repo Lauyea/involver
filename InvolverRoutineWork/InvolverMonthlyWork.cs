@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 using DataAccess.Data;
 using DataAccess.Models.StatisticalData;
 
+using InvolverRoutineWork.Common;
+
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -188,13 +190,13 @@ namespace InvolverMonthlyWork
         }
 
         /// <summary>
-        /// 執行單一步驟，失敗時記錄錯誤並記下步驟名稱，不中斷後續步驟。
+        /// 執行單一步驟，失敗時記錄錯誤與重要事件並記下步驟名稱，不中斷後續步驟。
         /// </summary>
         /// <param name="stepName">步驟名稱</param>
         /// <param name="failedSteps">失敗步驟清單</param>
         /// <param name="log">記錄器</param>
         /// <param name="step">步驟內容</param>
-        private static async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, Func<Task> step)
+        private async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, Func<Task> step)
         {
             try
             {
@@ -203,7 +205,10 @@ namespace InvolverMonthlyWork
             catch (Exception ex)
             {
                 failedSteps.Add(stepName);
-                log.LogError(ex, $"InvolverMonthlyWork step failed: {stepName}");
+                log.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverMonthlyWork step failed: {StepName}", stepName);
+                await RoutineImportantEvents.TryRecordAsync(
+                    _context, log, nameof(InvolverMonthlyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
+                    $"InvolverMonthlyWork step failed: {stepName}", ex, stepName);
             }
         }
     }

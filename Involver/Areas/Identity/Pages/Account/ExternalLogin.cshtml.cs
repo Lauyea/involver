@@ -144,7 +144,7 @@ namespace Involver.Areas.Identity.Pages.Account
 
             if (!RegistrationSettings.IsOpen(_configuration))
             {
-                _logger.LogInformation("External registration rejected because registration is closed.");
+                _logger.LogWarning(LogEventIds.RegistrationClosedRejected, "External registration rejected because registration is closed.");
                 return RedirectToPage("./RegistrationClosed");
             }
 

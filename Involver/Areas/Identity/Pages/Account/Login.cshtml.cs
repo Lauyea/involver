@@ -112,7 +112,7 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             }
             if (result.IsLockedOut)
             {
-                logger.LogWarning("User account locked out.");
+                logger.LogWarning(LogEventIds.AccountLockedOut, "User account locked out.");
                 return RedirectToPage("./Lockout");
             }
             else if (result.IsNotAllowed)
@@ -125,6 +125,8 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             }
             else
             {
+                // 不記錄輸入的帳號，只用來在 Azure Monitor 偵測失敗次數暴增
+                logger.LogInformation(LogEventIds.LoginFailed, "Login failed: invalid username or password.");
                 ModelState.AddModelError(string.Empty, "用戶名或密碼不正確。");
                 ExternalLogins = (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
                 return Page();

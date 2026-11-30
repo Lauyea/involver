@@ -4,6 +4,8 @@ using System.Threading.Tasks;
 using DataAccess.Data;
 using DataAccess.Services.Recommendations;
 
+using InvolverRoutineWork.Common;
+
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -30,6 +32,23 @@ namespace InvolverRecommendationWork
         /// <param name="log">記錄器</param>
         [Function("InvolverRecommendationWork")]
         public async Task Run([TimerTrigger("0 15 * * * *")] TimerInfo myTimer, ILogger log)
+        {
+            try
+            {
+                await ComputeAsync(log);
+            }
+            catch (Exception ex)
+            {
+                log.LogError(RoutineLogEventIds.FunctionFailed, ex, "InvolverRecommendationWork failed.");
+                await RoutineImportantEvents.TryRecordAsync(
+                    _context, log, nameof(InvolverRecommendationWork), LogLevel.Error, RoutineLogEventIds.FunctionFailed,
+                    "InvolverRecommendationWork failed.", ex);
+                // 讓這次執行在 Azure 上標記為失敗
+                throw;
+            }
+        }
+
+        private async Task ComputeAsync(ILogger log)
         {
             // For use ef core to excute raw SQL
             await _context.Database.ExecuteSqlRawAsync("USE [Involver]");

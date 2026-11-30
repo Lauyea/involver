@@ -87,6 +87,19 @@ namespace InvolverDailyWork
 
             await RunStepAsync("Delete expired unconfirmed users", failedSteps, log, () => DeleteExpiredUnconfirmedUsersAsync(log, cancellationToken));
 
+            await RunStepAsync("Check unconfirmed ratio", failedSteps, log, () => CheckUnconfirmedRatioAsync(log, cancellationToken));
+
+            await RunStepAsync("Delete handled important events", failedSteps, log, async () =>
+            {
+                var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.ImportantEventRetentionDays);
+                int deleted = await new ImportantEventRecorder(_context).DeleteHandledBeforeAsync(cutoff, cancellationToken);
+                log.LogInformation(
+                    RoutineLogEventIds.ImportantEventsPurged,
+                    "Delete handled important events last occurred before {Cutoff:u}, {DeletedCount} rows were deleted.",
+                    cutoff,
+                    deleted);
+            });
+
             if (failedSteps.Count > 0)
             {
                 // 讓這次執行在 Azure 上標記為失敗，才看得到問題
@@ -180,13 +193,45 @@ namespace InvolverDailyWork
         }
 
         /// <summary>
-        /// 執行單一步驟，失敗時記錄錯誤並記下步驟名稱，不中斷後續步驟。
+        /// Issue #259：檢查近 7 天新帳號的未驗證比例，偏高時寫 Warning 並記錄重要事件。
+        /// 比例偏高通常代表驗證信寄不出去或被擋下（SendGrid 帳號審查期間 API 照樣回 202）。
+        /// 最近一小時註冊的帳號可能還沒收信，不列入計算。
+        /// </summary>
+        /// <param name="log">記錄器</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task CheckUnconfirmedRatioAsync(ILogger log, CancellationToken cancellationToken)
+        {
+            var to = DateTime.UtcNow.AddHours(-1);
+            var from = to.AddDays(-DataAccess.Common.Parameters.UnconfirmedRatioWindowDays);
+            var result = await new UnconfirmedRatioService(_context).CheckAsync(from, to, cancellationToken);
+
+            if (!result.IsHigh)
+            {
+                log.LogInformation(
+                    "Unconfirmed ratio of users registered in the last {Days} days: {UnconfirmedCount}/{TotalCount}.",
+                    DataAccess.Common.Parameters.UnconfirmedRatioWindowDays,
+                    result.UnconfirmedCount,
+                    result.TotalCount);
+                return;
+            }
+
+            var message = $"{result.UnconfirmedCount} of {result.TotalCount} users registered in the last "
+                + $"{DataAccess.Common.Parameters.UnconfirmedRatioWindowDays} days have not confirmed their email ({result.Ratio:P0}). "
+                + "Check whether confirmation emails are delivered.";
+            log.LogWarning(RoutineLogEventIds.UnconfirmedRatioHigh, message);
+            await RoutineImportantEvents.TryRecordAsync(
+                _context, log, nameof(InvolverDailyWork), LogLevel.Warning, RoutineLogEventIds.UnconfirmedRatioHigh, message,
+                cancellationToken: cancellationToken);
+        }
+
+        /// <summary>
+        /// 執行單一步驟，失敗時記錄錯誤與重要事件並記下步驟名稱，不中斷後續步驟。
         /// </summary>
         /// <param name="stepName">步驟名稱</param>
         /// <param name="failedSteps">失敗步驟清單</param>
         /// <param name="log">記錄器</param>
         /// <param name="step">步驟內容</param>
-        private static async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, Func<Task> step)
+        private async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, Func<Task> step)
         {
             try
             {
@@ -195,7 +240,10 @@ namespace InvolverDailyWork
             catch (Exception ex)
             {
                 failedSteps.Add(stepName);
-                log.LogError(ex, $"InvolverDailyWork step failed: {stepName}");
+                log.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverDailyWork step failed: {StepName}", stepName);
+                await RoutineImportantEvents.TryRecordAsync(
+                    _context, log, nameof(InvolverDailyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
+                    $"InvolverDailyWork step failed: {stepName}", ex, stepName);
             }
         }
     }

@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.Dashboard;
+using DataAccess.Models.Monitoring;
 using DataAccess.Services;
 
 using Involver.Authorization.Admin;
@@ -224,7 +225,7 @@ public class IndexModel(
 
         var canTags = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Tags)).Succeeded;
         var canContent = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Content)).Succeeded;
-        var canRecommendations = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Administrators)).Succeeded;
+        var isAdministrator = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Administrators)).Succeeded;
 
         var settings = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings;
         var spikes = await anomalyService.GetSpikesAsync(settings, DateTime.Now, cancellationToken);
@@ -234,8 +235,15 @@ public class IndexModel(
             new("待審標籤", pendingTags, canTags ? Url.Page("/Tags/Index") : null, "fa-tags"),
             new("未處理的意見回饋", pendingFeedbacks, Url.Page("/Feedbacks/Index", new { area = "" }), "fa-comment-dots"),
             new("被封鎖的內容", blocked, canContent ? Url.Page("/ContentStats/Index") + "#blocked" : null, "fa-ban"),
-            new("讀者短時間暴增", spikes.Count, canRecommendations ? Url.Page("/Recommendations/Index") + "#spikes" : null, "fa-triangle-exclamation"),
+            new("讀者短時間暴增", spikes.Count, isAdministrator ? Url.Page("/Recommendations/Index") + "#spikes" : null, "fa-triangle-exclamation"),
         ];
+
+        // 重要事件只有 *Administrators 看得到，其他管理角色不顯示這一項
+        if (isAdministrator)
+        {
+            var openEvents = await context.ImportantEvents.CountAsync(e => e.Status == ImportantEventStatus.Open, cancellationToken);
+            PendingItems.Add(new("未處理的重要事件", openEvents, Url.Page("/Events/Index"), "fa-bug"));
+        }
     }
 
     private static KpiCardViewModel Card(

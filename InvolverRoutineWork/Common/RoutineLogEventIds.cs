@@ -22,5 +22,25 @@ namespace InvolverRoutineWork.Common
         /// 未驗證帳號保留天數的設定值無效，改用預設值
         /// </summary>
         public static readonly EventId UnconfirmedUserRetentionInvalid = new(1103, nameof(UnconfirmedUserRetentionInvalid));
+
+        /// <summary>
+        /// 近期新帳號的未驗證比例偏高，可能是驗證信寄不出去或被擋下（Issue #259 的警示）
+        /// </summary>
+        public static readonly EventId UnconfirmedRatioHigh = new(1104, nameof(UnconfirmedRatioHigh));
+
+        /// <summary>
+        /// 刪除過期且已處理的重要事件，記錄刪除筆數
+        /// </summary>
+        public static readonly EventId ImportantEventsPurged = new(1105, nameof(ImportantEventsPurged));
+
+        /// <summary>
+        /// 排程的某個步驟失敗（其他步驟繼續執行）
+        /// </summary>
+        public static readonly EventId StepFailed = new(1110, nameof(StepFailed));
+
+        /// <summary>
+        /// 排程整次執行失敗
+        /// </summary>
+        public static readonly EventId FunctionFailed = new(1111, nameof(FunctionFailed));
     }
 }

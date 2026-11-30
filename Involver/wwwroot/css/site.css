@@ -2619,6 +2619,41 @@ h6:hover .anchor-link {
         min-width: 12rem;
     }
 
+/* 重要事件（後台）：訊息保留換行，例外堆疊在卡片內捲動，不撐開頁面 */
+.important-event__message {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+/* 觸控目標至少 40 px 高（根字級不是 16 px，用 px 指定） */
+.important-event__action {
+    align-items: center;
+    display: inline-flex;
+    min-height: 40px;
+}
+
+.important-event__detail summary {
+    cursor: pointer;
+    min-height: 40px;
+    overflow-wrap: anywhere;
+    padding: .75rem 0;
+}
+
+    .important-event__detail summary:focus-visible {
+        border-radius: .125rem;
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.important-event__detail pre {
+    background-color: var(--md-surface-container);
+    border-radius: .25rem;
+    color: var(--md-on-surface);
+    max-height: 20rem;
+    overflow: auto;
+    padding: .5rem;
+}
+
 .kpi-card__label {
     color: var(--tag-count-color);
     font-size: .875rem;

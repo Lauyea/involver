@@ -46,6 +46,7 @@ public class AdminSidebarViewComponent(IAuthorizationService authorizationServic
         new("內容", "合併與別名", "/Tags/Aliases", "fa-code-merge", AdminPolicies.Tags),
         new("設定", "KPI 目標", "/Targets/Index", "fa-bullseye", AdminPolicies.Administrators),
         new("設定", "推薦設定", "/Recommendations/Index", "fa-wand-magic-sparkles", AdminPolicies.Administrators),
+        new("系統", "重要事件", "/Events/Index", "fa-bug", AdminPolicies.Administrators),
     ];
 
     /// <summary>

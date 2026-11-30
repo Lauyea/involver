@@ -82,6 +82,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         { "Categories", "分類" },
         { "Targets", "KPI 目標" },
         { "Recommendations", "推薦設定" },
+        { "Events", "重要事件" },
         // 創作者中心
         { "Creator", "創作者中心" },
         { "Works", "作品表現" },

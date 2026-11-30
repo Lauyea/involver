@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
+using Involver.Common;
+
 namespace Involver.Services.Recaptcha;
 
 /// <summary>
@@ -68,7 +70,7 @@ public class RecaptchaVerifier : IRecaptchaVerifier
 
         if (string.IsNullOrWhiteSpace(secretKey))
         {
-            _logger.LogError("reCAPTCHA secret key ({Setting}) is not configured; request for action {Action} is rejected.", SecretKeySetting, expectedAction);
+            _logger.LogError(LogEventIds.RecaptchaUnavailable, "reCAPTCHA secret key ({Setting}) is not configured; request for action {Action} is rejected.", SecretKeySetting, expectedAction);
             return RecaptchaVerificationResult.Failed("missing-secret");
         }
 
@@ -95,7 +97,7 @@ public class RecaptchaVerifier : IRecaptchaVerifier
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or NotSupportedException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogWarning(ex, "reCAPTCHA verification for action {Action} failed: Google did not respond.", expectedAction);
+            _logger.LogWarning(LogEventIds.RecaptchaUnavailable, ex, "reCAPTCHA verification for action {Action} failed: Google did not respond.", expectedAction);
             return RecaptchaVerificationResult.Failed("unavailable");
         }
 
@@ -133,7 +135,7 @@ public class RecaptchaVerifier : IRecaptchaVerifier
     /// <returns>沒有通過的結果</returns>
     private RecaptchaVerificationResult Fail(string action, string reason, double? score)
     {
-        _logger.LogWarning("reCAPTCHA verification failed: action {Action}, reason {Reason}, score {Score}.", action, reason, score);
+        _logger.LogWarning(LogEventIds.RecaptchaFailed, "reCAPTCHA verification failed: action {Action}, reason {Reason}, score {Score}.", action, reason, score);
         return RecaptchaVerificationResult.Failed(reason, score);
     }
 
