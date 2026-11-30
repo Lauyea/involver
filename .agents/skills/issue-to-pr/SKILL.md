@@ -58,7 +58,7 @@ git switch -c <前綴>/<簡短英文描述> origin/master
 ```
 dotnet build
 dotnet test
-cd Tools/FormatCheck && dotnet run fmtcheck.cs     # 改到的 C# 行：空白格式與命名
+cd Tools/FormatCheck && dotnet run fmtcheck.cs     # 改到的 C# 行：空白格式、命名、CancellationToken、XML 註解
 cd Tools/FrontendLint && dotnet run felint.cs      # 改到的 CSS / JS 行
 ```
 
