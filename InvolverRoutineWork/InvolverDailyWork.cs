@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DataAccess.Data;
@@ -28,7 +29,7 @@ namespace InvolverDailyWork
         }
 
         [Function("InvolverDailyWork")]
-        public async Task Run([TimerTrigger("0 0 0 * * *")] TimerInfo myTimer, ILogger log)
+        public async Task RunAsync([TimerTrigger("0 0 0 * * *")] TimerInfo myTimer, ILogger log, CancellationToken cancellationToken)
         {
             // For use ef core to excute raw SQL
             await _context.Database.ExecuteSqlRawAsync("USE [Involver]");
@@ -84,6 +85,8 @@ namespace InvolverDailyWork
                 log.LogInformation($"Delete old recommendation impressions, {deletedImpressionRows} rows were deleted.");
             });
 
+            await RunStepAsync("Delete expired unconfirmed users", failedSteps, log, () => DeleteExpiredUnconfirmedUsersAsync(log, cancellationToken));
+
             if (failedSteps.Count > 0)
             {
                 // 讓這次執行在 Azure 上標記為失敗，才看得到問題
@@ -132,6 +135,48 @@ namespace InvolverDailyWork
             while (deleted == DeleteBatchSize);
 
             return totalDeleted;
+        }
+
+        /// <summary>
+        /// Issue #258：刪除註冊超過保留天數仍未驗證 Email、也沒有 Profile 的帳號。
+        /// 保留天數讀取 Functions 設定 <c>UnconfirmedUserRetentionDays</c>，沒有設定時是 30 天。
+        /// </summary>
+        /// <param name="log">記錄器</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task DeleteExpiredUnconfirmedUsersAsync(ILogger log, CancellationToken cancellationToken)
+        {
+            var setting = Environment.GetEnvironmentVariable("UnconfirmedUserRetentionDays");
+            if (!UnconfirmedUserPurgeService.TryParseRetentionDays(setting, out var retentionDays))
+            {
+                log.LogWarning(
+                    RoutineLogEventIds.UnconfirmedUserRetentionInvalid,
+                    "UnconfirmedUserRetentionDays \"{Setting}\" is not a positive integer, use {RetentionDays} days.",
+                    setting,
+                    retentionDays);
+            }
+
+            var cutoff = DateTime.UtcNow.AddDays(-retentionDays);
+            var maxDeletions = DataAccess.Common.Parameters.UnconfirmedUserPurgeMaxPerRun;
+            var result = await new UnconfirmedUserPurgeService(_context).PurgeAsync(cutoff, maxDeletions, cancellationToken);
+
+            if (result.SkippedOverLimit)
+            {
+                log.LogWarning(
+                    RoutineLogEventIds.UnconfirmedUserPurgeOverLimit,
+                    "{CandidateCount} unconfirmed users registered before {Cutoff:u} exceed the limit of {MaxDeletions}, no users were deleted.",
+                    result.CandidateCount,
+                    cutoff,
+                    maxDeletions);
+                // 讓這個步驟標記為失敗，整次執行在 Azure 上才會顯示失敗，不會每天默默略過
+                throw new InvalidOperationException($"Unconfirmed users exceed the purge limit of {maxDeletions}.");
+            }
+
+            log.LogInformation(
+                RoutineLogEventIds.UnconfirmedUsersPurged,
+                "Delete expired unconfirmed users, {DeletedCount} of {CandidateCount} users registered before {Cutoff:u} were deleted.",
+                result.DeletedCount,
+                result.CandidateCount,
+                cutoff);
         }
 
         /// <summary>

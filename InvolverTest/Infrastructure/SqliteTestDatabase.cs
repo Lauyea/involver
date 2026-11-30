@@ -63,6 +63,8 @@ namespace InvolverTest.Infrastructure
                 modelBuilder.Entity<ArticleViewer>().Property(v => v.SeqNo).ValueGeneratedNever();
                 // SQLite 沒有 getdate()
                 modelBuilder.Entity<Article>().Property(a => a.CreateTime).HasDefaultValueSql("CURRENT_TIMESTAMP");
+                // SQLite 沒有 SYSUTCDATETIME()；CURRENT_TIMESTAMP 在 SQLite 是 UTC
+                modelBuilder.Entity<InvolverUser>().Property(u => u.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");
             }
         }
     }

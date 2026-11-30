@@ -123,5 +123,16 @@ namespace DataAccess.Common
         /// Feed 曝光與點擊紀錄保留天數（每日排程刪除更早的紀錄）
         /// </summary>
         public const int RecommendationImpressionRetentionDays = 90;
+
+        /// <summary>
+        /// 未驗證 Email 的帳號保留天數，超過就由每日排程刪除。
+        /// Functions 的設定 <c>UnconfirmedUserRetentionDays</c> 可以覆寫。
+        /// </summary>
+        public const int UnconfirmedUserRetentionDays = 30;
+
+        /// <summary>
+        /// 每日排程單次最多刪除的未驗證帳號數。符合條件的帳號超過這個數量時整次不刪，只寫 Warning。
+        /// </summary>
+        public const int UnconfirmedUserPurgeMaxPerRun = 1000;
     }
 }
