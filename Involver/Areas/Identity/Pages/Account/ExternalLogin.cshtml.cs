@@ -155,7 +155,7 @@ namespace Involver.Areas.Identity.Pages.Account
                 string UserNameWithoutAddress = Regex.Replace(Input.Email, pattern, String.Empty);
                 // Google 已經驗證過、而且跟填寫的相同的 Email，直接視為已驗證，不用再寄驗證信
                 var emailVerifiedByProvider = ExternalLoginClaims.IsVerifiedEmail(info.Principal, Input.Email);
-                var user = new InvolverUser { UserName = UserNameWithoutAddress, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider };
+                var user = new InvolverUser { UserName = UserNameWithoutAddress, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider, CreatedAt = DateTime.UtcNow };
                 var result = await _userManager.CreateAsync(user);
                 if (result.Succeeded)
                 {

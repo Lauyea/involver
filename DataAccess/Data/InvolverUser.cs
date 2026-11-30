@@ -13,5 +13,10 @@ namespace DataAccess.Data
     /// </summary>
     public class InvolverUser : IdentityUser
     {
+        /// <summary>
+        /// 註冊時間（UTC）。每日排程用它判斷未驗證 Email 的帳號是否過期。
+        /// 加上這個欄位之前就存在的帳號，一律是 migration 套用當天的時間。
+        /// </summary>
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

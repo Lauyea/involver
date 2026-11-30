@@ -320,6 +320,11 @@ namespace DataAccess.Data
             // Customize the ASP.NET Identity model and override the defaults if needed.
             // For example, you can rename the ASP.NET Identity table names and more.
             // Add your customizations after calling base.OnModelCreating(builder);
+
+            // 新帳號由程式寫入註冊時間；資料庫預設值讓加上欄位前就存在的帳號補成 migration 套用當下的時間
+            modelBuilder.Entity<InvolverUser>()
+                .Property(u => u.CreatedAt)
+                .HasDefaultValueSql("SYSUTCDATETIME()");
         }
 
         /// <summary>

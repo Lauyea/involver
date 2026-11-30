@@ -108,7 +108,7 @@ namespace Involver.Areas.Identity.Pages.Account
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             if (ModelState.IsValid)
             {
-                var user = new InvolverUser { UserName = Input.UserName, Email = Input.Email };
+                var user = new InvolverUser { UserName = Input.UserName, Email = Input.Email, CreatedAt = DateTime.UtcNow };
                 //設定每個用戶獨立郵件地址
                 _userManager.Options.User.RequireUniqueEmail = true;
                 DataAccess.Models.Profile profile = await _context.Profiles.Where(p => p.UserName == user.UserName).FirstOrDefaultAsync();
