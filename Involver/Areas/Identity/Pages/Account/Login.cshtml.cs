@@ -46,6 +46,11 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
     [TempData]
     public string StatusMessage { get; set; }
 
+    /// <summary>
+    /// 帳號還沒驗證 Email，登入被擋下時顯示「重寄驗證信」的連結。
+    /// </summary>
+    public bool ShowResendConfirmation { get; private set; }
+
     public class InputModel
     {
         [Required]
@@ -110,9 +115,17 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
                 logger.LogWarning("User account locked out.");
                 return RedirectToPage("./Lockout");
             }
+            else if (result.IsNotAllowed)
+            {
+                // RequireConfirmedAccount：還沒驗證 Email 的帳號不能登入
+                ModelState.AddModelError(string.Empty, "這個帳號還沒有完成 Email 驗證。請點驗證信中的按鈕，或重新寄送驗證信。");
+                ShowResendConfirmation = true;
+                ExternalLogins = (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+                return Page();
+            }
             else
             {
-                ModelState.AddModelError(string.Empty, "Invalid login attempt.");
+                ModelState.AddModelError(string.Empty, "用戶名或密碼不正確。");
                 ExternalLogins = (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
                 return Page();
             }

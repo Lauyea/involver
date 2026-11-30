@@ -1,0 +1,36 @@
+@page
+@model ResendEmailConfirmationModel
+@{
+    ViewData["Title"] = "重寄驗證信";
+}
+
+<h1>@ViewData["Title"]</h1>
+<p class="text-body-secondary">輸入註冊時填的 Email，我們會重新寄出驗證信。驗證之後才能登入。</p>
+<hr />
+<div class="row">
+    <div class="col-md-6 col-lg-4">
+        @if (Model.IsSubmitted)
+        {
+            <div class="alert alert-success" role="status">
+                如果 <strong>@Model.Input.Email</strong> 已經註冊而且還沒驗證，就會收到新的驗證信。幾分鐘內沒收到的話，請看看垃圾信件匣。
+            </div>
+            <a asp-page="./Login" class="btn btn-primary">回到登入</a>
+        }
+        else
+        {
+            <form method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="ResendEmailConfirmation">
+                <div asp-validation-summary="All" class="text-danger" role="alert"></div>
+                <div class="mb-3">
+                    <label asp-for="Input.Email" class="form-label"></label>
+                    <input asp-for="Input.Email" class="form-control" autocomplete="email" />
+                    <span asp-validation-for="Input.Email" class="text-danger"></span>
+                </div>
+                <button class="btn btn-primary" type="submit">寄出驗證信</button>
+            </form>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
+}

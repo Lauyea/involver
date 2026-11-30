@@ -10,16 +10,15 @@ using DataAccess.Data;
 
 using Involver.Common;
 using Involver.Services;
+using Involver.Services.Email;
 using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -33,7 +32,7 @@ namespace Involver.Areas.Identity.Pages.Account
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly UserManager<InvolverUser> _userManager;
         private readonly ILogger<RegisterModel> _logger;
-        private readonly IEmailSender _emailSender;
+        private readonly IAccountEmailService _accountEmails;
         private readonly ApplicationDbContext _context;
         private readonly IConfiguration _configuration;
 
@@ -42,14 +41,14 @@ namespace Involver.Areas.Identity.Pages.Account
             SignInManager<InvolverUser> signInManager,
             ILogger<RegisterModel> logger,
             ApplicationDbContext context,
-            IEmailSender emailSender,
+            IAccountEmailService accountEmails,
             IConfiguration configuration)
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _logger = logger;
             _context = context;
-            _emailSender = emailSender;
+            _accountEmails = accountEmails;
             _configuration = configuration;
         }
 
@@ -123,20 +122,12 @@ namespace Involver.Areas.Identity.Pages.Account
                 {
                     _logger.LogInformation("User created a new account with password.");
 
-                    var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
-                    code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
-                    var callbackUrl = Url.Page(
-                        "/Account/ConfirmEmail",
-                        pageHandler: null,
-                        values: new { area = "Identity", userId = user.Id, code = code },
-                        protocol: Request.Scheme);
-
-                    await _emailSender.SendEmailAsync(Input.Email, "確認你的Email",
-                        $"請<a href='{HtmlEncoder.Default.Encode(callbackUrl)}'>點擊此連結</a>以確認你的Email");
+                    // 帳號已經建立，使用者中途離開也要把驗證信寄完，所以不跟著 request 取消
+                    var emailSent = await _accountEmails.SendEmailConfirmationAsync(user, CancellationToken.None);
 
                     if (_userManager.Options.SignIn.RequireConfirmedAccount)
                     {
-                        return RedirectToPage("RegisterConfirmation", new { email = Input.Email });
+                        return RedirectToPage("RegisterConfirmation", new { email = Input.Email, sendFailed = !emailSent });
                     }
                     else
                     {

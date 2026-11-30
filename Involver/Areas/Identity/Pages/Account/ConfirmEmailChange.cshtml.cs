@@ -39,28 +39,31 @@ namespace Involver.Areas.Identity.Pages.Account
             var user = await _userManager.FindByIdAsync(userId);
             if (user == null)
             {
-                return NotFound($"Unable to load user with ID '{userId}'.");
+                StatusMessage = "Error 找不到這個帳號，確認連結可能已失效。";
+                return Page();
             }
 
-            code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
-            var result = await _userManager.ChangeEmailAsync(user, email, code);
+            IdentityResult result;
+            try
+            {
+                code = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(code));
+                result = await _userManager.ChangeEmailAsync(user, email, code);
+            }
+            catch (FormatException)
+            {
+                // 網址被截斷或改過，驗證碼無法還原
+                result = IdentityResult.Failed();
+            }
+
             if (!result.Succeeded)
             {
-                StatusMessage = "Error 更新Email時發生錯誤";
+                StatusMessage = "Error 確認連結已失效或不正確，請到帳號管理重新申請變更 Email。";
                 return Page();
             }
 
-            // In our UI email and user name are one and the same, so when we update the email
-            // we need to update the user name.
-            var setUserNameResult = await _userManager.SetUserNameAsync(user, email);
-            if (!setUserNameResult.Succeeded)
-            {
-                StatusMessage = "Error 更新用戶名稱時發生錯誤";
-                return Page();
-            }
-
+            // 本站的用戶名與 Email 是分開的（Profiles.UserName 也要同步），變更 Email 不能改用戶名
             await _signInManager.RefreshSignInAsync(user);
-            StatusMessage = "感謝確認你的Email更新";
+            StatusMessage = "Email 已變更完成。";
             return Page();
         }
     }
