@@ -1,0 +1,32 @@
+name: 'Ops report: packages'
+
+# 套件與弱點檢查（#271）：NuGet 的弱點與可升級版本、libman.json 的前端函式庫。
+# 報告寫進 job summary，並留言到 issue「開發維運排程報告」。只產生報告，不修改程式碼。
+# 報告內容由 Tools/OpsReport/opsreport.cs 產生，本機也可以執行同一份報告。
+on:
+  schedule:
+    - cron: '0 1 * * 1' # 每週一 09:00（台灣）
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write # 留言到報告的 issue
+
+jobs:
+  report:
+    name: Packages and vulnerabilities
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+    - uses: actions/checkout@v5
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 10.0.x
+    - name: Report
+      working-directory: Tools/OpsReport
+      run: dotnet run opsreport.cs -- packages --post

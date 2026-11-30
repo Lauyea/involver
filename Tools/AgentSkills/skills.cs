@@ -144,7 +144,8 @@ int Check()
 
         foreach (Match reference in Regex.Matches(skill.Body, @"`((?:Tools|\.claude|\.agents|\.github|Involver|DataAccess|InvolverTest|InvolverRoutineWork)/[^`*{}<>\s]+\.(?:cs|js|mjs|json|yml|md|cshtml|css))`"))
         {
-            if (!File.Exists(Path.Combine(root, reference.Groups[1].Value)))
+            // .gitignore 的檔案（例如 appsettings.Development.json）每台電腦各自一份，clone 下來或在 CI 本來就不存在
+            if (!File.Exists(Path.Combine(root, reference.Groups[1].Value)) && !IsGitIgnored(reference.Groups[1].Value))
             {
                 problems.Add($"{where}：提到的檔案不存在 {reference.Groups[1].Value}");
             }
@@ -198,6 +199,23 @@ static string? ReadDescription(string front)
 
     var block = lines.Skip(index + 1).TakeWhile(l => l.StartsWith(' ') || l.Length == 0).Select(l => l.Trim());
     return string.Join(' ', block).Trim();
+}
+
+// git check-ignore：結束代碼 0 代表這個路徑被 .gitignore 排除
+bool IsGitIgnored(string relativePath)
+{
+    var info = new ProcessStartInfo("git")
+    {
+        WorkingDirectory = root,
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+    };
+    info.ArgumentList.Add("check-ignore");
+    info.ArgumentList.Add("-q");
+    info.ArgumentList.Add(relativePath);
+    using var process = Process.Start(info)!;
+    process.WaitForExit();
+    return process.ExitCode == 0;
 }
 
 static string? FindRepoRoot()

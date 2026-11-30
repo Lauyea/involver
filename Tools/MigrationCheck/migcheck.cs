@@ -13,6 +13,8 @@
 //   dotnet run migcheck.cs -- --with-data        另外多一個情境：複製一份本機 Involver（含資料）來跑
 //   dotnet run migcheck.cs -- --from <名稱>      指定「前一版」的 migration（預設：origin/master 上最新的 migration）
 //   dotnet run migcheck.cs -- --all              靜態檢查所有 migration（舊的 migration 可能有已知、已部署過的寫法）
+//   dotnet run migcheck.cs -- --static --since <commit>
+//                                                靜態檢查 <commit> 之後新增的 migration（排程的待部署 migration 提醒用，<commit> 是上次套用 migration 的部署）
 //   dotnet run migcheck.cs -- --keep             保留測試用資料庫（InvolverMigCheck_*）方便除錯
 //   dotnet run migcheck.cs -- --no-build         產生 script 時不重新建置
 //
@@ -38,7 +40,7 @@ if (!isLocal)
 
 if (args.Contains("--help") || args.Contains("-h"))
 {
-    Console.WriteLine("用法：dotnet run migcheck.cs -- [--static] [--with-data] [--from <migration>] [--all] [--keep] [--no-build]");
+    Console.WriteLine("用法：dotnet run migcheck.cs -- [--static] [--with-data] [--from <migration>] [--since <commit>] [--all] [--keep] [--no-build]");
     return 0;
 }
 
@@ -49,6 +51,19 @@ var keep = args.Contains("--keep");
 var noBuild = args.Contains("--no-build");
 var fromIndex = Array.IndexOf(args, "--from");
 var fromOption = fromIndex >= 0 && fromIndex + 1 < args.Length ? args[fromIndex + 1] : null;
+var sinceIndex = Array.IndexOf(args, "--since");
+var sinceOption = sinceIndex >= 0 && sinceIndex + 1 < args.Length ? args[sinceIndex + 1] : null;
+if (sinceIndex >= 0 && sinceOption is null)
+{
+    Console.Error.WriteLine("--since 後面要接 commit。");
+    return 2;
+}
+
+if (sinceOption is not null && !args.Contains("--static"))
+{
+    Console.Error.WriteLine("--since 只能和 --static 一起用（資料庫情境的「前一版」用 --from 指定）。");
+    return 2;
+}
 
 var root = FindRepoRoot();
 if (root is null)
@@ -64,14 +79,21 @@ var failed = false;
 
 // ── 1. 靜態檢查 ──────────────────────────────
 
-var baseRef = Git("rev-parse --verify --quiet origin/master").ExitCode == 0 ? "origin/master" : "master";
-var mergeBase = Git($"merge-base HEAD {baseRef}").Output.Trim();
+var baseRef = sinceOption ?? (Git("rev-parse --verify --quiet origin/master").ExitCode == 0 ? "origin/master" : "master");
+var mergeBase = sinceOption is null ? Git($"merge-base HEAD {baseRef}").Output.Trim() : Git($"rev-parse --verify --quiet {sinceOption}^{{commit}}").Output.Trim();
+if (mergeBase.Length == 0)
+{
+    Console.Error.WriteLine($"找不到 commit {baseRef}（可能要先 git fetch）。");
+    return 2;
+}
+
 var allMigrations = ListMigrations(Directory.GetFiles(Path.Combine(root, MigrationsDir), "*.cs").Select(Path.GetFileName)!);
 var baseMigrations = ListMigrations(Git($"ls-tree --name-only {mergeBase} {MigrationsDir}/").Output.Split('\n').Select(l => l.Trim().Split('/').Last()));
 var newMigrations = allMigrations.Except(baseMigrations).ToList();
+var newLabel = sinceOption is null ? "這個分支" : $"{mergeBase[..10]} 之後";
 
 Console.WriteLine($"比較基準：{baseRef}（{mergeBase[..Math.Min(10, mergeBase.Length)]}）");
-Console.WriteLine(newMigrations.Count == 0 ? "這個分支沒有新增 migration。" : $"這個分支新增的 migration：{string.Join("、", newMigrations)}");
+Console.WriteLine(newMigrations.Count == 0 ? $"{newLabel}沒有新增 migration。" : $"{newLabel}新增的 migration：{string.Join("、", newMigrations)}");
 Console.WriteLine();
 
 var staticTargets = scanAll ? allMigrations : newMigrations;
