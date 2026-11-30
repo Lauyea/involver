@@ -19,7 +19,7 @@ description: Involver 的套件升級與弱點修正：升級 NuGet 套件（含
    dotnet list Involver.sln package --outdated --highest-minor   # 同一主版號內的最新版
    dotnet list Involver.sln package --vulnerable --include-transitive
    ```
-   每週一的排程（`.github/workflows/ops-packages.yml`）已經依這份 skill 分類好 NuGet 與 libman.json 的弱點與可升級版本，留言在 issue「開發維運排程報告」；本機也可以在 `Tools/OpsReport` 執行 `dotnet run opsreport.cs -- packages` 看同一份報告。
+   每週一的排程（`.github/workflows/ops-packages.yml`）已經依這份 skill 分類好 NuGet 與 libman.json 的弱點與可升級版本，寫在 issue「開發維運排程報告」的內文（弱點與主版號會另外留言通知）；本機也可以在 `Tools/OpsReport` 執行 `dotnet run opsreport.cs -- packages` 看同一份報告。
 2. **.NET 的主版號跟著 TargetFramework 走**。專案目標是 .NET 10（AGENTS.md），所以 `Microsoft.AspNetCore.*`、`Microsoft.EntityFrameworkCore.*`、`Microsoft.Extensions.*`、`System.*` 這些隨 .NET 發行的套件，只升到最新的 **10.0.x**。`--outdated` 列出的 11.0.0 需要 net11.0，「升到最新」不包含換框架。升級到 .NET 11 是另一個決定（要改 TargetFramework、部署環境、CI、AGENTS.md），在回報裡列為待決定事項，不要自己改。
 3. **追蹤轉移相依的弱點來源**：
    ```

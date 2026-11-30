@@ -2,7 +2,7 @@ name: 'Ops report: branches'
 
 # 分支清理報告（#271）：已合併進 master、可以刪除的遠端分支（含 squash 合併的 PR），以及超過 30 天沒有 commit 的未合併分支。
 # 只列出建議，不會刪除分支。本機的 .claude/worktrees/ 不在這裡處理。
-# 報告寫進 job summary，並留言到 issue「開發維運排程報告」。
+# 報告寫進 job summary 與 issue「開發維運排程報告」的內文（只保留最新結果），有要處理的事才另外留言。
 on:
   schedule:
     - cron: '0 2 * * 6' # 每週六 10:00（台灣）
@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
   pull-requests: read # 用 PR 判斷 squash 合併的分支
-  issues: write # 留言到報告的 issue
+  issues: write # 更新報告的 issue 內文、留言與刪除舊留言
 
 jobs:
   report:
