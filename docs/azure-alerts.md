@@ -2,7 +2,23 @@
 
 Issue #259 的警示規則、KQL 與設定值。這份文件只是紀錄，網站和 Azure 都不會讀它。警示被刪掉、換訂閱或重建資源時，照這份文件在 Portal 重新建立。
 
-在 Portal 改了設定（門檻、頻率、收件人），請同步更新這份文件。
+在 Portal 改了設定（門檻、頻率、收件人），請同步更新這份文件與 `docs/azure-alerts.ps1`。
+
+## 用 PowerShell 建立
+
+`docs/azure-alerts.ps1` 會建立這份文件裡的所有設定（建立或更新，可以重跑）。分三個階段，依序執行：
+
+```powershell
+Connect-AzAccount
+./docs/azure-alerts.ps1 -Phase Check -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func>
+./docs/azure-alerts.ps1 -Phase BeforeDeploy -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func> -WebRoleName <網站角色> -FunctionRoleName <排程角色> -AlertEmail <Email> -MonthlyBudget <金額>
+./docs/azure-alerts.ps1 -Phase AfterDeploy -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func> -WebRoleName <網站角色> -FunctionRoleName <排程角色>
+```
+
+- `Check` 只讀取：列出角色名稱、Function App 的執行紀錄與連線字串、保留天數、網站的 Log 等級覆寫。
+- `BeforeDeploy`：Action Group、Availability test、不依賴新程式碼的警示、每日上限與預算。
+- `AfterDeploy`：PR 部署後才執行，設定網站的 `Monitoring__AppInsightsResourceId`（網站會重新啟動），並建立依賴新 EventId 的警示。
+- 加上 `-WhatIf` 可以只列出會做的事，不實際建立。
 
 ## 前提
 
@@ -68,7 +84,7 @@ union traces, exceptions
 | 4 | 高 | 資料庫連線失敗或逾時 | 5 分／5 分 | 筆數 ≥ 3 | Sev 1 | 30 分 |
 | 5 | 中 | 每日、每週、每月排程失敗 | 1 小時／1 小時 | 筆數 > 0 | Sev 2 | 無 |
 | 6 | 中 | 推薦排程失敗 | 1 小時／1 小時 | 筆數 > 0 | Sev 2 | 6 小時 |
-| 7 | 中 | 每日排程沒有執行（心跳） | 1 小時／26 小時 | 筆數 < 1 | Sev 2 | 24 小時 |
+| 7 | 中 | 每日排程沒有執行（心跳） | 1 小時／1 小時（查詢範圍 2 天，KQL 過濾 26 小時） | 筆數 < 1 | Sev 2 | 24 小時 |
 | 8 | 中 | 推薦排程沒有執行（心跳） | 1 小時／3 小時 | 筆數 < 1 | Sev 2 | 6 小時 |
 | 9 | 中 | 註冊後未驗證比例偏高 | 1 天／1 天 | 筆數 > 0 | Sev 2 | 無 |
 | 10 | 低 | 回應變慢 | 15 分／15 分 | P95 > 3000 ms | Sev 3 | 1 小時 |
@@ -145,12 +161,15 @@ requests
 
 ```kusto
 requests
+| where timestamp > ago(26h)
 | where cloud_RoleName == "<排程角色名稱>"
 | where name == "InvolverDailyWork"
 | where success == true
 ```
 
-條件設成 **筆數 < 1**（期間 26 小時內沒有任何一次成功）。Function App 停掉、部署壞掉、設定錯誤時不會有「失敗」紀錄，只會安靜地不執行，要靠這條發現。
+條件設成 **筆數 < 1**（26 小時內沒有任何一次成功）。Function App 停掉、部署壞掉、設定錯誤時不會有「失敗」紀錄，只會安靜地不執行，要靠這條發現。
+
+期間（Aggregation granularity）只能選固定的值，沒有 26 小時，所以期間設 1 小時，在 Advanced options 把 **Override query time range** 設成 2 天（平台上限），由 KQL 的 `ago(26h)` 決定實際範圍。
 
 ### 8. 推薦排程沒有執行（心跳）
 
@@ -201,12 +220,9 @@ traces
 union traces, exceptions
 | where cloud_RoleName == "<網站角色名稱>"
 | where toint(customDimensions.EventId) between (1201 .. 1220)
-| summarize count() by EventId = tostring(customDimensions.EventId)
 ```
 
-包含 reCAPTCHA 沒通過、超過送出次數（429）、暫停註冊期間的註冊。後台的重要事件也會累計次數，但不會即時通知。
-
-Measurement 用 **Table rows** 時會算成「EventId 種類數」，所以這條請把 Measurement 改成 `count_` 欄位的 **Total**。
+包含 reCAPTCHA 沒通過、超過送出次數（429）、暫停註冊期間的註冊。後台的重要事件也會累計次數，但不會即時通知。想看是哪一種事件，在 Logs 加上 `| summarize count() by tostring(customDimensions.EventId)`。
 
 ### 13. App Insights 費用
 
