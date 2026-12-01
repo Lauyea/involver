@@ -426,8 +426,15 @@ requests
     Write-Host '== 4. 費用 =='
     $workspace = Get-InvolverWorkspace
     if ($workspace -and $PSCmdlet.ShouldProcess($workspace.Name, "設定每日上限 $DailyCapGb GB")) {
-        Set-AzOperationalInsightsWorkspace -ResourceGroupName $workspace.ResourceGroupName -Name $workspace.Name -DailyQuotaGb $DailyCapGb | Out-Null
-        Write-Host "  已設定 $($workspace.Name) 每日上限 $DailyCapGb GB"
+        # Set-AzOperationalInsightsWorkspace 的 -DailyQuotaGb 是整數，0.5 會變成 0 而被拒絕，所以改用 REST API
+        $capBody = @{ properties = @{ workspaceCapping = @{ dailyQuotaGb = $DailyCapGb } } } |
+            ConvertTo-Json -Depth 4
+        $capResponse = Invoke-AzRestMethod -Method PATCH -Payload $capBody `
+            -Path "$($workspace.ResourceId)?api-version=2022-10-01"
+        if ($capResponse.StatusCode -ge 300) {
+            throw "設定每日上限失敗（HTTP $($capResponse.StatusCode)）：$($capResponse.Content)"
+        }
+        Write-Host "  已設定 $($workspace.Name) 每日上限 $DailyCapGb GB（這個 workspace 的所有資料共用這個上限）"
     }
 
     if ($MonthlyBudget -gt 0) {
