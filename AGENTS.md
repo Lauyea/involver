@@ -256,6 +256,17 @@
   * **手寫 migration SQL 一律包 `EXEC(N'...')`**，部署前跑 `Tools/MigrationCheck`（原因見 `ef-migration` skill）。
   * **實體 In 幣（綠界儲值）尚未上線**：`ECPay:Enabled` 預設必須維持 `false`，金流程式不要當成已上線的功能。
   * 會寫入資料的工具與測試只能連本機資料庫。
+  * **PR 要標明風險等級並附驗收證據**：讓使用者依等級決定要看多深，不必每個 PR 都從頭重現（等級見下一節，PR 模板見 `issue-to-pr` skill）。
+
+### PR 風險等級
+
+人工驗收是產出速度的瓶頸，所以依風險決定使用者要花多少注意力。PR 取變更中最高的等級，判斷不了就選高一級。
+
+| 等級 | 範圍 | 使用者驗收方式 |
+|---|---|---|
+| 低 | 只改 `Tools/`、文件、測試、`.agents/`、`.claude/`，不影響正式環境的行為 | 看摘要與 CI 結果 |
+| 中 | 一般頁面、CSS、View Component、不涉及權限的 API 與查詢 | 看 PR 的驗收證據，不必逐行讀程式碼 |
+| 高 | migration 與 schema、登入／權限／`Areas/Identity`、金流與 In 幣、Data Protection 與秘密設定、HTML 消毒與安全性事件、`Program.cs` 的中介軟體、`.github/workflows` 與部署 | 使用者讀程式碼，必要時實際操作 |
 
 ### Skills
 
