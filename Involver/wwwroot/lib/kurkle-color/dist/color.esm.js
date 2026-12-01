@@ -1,66 +1,98 @@
 /*!
- * @kurkle/color v0.3.4
+ * @kurkle/color v0.6.6
  * https://github.com/kurkle/color#readme
- * (c) 2024 Jukka Kurkela
+ * (c) 2026 Jukka Kurkela
  * Released under the MIT License
  */
-function round(v) {
-  return v + 0.5 | 0;
-}
-const lim = (v, l, h) => Math.max(Math.min(v, h), l);
-function p2b(v) {
-  return lim(round(v * 2.55), 0, 255);
-}
-function b2p(v) {
-  return lim(round(v / 2.55), 0, 100);
-}
-function n2b(v) {
-  return lim(round(v * 255), 0, 255);
-}
-function b2n(v) {
-  return lim(round(v / 2.55) / 100, 0, 1);
-}
-function n2p(v) {
-  return lim(round(v * 100), 0, 100);
-}
 
-const map$1 = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, A: 10, B: 11, C: 12, D: 13, E: 14, F: 15, a: 10, b: 11, c: 12, d: 13, e: 14, f: 15};
-const hex = [...'0123456789ABCDEF'];
-const h1 = b => hex[b & 0xF];
-const h2 = b => hex[(b & 0xF0) >> 4] + hex[b & 0xF];
-const eq = b => ((b & 0xF0) >> 4) === (b & 0xF);
-const isShort = v => eq(v.r) && eq(v.g) && eq(v.b) && eq(v.a);
-function hexParse(str) {
-  var len = str.length;
-  var ret;
-  if (str[0] === '#') {
-    if (len === 4 || len === 5) {
-      ret = {
-        r: 255 & map$1[str[1]] * 17,
-        g: 255 & map$1[str[2]] * 17,
-        b: 255 & map$1[str[3]] * 17,
-        a: len === 5 ? map$1[str[4]] * 17 : 255
-      };
-    } else if (len === 7 || len === 9) {
-      ret = {
-        r: map$1[str[1]] << 4 | map$1[str[2]],
-        g: map$1[str[3]] << 4 | map$1[str[4]],
-        b: map$1[str[5]] << 4 | map$1[str[6]],
-        a: len === 9 ? (map$1[str[7]] << 4 | map$1[str[8]]) : 255
-      };
-    }
+// src/byte.ts
+function round(value) {
+  return value + 0.5 | 0;
+}
+var lim = (value, min, max) => Math.max(Math.min(value, max), min);
+function p2b(percent) {
+  return lim(round(percent * 255 / 100), 0, 255);
+}
+function b2p(byte) {
+  return lim(round(byte / 2.55), 0, 100);
+}
+function n2b(ratio) {
+  return lim(round(ratio * 255), 0, 255);
+}
+function b2n(byte) {
+  return lim(round(byte / 2.55) / 100, 0, 1);
+}
+function n2p(ratio) {
+  return lim(round(ratio * 100), 0, 100);
+}
+function parseAlpha(value, percent) {
+  if (value === void 0) {
+    return 255;
   }
-  return ret;
-}
-const alpha = (a, f) => a < 255 ? f(a) : '';
-function hexString(v) {
-  var f = isShort(v) ? h1 : h2;
-  return v
-    ? '#' + f(v.r) + f(v.g) + f(v.b) + alpha(v.a, f)
-    : undefined;
+  const v = value === "none" ? 0 : +value;
+  return percent ? p2b(v) : n2b(v);
 }
 
-const HUE_RE = /^(hsla?|hwb|hsv)\(\s*([-+.e\d]+)(?:deg)?[\s,]+([-+.e\d]+)%[\s,]+([-+.e\d]+)%(?:[\s,]+([-+.e\d]+)(%)?)?\s*\)$/;
+// src/hex.ts
+var map = {
+  0: 0,
+  1: 1,
+  2: 2,
+  3: 3,
+  4: 4,
+  5: 5,
+  6: 6,
+  7: 7,
+  8: 8,
+  9: 9,
+  A: 10,
+  a: 10,
+  B: 11,
+  b: 11,
+  C: 12,
+  c: 12,
+  D: 13,
+  d: 13,
+  E: 14,
+  e: 14,
+  F: 15,
+  f: 15
+};
+var hex = [..."0123456789ABCDEF"];
+var h1 = (b) => hex[b & 15];
+var h2 = (b) => hex[(b & 240) >> 4] + hex[b & 15];
+var eq = (b) => (b & 240) >> 4 === (b & 15);
+var isShort = (v) => eq(v.r) && eq(v.g) && eq(v.b) && eq(v.a);
+function hexParse(str) {
+  if (str[0] !== "#") {
+    return;
+  }
+  const len = str.length;
+  if (len === 4 || len === 5) {
+    return {
+      a: len === 5 ? map[str[4]] << 4 | map[str[4]] : 255,
+      b: map[str[3]] << 4 | map[str[3]],
+      g: map[str[2]] << 4 | map[str[2]],
+      r: map[str[1]] << 4 | map[str[1]]
+    };
+  }
+  if (len === 7 || len === 9) {
+    return {
+      a: len === 9 ? map[str[7]] << 4 | map[str[8]] : 255,
+      b: map[str[5]] << 4 | map[str[6]],
+      g: map[str[3]] << 4 | map[str[4]],
+      r: map[str[1]] << 4 | map[str[2]]
+    };
+  }
+}
+var alpha = (a, f) => a < 255 ? f(a) : "";
+function hexString(color) {
+  const f = color && isShort(color) ? h1 : h2;
+  return color ? `#${f(color.r)}${f(color.g)}${f(color.b)}${alpha(color.a, f)}` : void 0;
+}
+
+// src/hue.ts
+var HUE_RE = /^(hsla?|hwb|hsv)\(\s*([-+.e\d]+)(?:deg)?[\s,]+([-+.e\d]+)%[\s,]+([-+.e\d]+)%(?:[\s,/]+([-+.e\d]+)(%)?)?\s*\)$/;
 function hsl2rgbn(h, s, l) {
   const a = s * Math.min(l, 1 - l);
   const f = (n, k = (n + h / 30) % 12) => l - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
@@ -86,22 +118,24 @@ function hwb2rgbn(h, w, b) {
 }
 function hueValue(r, g, b, d, max) {
   if (r === max) {
-    return ((g - b) / d) + (g < b ? 6 : 0);
+    return (g - b) / d + (g < b ? 6 : 0);
   }
   if (g === max) {
     return (b - r) / d + 2;
   }
   return (r - g) / d + 4;
 }
-function rgb2hsl(v) {
+function rgb2hsl(color) {
   const range = 255;
-  const r = v.r / range;
-  const g = v.g / range;
-  const b = v.b / range;
+  const r = color.r / range;
+  const g = color.g / range;
+  const b = color.b / range;
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const l = (max + min) / 2;
-  let h, s, d;
+  let h = 0;
+  let s = 0;
+  let d;
   if (max !== min) {
     d = max - min;
     s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
@@ -111,11 +145,7 @@ function rgb2hsl(v) {
   return [h | 0, s || 0, l];
 }
 function calln(f, a, b, c) {
-  return (
-    Array.isArray(a)
-      ? f(a[0], a[1], a[2])
-      : f(a, b, c)
-  ).map(n2b);
+  return (Array.isArray(a) ? f(a[0], a[1], a[2]) : f(a, b, c)).map(n2b);
 }
 function hsl2rgb(h, s, l) {
   return calln(hsl2rgbn, h, s, l);
@@ -131,459 +161,508 @@ function hue(h) {
 }
 function hueParse(str) {
   const m = HUE_RE.exec(str);
-  let a = 255;
   let v;
   if (!m) {
-    return;
+    return void 0;
   }
-  if (m[5] !== v) {
-    a = m[6] ? p2b(+m[5]) : n2b(+m[5]);
-  }
+  const a = parseAlpha(m[5], m[6]);
   const h = hue(+m[2]);
   const p1 = +m[3] / 100;
   const p2 = +m[4] / 100;
-  if (m[1] === 'hwb') {
+  if (m[1] === "hwb") {
     v = hwb2rgb(h, p1, p2);
-  } else if (m[1] === 'hsv') {
+  } else if (m[1] === "hsv") {
     v = hsv2rgb(h, p1, p2);
   } else {
     v = hsl2rgb(h, p1, p2);
   }
   return {
-    r: v[0],
-    g: v[1],
+    a,
     b: v[2],
-    a: a
+    g: v[1],
+    r: v[0]
   };
 }
-function rotate(v, deg) {
-  var h = rgb2hsl(v);
-  h[0] = hue(h[0] + deg);
-  h = hsl2rgb(h);
-  v.r = h[0];
-  v.g = h[1];
-  v.b = h[2];
+function rotate(color, degrees) {
+  const h = rgb2hsl(color);
+  const rgb = hsl2rgbn(hue(h[0] + degrees), h[1], h[2]);
+  color.r = n2b(rgb[0]);
+  color.g = n2b(rgb[1]);
+  color.b = n2b(rgb[2]);
 }
-function hslString(v) {
-  if (!v) {
-    return;
+function hslString(color) {
+  if (!color) {
+    return void 0;
   }
-  const a = rgb2hsl(v);
+  const a = rgb2hsl(color);
   const h = a[0];
   const s = n2p(a[1]);
   const l = n2p(a[2]);
-  return v.a < 255
-    ? `hsla(${h}, ${s}%, ${l}%, ${b2n(v.a)})`
-    : `hsl(${h}, ${s}%, ${l}%)`;
+  return color.a < 255 ? `hsla(${h}, ${s}%, ${l}%, ${b2n(color.a)})` : `hsl(${h}, ${s}%, ${l}%)`;
 }
 
-const map = {
-	x: 'dark',
-	Z: 'light',
-	Y: 're',
-	X: 'blu',
-	W: 'gr',
-	V: 'medium',
-	U: 'slate',
-	A: 'ee',
-	T: 'ol',
-	S: 'or',
-	B: 'ra',
-	C: 'lateg',
-	D: 'ights',
-	R: 'in',
-	Q: 'turquois',
-	E: 'hi',
-	P: 'ro',
-	O: 'al',
-	N: 'le',
-	M: 'de',
-	L: 'yello',
-	F: 'en',
-	K: 'ch',
-	G: 'arks',
-	H: 'ea',
-	I: 'ightg',
-	J: 'wh'
-};
-const names$1 = {
-	OiceXe: 'f0f8ff',
-	antiquewEte: 'faebd7',
-	aqua: 'ffff',
-	aquamarRe: '7fffd4',
-	azuY: 'f0ffff',
-	beige: 'f5f5dc',
-	bisque: 'ffe4c4',
-	black: '0',
-	blanKedOmond: 'ffebcd',
-	Xe: 'ff',
-	XeviTet: '8a2be2',
-	bPwn: 'a52a2a',
-	burlywood: 'deb887',
-	caMtXe: '5f9ea0',
-	KartYuse: '7fff00',
-	KocTate: 'd2691e',
-	cSO: 'ff7f50',
-	cSnflowerXe: '6495ed',
-	cSnsilk: 'fff8dc',
-	crimson: 'dc143c',
-	cyan: 'ffff',
-	xXe: '8b',
-	xcyan: '8b8b',
-	xgTMnPd: 'b8860b',
-	xWay: 'a9a9a9',
-	xgYF: '6400',
-	xgYy: 'a9a9a9',
-	xkhaki: 'bdb76b',
-	xmagFta: '8b008b',
-	xTivegYF: '556b2f',
-	xSange: 'ff8c00',
-	xScEd: '9932cc',
-	xYd: '8b0000',
-	xsOmon: 'e9967a',
-	xsHgYF: '8fbc8f',
-	xUXe: '483d8b',
-	xUWay: '2f4f4f',
-	xUgYy: '2f4f4f',
-	xQe: 'ced1',
-	xviTet: '9400d3',
-	dAppRk: 'ff1493',
-	dApskyXe: 'bfff',
-	dimWay: '696969',
-	dimgYy: '696969',
-	dodgerXe: '1e90ff',
-	fiYbrick: 'b22222',
-	flSOwEte: 'fffaf0',
-	foYstWAn: '228b22',
-	fuKsia: 'ff00ff',
-	gaRsbSo: 'dcdcdc',
-	ghostwEte: 'f8f8ff',
-	gTd: 'ffd700',
-	gTMnPd: 'daa520',
-	Way: '808080',
-	gYF: '8000',
-	gYFLw: 'adff2f',
-	gYy: '808080',
-	honeyMw: 'f0fff0',
-	hotpRk: 'ff69b4',
-	RdianYd: 'cd5c5c',
-	Rdigo: '4b0082',
-	ivSy: 'fffff0',
-	khaki: 'f0e68c',
-	lavFMr: 'e6e6fa',
-	lavFMrXsh: 'fff0f5',
-	lawngYF: '7cfc00',
-	NmoncEffon: 'fffacd',
-	ZXe: 'add8e6',
-	ZcSO: 'f08080',
-	Zcyan: 'e0ffff',
-	ZgTMnPdLw: 'fafad2',
-	ZWay: 'd3d3d3',
-	ZgYF: '90ee90',
-	ZgYy: 'd3d3d3',
-	ZpRk: 'ffb6c1',
-	ZsOmon: 'ffa07a',
-	ZsHgYF: '20b2aa',
-	ZskyXe: '87cefa',
-	ZUWay: '778899',
-	ZUgYy: '778899',
-	ZstAlXe: 'b0c4de',
-	ZLw: 'ffffe0',
-	lime: 'ff00',
-	limegYF: '32cd32',
-	lRF: 'faf0e6',
-	magFta: 'ff00ff',
-	maPon: '800000',
-	VaquamarRe: '66cdaa',
-	VXe: 'cd',
-	VScEd: 'ba55d3',
-	VpurpN: '9370db',
-	VsHgYF: '3cb371',
-	VUXe: '7b68ee',
-	VsprRggYF: 'fa9a',
-	VQe: '48d1cc',
-	VviTetYd: 'c71585',
-	midnightXe: '191970',
-	mRtcYam: 'f5fffa',
-	mistyPse: 'ffe4e1',
-	moccasR: 'ffe4b5',
-	navajowEte: 'ffdead',
-	navy: '80',
-	Tdlace: 'fdf5e6',
-	Tive: '808000',
-	TivedBb: '6b8e23',
-	Sange: 'ffa500',
-	SangeYd: 'ff4500',
-	ScEd: 'da70d6',
-	pOegTMnPd: 'eee8aa',
-	pOegYF: '98fb98',
-	pOeQe: 'afeeee',
-	pOeviTetYd: 'db7093',
-	papayawEp: 'ffefd5',
-	pHKpuff: 'ffdab9',
-	peru: 'cd853f',
-	pRk: 'ffc0cb',
-	plum: 'dda0dd',
-	powMrXe: 'b0e0e6',
-	purpN: '800080',
-	YbeccapurpN: '663399',
-	Yd: 'ff0000',
-	Psybrown: 'bc8f8f',
-	PyOXe: '4169e1',
-	saddNbPwn: '8b4513',
-	sOmon: 'fa8072',
-	sandybPwn: 'f4a460',
-	sHgYF: '2e8b57',
-	sHshell: 'fff5ee',
-	siFna: 'a0522d',
-	silver: 'c0c0c0',
-	skyXe: '87ceeb',
-	UXe: '6a5acd',
-	UWay: '708090',
-	UgYy: '708090',
-	snow: 'fffafa',
-	sprRggYF: 'ff7f',
-	stAlXe: '4682b4',
-	tan: 'd2b48c',
-	teO: '8080',
-	tEstN: 'd8bfd8',
-	tomato: 'ff6347',
-	Qe: '40e0d0',
-	viTet: 'ee82ee',
-	JHt: 'f5deb3',
-	wEte: 'ffffff',
-	wEtesmoke: 'f5f5f5',
-	Lw: 'ffff00',
-	LwgYF: '9acd32'
-};
+// src/packed.ts
+var names = "alicebluef0f8ff antiquewhitefaebd7 aqua00ffff aquamarine7fffd4 azuref0ffff beigef5f5dc bisqueffe4c4 black000000 blanchedalmondffebcd blue0000ff blueviolet8a2be2 browna52a2a burlywooddeb887 cadetblue5f9ea0 chartreuse7fff00 chocolated2691e coralff7f50 cornflowerblue6495ed cornsilkfff8dc crimsondc143c cyan00ffff darkblue00008b darkcyan008b8b darkgoldenrodb8860b darkgraya9a9a9 darkgreen006400 darkgreya9a9a9 darkkhakibdb76b darkmagenta8b008b darkolivegreen556b2f darkorangeff8c00 darkorchid9932cc darkred8b0000 darksalmone9967a darkseagreen8fbc8f darkslateblue483d8b darkslategray2f4f4f darkslategrey2f4f4f darkturquoise00ced1 darkviolet9400d3 deeppinkff1493 deepskyblue00bfff dimgray696969 dimgrey696969 dodgerblue1e90ff firebrickb22222 floralwhitefffaf0 forestgreen228b22 fuchsiaff00ff gainsborodcdcdc ghostwhitef8f8ff goldffd700 goldenroddaa520 gray808080 green008000 greenyellowadff2f grey808080 honeydewf0fff0 hotpinkff69b4 indianredcd5c5c indigo4b0082 ivoryfffff0 khakif0e68c lavendere6e6fa lavenderblushfff0f5 lawngreen7cfc00 lemonchiffonfffacd lightblueadd8e6 lightcoralf08080 lightcyane0ffff lightgoldenrodyellowfafad2 lightgrayd3d3d3 lightgreen90ee90 lightgreyd3d3d3 lightpinkffb6c1 lightsalmonffa07a lightseagreen20b2aa lightskyblue87cefa lightslategray778899 lightslategrey778899 lightsteelblueb0c4de lightyellowffffe0 lime00ff00 limegreen32cd32 linenfaf0e6 magentaff00ff maroon800000 mediumaquamarine66cdaa mediumblue0000cd mediumorchidba55d3 mediumpurple9370db mediumseagreen3cb371 mediumslateblue7b68ee mediumspringgreen00fa9a mediumturquoise48d1cc mediumvioletredc71585 midnightblue191970 mintcreamf5fffa mistyroseffe4e1 moccasinffe4b5 navajowhiteffdead navy000080 oldlacefdf5e6 olive808000 olivedrab6b8e23 orangeffa500 orangeredff4500 orchidda70d6 palegoldenrodeee8aa palegreen98fb98 paleturquoiseafeeee palevioletreddb7093 papayawhipffefd5 peachpuffffdab9 perucd853f pinkffc0cb plumdda0dd powderblueb0e0e6 purple800080 rebeccapurple663399 redff0000 rosybrownbc8f8f royalblue4169e1 saddlebrown8b4513 salmonfa8072 sandybrownf4a460 seagreen2e8b57 seashellfff5ee siennaa0522d silverc0c0c0 skyblue87ceeb slateblue6a5acd slategray708090 slategrey708090 snowfffafa springgreen00ff7f steelblue4682b4 tand2b48c teal008080 thistled8bfd8 tomatoff6347 turquoise40e0d0 violetee82ee wheatf5deb3 whiteffffff whitesmokef5f5f5 yellowffff00 yellowgreen9acd32";
 function unpack() {
   const unpacked = {};
-  const keys = Object.keys(names$1);
-  const tkeys = Object.keys(map);
-  let i, j, k, ok, nk;
-  for (i = 0; i < keys.length; i++) {
-    ok = nk = keys[i];
-    for (j = 0; j < tkeys.length; j++) {
-      k = tkeys[j];
-      nk = nk.replace(k, map[k]);
-    }
-    k = parseInt(names$1[ok], 16);
-    unpacked[nk] = [k >> 16 & 0xFF, k >> 8 & 0xFF, k & 0xFF];
+  for (const entry of names.split(" ")) {
+    const k = parseInt(entry.slice(-6), 16);
+    unpacked[entry.slice(0, -6)] = [k >> 16 & 255, k >> 8 & 255, k & 255];
   }
   return unpacked;
 }
 
-let names;
+// src/names.ts
+var names2;
 function nameParse(str) {
-  if (!names) {
-    names = unpack();
-    names.transparent = [0, 0, 0, 0];
+  if (!names2) {
+    names2 = unpack();
+    names2.transparent = [0, 0, 0, 0];
   }
-  const a = names[str.toLowerCase()];
+  const a = names2[str.toLowerCase()];
   return a && {
-    r: a[0],
-    g: a[1],
+    a: a.length === 4 ? a[3] : 255,
     b: a[2],
-    a: a.length === 4 ? a[3] : 255
+    g: a[1],
+    r: a[0]
   };
 }
 
-const RGB_RE = /^rgba?\(\s*([-+.\d]+)(%)?[\s,]+([-+.e\d]+)(%)?[\s,]+([-+.e\d]+)(%)?(?:[\s,/]+([-+.e\d]+)(%)?)?\s*\)$/;
+// src/srgb.ts
+function linear2srgb(linear) {
+  return linear <= 31308e-7 ? linear * 12.92 : linear ** (1 / 2.4) * 1.055 - 0.055;
+}
+function srgb2linear(srgb) {
+  return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+}
+function interpolate(from, to, t) {
+  const r = srgb2linear(b2n(from.r));
+  const g = srgb2linear(b2n(from.g));
+  const b = srgb2linear(b2n(from.b));
+  return {
+    a: from.a + t * (to.a - from.a),
+    b: n2b(linear2srgb(b + t * (srgb2linear(b2n(to.b)) - b))),
+    g: n2b(linear2srgb(g + t * (srgb2linear(b2n(to.g)) - g))),
+    r: n2b(linear2srgb(r + t * (srgb2linear(b2n(to.r)) - r)))
+  };
+}
+
+// src/oklch.ts
+var OKLCH_RE = /^oklch\(\s*([-+.e\d]+|none)(%)?[\s,]+([-+.e\d]+|none)(%)?[\s,]+([-+.e\d]+|none)(deg|rad|grad|turn)?(?:[\s,/]+([-+.e\d]+|none)(%)?)?\s*\)$/;
+var HUE_UNITS = {
+  deg: 1,
+  grad: 0.9,
+  rad: 180 / Math.PI,
+  turn: 360
+};
+function rgb2oklab(r, g, b) {
+  const R = srgb2linear(r / 255);
+  const G = srgb2linear(g / 255);
+  const B = srgb2linear(b / 255);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s
+  ];
+}
+function oklab2rgbn(L, a, b) {
+  const l0 = L + 0.3963377774 * a + 0.2158037573 * b;
+  const m0 = L - 0.1055613458 * a - 0.0638541728 * b;
+  const s0 = L - 0.0894841775 * a - 1.291485548 * b;
+  const l = l0 * l0 * l0;
+  const m = m0 * m0 * m0;
+  const s = s0 * s0 * s0;
+  return [
+    linear2srgb(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    linear2srgb(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    linear2srgb(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s)
+  ];
+}
+function rgb2oklch(color) {
+  const [L, a, b] = rgb2oklab(color.r, color.g, color.b);
+  const C = Math.hypot(a, b);
+  let H = 0;
+  if (C >= 1e-4) {
+    H = Math.atan2(b, a) * 180 / Math.PI;
+    if (H < 0) {
+      H += 360;
+    }
+  }
+  return [L, C, H];
+}
+function oklch2rgb(l, c, h) {
+  let L;
+  let C;
+  let H;
+  if (Array.isArray(l)) {
+    L = l[0];
+    C = l[1];
+    H = l[2];
+  } else {
+    L = l;
+    C = c;
+    H = h;
+  }
+  const rad = H * Math.PI / 180;
+  const rgb = oklab2rgbn(L, C * Math.cos(rad), C * Math.sin(rad));
+  rgb[0] = n2b(rgb[0]);
+  rgb[1] = n2b(rgb[1]);
+  rgb[2] = n2b(rgb[2]);
+  return rgb;
+}
+function component(v) {
+  return v === "none" ? 0 : +v;
+}
+function oklchParse(str) {
+  const m = OKLCH_RE.exec(str);
+  if (!m) {
+    return void 0;
+  }
+  const rawL = component(m[1]);
+  const l = lim(m[2] ? rawL / 100 : rawL, 0, 1);
+  const rawC = component(m[3]);
+  const c = Math.max(m[4] ? rawC / 100 * 0.4 : rawC, 0);
+  const h = component(m[5]) * (m[6] ? HUE_UNITS[m[6]] : 1);
+  const a = parseAlpha(m[7], !!m[8]);
+  const rgb = oklch2rgb(l, c, h);
+  return {
+    a,
+    b: rgb[2],
+    g: rgb[1],
+    r: rgb[0]
+  };
+}
+function oklchString(color) {
+  if (!color) {
+    return void 0;
+  }
+  const [L, C, H] = rgb2oklch(color);
+  const l = Math.round(L * 1e4) / 1e4;
+  const c = Math.round(C * 1e4) / 1e4;
+  const h = Math.round(H * 100) / 100;
+  return color.a < 255 ? `oklch(${l} ${c} ${h} / ${b2n(color.a)})` : `oklch(${l} ${c} ${h})`;
+}
+
+// src/rgb.ts
+var NUMBER = String.raw`([-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?)`;
+var RGB_RE = new RegExp(
+  String.raw`^rgba?\(\s*${NUMBER}(%)?[\s,]+${NUMBER}(%)?[\s,]+${NUMBER}(%)?(?:[\s,/]+${NUMBER}(%)?)?\s*\)$`
+);
 function rgbParse(str) {
   const m = RGB_RE.exec(str);
   let a = 255;
   let r, g, b;
   if (!m) {
-    return;
+    return void 0;
   }
-  if (m[7] !== r) {
+  if (m[7] !== void 0) {
     const v = +m[7];
     a = m[8] ? p2b(v) : lim(v * 255, 0, 255);
   }
   r = +m[1];
   g = +m[3];
   b = +m[5];
-  r = 255 & (m[2] ? p2b(r) : lim(r, 0, 255));
-  g = 255 & (m[4] ? p2b(g) : lim(g, 0, 255));
-  b = 255 & (m[6] ? p2b(b) : lim(b, 0, 255));
+  r = m[2] ? p2b(r) : round(lim(r, 0, 255));
+  g = m[4] ? p2b(g) : round(lim(g, 0, 255));
+  b = m[6] ? p2b(b) : round(lim(b, 0, 255));
   return {
-    r: r,
-    g: g,
-    b: b,
-    a: a
+    a,
+    b,
+    g,
+    r
   };
 }
-function rgbString(v) {
-  return v && (
-    v.a < 255
-      ? `rgba(${v.r}, ${v.g}, ${v.b}, ${b2n(v.a)})`
-      : `rgb(${v.r}, ${v.g}, ${v.b})`
-  );
+function rgbString(color) {
+  return color && (color.a < 255 ? `rgba(${color.r}, ${color.g}, ${color.b}, ${b2n(color.a)})` : `rgb(${color.r}, ${color.g}, ${color.b})`);
 }
 
-const to = v => v <= 0.0031308 ? v * 12.92 : Math.pow(v, 1.0 / 2.4) * 1.055 - 0.055;
-const from = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
-function interpolate(rgb1, rgb2, t) {
-  const r = from(b2n(rgb1.r));
-  const g = from(b2n(rgb1.g));
-  const b = from(b2n(rgb1.b));
-  return {
-    r: n2b(to(r + t * (from(b2n(rgb2.r)) - r))),
-    g: n2b(to(g + t * (from(b2n(rgb2.g)) - g))),
-    b: n2b(to(b + t * (from(b2n(rgb2.b)) - b))),
-    a: rgb1.a + t * (rgb2.a - rgb1.a)
-  };
-}
-
+// src/color.ts
+var COMMENT_REGEXP = /\/\*[\s\S]*?\*\//g;
 function modHSL(v, i, ratio) {
   if (v) {
-    let tmp = rgb2hsl(v);
+    const tmp = rgb2hsl(v);
     tmp[i] = Math.max(0, Math.min(tmp[i] + tmp[i] * ratio, i === 0 ? 360 : 1));
-    tmp = hsl2rgb(tmp);
-    v.r = tmp[0];
-    v.g = tmp[1];
-    v.b = tmp[2];
+    const rgb = hsl2rgbn(tmp[0], tmp[1], tmp[2]);
+    v.r = n2b(rgb[0]);
+    v.g = n2b(rgb[1]);
+    v.b = n2b(rgb[2]);
   }
 }
 function clone(v, proto) {
   return v ? Object.assign(proto || {}, v) : v;
 }
 function fromObject(input) {
-  var v = {r: 0, g: 0, b: 0, a: 255};
+  let v = { a: 255, b: 0, g: 0, r: 0 };
   if (Array.isArray(input)) {
     if (input.length >= 3) {
-      v = {r: input[0], g: input[1], b: input[2], a: 255};
+      v = { a: 255, b: input[2], g: input[1], r: input[0] };
       if (input.length > 3) {
         v.a = n2b(input[3]);
       }
     }
   } else {
-    v = clone(input, {r: 0, g: 0, b: 0, a: 1});
+    v = clone(input, { a: 1, b: 0, g: 0, r: 0 });
     v.a = n2b(v.a);
   }
   return v;
 }
 function functionParse(str) {
-  if (str.charAt(0) === 'r') {
-    return rgbParse(str);
+  const clean = (str.indexOf("/*") === -1 ? str : str.replace(COMMENT_REGEXP, "")).trim();
+  const first = clean.charAt(0);
+  if (first === "r") {
+    return rgbParse(clean);
   }
-  return hueParse(str);
+  if (first === "o") {
+    return oklchParse(clean);
+  }
+  return hueParse(clean);
 }
-class Color {
+var Color = class _Color {
+  /**
+   * constructor
+   * @param input
+   */
   constructor(input) {
-    if (input instanceof Color) {
+    if (input instanceof _Color) {
       return input;
     }
     const type = typeof input;
     let v;
-    if (type === 'object') {
+    if (type === "object") {
       v = fromObject(input);
-    } else if (type === 'string') {
+    } else if (type === "string") {
       v = hexParse(input) || nameParse(input) || functionParse(input);
     }
-    this._rgb = v;
-    this._valid = !!v;
+    this.h = v;
+    this.i = !!v;
   }
+  /**
+   * `true` if this is a valid color
+   * @returns {boolean}
+   */
   get valid() {
-    return this._valid;
+    return this.i;
   }
+  /**
+   * @returns {RGBA} - the color
+   */
   get rgb() {
-    var v = clone(this._rgb);
+    const v = clone(this.h);
     if (v) {
       v.a = b2n(v.a);
     }
     return v;
   }
+  /**
+   * @param obj - the color
+   */
   set rgb(obj) {
-    this._rgb = fromObject(obj);
+    this.h = fromObject(obj);
   }
+  /**
+   * rgb(a) string
+   * @return {string|undefined}
+   */
   rgbString() {
-    return this._valid ? rgbString(this._rgb) : undefined;
+    return this.i ? rgbString(this.h) : void 0;
   }
+  /**
+   * hex string
+   * @return {string|undefined}
+   */
   hexString() {
-    return this._valid ? hexString(this._rgb) : undefined;
+    return this.i ? hexString(this.h) : void 0;
   }
+  /**
+   * hsl(a) string
+   * @return {string|undefined}
+   */
   hslString() {
-    return this._valid ? hslString(this._rgb) : undefined;
+    return this.i ? hslString(this.h) : void 0;
   }
-  mix(color, weight) {
+  /**
+   * oklch string
+   * @return {string|undefined}
+   */
+  oklchString() {
+    return this.i ? oklchString(this.h) : void 0;
+  }
+  /**
+   * Mix another color to this color.
+   * @param color - Color to mix in
+   * @param weight - 0..1
+   * @returns {Color}
+   */
+  mix(color, weight = 0.5) {
     if (color) {
-      const c1 = this.rgb;
-      const c2 = color.rgb;
-      let w2;
-      const p = weight === w2 ? 0.5 : weight;
-      const w = 2 * p - 1;
-      const a = c1.a - c2.a;
-      const w1 = ((w * a === -1 ? w : (w + a) / (1 + w * a)) + 1) / 2.0;
-      w2 = 1 - w1;
-      c1.r = 0xFF & w1 * c1.r + w2 * c2.r + 0.5;
-      c1.g = 0xFF & w1 * c1.g + w2 * c2.g + 0.5;
-      c1.b = 0xFF & w1 * c1.b + w2 * c2.b + 0.5;
-      c1.a = p * c1.a + (1 - p) * c2.a;
-      this.rgb = c1;
+      const v1 = this.h;
+      const v2 = color.h;
+      const a1 = b2n(v1.a);
+      const a2 = b2n(v2.a);
+      const w = 2 * weight - 1;
+      const a = a1 - a2;
+      const w1 = ((w * a === -1 ? w : (w + a) / (1 + w * a)) + 1) / 2;
+      const w2 = 1 - w1;
+      v1.r = 255 & w1 * v1.r + w2 * v2.r + 0.5;
+      v1.g = 255 & w1 * v1.g + w2 * v2.g + 0.5;
+      v1.b = 255 & w1 * v1.b + w2 * v2.b + 0.5;
+      v1.a = n2b(weight * a1 + (1 - weight) * a2);
     }
     return this;
   }
+  /**
+   * Interpolate a color value between this and `color`
+   * @param color
+   * @param t - 0..1
+   * @returns {Color}
+   */
   interpolate(color, t) {
     if (color) {
-      this._rgb = interpolate(this._rgb, color._rgb, t);
+      this.h = interpolate(this.h, color.h, t);
     }
     return this;
   }
+  /**
+   * Clone
+   * @returns {Color}
+   */
   clone() {
-    return new Color(this.rgb);
+    return new _Color(this.rgb);
   }
+  /**
+   * Set alpha
+   * @param a - the alpha [0..1]
+   * @returns {Color}
+   */
   alpha(a) {
-    this._rgb.a = n2b(a);
+    this.h.a = n2b(a);
     return this;
   }
+  /**
+   * Make clearer
+   * @param ratio - ratio [0..1]
+   * @returns {Color}
+   */
   clearer(ratio) {
-    const rgb = this._rgb;
+    const rgb = this.h;
     rgb.a *= 1 - ratio;
     return this;
   }
+  /**
+   * Convert to grayscale
+   * @returns {Color}
+   */
   greyscale() {
-    const rgb = this._rgb;
+    const rgb = this.h;
     const val = round(rgb.r * 0.3 + rgb.g * 0.59 + rgb.b * 0.11);
     rgb.r = rgb.g = rgb.b = val;
     return this;
   }
+  /**
+   * Opaquer
+   * @param ratio - ratio [0..1]
+   * @returns {Color}
+   */
   opaquer(ratio) {
-    const rgb = this._rgb;
+    const rgb = this.h;
     rgb.a *= 1 + ratio;
     return this;
   }
+  /**
+   * Negates the rgb value
+   * @returns {Color}
+   */
   negate() {
-    const v = this._rgb;
+    const v = this.h;
     v.r = 255 - v.r;
     v.g = 255 - v.g;
     v.b = 255 - v.b;
     return this;
   }
+  /**
+   * Lighten
+   * @param ratio - ratio [0..1]
+   * @returns {Color}
+   */
   lighten(ratio) {
-    modHSL(this._rgb, 2, ratio);
+    modHSL(this.h, 2, ratio);
     return this;
   }
+  /**
+   * Darken
+   * @param ratio - ratio [0..1]
+   * @returns {Color}
+   */
   darken(ratio) {
-    modHSL(this._rgb, 2, -ratio);
+    modHSL(this.h, 2, -ratio);
     return this;
   }
+  /**
+   * Saturate
+   * @param ratio - ratio [0..1]
+   * @returns {Color}
+   */
   saturate(ratio) {
-    modHSL(this._rgb, 1, ratio);
+    modHSL(this.h, 1, ratio);
     return this;
   }
+  /**
+   * Desaturate
+   * @param ratio - ratio [0..1]
+   * @returns {Color}
+   */
   desaturate(ratio) {
-    modHSL(this._rgb, 1, -ratio);
+    modHSL(this.h, 1, -ratio);
     return this;
   }
+  /**
+   * Rotate
+   * @param deg - degrees to rotate
+   * @returns {Color}
+   */
   rotate(deg) {
-    rotate(this._rgb, deg);
+    rotate(this.h, deg);
     return this;
   }
-}
+};
 
-function index_esm(input) {
+// src/index.esm.ts
+function index_esm_default(input) {
   return new Color(input);
 }
-
-export { Color, b2n, b2p, index_esm as default, hexParse, hexString, hsl2rgb, hslString, hsv2rgb, hueParse, hwb2rgb, lim, n2b, n2p, nameParse, p2b, rgb2hsl, rgbParse, rgbString, rotate, round };
+export {
+  Color,
+  b2n,
+  b2p,
+  index_esm_default as default,
+  hexParse,
+  hexString,
+  hsl2rgb,
+  hsl2rgbn,
+  hslString,
+  hsv2rgb,
+  hueParse,
+  hwb2rgb,
+  interpolate,
+  lim,
+  linear2srgb,
+  n2b,
+  n2p,
+  nameParse,
+  oklch2rgb,
+  oklchParse,
+  oklchString,
+  p2b,
+  parseAlpha,
+  rgb2hsl,
+  rgb2oklch,
+  rgbParse,
+  rgbString,
+  rotate,
+  round,
+  srgb2linear
+};
+//# sourceMappingURL=color.esm.js.map

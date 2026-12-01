@@ -312,9 +312,9 @@ nav.feed-pager {
 
         .feed-grid--ranked > .content-card::before {
             align-items: center;
-            background-color: rgba(0, 0, 0, .6);
+            background-color: rgba(var(--md-scrim-rgb), .6);
             border-radius: .5rem;
-            color: #fff;
+            color: var(--on-scrim);
             content: counter(feed-rank);
             display: flex;
             font-size: .875rem;
@@ -441,9 +441,9 @@ nav.feed-pager {
 /* 標題連結延伸成整張卡片的點擊範圍 */
 .article-item__link {
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
     color: var(--text-color);
     display: -webkit-box;
+    -webkit-line-clamp: 2;
     overflow: hidden;
     text-decoration: none;
 }
@@ -465,10 +465,10 @@ nav.feed-pager {
 
 .article-item__preview {
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
     color: var(--tag-count-color);
     display: -webkit-box;
     font-size: .9375rem;
+    -webkit-line-clamp: 2;
     line-height: 1.6;
     margin: 0;
     overflow: hidden;

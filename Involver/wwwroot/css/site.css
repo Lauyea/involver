@@ -79,11 +79,15 @@ for details on configuring this project to bundle and minify static web assets. 
     --md-inverse-on-surface: #f7efea;
     --md-inverse-primary: #ffb875;
     --md-scrim: #000000;
+    /* scrim 上的文字與圖示（壓在圖片上的半透明黑底），兩種主題都是白色 */
+    --on-scrim: #ffffff;
     /* 「變亮」的狀態層顏色：高彩度底配深色字的元件（例如作品標籤）滑鼠移過時疊白色 */
     --state-layer-lighten: #ffffff;
     /* rgba() 用的 RGB（Bootstrap 的 .bg-*、.text-* 等工具類別需要） */
     --md-on-surface-rgb: 32, 27, 23;
     --md-primary-rgb: 141, 79, 1;
+    --md-scrim-rgb: 0, 0, 0;
+    --md-shadow-rgb: 0, 0, 0;
     --md-surface-rgb: 255, 248, 243;
     --bs-body-bg-rgb: 255, 248, 243;
     --bs-body-color-rgb: 32, 27, 23;
@@ -305,12 +309,12 @@ html {
 body {
     background-color: var(--bg-color);
     color: var(--text-color);
-    transition: background-color 0.3s ease, color 0.3s ease;
     /* 套用全域字體 */
     font-family: var(--font-main);
     /* 優化字體渲染，讓文字在 MacOS/iOS 上更清晰 */
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 a {
@@ -1160,56 +1164,50 @@ button.accept-policy {
     box-shadow: var(--focus-ring);
 }
 
-/* Social Media Buttons */
-.btn-facebook {
-    background: #305c99;
-    color: #fff;
+/* Social Media Buttons：品牌色固定，不隨主題變化 */
+.btn-facebook,
+.btn-twitter,
+.btn-google,
+.btn-linkedin,
+.btn-microsoft {
+    --social-on-color: #ffffff;
+    background: var(--social-bg);
+    color: var(--social-on-color);
 }
 
-    .btn-facebook:hover {
-        background: #2b4db1;
-        color: #fff;
+    .btn-facebook:hover,
+    .btn-twitter:hover,
+    .btn-google:hover,
+    .btn-linkedin:hover,
+    .btn-microsoft:hover {
+        background: var(--social-bg-hover);
+        color: var(--social-on-color);
     }
+
+.btn-facebook {
+    --social-bg: #305c99;
+    --social-bg-hover: #2b4db1;
+}
 
 .btn-twitter {
-    background: #00cdff;
-    color: #fff;
+    --social-bg: #00cdff;
+    --social-bg-hover: #007bb6;
 }
-
-    .btn-twitter:hover {
-        background: #007bb6;
-        color: #fff;
-    }
 
 .btn-google {
-    background: #d24228;
-    color: #fff;
+    --social-bg: #d24228;
+    --social-bg-hover: #b22222;
 }
-
-    .btn-google:hover {
-        background: #b22222;
-        color: #fff;
-    }
 
 .btn-linkedin {
-    background: #007bb6;
-    color: #fff;
+    --social-bg: #007bb6;
+    --social-bg-hover: #005983;
 }
-
-    .btn-linkedin:hover {
-        background: #005983;
-        color: #fff;
-    }
 
 .btn-microsoft {
-    background: #007bb6;
-    color: #fff;
+    --social-bg: #007bb6;
+    --social-bg-hover: #00618E;
 }
-
-    .btn-microsoft:hover {
-        background: #00618E;
-        color: #fff;
-    }
 
 
 /* ==============================================
@@ -1513,14 +1511,14 @@ button.accept-policy {
 }
 
 .content-card__title {
+    -webkit-box-orient: vertical;
     display: -webkit-box;
     font-size: 1rem;
     font-weight: 600;
+    -webkit-line-clamp: 2;
     line-height: 1.4;
     margin: 0;
     overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
 }
 
     .content-card__title a {
@@ -1582,10 +1580,10 @@ button.accept-policy {
 
 .content-card__dismiss {
     align-items: center;
-    background-color: rgba(0, 0, 0, .55);
+    background-color: rgba(var(--md-scrim-rgb), .55);
     border: 0;
     border-radius: 999px;
-    color: #fff;
+    color: var(--on-scrim);
     display: inline-flex;
     height: 2rem;
     justify-content: center;
@@ -1597,7 +1595,7 @@ button.accept-policy {
 
     .content-card__dismiss:hover,
     .content-card__dismiss:focus-visible {
-        background-color: rgba(0, 0, 0, .8);
+        background-color: rgba(var(--md-scrim-rgb), .8);
     }
 
 .content-card__dismissed {
@@ -1810,8 +1808,8 @@ a.tag-badge {
 /* Secret Input (試閱密碼) */
 /* 用 type="text" 搭配遮蔽字元，避免 Chrome 密碼管理員把試閱通關碼當成登入密碼並觸發外洩警告 */
 .secret-input {
-    -webkit-text-security: disc;
     font-family: monospace;
+    -webkit-text-security: disc;
 }
 
 .secret-input::placeholder {
@@ -1898,9 +1896,9 @@ h6:hover .anchor-link {
 /* 文章佈局容器 */
 .article-layout-wrapper {
     display: grid;
+    gap: var(--gap-size);
     /* 預設：單欄佈局 (給手機版用) */
     grid-template-columns: 1fr;
-    gap: var(--gap-size);
     position: relative;
 }
 
@@ -1920,18 +1918,18 @@ h6:hover .anchor-link {
 
     #toc-container {
         display: block;
-        position: sticky;
-        top: calc(var(--top-head-height, 60px) + 1.5rem);
+        height: fit-content;
         /* 限制最大高度，讓 TOC 卡片本身不要超出螢幕 */
         max-height: calc(100vh - var(--top-head-height, 60px) - 3rem);
-        height: fit-content;
         overflow-x: hidden; /* 防止內容撐開導致水平捲軸 */
+        position: sticky;
+        top: calc(var(--top-head-height, 60px) + 1.5rem);
         z-index: 10;
     }
 
         #toc-container .toc-body {
-            overflow-y: auto; /* 讓 TOC 內容產生垂直捲軸 */
             overflow-x: hidden;
+            overflow-y: auto; /* 讓 TOC 內容產生垂直捲軸 */
         }
 
     #toc-container > .card {
@@ -2415,23 +2413,23 @@ h6:hover .anchor-link {
 .tagify__dropdown {
     background: var(--card-bg-color);
     border: 1px solid var(--border-color);
-    color: var(--text-color);
     border-radius: 0.5rem;
+    color: var(--text-color);
 }
 
 /* 2. 下拉選單項目 (Dropdown Items) */
 .tags-look .tagify__dropdown__item {
-    display: inline-block;
-    vertical-align: middle;
-    border-radius: 5px;
-    padding: .3em .5em;
-    margin: .2em;
-    font-size: .85em;
-    transition: all 0.3s ease;
-    /* 使用 site.css 定義的標籤變數 */
-    border: 1px solid var(--tag-item-border);
+    /* background 與 border 使用 site.css 定義的標籤變數 */
     background: var(--tag-item-bg);
+    border: 1px solid var(--tag-item-border);
+    border-radius: 5px;
     color: var(--text-color);
+    display: inline-block;
+    font-size: .85em;
+    margin: .2em;
+    padding: .3em .5em;
+    transition: all 0.3s ease;
+    vertical-align: middle;
 }
 
     /* 3. 懸停 (Hover) 與 作用中 (Active) 狀態 */
@@ -2444,13 +2442,13 @@ h6:hover .anchor-link {
 
 /* 4. 隱藏項目 */
 .tags-look .tagify__dropdown__item--hidden {
-    max-width: 0;
-    max-height: initial;
-    padding: .3em 0;
-    margin: .2em 0;
-    white-space: nowrap;
-    text-indent: -20px;
     border: 0;
+    margin: .2em 0;
+    max-height: initial;
+    max-width: 0;
+    padding: .3em 0;
+    text-indent: -20px;
+    white-space: nowrap;
 }
 
 /* --- Tagify 編輯模式的最終修正 --- */
@@ -2461,13 +2459,13 @@ h6:hover .anchor-link {
 
 /* 2. 用最高優先級強制重置可編輯文字區塊的所有相關屬性 */
 .tagify__tag--editable .tagify__tag-text[contenteditable="true"] {
-    position: static !important;
-    width: auto !important; /* 寬度由內容自動決定 */
+    color: var(--text-color);
     max-width: none !important; /* 解除最大寬度限制 */
     overflow: visible !important; /* 內容溢出時直接顯示，不要隱藏 */
+    position: static !important;
     text-overflow: clip !important; /* 強制裁剪溢出內容，而不是顯示 ... */
     white-space: nowrap !important; /* 強制不換行 */
-    color: var(--text-color);
+    width: auto !important; /* 寬度由內容自動決定 */
 }
 
 /* CKEditor 5 主題 */
@@ -3265,20 +3263,29 @@ h6:hover .anchor-link {
 }
 
 .box-shadow {
-    box-shadow: 0 .25rem .75rem rgba(0, 0, 0, .05);
+    box-shadow: 0 .25rem .75rem rgba(var(--md-shadow-rgb), .05);
 }
 
-/* Gradient Backgrounds */
+/* Gradient Backgrounds：獎牌色固定，不隨主題變化 */
+.gold,
+.silver,
+.bronze {
+    background-image: linear-gradient(195deg, var(--medal-highlight), var(--medal-base));
+}
+
 .gold {
-    background-image: linear-gradient(195deg, #ffef99, gold);
+    --medal-base: gold;
+    --medal-highlight: #ffef99;
 }
 
 .silver {
-    background-image: linear-gradient(195deg, #e9e9e9, silver);
+    --medal-base: silver;
+    --medal-highlight: #e9e9e9;
 }
 
 .bronze {
-    background-image: linear-gradient(195deg, #e4ab73, #CD7F32);
+    --medal-base: #CD7F32;
+    --medal-highlight: #e4ab73;
 }
 
 /* ==============================================

@@ -1,17 +1,17 @@
-document.addEventListener("DOMContentLoaded", function () {
+document.addEventListener('DOMContentLoaded', function () {
     // Helper: 當使用 programmatic submit() 時，瀏覽器不會自動送出被點擊的 button 的 name/value。
     // 因此在 submit 前，若按鈕有 name 屬性，建立隱藏欄位以保留該值。
     function appendClickedButtonValue(button, form) {
         try {
             if (!button || !form) return;
-            var name = button.getAttribute('name');
+            const name = button.getAttribute('name');
             if (!name) return; // 沒有 name 就不需處理
 
             // 移除先前自動產生的同名欄位，避免重複
-            var existing = form.querySelector('input[data-generated-for="' + name + '"]');
+            const existing = form.querySelector('input[data-generated-for="' + name + '"]');
             if (existing) existing.parentNode.removeChild(existing);
 
-            var hidden = document.createElement('input');
+            const hidden = document.createElement('input');
             hidden.setAttribute('type', 'hidden');
             hidden.setAttribute('name', name);
             hidden.setAttribute('value', button.value || '');
@@ -47,7 +47,7 @@ document.addEventListener("DOMContentLoaded", function () {
     });
 
     // 尋找頁面上所有的提交按鈕
-    var submitButtons = document.querySelectorAll('button[type="submit"], input[type="submit"]');
+    const submitButtons = document.querySelectorAll('button[type="submit"], input[type="submit"]');
 
     submitButtons.forEach(function (button) {
         // 因為 submit 會在 Constraint Validation 之後才觸發，所以改監聽 click 事件。
@@ -77,13 +77,13 @@ document.addEventListener("DOMContentLoaded", function () {
             // 解決 "textarea not focusable" 的問題
             if (typeof window.editor !== 'undefined' && window.editor && typeof window.editor.getData === 'function') {
                 
-                var editorTextarea = document.getElementById(window.editor.sourceElement.id);
+                const editorTextarea = document.getElementById(window.editor.sourceElement.id);
                 if (editorTextarea) {
                     editorTextarea.value = window.editor.getData(); // 同步內容
                 }
 
                 if (!window.editor.getData().trim()) {
-                    alert("內容不能為空。"); 
+                    alert('內容不能為空。');
                     return; // 驗證失敗，停止執行
                 }
             }
@@ -121,8 +121,8 @@ document.addEventListener("DOMContentLoaded", function () {
             } else {
                 // 如果是 reCAPTCHA v3 表單
                 if (typeof grecaptcha === 'undefined' || !grecaptcha.ready) {
-                    console.error("reCAPTCHA v3 API尚未載入。");
-                    alert("無法驗證您的請求，請重新整理頁面。");
+                    console.error('reCAPTCHA v3 API尚未載入。');
+                    alert('無法驗證您的請求，請重新整理頁面。');
                     return;
                 }
 
@@ -154,8 +154,8 @@ document.addEventListener("DOMContentLoaded", function () {
                         })
                         .catch(function (error) {
                             // 捕捉 execute 過程中的錯誤
-                            console.error("reCAPTCHA v3 執行失敗: ", error);
-                            alert("reCAPTCHA 驗證失敗，請檢查您的網路連線或稍後再試。");
+                            console.error('reCAPTCHA v3 執行失敗: ', error);
+                            alert('reCAPTCHA 驗證失敗，請檢查您的網路連線或稍後再試。');
                             unlockForm(form);
                         });
                 });

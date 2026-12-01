@@ -55,22 +55,22 @@ const app = createApp({
     },
     methods: {
         countDown(countDownTime, id) {
-            var countDownDate = new Date(countDownTime).getTime();
+            const countDownDate = new Date(countDownTime).getTime();
 
-            var x = setInterval(() => {
-                var now = new Date().getTime();
-                var distance = countDownDate - now;
+            const x = setInterval(() => {
+                const now = new Date().getTime();
+                const distance = countDownDate - now;
 
-                var days = Math.floor(distance / (1000 * 60 * 60 * 24));
-                var hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-                var minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
-                var seconds = Math.floor((distance % (1000 * 60)) / 1000);
+                const days = Math.floor(distance / (1000 * 60 * 60 * 24));
+                const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+                const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
+                const seconds = Math.floor((distance % (1000 * 60)) / 1000);
 
-                var element = document.getElementById(id);
+                const element = document.getElementById(id);
                 if (element) {
                     if (distance < 0) {
                         clearInterval(x);
-                        element.innerHTML = "投票已截止";
+                        element.innerHTML = '投票已截止';
                         // Optionally, find the voting and set end = true
                         const voting = this.votings.find(v => `CountDownID${v.votingID}` === id);
                         if(voting) {
@@ -88,12 +88,12 @@ const app = createApp({
         getPercent(voting, option) {
             if (voting.policy === 1) {
                 const totalCoins = voting.totalCoins;
-                if (totalCoins === 0) return "0";
+                if (totalCoins === 0) return '0';
                 const ratio = (option.totalCoins / totalCoins) * 100;
                 return ratio.toFixed(0);
             } else {
                 const totalNumber = voting.totalNumber;
-                if (totalNumber === 0) return "0";
+                if (totalNumber === 0) return '0';
                 const ratio = (option.votesCount / totalNumber) * 100;
                 return ratio.toFixed(0);
             }
@@ -209,7 +209,7 @@ const app = createApp({
                     try {
                         const errorData = JSON.parse(errorText);
                         // Handle validation errors from ModelState
-                        let errorMessage = "Please correct the following errors:\n";
+                        let errorMessage = 'Please correct the following errors:\n';
                         for (const key in errorData.errors) {
                             errorMessage += `- ${errorData.errors[key].join('\n- ')}\n`;
                         }
