@@ -15,8 +15,8 @@
     所有建立的動作都是「建立或更新」，重跑會覆蓋成這份腳本的設定。
     在 Portal 改過門檻時，請同步改這份腳本與 docs/azure-alerts.md，否則重跑會改回來。
 
-    需要的模組：Az.Accounts、Az.Monitor、Az.ApplicationInsights、Az.OperationalInsights、Az.Websites、Az.Functions
-      Install-Module Az -Scope CurrentUser
+    需要的模組：
+      Install-Module Az.Accounts, Az.Monitor, Az.ApplicationInsights, Az.OperationalInsights, Az.Websites -Scope CurrentUser
 
 .EXAMPLE
     Connect-AzAccount
@@ -219,6 +219,15 @@ union AppRequests, AppTraces, AppExceptions
 
         Write-Host "== 保留天數：$($workspace.RetentionInDays) 天；每日上限：$($workspace.WorkspaceCapping.DailyQuotaGb) GB（-1 表示沒有上限）"
 
+        Write-Host '== 每日計費資料量（近 30 天，用來決定 -DailyCapGb）=='
+        $usage = Invoke-AzOperationalInsightsQuery -WorkspaceId $workspace.CustomerId -Timespan (New-TimeSpan -Days 30) -Query @'
+Usage
+| where IsBillable == true
+| summarize GB = sum(Quantity) / 1024 by Day = bin(TimeGenerated, 1d)
+| summarize AvgGB = round(avg(GB), 3), MaxGB = round(max(GB), 3), Days = count()
+'@
+        $usage.Results | Format-Table -AutoSize
+
         Write-Host '== Function App 的執行紀錄（近 2 天）=='
         $runs = Invoke-AzOperationalInsightsQuery -WorkspaceId $workspace.CustomerId -Timespan (New-TimeSpan -Days 2) -Query @'
 AppRequests
@@ -226,21 +235,78 @@ AppRequests
 | summarize Count = count(), Failed = countif(Success == false), Last = max(TimeGenerated) by Name, AppRoleName
 '@
         $runs.Results | Format-Table -AutoSize
-        if (-not $runs.Results) {
+        # Results 是列舉物件，沒有資料時本身也不是 $null，要用筆數判斷
+        if (@($runs.Results).Count -eq 0) {
             Write-Warning '查不到排程的執行紀錄：排程的失敗與心跳警示不會動作，請先確認 Function App 有送資料到 App Insights。'
         }
     }
 
-    Write-Host '== Function App 的 App Insights 設定 =='
-    $functionSettings = Get-AzFunctionAppSetting -ResourceGroupName $ResourceGroupName -Name $FunctionAppName
-    $hasConnection = $functionSettings.ContainsKey('APPLICATIONINSIGHTS_CONNECTION_STRING')
-    Write-Host "  APPLICATIONINSIGHTS_CONNECTION_STRING：$(if ($hasConnection) { '有設定' } else { '沒有設定' })"
+    Write-Host '== Function App 送資料到哪個 App Insights =='
+    # Function App 也是 App Service，用 Get-AzWebApp 讀設定（Az.Functions 在 Windows PowerShell 會跳出 Invoke-WebRequest 的安全性提示）
+    $functionApp = Get-AzWebApp -ResourceGroupName $ResourceGroupName -Name $FunctionAppName
+    $functionSettings = @{}
+    foreach ($setting in $functionApp.SiteConfig.AppSettings) {
+        $functionSettings[$setting.Name] = $setting.Value
+    }
+    # 只比對 InstrumentationKey，不把連線字串印出來
+    $functionKey = [regex]::Match([string]$functionSettings['APPLICATIONINSIGHTS_CONNECTION_STRING'], 'InstrumentationKey=([^;]+)').Groups[1].Value
+    if (-not $functionKey) {
+        $functionKey = [string]$functionSettings['APPINSIGHTS_INSTRUMENTATIONKEY']
+    }
+
+    if (-not $functionKey) {
+        Write-Warning '  Function App 沒有設定 APPLICATIONINSIGHTS_CONNECTION_STRING，排程的 Log 不會送進 App Insights。'
+    }
+    elseif ($functionKey -eq $appInsights.InstrumentationKey) {
+        Write-Host "  和網站相同：$AppInsightsName"
+    }
+    else {
+        $target = Get-AzApplicationInsights | Where-Object { $_.InstrumentationKey -eq $functionKey } | Select-Object -First 1
+        if ($target) {
+            Write-Warning "  Function App 送到另一個 App Insights：$($target.Name)（資源群組 $($target.ResourceGroupName)）。排程的警示（#5～#9）要建在那個資源上。"
+        }
+        else {
+            Write-Warning '  Function App 的 InstrumentationKey 不屬於這個訂閱裡的任何 App Insights。'
+        }
+    }
 
     Write-Host '== 網站的 Log 等級覆寫（不應該有 Debug 或 Trace）=='
     $webApp = Get-AzWebApp -ResourceGroupName $ResourceGroupName -Name $WebAppName
     $webApp.SiteConfig.AppSettings |
         Where-Object { $_.Name -like 'Logging__*' -or $_.Name -like 'Monitoring__*' } |
         Format-Table Name, Value -AutoSize
+
+    Write-Host '== 訂閱上個月的實際費用（用來決定 -MonthlyBudget）=='
+    # Cost Management 的查詢 API（POST，但只讀取）。timeframe 的 TheLastMonth 目前不支援，改用自訂的上個月範圍
+    $thisMonth = (Get-Date -Day 1).Date
+    $costBody = @{
+        type       = 'ActualCost'
+        timeframe  = 'Custom'
+        timePeriod = @{
+            from = $thisMonth.AddMonths(-1).ToString("yyyy-MM-dd'T'00:00:00'Z'")
+            to   = $thisMonth.AddDays(-1).ToString("yyyy-MM-dd'T'23:59:59'Z'")
+        }
+        dataset    = @{
+            granularity = 'None'
+            aggregation = @{ totalCost = @{ name = 'Cost'; function = 'Sum' } }
+        }
+    } | ConvertTo-Json -Depth 5
+    $cost = Invoke-AzRestMethod -Method POST -Payload $costBody `
+        -Path "/subscriptions/$($context.Subscription.Id)/providers/Microsoft.CostManagement/query?api-version=2023-03-01"
+    if ($cost.StatusCode -eq 200) {
+        $costResult = $cost.Content | ConvertFrom-Json
+        $row = @($costResult.properties.rows)[0]
+        if ($row) {
+            # 欄位順序：Cost、Currency
+            Write-Host ("  上個月：{0:N2} {1}" -f $row[0], $row[1])
+        }
+        else {
+            Write-Host '  上個月沒有費用資料'
+        }
+    }
+    else {
+        Write-Warning "  查不到費用（HTTP $($cost.StatusCode)），請到 Cost Management → Cost analysis 查看。"
+    }
 
     Write-Host "App Insights Resource ID（AfterDeploy 會設定到網站）：$appInsightsId"
     return
@@ -449,7 +515,7 @@ union AppTraces, AppExceptions
 | order by EventId asc
 '@
     $eventIds.Results | Format-Table -AutoSize
-    if (-not $eventIds.Results) {
+    if (@($eventIds.Results).Count -eq 0) {
         Write-Warning '還查不到帶 EventId 的紀錄（部署後要等有事件發生）。下面的警示照樣建立，但請之後再確認一次。'
     }
 }
