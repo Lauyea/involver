@@ -2632,6 +2632,11 @@ h6:hover .anchor-link {
     min-height: 40px;
 }
 
+/* 匯出選單的說明文字不要被擠成好幾行 */
+.important-event__export-menu {
+    min-width: 16rem;
+}
+
 .important-event__detail summary {
     cursor: pointer;
     min-height: 40px;
