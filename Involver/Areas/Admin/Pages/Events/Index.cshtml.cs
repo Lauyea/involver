@@ -108,8 +108,79 @@ public class IndexModel(
     /// <param name="cancellationToken">取消權杖</param>
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
-        var query = context.ImportantEvents.AsNoTracking();
+        var query = ApplyFilters(context.ImportantEvents.AsNoTracking());
 
+        OpenCount = await context.ImportantEvents.CountAsync(e => e.Status == ImportantEventStatus.Open, cancellationToken);
+        TotalCount = await query.CountAsync(cancellationToken);
+        TotalPages = Math.Max(1, (int)Math.Ceiling(TotalCount / (double)PageSize));
+        PageIndex = Math.Clamp(PageIndex, 1, TotalPages);
+
+        Events = await query
+            .OrderByDescending(e => e.LastOccurredAt)
+            .ThenByDescending(e => e.Id)
+            .Skip((PageIndex - 1) * PageSize)
+            .Take(PageSize)
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 依目前的篩選條件匯出最近的事件（最多 <see cref="ImportantEventExporter.MaxEvents"/> 筆），
+    /// Markdown 用來貼給 LLM 分析，JSON 給程式處理
+    /// </summary>
+    /// <param name="format">md 或 json</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>下載的檔案</returns>
+    public async Task<IActionResult> OnGetExportAsync(string format, CancellationToken cancellationToken)
+    {
+        var isJson = string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+        if (!isJson && !string.Equals(format, "md", StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest("format 只能是 md 或 json。");
+        }
+
+        var query = ApplyFilters(context.ImportantEvents.AsNoTracking());
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var events = await query
+            .OrderByDescending(e => e.LastOccurredAt)
+            .ThenByDescending(e => e.Id)
+            .Take(ImportantEventExporter.MaxEvents)
+            .ToListAsync(cancellationToken);
+
+        var now = DateTime.UtcNow;
+        var info = new ImportantEventExportInfo(now, DescribeFilters(), totalCount);
+        var content = isJson
+            ? ImportantEventExporter.ToJson(events, info)
+            : ImportantEventExporter.ToMarkdown(events, info);
+        var fileName = $"important-events-{now:yyyyMMdd-HHmm}.{(isJson ? "json" : "md")}";
+        var contentType = isJson ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8";
+
+        return File(System.Text.Encoding.UTF8.GetBytes(content), contentType, fileName);
+    }
+
+    /// <summary>
+    /// 匯出的網址：沿用目前的篩選條件，不帶頁碼
+    /// </summary>
+    /// <param name="format">md 或 json</param>
+    /// <returns>網址</returns>
+    public string ExportUrl(string format)
+    {
+        var query = Request.Query
+            .Where(q => q.Key is not ("pageIndex" or "handler" or "format"))
+            .SelectMany(q => q.Value.Select(v => new KeyValuePair<string, string>(q.Key, v)))
+            .Append(new KeyValuePair<string, string>("handler", "Export"))
+            .Append(new KeyValuePair<string, string>("format", format));
+
+        return Url.Page("./Index") + QueryString.Create(query);
+    }
+
+    /// <summary>
+    /// 套用篩選條件（列表與匯出共用）
+    /// </summary>
+    /// <param name="query">事件查詢</param>
+    /// <returns>篩選後的查詢</returns>
+    private IQueryable<ImportantEvent> ApplyFilters(IQueryable<ImportantEvent> query)
+    {
         if (Category.HasValue)
         {
             query = query.Where(e => e.Category == Category.Value);
@@ -153,17 +224,52 @@ public class IndexModel(
             query = query.Where(e => e.UserId == userId);
         }
 
-        OpenCount = await context.ImportantEvents.CountAsync(e => e.Status == ImportantEventStatus.Open, cancellationToken);
-        TotalCount = await query.CountAsync(cancellationToken);
-        TotalPages = Math.Max(1, (int)Math.Ceiling(TotalCount / (double)PageSize));
-        PageIndex = Math.Clamp(PageIndex, 1, TotalPages);
+        return query;
+    }
 
-        Events = await query
-            .OrderByDescending(e => e.LastOccurredAt)
-            .ThenByDescending(e => e.Id)
-            .Skip((PageIndex - 1) * PageSize)
-            .Take(PageSize)
-            .ToListAsync(cancellationToken);
+    /// <summary>
+    /// 篩選條件的文字說明（寫在匯出檔的開頭）。使用者只寫「有指定」，不輸出 Id
+    /// </summary>
+    /// <returns>每個條件一項</returns>
+    private List<string> DescribeFilters()
+    {
+        var filters = new List<string>();
+        if (Status.HasValue)
+        {
+            filters.Add($"狀態：{Status.Value.GetDisplayName()}");
+        }
+
+        if (Category.HasValue)
+        {
+            filters.Add($"分類：{Category.Value.GetDisplayName()}");
+        }
+
+        if (Level.HasValue)
+        {
+            filters.Add($"等級：{ImportantEventExporter.LevelText(Level.Value)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(Keyword))
+        {
+            filters.Add($"關鍵字：{Keyword.Trim()}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(UserId))
+        {
+            filters.Add("使用者：有指定");
+        }
+
+        if (From.HasValue)
+        {
+            filters.Add($"最後發生日期從 {From.Value:yyyy-MM-dd}");
+        }
+
+        if (To.HasValue)
+        {
+            filters.Add($"最後發生日期到 {To.Value:yyyy-MM-dd}");
+        }
+
+        return filters;
     }
 
     /// <summary>

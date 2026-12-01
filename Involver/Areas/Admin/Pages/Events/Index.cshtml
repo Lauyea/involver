@@ -2,19 +2,15 @@
 @model Involver.Areas.Admin.Pages.Events.IndexModel
 @using DataAccess.Models.Monitoring
 @using Microsoft.Extensions.Logging
+@using Involver.Services.Monitoring
 @{
     ViewData["Title"] = "重要事件";
     // 沒有用戶管理權限時，使用者不加連結（點了會 403）
     var canViewUsers = (await AuthorizationService.AuthorizeAsync(User, AdminPolicies.Users)).Succeeded;
     var returnQuery = HttpContext.Request.QueryString.Value;
 
-    static string LevelText(LogLevel level) => level switch
-    {
-        LogLevel.Critical => "嚴重",
-        LogLevel.Error => "錯誤",
-        LogLevel.Warning => "警告",
-        _ => level.ToString(),
-    };
+    // 等級名稱與匯出檔共用同一份
+    static string LevelText(LogLevel level) => ImportantEventExporter.LevelText(level);
 
     static string LevelBadge(LogLevel level) => level >= LogLevel.Error ? "text-bg-danger" : "text-bg-warning";
 
@@ -78,8 +74,33 @@
     </div>
 </form>
 
-<div class="d-flex justify-content-between align-items-center mb-2">
-    <span class="small text-body-secondary">共 @Model.TotalCount.ToString("N0") 筆</span>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <div class="d-flex align-items-center gap-2">
+        <span class="small text-body-secondary">共 @Model.TotalCount.ToString("N0") 筆</span>
+        @if (Model.TotalCount > 0)
+        {
+            <div class="dropdown">
+                <button class="btn btn-sm btn-outline-secondary dropdown-toggle important-event__action" type="button"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="fa-solid fa-file-export me-1" aria-hidden="true"></i>匯出
+                </button>
+                <ul class="dropdown-menu important-event__export-menu">
+                    <li>
+                        <a class="dropdown-item" href="@Model.ExportUrl("md")">
+                            Markdown<span class="d-block small text-body-secondary">貼給 LLM 分析</span>
+                        </a>
+                    </li>
+                    <li>
+                        <a class="dropdown-item" href="@Model.ExportUrl("json")">
+                            JSON<span class="d-block small text-body-secondary">給程式處理</span>
+                        </a>
+                    </li>
+                    <li><hr class="dropdown-divider" /></li>
+                    <li><span class="dropdown-item-text small text-body-secondary">依目前的篩選條件，最多 @ImportantEventExporter.MaxEvents 筆；不含使用者 Id，訊息裡的 GUID、Email 會遮蔽</span></li>
+                </ul>
+            </div>
+        }
+    </div>
     <partial name="_Pager" model="(Model.PageIndex, Model.TotalPages)" />
 </div>
 
