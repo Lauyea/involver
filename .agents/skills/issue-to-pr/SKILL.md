@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、PR 模板（摘要／變更／測試、Closes #N），以及開完 PR 不查 CI。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
+description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
 ---
 
 # Issue → PR
@@ -113,22 +113,35 @@ Closes #<編號>
 
 <一段話：為什麼改、改了什麼>
 
+## 風險等級
+
+<低／中／高>：<一句話說明理由，例如「改了 Identity 的登入流程」>
+
+## 驗收重點
+
+- <請使用者看的地方，最多 3 點：哪個頁面、哪個操作、哪段程式碼>
+
 ## 變更
 
 - **<區塊>**：<具體變更，提到重要的檔案或類別>
 
-## 測試
+## 驗收證據
 
 - 建置成功
 - `dotnet test`：<通過數>
-- 瀏覽器：<淺色／深色／375 px 驗證了哪些頁面>
-- 未驗證：<沒有驗證到的部分，誠實列出>
+- 檢查工具：<FormatCheck／FrontendLint／MigrationCheck 的結果>
+- 瀏覽器：<頁面 × 淺色／深色／375 px，各自看到什麼；UiAudit 的結果>
+- Code review：<超過 200 行時寫 review 結果，沒修的項目與原因；否則寫「未達門檻」>
+- 未驗證：<沒有驗證到的部分，誠實列出；不要寫「無」來帶過>
 
 ## 部署注意
 
 <有 migration 時寫「部署時勾選 run_migration」；有新設定值時寫出設定名稱與預設值>
 ```
 
+- **風險等級**：依 AGENTS.md「PR 風險等級」判斷，取變更中最高的等級，判斷不了就選高一級。
+- **驗收重點**：替使用者先想好要看哪裡。高風險要列出需要仔細讀的檔案；中風險寫出要點開的頁面與操作，讓使用者看證據就能判斷。
+- **驗收證據**：寫實際跑過、看到的結果，不是預期的結果。證據要具體到使用者不必自己重現，例如「`/Novels/Create` 深色模式送出後顯示成功訊息，375 px 沒有水平捲動」，而不是「UI 正常」。
 - 依各 Agent 的規定附上署名（例如「🤖 Generated with ...」）。
 
 ## 7. 開完 PR
