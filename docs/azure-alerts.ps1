@@ -172,9 +172,11 @@ function Set-InvolverLogAlert {
         ActionGroupResourceId = $script:actionGroupId
         Enabled               = $true
     }
-    # 「抑制」與「自動解除」不能同時開啟
-    if ($Mute -gt [TimeSpan]::Zero) {
-        $ruleArgs.MuteActionsDuration = $Mute
+    # 「抑制」與「自動解除」不能同時開啟；評估頻率超過 12 小時的規則也不能自動解除
+    if ($Mute -gt [TimeSpan]::Zero -or $Frequency -gt [TimeSpan]::FromHours(12)) {
+        if ($Mute -gt [TimeSpan]::Zero) {
+            $ruleArgs.MuteActionsDuration = $Mute
+        }
         $ruleArgs.AutoMitigate = $false
     }
     else {
@@ -185,7 +187,8 @@ function Set-InvolverLogAlert {
     }
 
     if ($PSCmdlet.ShouldProcess($Name, '建立或更新 Log search alert')) {
-        New-AzScheduledQueryRule @ruleArgs | Out-Null
+        # 這個 cmdlet 的錯誤是非終止錯誤，不加 -ErrorAction Stop 會繼續印出「已建立」
+        New-AzScheduledQueryRule @ruleArgs -ErrorAction Stop | Out-Null
         Write-Host "  已建立：$Name"
     }
 }
