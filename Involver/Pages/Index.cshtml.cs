@@ -89,11 +89,13 @@ IHomeFeedService homeFeedService) : DI_BasePageModel(context, authorizationServi
         //    return RedirectToPage("/Feed/TrendingCreations", "OnGet");
         //}
 
-        UserProfile = await Context
-                                .Profiles
-                                .Where(p => p.ProfileID == userId)
-                                .Include(p => p.Missions)
-                                .FirstOrDefaultAsync();
+        // 未登入時不查詢（訪客是首頁的大多數流量）
+        UserProfile = userId is null
+            ? null
+            : await Context.Profiles
+                .Where(p => p.ProfileID == userId)
+                .Include(p => p.Missions)
+                .FirstOrDefaultAsync(cancellationToken);
 
         if (UserProfile == null)
         {

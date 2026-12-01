@@ -11,12 +11,13 @@ using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Models.StatisticalData;
 
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 namespace DataAccess.Data
 {
-    public class ApplicationDbContext : IdentityDbContext<InvolverUser>
+    public class ApplicationDbContext : IdentityDbContext<InvolverUser>, IDataProtectionKeyContext
     {
         public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
             : base(options)
@@ -132,6 +133,12 @@ namespace DataAccess.Data
         /// 重要事件（Issue #259）
         /// </summary>
         public DbSet<ImportantEvent> ImportantEvents { get; set; }
+
+        /// <summary>
+        /// Data Protection 金鑰（Antiforgery、登入 cookie、TempData 加密用）。
+        /// 存在資料庫，容器重新部署後舊的 cookie 與表單仍然有效
+        /// </summary>
+        public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

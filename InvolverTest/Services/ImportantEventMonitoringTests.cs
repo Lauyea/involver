@@ -9,6 +9,7 @@ using DataAccess.Models.Monitoring;
 using Involver.Common;
 using Involver.Services.Monitoring;
 
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -254,6 +255,29 @@ namespace InvolverTest.Services
                 Assert.That(query, Does.Contain($"operation_Id == \"{traceId}\""));
                 Assert.That(query, Does.Contain("datetime(2026-11-30T07:00:00Z) .. datetime(2026-11-30T09:00:00Z)"));
             });
+        }
+
+        [Test]
+        public void GetOriginalPath_ReExecutedByExceptionHandler_ReturnsOriginalPath()
+        {
+            var httpContext = new DefaultHttpContext();
+            httpContext.Request.Path = "/Error";
+            httpContext.Features.Set<IExceptionHandlerPathFeature>(new ExceptionHandlerFeature
+            {
+                Error = new InvalidOperationException(),
+                Path = "/Novels/Details/3",
+            });
+
+            Assert.That(ImportantEventLoggerProvider.GetOriginalPath(httpContext), Is.EqualTo("/Novels/Details/3"));
+        }
+
+        [Test]
+        public void GetOriginalPath_NormalRequest_ReturnsRequestPath()
+        {
+            var httpContext = new DefaultHttpContext();
+            httpContext.Request.Path = "/Novels/Details/3";
+
+            Assert.That(ImportantEventLoggerProvider.GetOriginalPath(httpContext), Is.EqualTo("/Novels/Details/3"));
         }
     }
 }
