@@ -23,13 +23,21 @@ namespace InvolverDailyWork
 
         private readonly ApplicationDbContext _context;
 
-        public InvolverDailyWork(ApplicationDbContext context)
+        private readonly ILogger<InvolverDailyWork> _logger;
+
+        /// <summary>
+        /// 建立排程。
+        /// </summary>
+        /// <param name="context">資料庫內容</param>
+        /// <param name="logger">記錄器（isolated worker 不支援把 ILogger 當成函式參數，傳進來會是 null，要用建構函式注入）</param>
+        public InvolverDailyWork(ApplicationDbContext context, ILogger<InvolverDailyWork> logger)
         {
             _context = context;
+            _logger = logger;
         }
 
         [Function("InvolverDailyWork")]
-        public async Task RunAsync([TimerTrigger("0 0 0 * * *")] TimerInfo myTimer, ILogger log, CancellationToken cancellationToken)
+        public async Task RunAsync([TimerTrigger("0 0 0 * * *")] TimerInfo myTimer, CancellationToken cancellationToken)
         {
             // For use ef core to excute raw SQL
             await _context.Database.ExecuteSqlRawAsync("USE [Involver]");
@@ -42,50 +50,63 @@ namespace InvolverDailyWork
 
             // 快照的瀏覽數取自 DailyView，必須在歸零之前寫入
             const string snapshotStep = "Write daily snapshot";
-            await RunStepAsync(snapshotStep, failedSteps, log, async () =>
+            await RunStepAsync(snapshotStep, failedSteps, cancellationToken, async () =>
             {
                 var date = SnapshotWindow.PreviousDay(DateTime.Now);
                 var result = await new DailySnapshotService(_context).WriteSnapshotAsync(date);
-                log.LogInformation($"Write daily snapshot of {date:yyyy-MM-dd}, {result.ContentCount} content rows were inserted.");
+                _logger.LogInformation($"Write daily snapshot of {date:yyyy-MM-dd}, {result.ContentCount} content rows were inserted.");
             });
 
             if (failedSteps.Contains(snapshotStep))
             {
                 // 快照失敗時不歸零：今天的瀏覽數會併入明天，但不會遺失
                 failedSteps.Add("Reset daily views (skipped)");
-                log.LogWarning("Daily snapshot failed, daily views are not reset.");
+                _logger.LogWarning("Daily snapshot failed, daily views are not reset.");
             }
             else
             {
-                await RunStepAsync("Reset daily views", failedSteps, log, async () =>
+                await RunStepAsync("Reset daily views", failedSteps, cancellationToken, async () =>
                 {
                     var resetViewsSql = "UPDATE [dbo].[Articles] SET [DailyView] = 0; UPDATE [dbo].[Novels] SET [DailyView] = 0;";
                     int resetViewsRows = await _context.Database.ExecuteSqlRawAsync(resetViewsSql);
-                    log.LogInformation($"Reset daily views, {resetViewsRows} rows were updated (includes both articles and novels).");
+                    _logger.LogInformation($"Reset daily views, {resetViewsRows} rows were updated (includes both articles and novels).");
                 });
             }
 
-            await RunStepAsync("Reset daily login mission", failedSteps, log, async () =>
+            await RunStepAsync("Reset daily login mission", failedSteps, cancellationToken, async () =>
             {
                 var resetMissionSql = "UPDATE [dbo].[Missions] SET [DailyLogin] = 'False';";
                 int missionRows = await _context.Database.ExecuteSqlRawAsync(resetMissionSql);
-                log.LogInformation($"Update missions, {missionRows} rows were updated");
+                _logger.LogInformation($"Update missions, {missionRows} rows were updated");
             });
 
-            await RunStepAsync("Delete old view records", failedSteps, log, async () =>
+            await RunStepAsync("Delete old view records", failedSteps, cancellationToken, async () =>
             {
                 int deletedViewRows = await DeleteOldViewRecordsAsync(DateTime.Now.AddDays(Parameters.ViewRecordDays));
-                log.LogInformation($"Delete old view records, {deletedViewRows} rows were deleted.");
+                _logger.LogInformation($"Delete old view records, {deletedViewRows} rows were deleted.");
             });
 
-            await RunStepAsync("Delete old recommendation impressions", failedSteps, log, async () =>
+            await RunStepAsync("Delete old recommendation impressions", failedSteps, cancellationToken, async () =>
             {
                 var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.RecommendationImpressionRetentionDays);
                 int deletedImpressionRows = await DeleteOldImpressionsAsync(cutoff);
-                log.LogInformation($"Delete old recommendation impressions, {deletedImpressionRows} rows were deleted.");
+                _logger.LogInformation($"Delete old recommendation impressions, {deletedImpressionRows} rows were deleted.");
             });
 
-            await RunStepAsync("Delete expired unconfirmed users", failedSteps, log, () => DeleteExpiredUnconfirmedUsersAsync(log, cancellationToken));
+            await RunStepAsync("Delete expired unconfirmed users", failedSteps, cancellationToken, () => DeleteExpiredUnconfirmedUsersAsync(cancellationToken));
+
+            await RunStepAsync("Check unconfirmed ratio", failedSteps, cancellationToken, () => CheckUnconfirmedRatioAsync(cancellationToken));
+
+            await RunStepAsync("Delete handled important events", failedSteps, cancellationToken, async () =>
+            {
+                var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.ImportantEventRetentionDays);
+                int deleted = await new ImportantEventRecorder(_context).DeleteHandledBeforeAsync(cutoff, cancellationToken);
+                _logger.LogInformation(
+                    RoutineLogEventIds.ImportantEventsPurged,
+                    "Delete handled important events last occurred before {Cutoff:u}, {DeletedCount} rows were deleted.",
+                    cutoff,
+                    deleted);
+            });
 
             if (failedSteps.Count > 0)
             {
@@ -141,14 +162,13 @@ namespace InvolverDailyWork
         /// Issue #258：刪除註冊超過保留天數仍未驗證 Email、也沒有 Profile 的帳號。
         /// 保留天數讀取 Functions 設定 <c>UnconfirmedUserRetentionDays</c>，沒有設定時是 30 天。
         /// </summary>
-        /// <param name="log">記錄器</param>
         /// <param name="cancellationToken">取消權杖</param>
-        private async Task DeleteExpiredUnconfirmedUsersAsync(ILogger log, CancellationToken cancellationToken)
+        private async Task DeleteExpiredUnconfirmedUsersAsync(CancellationToken cancellationToken)
         {
             var setting = Environment.GetEnvironmentVariable("UnconfirmedUserRetentionDays");
             if (!UnconfirmedUserPurgeService.TryParseRetentionDays(setting, out var retentionDays))
             {
-                log.LogWarning(
+                _logger.LogWarning(
                     RoutineLogEventIds.UnconfirmedUserRetentionInvalid,
                     "UnconfirmedUserRetentionDays \"{Setting}\" is not a positive integer, use {RetentionDays} days.",
                     setting,
@@ -161,7 +181,7 @@ namespace InvolverDailyWork
 
             if (result.SkippedOverLimit)
             {
-                log.LogWarning(
+                _logger.LogWarning(
                     RoutineLogEventIds.UnconfirmedUserPurgeOverLimit,
                     "{CandidateCount} unconfirmed users registered before {Cutoff:u} exceed the limit of {MaxDeletions}, no users were deleted.",
                     result.CandidateCount,
@@ -171,7 +191,7 @@ namespace InvolverDailyWork
                 throw new InvalidOperationException($"Unconfirmed users exceed the purge limit of {maxDeletions}.");
             }
 
-            log.LogInformation(
+            _logger.LogInformation(
                 RoutineLogEventIds.UnconfirmedUsersPurged,
                 "Delete expired unconfirmed users, {DeletedCount} of {CandidateCount} users registered before {Cutoff:u} were deleted.",
                 result.DeletedCount,
@@ -180,13 +200,44 @@ namespace InvolverDailyWork
         }
 
         /// <summary>
-        /// 執行單一步驟，失敗時記錄錯誤並記下步驟名稱，不中斷後續步驟。
+        /// Issue #259：檢查近 7 天新帳號的未驗證比例，偏高時寫 Warning 並記錄重要事件。
+        /// 比例偏高通常代表驗證信寄不出去或被擋下（SendGrid 帳號審查期間 API 照樣回 202）。
+        /// 最近一小時註冊的帳號可能還沒收信，不列入計算。
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task CheckUnconfirmedRatioAsync(CancellationToken cancellationToken)
+        {
+            var to = DateTime.UtcNow.AddHours(-1);
+            var from = to.AddDays(-DataAccess.Common.Parameters.UnconfirmedRatioWindowDays);
+            var result = await new UnconfirmedRatioService(_context).CheckAsync(from, to, cancellationToken);
+
+            if (!result.IsHigh)
+            {
+                _logger.LogInformation(
+                    "Unconfirmed ratio of users registered in the last {Days} days: {UnconfirmedCount}/{TotalCount}.",
+                    DataAccess.Common.Parameters.UnconfirmedRatioWindowDays,
+                    result.UnconfirmedCount,
+                    result.TotalCount);
+                return;
+            }
+
+            var message = $"{result.UnconfirmedCount} of {result.TotalCount} users registered in the last "
+                + $"{DataAccess.Common.Parameters.UnconfirmedRatioWindowDays} days have not confirmed their email ({result.Ratio:P0}). "
+                + "Check whether confirmation emails are delivered.";
+            _logger.LogWarning(RoutineLogEventIds.UnconfirmedRatioHigh, message);
+            await RoutineImportantEvents.TryRecordAsync(
+                _context, _logger, nameof(InvolverDailyWork), LogLevel.Warning, RoutineLogEventIds.UnconfirmedRatioHigh, message,
+                cancellationToken: cancellationToken);
+        }
+
+        /// <summary>
+        /// 執行單一步驟，失敗時記錄錯誤與重要事件並記下步驟名稱，不中斷後續步驟。
         /// </summary>
         /// <param name="stepName">步驟名稱</param>
         /// <param name="failedSteps">失敗步驟清單</param>
-        /// <param name="log">記錄器</param>
+        /// <param name="cancellationToken">取消權杖</param>
         /// <param name="step">步驟內容</param>
-        private static async Task RunStepAsync(string stepName, List<string> failedSteps, ILogger log, Func<Task> step)
+        private async Task RunStepAsync(string stepName, List<string> failedSteps, CancellationToken cancellationToken, Func<Task> step)
         {
             try
             {
@@ -195,7 +246,10 @@ namespace InvolverDailyWork
             catch (Exception ex)
             {
                 failedSteps.Add(stepName);
-                log.LogError(ex, $"InvolverDailyWork step failed: {stepName}");
+                _logger.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverDailyWork step failed: {StepName}", stepName);
+                await RoutineImportantEvents.TryRecordAsync(
+                    _context, _logger, nameof(InvolverDailyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
+                    $"InvolverDailyWork step failed: {stepName}", ex, stepName, cancellationToken);
             }
         }
     }

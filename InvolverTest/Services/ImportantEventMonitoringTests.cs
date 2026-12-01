@@ -1,0 +1,259 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Threading.Tasks;
+
+using DataAccess.Models.Monitoring;
+
+using Involver.Common;
+using Involver.Services.Monitoring;
+
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Services
+{
+    /// <summary>
+    /// Issue #259：重要事件的判斷、logger、爬蟲路徑、壞掉的站內連結與 App Insights 連結
+    /// </summary>
+    [TestFixture]
+    public class ImportantEventMonitoringTests
+    {
+        [TestCase(LogLevel.Error, 0, "Involver.Pages.Index", true)]
+        [TestCase(LogLevel.Critical, 0, "Microsoft.AspNetCore.Server.Kestrel", true)]
+        [TestCase(LogLevel.Warning, 1201, "Involver.Services.Recaptcha.RecaptchaVerifier", true)]
+        [TestCase(LogLevel.Warning, 1003, "Microsoft.AspNetCore.Routing.EndpointMiddleware", false)]
+        [TestCase(LogLevel.Warning, 0, "Involver.Pages.Index", false)]
+        [TestCase(LogLevel.Warning, 42, "Involver.Pages.Index", false)]
+        [TestCase(LogLevel.Information, 1230, "Involver.Areas.Identity.Pages.Account.LoginModel", false)]
+        [TestCase(LogLevel.Error, 0, "Involver.Services.Monitoring.ImportantEventWriter", false)]
+        [TestCase(LogLevel.Warning, 1501, "Involver.Services.Monitoring.BrokenLinkLoggingMiddleware", true)]
+        public void ShouldCapture_LevelEventIdAndCategory_ReturnsExpected(LogLevel level, int eventId, string category, bool expected)
+        {
+            Assert.That(ImportantEventClassifier.ShouldCapture(level, new EventId(eventId), category), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Classify_OwnEventIdInRange_UsesEventIdCategory()
+        {
+            var category = ImportantEventClassifier.Classify(LogEventIds.EmailSendFailed, "Involver.Services.Email.EmailSender", null!);
+            Assert.That(category, Is.EqualTo(ImportantEventCategory.Email));
+        }
+
+        [Test]
+        public void Classify_FrameworkEventIdInRange_IgnoresEventIdRange()
+        {
+            var category = ImportantEventClassifier.Classify(new EventId(1001), "Microsoft.EntityFrameworkCore.Database.Command", null!);
+            Assert.That(category, Is.EqualTo(ImportantEventCategory.Database));
+        }
+
+        [Test]
+        public void GetDetail_ExceptionsThrownFromDifferentMethods_ReturnsDifferentDetails()
+        {
+            var first = ImportantEventFingerprint.GetDetail(ImportantEventCategory.UnhandledException, "/a", Capture(ThrowFromFirst));
+            var second = ImportantEventFingerprint.GetDetail(ImportantEventCategory.UnhandledException, "/a", Capture(ThrowFromSecond));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(first, Does.EndWith(nameof(ThrowFromFirst)));
+                Assert.That(second, Does.EndWith(nameof(ThrowFromSecond)));
+            });
+        }
+
+        [Test]
+        public void GetDetail_BrokenLink_ReturnsPath()
+        {
+            Assert.That(ImportantEventFingerprint.GetDetail(ImportantEventCategory.BrokenLink, "/missing", null!), Is.EqualTo("/missing"));
+        }
+
+        /// <summary>
+        /// 在這個方法丟出例外（丟出位置不同於 <see cref="ThrowFromSecond"/>）
+        /// </summary>
+        private static void ThrowFromFirst() => throw new InvalidOperationException("first");
+
+        /// <summary>
+        /// 在這個方法丟出例外（丟出位置不同於 <see cref="ThrowFromFirst"/>）
+        /// </summary>
+        private static void ThrowFromSecond() => throw new InvalidOperationException("second");
+
+        /// <summary>
+        /// 執行並取得丟出的例外（保留堆疊與丟出位置）
+        /// </summary>
+        /// <param name="action">會丟出例外的動作</param>
+        /// <returns>丟出的例外</returns>
+        private static Exception Capture(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                return ex;
+            }
+
+            throw new AssertionException("沒有丟出例外");
+        }
+
+        [Test]
+        public void Classify_DatabaseExceptionWrapped_ReturnsDatabase()
+        {
+            var exception = new InvalidOperationException("outer", new DbUpdateException("db"));
+            var category = ImportantEventClassifier.Classify(default, "Involver.Pages.Index", exception);
+            Assert.That(category, Is.EqualTo(ImportantEventCategory.Database));
+        }
+
+        [Test]
+        public void Classify_ExceptionHandlerMiddleware_ReturnsUnhandledException()
+        {
+            var category = ImportantEventClassifier.Classify(
+                default, "Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware", new InvalidOperationException());
+            Assert.That(category, Is.EqualTo(ImportantEventCategory.UnhandledException));
+        }
+
+        [Test]
+        public void Classify_OtherError_ReturnsOther()
+        {
+            var category = ImportantEventClassifier.Classify(default, "Involver.Pages.Index", new InvalidOperationException());
+            Assert.That(category, Is.EqualTo(ImportantEventCategory.Other));
+        }
+
+        [Test]
+        public void Log_ErrorWithException_EnqueuesEntryWithRequestInfo()
+        {
+            var queue = new ImportantEventQueue();
+            var httpContext = new DefaultHttpContext();
+            httpContext.Request.Path = "/Novels/Details";
+            httpContext.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, "user-1")], "test"));
+            var provider = new ImportantEventLoggerProvider(queue, new HttpContextAccessor { HttpContext = httpContext });
+            var logger = provider.CreateLogger("Involver.Pages.Novels.DetailsModel");
+
+            logger.LogError(new TimeoutException("slow"), "Could not load novel {NovelId}", 7);
+
+            Assert.That(queue.Reader.TryRead(out var entry), Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(entry!.Message, Is.EqualTo("Could not load novel 7"));
+                Assert.That(entry.ExceptionType, Is.EqualTo("System.TimeoutException"));
+                Assert.That(entry.UserId, Is.EqualTo("user-1"));
+                Assert.That(entry.RequestPath, Is.EqualTo("/Novels/Details"));
+                Assert.That(entry.Category, Is.EqualTo(ImportantEventCategory.Other));
+                Assert.That(entry.FingerprintDetail, Is.Null);
+            });
+        }
+
+        [Test]
+        public void Log_BrokenInternalLink_UsesPathAsFingerprintDetail()
+        {
+            var queue = new ImportantEventQueue();
+            var httpContext = new DefaultHttpContext();
+            httpContext.Request.Path = "/images/missing.png";
+            var provider = new ImportantEventLoggerProvider(queue, new HttpContextAccessor { HttpContext = httpContext });
+
+            provider.CreateLogger("Involver.Services.Monitoring.BrokenLinkLoggingMiddleware").LogWarning(LogEventIds.BrokenInternalLink, "Broken internal link");
+            Assert.That(queue.Reader.TryRead(out var entry), Is.True);
+            Assert.Multiple(() =>
+            {
+                Assert.That(entry!.Category, Is.EqualTo(ImportantEventCategory.BrokenLink));
+                Assert.That(entry.FingerprintDetail, Is.EqualTo("/images/missing.png"));
+            });
+        }
+
+        [Test]
+        public async Task Log_WhenSuppressed_DoesNotEnqueue()
+        {
+            var queue = new ImportantEventQueue();
+            var logger = new ImportantEventLoggerProvider(queue, new HttpContextAccessor()).CreateLogger("Involver.Test");
+
+            // AsyncLocal：在另一個非同步流程暫停，不影響這個測試流程
+            await Task.Run(() =>
+            {
+                ImportantEventSuppression.Suppress();
+                logger.LogError("inside writer");
+            });
+            Assert.That(queue.Reader.TryRead(out _), Is.False);
+
+            logger.LogError("outside writer");
+            Assert.That(queue.Reader.TryRead(out _), Is.True);
+        }
+
+        [TestCase("/wp-login.php", true)]
+        [TestCase("/WP-ADMIN/setup-config.php", true)]
+        [TestCase("/xmlrpc.php", true)]
+        [TestCase("/.env", true)]
+        [TestCase("/.git/config", true)]
+        [TestCase("/index.php/home", true)]
+        [TestCase("/backup.sql", true)]
+        [TestCase("/", false)]
+        [TestCase("/Admin/Events", false)]
+        [TestCase("/Novels/Details", false)]
+        [TestCase("/css/site.css", false)]
+        public void IsScannerPath_Path_ReturnsExpected(string path, bool expected)
+        {
+            Assert.That(ScannerPaths.IsScannerPath(new PathString(path)), Is.EqualTo(expected));
+        }
+
+        [TestCase("GET", "/Novels/Details", 404, "https://involver.tw/Novels", true)]
+        [TestCase("GET", "/Novels/Details", 200, "https://involver.tw/Novels", false)]
+        [TestCase("POST", "/Novels/Details", 404, "https://involver.tw/Novels", false)]
+        [TestCase("GET", "/Novels/Details", 404, "https://www.google.com/", false)]
+        [TestCase("GET", "/Novels/Details", 404, "", false)]
+        [TestCase("GET", "/api/v1/comments/3", 404, "https://involver.tw/Novels", false)]
+        [TestCase("GET", "/wp-login.php", 404, "https://involver.tw/", false)]
+        public void IsBrokenInternalLink_Request_ReturnsExpected(string method, string path, int status, string referer, bool expected)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Method = method;
+            context.Request.Path = path;
+            context.Request.Host = new HostString("involver.tw");
+            if (!string.IsNullOrEmpty(referer))
+            {
+                context.Request.Headers.Referer = referer;
+            }
+
+            var result = BrokenLinkLoggingMiddleware.IsBrokenInternalLink(context.Request, status, out var refererPath);
+
+            Assert.That(result, Is.EqualTo(expected));
+            if (expected)
+            {
+                Assert.That(refererPath, Is.EqualTo("/Novels"));
+            }
+        }
+
+        [Test]
+        public void BuildTraceLink_WithoutResourceIdOrTraceId_ReturnsNull()
+        {
+            Assert.Multiple(() =>
+            {
+                Assert.That(AppInsightsLinkBuilder.BuildTraceLink(null!, "abcd", DateTime.UtcNow), Is.Null);
+                Assert.That(AppInsightsLinkBuilder.BuildTraceLink("/subscriptions/x", null!, DateTime.UtcNow), Is.Null);
+                Assert.That(AppInsightsLinkBuilder.BuildTraceLink("/subscriptions/x", "not-hex\"", DateTime.UtcNow), Is.Null);
+            });
+        }
+
+        [Test]
+        public void BuildTraceLink_WithResourceId_EmbedsCompressedQueryWithTraceId()
+        {
+            const string resourceId = "/subscriptions/sub/resourceGroups/rg/providers/microsoft.insights/components/involver";
+            const string traceId = "0af7651916cd43dd8448eb211c80319c";
+
+            var link = AppInsightsLinkBuilder.BuildTraceLink(resourceId, traceId, new DateTime(2026, 11, 30, 8, 0, 0, DateTimeKind.Utc));
+
+            Assert.That(link, Does.StartWith("https://portal.azure.com/#blade/Microsoft_Azure_Monitoring_Logs/LogsBlade/resourceId/%2Fsubscriptions%2Fsub"));
+            var encoded = Uri.UnescapeDataString(link!.Split("/q/")[1]);
+            using var input = new GZipStream(new MemoryStream(Convert.FromBase64String(encoded)), CompressionMode.Decompress);
+            using var reader = new StreamReader(input, Encoding.UTF8);
+            var query = reader.ReadToEnd();
+            Assert.Multiple(() =>
+            {
+                Assert.That(query, Does.Contain($"operation_Id == \"{traceId}\""));
+                Assert.That(query, Does.Contain("datetime(2026-11-30T07:00:00Z) .. datetime(2026-11-30T09:00:00Z)"));
+            });
+        }
+    }
+}

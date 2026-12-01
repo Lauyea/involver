@@ -6,6 +6,7 @@ using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.Dashboard;
+using DataAccess.Models.Monitoring;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Models.StatisticalData;
@@ -126,6 +127,11 @@ namespace DataAccess.Data
         /// 會員喜歡的主分類（冷啟動）
         /// </summary>
         public DbSet<ProfileCategoryPreference> ProfileCategoryPreferences { get; set; }
+
+        /// <summary>
+        /// 重要事件（Issue #259）
+        /// </summary>
+        public DbSet<ImportantEvent> ImportantEvents { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -582,6 +588,14 @@ namespace DataAccess.Data
             // 訂單列表依付款時間篩選
             modelBuilder.Entity<Payment>()
                 .HasIndex(e => e.PaymentTime);
+
+            // 重要事件：相同指紋只存一筆；後台依狀態與最後發生時間查詢
+            modelBuilder.Entity<ImportantEvent>(e =>
+            {
+                e.HasIndex(x => x.Fingerprint).IsUnique();
+                e.HasIndex(x => new { x.Status, x.LastOccurredAt });
+                e.HasIndex(x => x.LastOccurredAt);
+            });
         }
 
         /// <summary>

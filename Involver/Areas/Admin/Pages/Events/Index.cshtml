@@ -1,0 +1,194 @@
+@page
+@model Involver.Areas.Admin.Pages.Events.IndexModel
+@using DataAccess.Models.Monitoring
+@using Microsoft.Extensions.Logging
+@{
+    ViewData["Title"] = "重要事件";
+    // 沒有用戶管理權限時，使用者不加連結（點了會 403）
+    var canViewUsers = (await AuthorizationService.AuthorizeAsync(User, AdminPolicies.Users)).Succeeded;
+    var returnQuery = HttpContext.Request.QueryString.Value;
+
+    static string LevelText(LogLevel level) => level switch
+    {
+        LogLevel.Critical => "嚴重",
+        LogLevel.Error => "錯誤",
+        LogLevel.Warning => "警告",
+        _ => level.ToString(),
+    };
+
+    static string LevelBadge(LogLevel level) => level >= LogLevel.Error ? "text-bg-danger" : "text-bg-warning";
+
+    static string StatusBadge(ImportantEventStatus status) => status switch
+    {
+        ImportantEventStatus.Open => "text-bg-primary",
+        ImportantEventStatus.Acknowledged => "text-bg-success",
+        _ => "text-bg-secondary",
+    };
+}
+
+<p class="text-body-secondary small">
+    Error 以上的 Log 與指定 EventId 的事件（寄信、排程、安全性、站內連結等）。相同的錯誤只存一筆並累計次數；
+    已確認的事件再次發生會回到未處理。目前未處理 <strong>@Model.OpenCount.ToString("N0")</strong> 筆。
+</p>
+
+<form method="get" class="dashboard__card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="Status" class="form-label small">狀態</label>
+            <select asp-for="Status" asp-items="Html.GetEnumSelectList<ImportantEventStatus>()" class="form-select">
+                <option value="">全部</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="Category" class="form-label small">分類</label>
+            <select asp-for="Category" asp-items="Html.GetEnumSelectList<ImportantEventCategory>()" class="form-select">
+                <option value="">全部</option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="Level" class="form-label small">等級</label>
+            <select asp-for="Level" class="form-select">
+                <option value="">全部</option>
+                @foreach (var level in Involver.Areas.Admin.Pages.Events.IndexModel.LevelOptions)
+                {
+                    <option value="@level" selected="@(Model.Level == level)">@LevelText(level)</option>
+                }
+            </select>
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="Keyword" class="form-label small">關鍵字</label>
+            <input asp-for="Keyword" class="form-control" placeholder="訊息、位置、例外、路徑" />
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="UserId" class="form-label small">使用者 ID</label>
+            <input asp-for="UserId" class="form-control" />
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="From" class="form-label small">開始日期</label>
+            <input asp-for="From" type="date" class="form-control" />
+        </div>
+        <div class="col-6 col-md-3 col-xl-2">
+            <label asp-for="To" class="form-label small">結束日期</label>
+            <input asp-for="To" type="date" class="form-control" />
+        </div>
+        <div class="col-12 d-flex gap-2 justify-content-end">
+            <button type="submit" class="btn btn-primary flex-grow-1 flex-md-grow-0"><i class="fa-solid fa-filter me-1" aria-hidden="true"></i>篩選</button>
+            <a asp-page="./Index" class="btn btn-outline-secondary" title="清除條件" aria-label="清除條件"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>
+        </div>
+    </div>
+</form>
+
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <span class="small text-body-secondary">共 @Model.TotalCount.ToString("N0") 筆</span>
+    <partial name="_Pager" model="(Model.PageIndex, Model.TotalPages)" />
+</div>
+
+@if (Model.Events.Count == 0)
+{
+    <div class="dashboard__card feed-empty text-center py-5">
+        <i class="fa-solid fa-circle-check fa-2x mb-2 text-success" aria-hidden="true"></i>
+        <p class="mb-2">沒有符合條件的事件</p>
+        @if (Model.Status == ImportantEventStatus.Open)
+        {
+            <a href="@(Url.Page("./Index"))?status=" class="btn btn-outline-primary btn-sm">查看全部事件</a>
+        }
+    </div>
+}
+else
+{
+    <div class="d-flex flex-column gap-2">
+        @foreach (var e in Model.Events)
+        {
+            var link = Model.AppInsightsLink(e);
+            <article class="dashboard__card important-event p-3">
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <span class="badge @LevelBadge(e.Level)">@LevelText(e.Level)</span>
+                    <span class="badge text-bg-secondary">@e.Category.GetDisplayName()</span>
+                    <span class="badge @StatusBadge(e.Status)">@e.Status.GetDisplayName()</span>
+                    <span class="small text-body-secondary ms-auto text-nowrap" title="第一次：@e.FirstOccurredAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm:ss")">
+                        最後 @e.LastOccurredAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm") · 共 @e.OccurrenceCount.ToString("N0") 次
+                    </span>
+                </div>
+
+                <p class="important-event__message mb-1">@e.Message</p>
+                <p class="small text-body-secondary text-break mb-2">
+                    @e.Source
+                    @if (e.EventId != 0)
+                    {
+                        <span>· EventId @e.EventId @(e.EventName)</span>
+                    }
+                    @if (!string.IsNullOrEmpty(e.RequestPath))
+                    {
+                        <span>· @e.RequestPath</span>
+                    }
+                    @if (!string.IsNullOrEmpty(e.UserId))
+                    {
+                        <span>·
+                            @if (canViewUsers)
+                            {
+                                <a asp-page="/Users/Details" asp-route-id="@e.UserId">使用者</a>
+                            }
+                            else
+                            {
+                                @($"使用者 {e.UserId}")
+                            }
+                        </span>
+                    }
+                </p>
+
+                @if (!string.IsNullOrEmpty(e.ExceptionDetail))
+                {
+                    <details class="important-event__detail mb-2">
+                        <summary class="small">@e.ExceptionType</summary>
+                        <pre class="small mb-0"><code>@e.ExceptionDetail</code></pre>
+                    </details>
+                }
+
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    @if (e.Status == ImportantEventStatus.Open)
+                    {
+                        <form method="post" asp-page-handler="SetStatus" class="d-inline">
+                            <input type="hidden" name="id" value="@e.Id" />
+                            <input type="hidden" name="status" value="@ImportantEventStatus.Acknowledged" />
+                            <input type="hidden" name="returnQuery" value="@returnQuery" />
+                            <button type="submit" class="btn btn-sm btn-outline-success important-event__action"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>已確認</button>
+                        </form>
+                        <form method="post" asp-page-handler="SetStatus" class="d-inline">
+                            <input type="hidden" name="id" value="@e.Id" />
+                            <input type="hidden" name="status" value="@ImportantEventStatus.Ignored" />
+                            <input type="hidden" name="returnQuery" value="@returnQuery" />
+                            <button type="submit" class="btn btn-sm btn-outline-secondary important-event__action"><i class="fa-solid fa-eye-slash me-1" aria-hidden="true"></i>忽略</button>
+                        </form>
+                    }
+                    else
+                    {
+                        <form method="post" asp-page-handler="SetStatus" class="d-inline">
+                            <input type="hidden" name="id" value="@e.Id" />
+                            <input type="hidden" name="status" value="@ImportantEventStatus.Open" />
+                            <input type="hidden" name="returnQuery" value="@returnQuery" />
+                            <button type="submit" class="btn btn-sm btn-outline-primary important-event__action"><i class="fa-solid fa-rotate-left me-1" aria-hidden="true"></i>改回未處理</button>
+                        </form>
+                        <span class="small text-body-secondary">
+                            @(e.HandledByUserName ?? e.HandledByProfileId) · @e.HandledAt?.ToLocalTime().ToString("yyyy/MM/dd HH:mm")
+                        </span>
+                    }
+
+                    @if (link is not null)
+                    {
+                        <a href="@link" class="btn btn-sm btn-link ms-auto important-event__action" target="_blank" rel="noopener noreferrer">
+                            <i class="fa-solid fa-arrow-up-right-from-square me-1" aria-hidden="true"></i>在 App Insights 查看
+                        </a>
+                    }
+                    else if (!string.IsNullOrEmpty(e.TraceId))
+                    {
+                        <span class="small text-body-secondary ms-auto text-break">TraceId <code>@e.TraceId</code></span>
+                    }
+                </div>
+            </article>
+        }
+    </div>
+}
+
+<div class="d-flex justify-content-end mt-2">
+    <partial name="_Pager" model="(Model.PageIndex, Model.TotalPages)" />
+</div>

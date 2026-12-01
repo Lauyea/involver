@@ -131,7 +131,7 @@ namespace Involver.Areas.Identity.Pages.Account
             }
         }
 
-        public async Task<IActionResult> OnPostConfirmationAsync(string returnUrl = null)
+        public async Task<IActionResult> OnPostConfirmationAsync(string returnUrl = null, CancellationToken cancellationToken = default)
         {
             returnUrl = returnUrl ?? Url.Content("~/");
             // Get the information about the user from the external login provider
@@ -144,7 +144,7 @@ namespace Involver.Areas.Identity.Pages.Account
 
             if (!RegistrationSettings.IsOpen(_configuration))
             {
-                _logger.LogInformation("External registration rejected because registration is closed.");
+                _logger.LogWarning(LogEventIds.RegistrationClosedRejected, "External registration rejected because registration is closed.");
                 return RedirectToPage("./RegistrationClosed");
             }
 

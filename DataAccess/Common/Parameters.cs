@@ -134,5 +134,30 @@ namespace DataAccess.Common
         /// 每日排程單次最多刪除的未驗證帳號數。符合條件的帳號超過這個數量時整次不刪，只寫 Warning。
         /// </summary>
         public const int UnconfirmedUserPurgeMaxPerRun = 1000;
+
+        /// <summary>
+        /// 已處理（已確認或已忽略）的重要事件保留天數，依最後發生時間計算，每日排程刪除更早的事件
+        /// </summary>
+        public const int ImportantEventRetentionDays = 90;
+
+        /// <summary>
+        /// 未處理的「站內連結」重要事件上限。每個路徑存一筆，路徑可以被偽造，到上限後不再新增新的路徑（既有的照樣累計次數）
+        /// </summary>
+        public const int ImportantEventBrokenLinkMaxOpen = 200;
+
+        /// <summary>
+        /// 未驗證比例檢查的期間（天）
+        /// </summary>
+        public const int UnconfirmedRatioWindowDays = 7;
+
+        /// <summary>
+        /// 未驗證比例超過這個值就寫 Warning
+        /// </summary>
+        public const double UnconfirmedRatioThreshold = 0.5;
+
+        /// <summary>
+        /// 期間內新帳號少於這個數量時不判斷比例，避免一兩個帳號就觸發警示
+        /// </summary>
+        public const int UnconfirmedRatioMinUsers = 5;
     }
 }

@@ -8,6 +8,7 @@ using Involver.Common;
 using Involver.Services;
 using Involver.Services.Admin;
 using Involver.Services.Email;
+using Involver.Services.Monitoring;
 using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 using Involver.Services.Recommendations;
@@ -21,6 +22,8 @@ using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Rewrite;
 using Microsoft.EntityFrameworkCore;
 
+using OpenTelemetry.Instrumentation.AspNetCore;
+
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using SendGrid;
@@ -33,7 +36,18 @@ var builder = WebApplication.CreateBuilder(args);
 if (!string.IsNullOrEmpty(builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"]))
 {
     builder.Services.AddOpenTelemetry().UseAzureMonitor();
+    // 爬蟲試探 WordPress、PHP 等路徑的 request 不送進 Application Insights，避免干擾查錯
+    builder.Services.Configure<AspNetCoreTraceInstrumentationOptions>(options =>
+    {
+        options.Filter = httpContext => !ScannerPaths.IsScannerPath(httpContext.Request.Path);
+    });
 }
+
+// Issue #259：Error 以上的 Log 與指定 EventId 的業務事件另存到資料庫，給管理員後台的「重要事件」頁面使用
+builder.Services.AddSingleton<ImportantEventQueue>();
+builder.Services.AddHostedService<ImportantEventWriter>();
+builder.Services.AddSingleton<BrokenLinkLoggingMiddleware>();
+builder.Logging.Services.AddSingleton<ILoggerProvider, ImportantEventLoggerProvider>();
 
 if (builder.Environment.IsProduction())
 {
@@ -154,7 +168,7 @@ services.AddRateLimiter(options =>
         var httpContext = context.HttpContext;
         httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
             .CreateLogger("Involver.RateLimiting")
-            .LogWarning("Rate limit exceeded: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
+            .LogWarning(LogEventIds.RateLimitExceeded, "Rate limit exceeded: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
 
         // API 只回 429；帳號頁面是一般表單送出，給一段看得懂的文字
         if (httpContext.Request.Path.StartsWithSegments("/Identity"))
@@ -312,6 +326,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// 放在靜態檔案之前，壞掉的圖片連結也記得到
+app.UseMiddleware<BrokenLinkLoggingMiddleware>();
 
 // 已搬移或刪除的頁面，舊網址永久轉址（查詢字串會保留）
 app.UseRewriter(new RewriteOptions()
