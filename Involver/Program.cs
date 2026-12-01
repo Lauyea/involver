@@ -5,6 +5,7 @@ using DataAccess.Data;
 
 using Involver.Authorization.Admin;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 using Involver.Services.Admin;
 using Involver.Services.Email;
@@ -94,6 +95,10 @@ services.AddDbContext<ApplicationDbContext>(options =>
     // Use it when you need to analyze EF Core performance
     //options.EnableSensitiveDataLogging();
 });
+
+// Data Protection 金鑰（Antiforgery、登入 cookie、TempData）存在資料庫，正式環境再用 Key Vault 的 RSA Key 加密。
+// 預設存在容器的檔案系統，每次部署都會換新金鑰，使用者被登出、部署前打開的表單送出時失敗
+services.AddInvolverDataProtection(builder.Configuration);
 
 services.AddDefaultIdentity<InvolverUser>(
     options => options.SignIn.RequireConfirmedAccount = true)

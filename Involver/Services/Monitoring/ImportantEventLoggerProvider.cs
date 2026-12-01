@@ -4,6 +4,8 @@ using System.Security.Claims;
 using DataAccess.Models.Monitoring;
 using DataAccess.Services;
 
+using Microsoft.AspNetCore.Diagnostics;
+
 namespace Involver.Services.Monitoring;
 
 /// <summary>
@@ -83,13 +85,25 @@ public sealed class ImportantEventLoggerProvider(ImportantEventQueue queue, IHtt
                     return (null, null);
                 }
 
-                return (httpContext.User?.FindFirstValue(ClaimTypes.NameIdentifier), httpContext.Request.Path.Value);
+                return (httpContext.User?.FindFirstValue(ClaimTypes.NameIdentifier), GetOriginalPath(httpContext));
             }
             catch (ObjectDisposedException)
             {
                 return (null, null);
             }
         }
+    }
+
+    /// <summary>
+    /// 出錯的原始路徑。例外處理器（UseExceptionHandler）會把 Request.Path 改成錯誤頁再記錄未處理例外，
+    /// 這時從 <see cref="IExceptionHandlerPathFeature"/> 取回原本的路徑
+    /// </summary>
+    /// <param name="httpContext">目前的 request</param>
+    /// <returns>路徑</returns>
+    public static string GetOriginalPath(HttpContext httpContext)
+    {
+        var originalPath = httpContext.Features.Get<IExceptionHandlerPathFeature>()?.Path;
+        return string.IsNullOrEmpty(originalPath) ? httpContext.Request.Path.Value : originalPath;
     }
 }
 
