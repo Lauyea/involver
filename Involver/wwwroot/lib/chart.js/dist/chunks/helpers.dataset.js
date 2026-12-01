@@ -1,10 +1,24 @@
 /*!
- * Chart.js v4.5.1
+ * Chart.js v4.6.2
  * https://www.chartjs.org
- * (c) 2025 Chart.js Contributors
+ * (c) 2026 Chart.js Contributors
  * Released under the MIT License
  */
 import { Color } from '@kurkle/color';
+
+function isPatternOrGradient(value) {
+    if (value && typeof value === 'object') {
+        const type = value.toString();
+        return type === '[object CanvasPattern]' || type === '[object CanvasGradient]';
+    }
+    return false;
+}
+function color(value) {
+    return isPatternOrGradient(value) ? value : new Color(value);
+}
+function getHoverColor(value) {
+    return isPatternOrGradient(value) ? value : new Color(value).saturate(0.5).darken(0.1).hexString();
+}
 
 /**
  * @namespace Chart.helpers
@@ -214,13 +228,14 @@ function mergeIf(target, source) {
     }
 }
 // resolveObjectKey resolver cache
-const keyResolvers = {
-    // Chart.helpers.core resolveObjectKey should resolve empty key to root object
-    '': (v)=>v,
-    // default resolvers
-    x: (o)=>o.x,
-    y: (o)=>o.y
-};
+// Use a null-prototype object so keys colliding with Object.prototype members
+// (e.g. 'toString', 'hasOwnProperty', '__proto__') don't resolve to inherited values.
+const keyResolvers = Object.create(null);
+// Chart.helpers.core resolveObjectKey should resolve empty key to root object
+keyResolvers[''] = (v)=>v;
+// default resolvers
+keyResolvers.x = (o)=>o.x;
+keyResolvers.y = (o)=>o.y;
 /**
  * @private
  */ function _splitKey(key) {
@@ -438,688 +453,6 @@ function distanceBetweenPoints(pt1, pt2) {
  */ function _isBetween(value, start, end, epsilon = 1e-6) {
     return value >= Math.min(start, end) - epsilon && value <= Math.max(start, end) + epsilon;
 }
-
-function _lookup(table, value, cmp) {
-    cmp = cmp || ((index)=>table[index] < value);
-    let hi = table.length - 1;
-    let lo = 0;
-    let mid;
-    while(hi - lo > 1){
-        mid = lo + hi >> 1;
-        if (cmp(mid)) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    return {
-        lo,
-        hi
-    };
-}
-/**
- * Binary search
- * @param table - the table search. must be sorted!
- * @param key - property name for the value in each entry
- * @param value - value to find
- * @param last - lookup last index
- * @private
- */ const _lookupByKey = (table, key, value, last)=>_lookup(table, value, last ? (index)=>{
-        const ti = table[index][key];
-        return ti < value || ti === value && table[index + 1][key] === value;
-    } : (index)=>table[index][key] < value);
-/**
- * Reverse binary search
- * @param table - the table search. must be sorted!
- * @param key - property name for the value in each entry
- * @param value - value to find
- * @private
- */ const _rlookupByKey = (table, key, value)=>_lookup(table, value, (index)=>table[index][key] >= value);
-/**
- * Return subset of `values` between `min` and `max` inclusive.
- * Values are assumed to be in sorted order.
- * @param values - sorted array of values
- * @param min - min value
- * @param max - max value
- */ function _filterBetween(values, min, max) {
-    let start = 0;
-    let end = values.length;
-    while(start < end && values[start] < min){
-        start++;
-    }
-    while(end > start && values[end - 1] > max){
-        end--;
-    }
-    return start > 0 || end < values.length ? values.slice(start, end) : values;
-}
-const arrayEvents = [
-    'push',
-    'pop',
-    'shift',
-    'splice',
-    'unshift'
-];
-function listenArrayEvents(array, listener) {
-    if (array._chartjs) {
-        array._chartjs.listeners.push(listener);
-        return;
-    }
-    Object.defineProperty(array, '_chartjs', {
-        configurable: true,
-        enumerable: false,
-        value: {
-            listeners: [
-                listener
-            ]
-        }
-    });
-    arrayEvents.forEach((key)=>{
-        const method = '_onData' + _capitalize(key);
-        const base = array[key];
-        Object.defineProperty(array, key, {
-            configurable: true,
-            enumerable: false,
-            value (...args) {
-                const res = base.apply(this, args);
-                array._chartjs.listeners.forEach((object)=>{
-                    if (typeof object[method] === 'function') {
-                        object[method](...args);
-                    }
-                });
-                return res;
-            }
-        });
-    });
-}
-function unlistenArrayEvents(array, listener) {
-    const stub = array._chartjs;
-    if (!stub) {
-        return;
-    }
-    const listeners = stub.listeners;
-    const index = listeners.indexOf(listener);
-    if (index !== -1) {
-        listeners.splice(index, 1);
-    }
-    if (listeners.length > 0) {
-        return;
-    }
-    arrayEvents.forEach((key)=>{
-        delete array[key];
-    });
-    delete array._chartjs;
-}
-/**
- * @param items
- */ function _arrayUnique(items) {
-    const set = new Set(items);
-    if (set.size === items.length) {
-        return items;
-    }
-    return Array.from(set);
-}
-
-function fontString(pixelSize, fontStyle, fontFamily) {
-    return fontStyle + ' ' + pixelSize + 'px ' + fontFamily;
-}
-/**
-* Request animation polyfill
-*/ const requestAnimFrame = function() {
-    if (typeof window === 'undefined') {
-        return function(callback) {
-            return callback();
-        };
-    }
-    return window.requestAnimationFrame;
-}();
-/**
- * Throttles calling `fn` once per animation frame
- * Latest arguments are used on the actual call
- */ function throttled(fn, thisArg) {
-    let argsToUse = [];
-    let ticking = false;
-    return function(...args) {
-        // Save the args for use later
-        argsToUse = args;
-        if (!ticking) {
-            ticking = true;
-            requestAnimFrame.call(window, ()=>{
-                ticking = false;
-                fn.apply(thisArg, argsToUse);
-            });
-        }
-    };
-}
-/**
- * Debounces calling `fn` for `delay` ms
- */ function debounce(fn, delay) {
-    let timeout;
-    return function(...args) {
-        if (delay) {
-            clearTimeout(timeout);
-            timeout = setTimeout(fn, delay, args);
-        } else {
-            fn.apply(this, args);
-        }
-        return delay;
-    };
-}
-/**
- * Converts 'start' to 'left', 'end' to 'right' and others to 'center'
- * @private
- */ const _toLeftRightCenter = (align)=>align === 'start' ? 'left' : align === 'end' ? 'right' : 'center';
-/**
- * Returns `start`, `end` or `(start + end) / 2` depending on `align`. Defaults to `center`
- * @private
- */ const _alignStartEnd = (align, start, end)=>align === 'start' ? start : align === 'end' ? end : (start + end) / 2;
-/**
- * Returns `left`, `right` or `(left + right) / 2` depending on `align`. Defaults to `left`
- * @private
- */ const _textX = (align, left, right, rtl)=>{
-    const check = rtl ? 'left' : 'right';
-    return align === check ? right : align === 'center' ? (left + right) / 2 : left;
-};
-/**
- * Return start and count of visible points.
- * @private
- */ function _getStartAndCountOfVisiblePoints(meta, points, animationsDisabled) {
-    const pointCount = points.length;
-    let start = 0;
-    let count = pointCount;
-    if (meta._sorted) {
-        const { iScale , vScale , _parsed  } = meta;
-        const spanGaps = meta.dataset ? meta.dataset.options ? meta.dataset.options.spanGaps : null : null;
-        const axis = iScale.axis;
-        const { min , max , minDefined , maxDefined  } = iScale.getUserBounds();
-        if (minDefined) {
-            start = Math.min(// @ts-expect-error Need to type _parsed
-            _lookupByKey(_parsed, axis, min).lo, // @ts-expect-error Need to fix types on _lookupByKey
-            animationsDisabled ? pointCount : _lookupByKey(points, axis, iScale.getPixelForValue(min)).lo);
-            if (spanGaps) {
-                const distanceToDefinedLo = _parsed.slice(0, start + 1).reverse().findIndex((point)=>!isNullOrUndef(point[vScale.axis]));
-                start -= Math.max(0, distanceToDefinedLo);
-            }
-            start = _limitValue(start, 0, pointCount - 1);
-        }
-        if (maxDefined) {
-            let end = Math.max(// @ts-expect-error Need to type _parsed
-            _lookupByKey(_parsed, iScale.axis, max, true).hi + 1, // @ts-expect-error Need to fix types on _lookupByKey
-            animationsDisabled ? 0 : _lookupByKey(points, axis, iScale.getPixelForValue(max), true).hi + 1);
-            if (spanGaps) {
-                const distanceToDefinedHi = _parsed.slice(end - 1).findIndex((point)=>!isNullOrUndef(point[vScale.axis]));
-                end += Math.max(0, distanceToDefinedHi);
-            }
-            count = _limitValue(end, start, pointCount) - start;
-        } else {
-            count = pointCount - start;
-        }
-    }
-    return {
-        start,
-        count
-    };
-}
-/**
- * Checks if the scale ranges have changed.
- * @param {object} meta - dataset meta.
- * @returns {boolean}
- * @private
- */ function _scaleRangesChanged(meta) {
-    const { xScale , yScale , _scaleRanges  } = meta;
-    const newRanges = {
-        xmin: xScale.min,
-        xmax: xScale.max,
-        ymin: yScale.min,
-        ymax: yScale.max
-    };
-    if (!_scaleRanges) {
-        meta._scaleRanges = newRanges;
-        return true;
-    }
-    const changed = _scaleRanges.xmin !== xScale.min || _scaleRanges.xmax !== xScale.max || _scaleRanges.ymin !== yScale.min || _scaleRanges.ymax !== yScale.max;
-    Object.assign(_scaleRanges, newRanges);
-    return changed;
-}
-
-const atEdge = (t)=>t === 0 || t === 1;
-const elasticIn = (t, s, p)=>-(Math.pow(2, 10 * (t -= 1)) * Math.sin((t - s) * TAU / p));
-const elasticOut = (t, s, p)=>Math.pow(2, -10 * t) * Math.sin((t - s) * TAU / p) + 1;
-/**
- * Easing functions adapted from Robert Penner's easing equations.
- * @namespace Chart.helpers.easing.effects
- * @see http://www.robertpenner.com/easing/
- */ const effects = {
-    linear: (t)=>t,
-    easeInQuad: (t)=>t * t,
-    easeOutQuad: (t)=>-t * (t - 2),
-    easeInOutQuad: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t : -0.5 * (--t * (t - 2) - 1),
-    easeInCubic: (t)=>t * t * t,
-    easeOutCubic: (t)=>(t -= 1) * t * t + 1,
-    easeInOutCubic: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t * t : 0.5 * ((t -= 2) * t * t + 2),
-    easeInQuart: (t)=>t * t * t * t,
-    easeOutQuart: (t)=>-((t -= 1) * t * t * t - 1),
-    easeInOutQuart: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t * t * t : -0.5 * ((t -= 2) * t * t * t - 2),
-    easeInQuint: (t)=>t * t * t * t * t,
-    easeOutQuint: (t)=>(t -= 1) * t * t * t * t + 1,
-    easeInOutQuint: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t * t * t * t : 0.5 * ((t -= 2) * t * t * t * t + 2),
-    easeInSine: (t)=>-Math.cos(t * HALF_PI) + 1,
-    easeOutSine: (t)=>Math.sin(t * HALF_PI),
-    easeInOutSine: (t)=>-0.5 * (Math.cos(PI * t) - 1),
-    easeInExpo: (t)=>t === 0 ? 0 : Math.pow(2, 10 * (t - 1)),
-    easeOutExpo: (t)=>t === 1 ? 1 : -Math.pow(2, -10 * t) + 1,
-    easeInOutExpo: (t)=>atEdge(t) ? t : t < 0.5 ? 0.5 * Math.pow(2, 10 * (t * 2 - 1)) : 0.5 * (-Math.pow(2, -10 * (t * 2 - 1)) + 2),
-    easeInCirc: (t)=>t >= 1 ? t : -(Math.sqrt(1 - t * t) - 1),
-    easeOutCirc: (t)=>Math.sqrt(1 - (t -= 1) * t),
-    easeInOutCirc: (t)=>(t /= 0.5) < 1 ? -0.5 * (Math.sqrt(1 - t * t) - 1) : 0.5 * (Math.sqrt(1 - (t -= 2) * t) + 1),
-    easeInElastic: (t)=>atEdge(t) ? t : elasticIn(t, 0.075, 0.3),
-    easeOutElastic: (t)=>atEdge(t) ? t : elasticOut(t, 0.075, 0.3),
-    easeInOutElastic (t) {
-        const s = 0.1125;
-        const p = 0.45;
-        return atEdge(t) ? t : t < 0.5 ? 0.5 * elasticIn(t * 2, s, p) : 0.5 + 0.5 * elasticOut(t * 2 - 1, s, p);
-    },
-    easeInBack (t) {
-        const s = 1.70158;
-        return t * t * ((s + 1) * t - s);
-    },
-    easeOutBack (t) {
-        const s = 1.70158;
-        return (t -= 1) * t * ((s + 1) * t + s) + 1;
-    },
-    easeInOutBack (t) {
-        let s = 1.70158;
-        if ((t /= 0.5) < 1) {
-            return 0.5 * (t * t * (((s *= 1.525) + 1) * t - s));
-        }
-        return 0.5 * ((t -= 2) * t * (((s *= 1.525) + 1) * t + s) + 2);
-    },
-    easeInBounce: (t)=>1 - effects.easeOutBounce(1 - t),
-    easeOutBounce (t) {
-        const m = 7.5625;
-        const d = 2.75;
-        if (t < 1 / d) {
-            return m * t * t;
-        }
-        if (t < 2 / d) {
-            return m * (t -= 1.5 / d) * t + 0.75;
-        }
-        if (t < 2.5 / d) {
-            return m * (t -= 2.25 / d) * t + 0.9375;
-        }
-        return m * (t -= 2.625 / d) * t + 0.984375;
-    },
-    easeInOutBounce: (t)=>t < 0.5 ? effects.easeInBounce(t * 2) * 0.5 : effects.easeOutBounce(t * 2 - 1) * 0.5 + 0.5
-};
-
-function isPatternOrGradient(value) {
-    if (value && typeof value === 'object') {
-        const type = value.toString();
-        return type === '[object CanvasPattern]' || type === '[object CanvasGradient]';
-    }
-    return false;
-}
-function color(value) {
-    return isPatternOrGradient(value) ? value : new Color(value);
-}
-function getHoverColor(value) {
-    return isPatternOrGradient(value) ? value : new Color(value).saturate(0.5).darken(0.1).hexString();
-}
-
-const numbers = [
-    'x',
-    'y',
-    'borderWidth',
-    'radius',
-    'tension'
-];
-const colors = [
-    'color',
-    'borderColor',
-    'backgroundColor'
-];
-function applyAnimationsDefaults(defaults) {
-    defaults.set('animation', {
-        delay: undefined,
-        duration: 1000,
-        easing: 'easeOutQuart',
-        fn: undefined,
-        from: undefined,
-        loop: undefined,
-        to: undefined,
-        type: undefined
-    });
-    defaults.describe('animation', {
-        _fallback: false,
-        _indexable: false,
-        _scriptable: (name)=>name !== 'onProgress' && name !== 'onComplete' && name !== 'fn'
-    });
-    defaults.set('animations', {
-        colors: {
-            type: 'color',
-            properties: colors
-        },
-        numbers: {
-            type: 'number',
-            properties: numbers
-        }
-    });
-    defaults.describe('animations', {
-        _fallback: 'animation'
-    });
-    defaults.set('transitions', {
-        active: {
-            animation: {
-                duration: 400
-            }
-        },
-        resize: {
-            animation: {
-                duration: 0
-            }
-        },
-        show: {
-            animations: {
-                colors: {
-                    from: 'transparent'
-                },
-                visible: {
-                    type: 'boolean',
-                    duration: 0
-                }
-            }
-        },
-        hide: {
-            animations: {
-                colors: {
-                    to: 'transparent'
-                },
-                visible: {
-                    type: 'boolean',
-                    easing: 'linear',
-                    fn: (v)=>v | 0
-                }
-            }
-        }
-    });
-}
-
-function applyLayoutsDefaults(defaults) {
-    defaults.set('layout', {
-        autoPadding: true,
-        padding: {
-            top: 0,
-            right: 0,
-            bottom: 0,
-            left: 0
-        }
-    });
-}
-
-const intlCache = new Map();
-function getNumberFormat(locale, options) {
-    options = options || {};
-    const cacheKey = locale + JSON.stringify(options);
-    let formatter = intlCache.get(cacheKey);
-    if (!formatter) {
-        formatter = new Intl.NumberFormat(locale, options);
-        intlCache.set(cacheKey, formatter);
-    }
-    return formatter;
-}
-function formatNumber(num, locale, options) {
-    return getNumberFormat(locale, options).format(num);
-}
-
-const formatters = {
- values (value) {
-        return isArray(value) ?  value : '' + value;
-    },
- numeric (tickValue, index, ticks) {
-        if (tickValue === 0) {
-            return '0';
-        }
-        const locale = this.chart.options.locale;
-        let notation;
-        let delta = tickValue;
-        if (ticks.length > 1) {
-            const maxTick = Math.max(Math.abs(ticks[0].value), Math.abs(ticks[ticks.length - 1].value));
-            if (maxTick < 1e-4 || maxTick > 1e+15) {
-                notation = 'scientific';
-            }
-            delta = calculateDelta(tickValue, ticks);
-        }
-        const logDelta = log10(Math.abs(delta));
-        const numDecimal = isNaN(logDelta) ? 1 : Math.max(Math.min(-1 * Math.floor(logDelta), 20), 0);
-        const options = {
-            notation,
-            minimumFractionDigits: numDecimal,
-            maximumFractionDigits: numDecimal
-        };
-        Object.assign(options, this.options.ticks.format);
-        return formatNumber(tickValue, locale, options);
-    },
- logarithmic (tickValue, index, ticks) {
-        if (tickValue === 0) {
-            return '0';
-        }
-        const remain = ticks[index].significand || tickValue / Math.pow(10, Math.floor(log10(tickValue)));
-        if ([
-            1,
-            2,
-            3,
-            5,
-            10,
-            15
-        ].includes(remain) || index > 0.8 * ticks.length) {
-            return formatters.numeric.call(this, tickValue, index, ticks);
-        }
-        return '';
-    }
-};
-function calculateDelta(tickValue, ticks) {
-    let delta = ticks.length > 3 ? ticks[2].value - ticks[1].value : ticks[1].value - ticks[0].value;
-    if (Math.abs(delta) >= 1 && tickValue !== Math.floor(tickValue)) {
-        delta = tickValue - Math.floor(tickValue);
-    }
-    return delta;
-}
- var Ticks = {
-    formatters
-};
-
-function applyScaleDefaults(defaults) {
-    defaults.set('scale', {
-        display: true,
-        offset: false,
-        reverse: false,
-        beginAtZero: false,
- bounds: 'ticks',
-        clip: true,
- grace: 0,
-        grid: {
-            display: true,
-            lineWidth: 1,
-            drawOnChartArea: true,
-            drawTicks: true,
-            tickLength: 8,
-            tickWidth: (_ctx, options)=>options.lineWidth,
-            tickColor: (_ctx, options)=>options.color,
-            offset: false
-        },
-        border: {
-            display: true,
-            dash: [],
-            dashOffset: 0.0,
-            width: 1
-        },
-        title: {
-            display: false,
-            text: '',
-            padding: {
-                top: 4,
-                bottom: 4
-            }
-        },
-        ticks: {
-            minRotation: 0,
-            maxRotation: 50,
-            mirror: false,
-            textStrokeWidth: 0,
-            textStrokeColor: '',
-            padding: 3,
-            display: true,
-            autoSkip: true,
-            autoSkipPadding: 3,
-            labelOffset: 0,
-            callback: Ticks.formatters.values,
-            minor: {},
-            major: {},
-            align: 'center',
-            crossAlign: 'near',
-            showLabelBackdrop: false,
-            backdropColor: 'rgba(255, 255, 255, 0.75)',
-            backdropPadding: 2
-        }
-    });
-    defaults.route('scale.ticks', 'color', '', 'color');
-    defaults.route('scale.grid', 'color', '', 'borderColor');
-    defaults.route('scale.border', 'color', '', 'borderColor');
-    defaults.route('scale.title', 'color', '', 'color');
-    defaults.describe('scale', {
-        _fallback: false,
-        _scriptable: (name)=>!name.startsWith('before') && !name.startsWith('after') && name !== 'callback' && name !== 'parser',
-        _indexable: (name)=>name !== 'borderDash' && name !== 'tickBorderDash' && name !== 'dash'
-    });
-    defaults.describe('scales', {
-        _fallback: 'scale'
-    });
-    defaults.describe('scale.ticks', {
-        _scriptable: (name)=>name !== 'backdropPadding' && name !== 'callback',
-        _indexable: (name)=>name !== 'backdropPadding'
-    });
-}
-
-const overrides = Object.create(null);
-const descriptors = Object.create(null);
- function getScope$1(node, key) {
-    if (!key) {
-        return node;
-    }
-    const keys = key.split('.');
-    for(let i = 0, n = keys.length; i < n; ++i){
-        const k = keys[i];
-        node = node[k] || (node[k] = Object.create(null));
-    }
-    return node;
-}
-function set(root, scope, values) {
-    if (typeof scope === 'string') {
-        return merge(getScope$1(root, scope), values);
-    }
-    return merge(getScope$1(root, ''), scope);
-}
- class Defaults {
-    constructor(_descriptors, _appliers){
-        this.animation = undefined;
-        this.backgroundColor = 'rgba(0,0,0,0.1)';
-        this.borderColor = 'rgba(0,0,0,0.1)';
-        this.color = '#666';
-        this.datasets = {};
-        this.devicePixelRatio = (context)=>context.chart.platform.getDevicePixelRatio();
-        this.elements = {};
-        this.events = [
-            'mousemove',
-            'mouseout',
-            'click',
-            'touchstart',
-            'touchmove'
-        ];
-        this.font = {
-            family: "'Helvetica Neue', 'Helvetica', 'Arial', sans-serif",
-            size: 12,
-            style: 'normal',
-            lineHeight: 1.2,
-            weight: null
-        };
-        this.hover = {};
-        this.hoverBackgroundColor = (ctx, options)=>getHoverColor(options.backgroundColor);
-        this.hoverBorderColor = (ctx, options)=>getHoverColor(options.borderColor);
-        this.hoverColor = (ctx, options)=>getHoverColor(options.color);
-        this.indexAxis = 'x';
-        this.interaction = {
-            mode: 'nearest',
-            intersect: true,
-            includeInvisible: false
-        };
-        this.maintainAspectRatio = true;
-        this.onHover = null;
-        this.onClick = null;
-        this.parsing = true;
-        this.plugins = {};
-        this.responsive = true;
-        this.scale = undefined;
-        this.scales = {};
-        this.showLine = true;
-        this.drawActiveElementsOnTop = true;
-        this.describe(_descriptors);
-        this.apply(_appliers);
-    }
- set(scope, values) {
-        return set(this, scope, values);
-    }
- get(scope) {
-        return getScope$1(this, scope);
-    }
- describe(scope, values) {
-        return set(descriptors, scope, values);
-    }
-    override(scope, values) {
-        return set(overrides, scope, values);
-    }
- route(scope, name, targetScope, targetName) {
-        const scopeObject = getScope$1(this, scope);
-        const targetScopeObject = getScope$1(this, targetScope);
-        const privateName = '_' + name;
-        Object.defineProperties(scopeObject, {
-            [privateName]: {
-                value: scopeObject[name],
-                writable: true
-            },
-            [name]: {
-                enumerable: true,
-                get () {
-                    const local = this[privateName];
-                    const target = targetScopeObject[targetName];
-                    if (isObject(local)) {
-                        return Object.assign({}, target, local);
-                    }
-                    return valueOrDefault(local, target);
-                },
-                set (value) {
-                    this[privateName] = value;
-                }
-            }
-        });
-    }
-    apply(appliers) {
-        appliers.forEach((apply)=>apply(this));
-    }
-}
-var defaults = /* #__PURE__ */ new Defaults({
-    _scriptable: (name)=>!name.startsWith('on'),
-    _indexable: (name)=>name !== 'events',
-    hover: {
-        _fallback: 'interaction'
-    },
-    interaction: {
-        _scriptable: false,
-        _indexable: false
-    }
-}, [
-    applyAnimationsDefaults,
-    applyLayoutsDefaults,
-    applyScaleDefaults
-]);
 
 /**
  * Converts the given font object into a CSS font string.
@@ -1474,7 +807,7 @@ function drawBackdrop(ctx, opts) {
  * @param ctx - Context
  * @param rect - Bounding rect
  */ function addRoundedRectPath(ctx, rect) {
-    const { x , y , w , h , radius  } = rect;
+    const { x, y, w, h, radius } = rect;
     // top left arc
     ctx.arc(x + radius.topLeft, y + radius.topLeft, radius.topLeft, 1.5 * PI, PI, true);
     // line from top left to bottom left
@@ -1493,165 +826,124 @@ function drawBackdrop(ctx, opts) {
     ctx.lineTo(x + radius.topLeft, y);
 }
 
-const LINE_HEIGHT = /^(normal|(\d+(?:\.\d+)?)(px|em|%)?)$/;
-const FONT_STYLE = /^(normal|italic|initial|inherit|unset|(oblique( -?[0-9]?[0-9]deg)?))$/;
-/**
- * @alias Chart.helpers.options
- * @namespace
- */ /**
- * Converts the given line height `value` in pixels for a specific font `size`.
- * @param value - The lineHeight to parse (eg. 1.6, '14px', '75%', '1.6em').
- * @param size - The font size (in pixels) used to resolve relative `value`.
- * @returns The effective line height in pixels (size * 1.2 if value is invalid).
- * @see https://developer.mozilla.org/en-US/docs/Web/CSS/line-height
- * @since 2.7.0
- */ function toLineHeight(value, size) {
-    const matches = ('' + value).match(LINE_HEIGHT);
-    if (!matches || matches[1] === 'normal') {
-        return size * 1.2;
+function _lookup(table, value, cmp) {
+    cmp = cmp || ((index)=>table[index] < value);
+    let hi = table.length - 1;
+    let lo = 0;
+    let mid;
+    while(hi - lo > 1){
+        mid = lo + hi >> 1;
+        if (cmp(mid)) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
     }
-    value = +matches[2];
-    switch(matches[3]){
-        case 'px':
-            return value;
-        case '%':
-            value /= 100;
-            break;
-    }
-    return size * value;
-}
-const numberOrZero = (v)=>+v || 0;
-function _readValueToProps(value, props) {
-    const ret = {};
-    const objProps = isObject(props);
-    const keys = objProps ? Object.keys(props) : props;
-    const read = isObject(value) ? objProps ? (prop)=>valueOrDefault(value[prop], value[props[prop]]) : (prop)=>value[prop] : ()=>value;
-    for (const prop of keys){
-        ret[prop] = numberOrZero(read(prop));
-    }
-    return ret;
+    return {
+        lo,
+        hi
+    };
 }
 /**
- * Converts the given value into a TRBL object.
- * @param value - If a number, set the value to all TRBL component,
- *  else, if an object, use defined properties and sets undefined ones to 0.
- *  x / y are shorthands for same value for left/right and top/bottom.
- * @returns The padding values (top, right, bottom, left)
- * @since 3.0.0
- */ function toTRBL(value) {
-    return _readValueToProps(value, {
-        top: 'y',
-        right: 'x',
-        bottom: 'y',
-        left: 'x'
+ * Binary search
+ * @param table - the table search. must be sorted!
+ * @param key - property name for the value in each entry
+ * @param value - value to find
+ * @param last - lookup last index
+ * @private
+ */ const _lookupByKey = (table, key, value, last)=>_lookup(table, value, last ? (index)=>{
+        const ti = table[index][key];
+        return ti < value || ti === value && table[index + 1][key] === value;
+    } : (index)=>table[index][key] < value);
+/**
+ * Reverse binary search
+ * @param table - the table search. must be sorted!
+ * @param key - property name for the value in each entry
+ * @param value - value to find
+ * @private
+ */ const _rlookupByKey = (table, key, value)=>_lookup(table, value, (index)=>table[index][key] >= value);
+/**
+ * Return subset of `values` between `min` and `max` inclusive.
+ * Values are assumed to be in sorted order.
+ * @param values - sorted array of values
+ * @param min - min value
+ * @param max - max value
+ */ function _filterBetween(values, min, max) {
+    let start = 0;
+    let end = values.length;
+    while(start < end && values[start] < min){
+        start++;
+    }
+    while(end > start && values[end - 1] > max){
+        end--;
+    }
+    return start > 0 || end < values.length ? values.slice(start, end) : values;
+}
+const arrayEvents = [
+    'push',
+    'pop',
+    'shift',
+    'splice',
+    'unshift'
+];
+function listenArrayEvents(array, listener) {
+    if (array._chartjs) {
+        array._chartjs.listeners.push(listener);
+        return;
+    }
+    Object.defineProperty(array, '_chartjs', {
+        configurable: true,
+        enumerable: false,
+        value: {
+            listeners: [
+                listener
+            ]
+        }
+    });
+    arrayEvents.forEach((key)=>{
+        const method = '_onData' + _capitalize(key);
+        const base = array[key];
+        Object.defineProperty(array, key, {
+            configurable: true,
+            enumerable: false,
+            value (...args) {
+                const res = base.apply(this, args);
+                array._chartjs.listeners.forEach((object)=>{
+                    if (typeof object[method] === 'function') {
+                        object[method](...args);
+                    }
+                });
+                return res;
+            }
+        });
     });
 }
-/**
- * Converts the given value into a TRBL corners object (similar with css border-radius).
- * @param value - If a number, set the value to all TRBL corner components,
- *  else, if an object, use defined properties and sets undefined ones to 0.
- * @returns The TRBL corner values (topLeft, topRight, bottomLeft, bottomRight)
- * @since 3.0.0
- */ function toTRBLCorners(value) {
-    return _readValueToProps(value, [
-        'topLeft',
-        'topRight',
-        'bottomLeft',
-        'bottomRight'
-    ]);
-}
-/**
- * Converts the given value into a padding object with pre-computed width/height.
- * @param value - If a number, set the value to all TRBL component,
- *  else, if an object, use defined properties and sets undefined ones to 0.
- *  x / y are shorthands for same value for left/right and top/bottom.
- * @returns The padding values (top, right, bottom, left, width, height)
- * @since 2.7.0
- */ function toPadding(value) {
-    const obj = toTRBL(value);
-    obj.width = obj.left + obj.right;
-    obj.height = obj.top + obj.bottom;
-    return obj;
-}
-/**
- * Parses font options and returns the font object.
- * @param options - A object that contains font options to be parsed.
- * @param fallback - A object that contains fallback font options.
- * @return The font object.
- * @private
- */ function toFont(options, fallback) {
-    options = options || {};
-    fallback = fallback || defaults.font;
-    let size = valueOrDefault(options.size, fallback.size);
-    if (typeof size === 'string') {
-        size = parseInt(size, 10);
+function unlistenArrayEvents(array, listener) {
+    const stub = array._chartjs;
+    if (!stub) {
+        return;
     }
-    let style = valueOrDefault(options.style, fallback.style);
-    if (style && !('' + style).match(FONT_STYLE)) {
-        console.warn('Invalid font style specified: "' + style + '"');
-        style = undefined;
+    const listeners = stub.listeners;
+    const index = listeners.indexOf(listener);
+    if (index !== -1) {
+        listeners.splice(index, 1);
     }
-    const font = {
-        family: valueOrDefault(options.family, fallback.family),
-        lineHeight: toLineHeight(valueOrDefault(options.lineHeight, fallback.lineHeight), size),
-        size,
-        style,
-        weight: valueOrDefault(options.weight, fallback.weight),
-        string: ''
-    };
-    font.string = toFontString(font);
-    return font;
+    if (listeners.length > 0) {
+        return;
+    }
+    arrayEvents.forEach((key)=>{
+        delete array[key];
+    });
+    delete array._chartjs;
 }
 /**
- * Evaluates the given `inputs` sequentially and returns the first defined value.
- * @param inputs - An array of values, falling back to the last value.
- * @param context - If defined and the current value is a function, the value
- * is called with `context` as first argument and the result becomes the new input.
- * @param index - If defined and the current value is an array, the value
- * at `index` become the new input.
- * @param info - object to return information about resolution in
- * @param info.cacheable - Will be set to `false` if option is not cacheable.
- * @since 2.7.0
- */ function resolve(inputs, context, index, info) {
-    let cacheable = true;
-    let i, ilen, value;
-    for(i = 0, ilen = inputs.length; i < ilen; ++i){
-        value = inputs[i];
-        if (value === undefined) {
-            continue;
-        }
-        if (context !== undefined && typeof value === 'function') {
-            value = value(context);
-            cacheable = false;
-        }
-        if (index !== undefined && isArray(value)) {
-            value = value[index % value.length];
-            cacheable = false;
-        }
-        if (value !== undefined) {
-            if (info && !cacheable) {
-                info.cacheable = false;
-            }
-            return value;
-        }
+ * @param items
+ */ function _arrayUnique(items) {
+    const set = new Set(items);
+    if (set.size === items.length) {
+        return items;
     }
-}
-/**
- * @param minmax
- * @param grace
- * @param beginAtZero
- * @private
- */ function _addGrace(minmax, grace, beginAtZero) {
-    const { min , max  } = minmax;
-    const change = toDimension(grace, (max - min) / 2);
-    const keepZero = (value, add)=>beginAtZero && value === 0 ? 0 : value + add;
-    return {
-        min: keepZero(min, -Math.abs(change)),
-        max: keepZero(max, change)
-    };
-}
-function createContext(parentContext, context) {
-    return Object.assign(Object.create(parentContext), context);
+    return Array.from(set);
 }
 
 /**
@@ -1797,7 +1089,7 @@ function createContext(parentContext, context) {
     scriptable: true,
     indexable: true
 }) {
-    const { _scriptable =defaults.scriptable , _indexable =defaults.indexable , _allKeys =defaults.allKeys  } = proxy;
+    const { _scriptable = defaults.scriptable, _indexable = defaults.indexable, _allKeys = defaults.allKeys } = proxy;
     return {
         allKeys: _allKeys,
         scriptable: _scriptable,
@@ -1818,7 +1110,7 @@ function _cached(target, prop, resolve) {
     return value;
 }
 function _resolveWithContext(target, prop, receiver) {
-    const { _proxy , _context , _subProxy , _descriptors: descriptors  } = target;
+    const { _proxy, _context, _subProxy, _descriptors: descriptors } = target;
     let value = _proxy[prop]; // resolve from proxy
     // resolve with context
     if (isFunction(value) && descriptors.isScriptable(prop)) {
@@ -1834,7 +1126,7 @@ function _resolveWithContext(target, prop, receiver) {
     return value;
 }
 function _resolveScriptable(prop, getValue, target, receiver) {
-    const { _proxy , _context , _subProxy , _stack  } = target;
+    const { _proxy, _context, _subProxy, _stack } = target;
     if (_stack.has(prop)) {
         throw new Error('Recursion detected: ' + Array.from(_stack).join('->') + '->' + prop);
     }
@@ -1848,7 +1140,7 @@ function _resolveScriptable(prop, getValue, target, receiver) {
     return value;
 }
 function _resolveArray(prop, value, target, isIndexable) {
-    const { _proxy , _context , _subProxy , _descriptors: descriptors  } = target;
+    const { _proxy, _context, _subProxy, _descriptors: descriptors } = target;
     if (typeof _context.index !== 'undefined' && isIndexable(prop)) {
         return value[_context.index % value.length];
     } else if (isObject(value[0])) {
@@ -1866,10 +1158,10 @@ function _resolveArray(prop, value, target, isIndexable) {
 function resolveFallback(fallback, prop, value) {
     return isFunction(fallback) ? fallback(prop, value) : fallback;
 }
-const getScope = (key, parent)=>key === true ? parent : typeof key === 'string' ? resolveObjectKey(parent, key) : undefined;
+const getScope$1 = (key, parent)=>key === true ? parent : typeof key === 'string' ? resolveObjectKey(parent, key) : undefined;
 function addScopes(set, parentScopes, key, parentFallback, value) {
     for (const parent of parentScopes){
-        const scope = getScope(key, parent);
+        const scope = getScope$1(key, parent);
         if (scope) {
             set.add(scope);
             const fallback = resolveFallback(scope._fallback, key, value);
@@ -1964,8 +1256,8 @@ function resolveKeysFromAllScopes(scopes) {
     return Array.from(set);
 }
 function _parseObjectDataRadialScale(meta, data, start, count) {
-    const { iScale  } = meta;
-    const { key ='r'  } = this._parsing;
+    const { iScale } = meta;
+    const { key = 'r' } = this._parsing;
     const parsed = new Array(count);
     let i, ilen, index, item;
     for(i = 0, ilen = count; i < ilen; ++i){
@@ -2201,7 +1493,7 @@ const useOffsetPos = (x, y, target)=>(x > 0 || y > 0) && (!target || !target.sha
  */ function getCanvasPosition(e, canvas) {
     const touches = e.touches;
     const source = touches && touches.length ? touches[0] : e;
-    const { offsetX , offsetY  } = source;
+    const { offsetX, offsetY } = source;
     let box = false;
     let x, y;
     if (useOffsetPos(offsetX, offsetY, e.target)) {
@@ -2228,15 +1520,15 @@ const useOffsetPos = (x, y, target)=>(x > 0 || y > 0) && (!target || !target.sha
     if ('native' in event) {
         return event;
     }
-    const { canvas , currentDevicePixelRatio  } = chart;
+    const { canvas, currentDevicePixelRatio } = chart;
     const style = getComputedStyle(canvas);
     const borderBox = style.boxSizing === 'border-box';
     const paddings = getPositionedStyle(style, 'padding');
     const borders = getPositionedStyle(style, 'border', 'width');
-    const { x , y , box  } = getCanvasPosition(event, canvas);
+    const { x, y, box } = getCanvasPosition(event, canvas);
     const xOffset = paddings.left + (box && borders.left);
     const yOffset = paddings.top + (box && borders.top);
-    let { width , height  } = chart;
+    let { width, height } = chart;
     if (borderBox) {
         width -= paddings.width + borders.width;
         height -= paddings.height + borders.height;
@@ -2272,6 +1564,27 @@ function getContainerSize(canvas, width, height) {
     };
 }
 const round1 = (v)=>Math.round(v * 10) / 10;
+/**
+ * Measures the content height the container has when the canvas is `height` pixels high.
+ * A container that takes its height from its content grows with the canvas, one with a
+ * height of its own does not. The canvas is restored before returning, and because it is
+ * only made higher, the document never gets shorter while measuring.
+ */ function getContainerHeightFor(canvas, height) {
+    const container = _getParentNode(canvas);
+    const canvasStyle = canvas.style;
+    if (!container || !canvasStyle) {
+        return undefined;
+    }
+    const previousHeight = canvasStyle.height;
+    canvasStyle.height = `${height}px`;
+    const style = getComputedStyle(container);
+    let containerHeight = parseFloat(style.height);
+    if (style.boxSizing === 'border-box') {
+        containerHeight -= getPositionedStyle(style, 'padding').height + getPositionedStyle(style, 'border', 'width').height;
+    }
+    canvasStyle.height = previousHeight;
+    return isNaN(containerHeight) ? undefined : containerHeight;
+}
 // eslint-disable-next-line complexity
 function getMaximumSize(canvas, bbWidth, bbHeight, aspectRatio) {
     const style = getComputedStyle(canvas);
@@ -2279,7 +1592,7 @@ function getMaximumSize(canvas, bbWidth, bbHeight, aspectRatio) {
     const maxWidth = parseMaxStyle(style.maxWidth, canvas, 'clientWidth') || INFINITY;
     const maxHeight = parseMaxStyle(style.maxHeight, canvas, 'clientHeight') || INFINITY;
     const containerSize = getContainerSize(canvas, bbWidth, bbHeight);
-    let { width , height  } = containerSize;
+    let { width, height } = containerSize;
     if (style.boxSizing === 'content-box') {
         const borders = getPositionedStyle(style, 'border', 'width');
         const paddings = getPositionedStyle(style, 'padding');
@@ -2297,8 +1610,18 @@ function getMaximumSize(canvas, bbWidth, bbHeight, aspectRatio) {
     }
     const maintainHeight = bbWidth !== undefined || bbHeight !== undefined;
     if (maintainHeight && aspectRatio && containerSize.height && height > containerSize.height) {
-        height = containerSize.height;
-        width = round1(Math.floor(height * aspectRatio));
+        // The container is lower than the chart would be. That only limits the chart when the
+        // container does not grow with the canvas: the height of a container sized by its
+        // content is the previous height of the canvas, which would keep the chart from ever
+        // growing back (https://github.com/chartjs/Chart.js/issues/11005).
+        const available = getContainerHeightFor(canvas, height);
+        if (available === undefined) {
+            height = containerSize.height;
+            width = round1(Math.floor(height * aspectRatio));
+        } else if (available < height - 0.5) {
+            height = round1(available);
+            width = round1(Math.floor(height * aspectRatio));
+        }
     }
     return {
         width,
@@ -2324,10 +1647,12 @@ function getMaximumSize(canvas, bbWidth, bbHeight, aspectRatio) {
         canvas.style.height = `${chart.height}px`;
         canvas.style.width = `${chart.width}px`;
     }
-    if (chart.currentDevicePixelRatio !== pixelRatio || canvas.height !== deviceHeight || canvas.width !== deviceWidth) {
+    const canvasHeight = Math.floor(deviceHeight);
+    const canvasWidth = Math.floor(deviceWidth);
+    if (chart.currentDevicePixelRatio !== pixelRatio || canvas.height !== canvasHeight || canvas.width !== canvasWidth) {
         chart.currentDevicePixelRatio = pixelRatio;
-        canvas.height = deviceHeight;
-        canvas.width = deviceWidth;
+        canvas.height = canvasHeight;
+        canvas.width = canvasWidth;
         chart.ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
         return true;
     }
@@ -2369,6 +1694,198 @@ function getMaximumSize(canvas, bbWidth, bbHeight, aspectRatio) {
     return matches ? +matches[1] : undefined;
 }
 
+const atEdge = (t)=>t === 0 || t === 1;
+const elasticIn = (t, s, p)=>-(Math.pow(2, 10 * (t -= 1)) * Math.sin((t - s) * TAU / p));
+const elasticOut = (t, s, p)=>Math.pow(2, -10 * t) * Math.sin((t - s) * TAU / p) + 1;
+/**
+ * Easing functions adapted from Robert Penner's easing equations.
+ * @namespace Chart.helpers.easing.effects
+ * @see http://www.robertpenner.com/easing/
+ */ const effects = {
+    linear: (t)=>t,
+    easeInQuad: (t)=>t * t,
+    easeOutQuad: (t)=>-t * (t - 2),
+    easeInOutQuad: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t : -0.5 * (--t * (t - 2) - 1),
+    easeInCubic: (t)=>t * t * t,
+    easeOutCubic: (t)=>(t -= 1) * t * t + 1,
+    easeInOutCubic: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t * t : 0.5 * ((t -= 2) * t * t + 2),
+    easeInQuart: (t)=>t * t * t * t,
+    easeOutQuart: (t)=>-((t -= 1) * t * t * t - 1),
+    easeInOutQuart: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t * t * t : -0.5 * ((t -= 2) * t * t * t - 2),
+    easeInQuint: (t)=>t * t * t * t * t,
+    easeOutQuint: (t)=>(t -= 1) * t * t * t * t + 1,
+    easeInOutQuint: (t)=>(t /= 0.5) < 1 ? 0.5 * t * t * t * t * t : 0.5 * ((t -= 2) * t * t * t * t + 2),
+    easeInSine: (t)=>-Math.cos(t * HALF_PI) + 1,
+    easeOutSine: (t)=>Math.sin(t * HALF_PI),
+    easeInOutSine: (t)=>-0.5 * (Math.cos(PI * t) - 1),
+    easeInExpo: (t)=>t === 0 ? 0 : Math.pow(2, 10 * (t - 1)),
+    easeOutExpo: (t)=>t === 1 ? 1 : -Math.pow(2, -10 * t) + 1,
+    easeInOutExpo: (t)=>atEdge(t) ? t : t < 0.5 ? 0.5 * Math.pow(2, 10 * (t * 2 - 1)) : 0.5 * (-Math.pow(2, -10 * (t * 2 - 1)) + 2),
+    easeInCirc: (t)=>t >= 1 ? t : -(Math.sqrt(1 - t * t) - 1),
+    easeOutCirc: (t)=>Math.sqrt(1 - (t -= 1) * t),
+    easeInOutCirc: (t)=>(t /= 0.5) < 1 ? -0.5 * (Math.sqrt(1 - t * t) - 1) : 0.5 * (Math.sqrt(1 - (t -= 2) * t) + 1),
+    easeInElastic: (t)=>atEdge(t) ? t : elasticIn(t, 0.075, 0.3),
+    easeOutElastic: (t)=>atEdge(t) ? t : elasticOut(t, 0.075, 0.3),
+    easeInOutElastic (t) {
+        const s = 0.1125;
+        const p = 0.45;
+        return atEdge(t) ? t : t < 0.5 ? 0.5 * elasticIn(t * 2, s, p) : 0.5 + 0.5 * elasticOut(t * 2 - 1, s, p);
+    },
+    easeInBack (t) {
+        const s = 1.70158;
+        return t * t * ((s + 1) * t - s);
+    },
+    easeOutBack (t) {
+        const s = 1.70158;
+        return (t -= 1) * t * ((s + 1) * t + s) + 1;
+    },
+    easeInOutBack (t) {
+        let s = 1.70158;
+        if ((t /= 0.5) < 1) {
+            return 0.5 * (t * t * (((s *= 1.525) + 1) * t - s));
+        }
+        return 0.5 * ((t -= 2) * t * (((s *= 1.525) + 1) * t + s) + 2);
+    },
+    easeInBounce: (t)=>1 - effects.easeOutBounce(1 - t),
+    easeOutBounce (t) {
+        const m = 7.5625;
+        const d = 2.75;
+        if (t < 1 / d) {
+            return m * t * t;
+        }
+        if (t < 2 / d) {
+            return m * (t -= 1.5 / d) * t + 0.75;
+        }
+        if (t < 2.5 / d) {
+            return m * (t -= 2.25 / d) * t + 0.9375;
+        }
+        return m * (t -= 2.625 / d) * t + 0.984375;
+    },
+    easeInOutBounce: (t)=>t < 0.5 ? effects.easeInBounce(t * 2) * 0.5 : effects.easeOutBounce(t * 2 - 1) * 0.5 + 0.5
+};
+
+function fontString(pixelSize, fontStyle, fontFamily) {
+    return fontStyle + ' ' + pixelSize + 'px ' + fontFamily;
+}
+/**
+* Request animation polyfill
+*/ const requestAnimFrame = function() {
+    if (typeof window === 'undefined') {
+        return function(callback) {
+            return callback();
+        };
+    }
+    return window.requestAnimationFrame;
+}();
+/**
+ * Throttles calling `fn` once per animation frame
+ * Latest arguments are used on the actual call
+ */ function throttled(fn, thisArg) {
+    let argsToUse = [];
+    let ticking = false;
+    return function(...args) {
+        // Save the args for use later
+        argsToUse = args;
+        if (!ticking) {
+            ticking = true;
+            requestAnimFrame.call(window, ()=>{
+                ticking = false;
+                fn.apply(thisArg, argsToUse);
+            });
+        }
+    };
+}
+/**
+ * Debounces calling `fn` for `delay` ms
+ */ function debounce(fn, delay) {
+    let timeout;
+    return function(...args) {
+        if (delay) {
+            clearTimeout(timeout);
+            timeout = setTimeout(fn, delay, ...args);
+        } else {
+            fn.apply(this, args);
+        }
+        return delay;
+    };
+}
+/**
+ * Converts 'start' to 'left', 'end' to 'right' and others to 'center'
+ * @private
+ */ const _toLeftRightCenter = (align)=>align === 'start' ? 'left' : align === 'end' ? 'right' : 'center';
+/**
+ * Returns `start`, `end` or `(start + end) / 2` depending on `align`. Defaults to `center`
+ * @private
+ */ const _alignStartEnd = (align, start, end)=>align === 'start' ? start : align === 'end' ? end : (start + end) / 2;
+/**
+ * Returns `left`, `right` or `(left + right) / 2` depending on `align`. Defaults to `left`
+ * @private
+ */ const _textX = (align, left, right, rtl)=>{
+    const check = rtl ? 'left' : 'right';
+    return align === check ? right : align === 'center' ? (left + right) / 2 : left;
+};
+/**
+ * Return start and count of visible points.
+ * @private
+ */ function _getStartAndCountOfVisiblePoints(meta, points, animationsDisabled) {
+    const pointCount = points.length;
+    let start = 0;
+    let count = pointCount;
+    if (meta._sorted) {
+        const { iScale, vScale, _parsed } = meta;
+        const spanGaps = meta.dataset ? meta.dataset.options ? meta.dataset.options.spanGaps : null : null;
+        const axis = iScale.axis;
+        const { min, max, minDefined, maxDefined } = iScale.getUserBounds();
+        if (minDefined) {
+            start = Math.min(// @ts-expect-error Need to type _parsed
+            _lookupByKey(_parsed, axis, min).lo, // @ts-expect-error Need to fix types on _lookupByKey
+            animationsDisabled ? pointCount : _lookupByKey(points, axis, iScale.getPixelForValue(min)).lo);
+            if (spanGaps) {
+                const distanceToDefinedLo = _parsed.slice(0, start + 1).reverse().findIndex((point)=>!isNullOrUndef(point[vScale.axis]));
+                start -= Math.max(0, distanceToDefinedLo);
+            }
+            start = _limitValue(start, 0, pointCount - 1);
+        }
+        if (maxDefined) {
+            let end = Math.max(// @ts-expect-error Need to type _parsed
+            _lookupByKey(_parsed, iScale.axis, max, true).hi + 1, // @ts-expect-error Need to fix types on _lookupByKey
+            animationsDisabled ? 0 : _lookupByKey(points, axis, iScale.getPixelForValue(max), true).hi + 1);
+            if (spanGaps) {
+                const distanceToDefinedHi = _parsed.slice(end - 1).findIndex((point)=>!isNullOrUndef(point[vScale.axis]));
+                end += Math.max(0, distanceToDefinedHi);
+            }
+            count = _limitValue(end, start, pointCount) - start;
+        } else {
+            count = pointCount - start;
+        }
+    }
+    return {
+        start,
+        count
+    };
+}
+/**
+ * Checks if the scale ranges have changed.
+ * @param {object} meta - dataset meta.
+ * @returns {boolean}
+ * @private
+ */ function _scaleRangesChanged(meta) {
+    const { xScale, yScale, _scaleRanges } = meta;
+    const newRanges = {
+        xmin: xScale.min,
+        xmax: xScale.max,
+        ymin: yScale.min,
+        ymax: yScale.max
+    };
+    if (!_scaleRanges) {
+        meta._scaleRanges = newRanges;
+        return true;
+    }
+    const changed = _scaleRanges.xmin !== xScale.min || _scaleRanges.xmax !== xScale.max || _scaleRanges.ymin !== yScale.min || _scaleRanges.ymax !== yScale.max;
+    Object.assign(_scaleRanges, newRanges);
+    return changed;
+}
+
 /**
  * @private
  */ function _pointInLine(p1, p2, t, mode) {
@@ -2402,6 +1919,536 @@ function getMaximumSize(canvas, bbWidth, bbHeight, aspectRatio) {
     const d = _pointInLine(a, b, t);
     const e = _pointInLine(b, c, t);
     return _pointInLine(d, e, t);
+}
+
+const intlCache = new Map();
+function getNumberFormat(locale, options) {
+    options = options || {};
+    const cacheKey = locale + JSON.stringify(options);
+    let formatter = intlCache.get(cacheKey);
+    if (!formatter) {
+        formatter = new Intl.NumberFormat(locale, options);
+        intlCache.set(cacheKey, formatter);
+    }
+    return formatter;
+}
+function formatNumber(num, locale, options) {
+    return getNumberFormat(locale, options).format(num);
+}
+
+const numbers = [
+    'x',
+    'y',
+    'borderWidth',
+    'radius',
+    'tension'
+];
+const colors = [
+    'color',
+    'borderColor',
+    'backgroundColor'
+];
+function applyAnimationsDefaults(defaults) {
+    defaults.set('animation', {
+        delay: undefined,
+        duration: 1000,
+        easing: 'easeOutQuart',
+        fn: undefined,
+        from: undefined,
+        loop: undefined,
+        to: undefined,
+        type: undefined
+    });
+    defaults.describe('animation', {
+        _fallback: false,
+        _indexable: false,
+        _scriptable: (name)=>name !== 'onProgress' && name !== 'onComplete' && name !== 'fn'
+    });
+    defaults.set('animations', {
+        colors: {
+            type: 'color',
+            properties: colors
+        },
+        numbers: {
+            type: 'number',
+            properties: numbers
+        }
+    });
+    defaults.describe('animations', {
+        _fallback: 'animation'
+    });
+    defaults.set('transitions', {
+        active: {
+            animation: {
+                duration: 400
+            }
+        },
+        resize: {
+            animation: {
+                duration: 0
+            }
+        },
+        show: {
+            animations: {
+                colors: {
+                    from: 'transparent'
+                },
+                visible: {
+                    type: 'boolean',
+                    duration: 0
+                }
+            }
+        },
+        hide: {
+            animations: {
+                colors: {
+                    to: 'transparent'
+                },
+                visible: {
+                    type: 'boolean',
+                    easing: 'linear',
+                    fn: (v)=>v | 0
+                }
+            }
+        }
+    });
+}
+
+function applyLayoutsDefaults(defaults) {
+    defaults.set('layout', {
+        autoPadding: true,
+        padding: {
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0
+        }
+    });
+}
+
+function applyNumberFormat(options, format) {
+    Object.assign(options, format);
+    if (options.minimumFractionDigits > options.maximumFractionDigits) {
+        if (format.minimumFractionDigits === undefined) {
+            options.minimumFractionDigits = options.maximumFractionDigits;
+        } else if (format.maximumFractionDigits === undefined) {
+            options.maximumFractionDigits = options.minimumFractionDigits;
+        }
+    }
+    return options;
+}
+ const formatters = {
+ values (value) {
+        return isArray(value) ?  value : '' + value;
+    },
+ numeric (tickValue, index, ticks) {
+        const locale = this.chart.options.locale;
+        if (tickValue === 0) {
+            return formatNumber(0, locale, applyNumberFormat({
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0
+            }, this.options.ticks.format));
+        }
+        let notation;
+        let delta = tickValue;
+        if (ticks.length > 1) {
+            const maxTick = Math.max(Math.abs(ticks[0].value), Math.abs(ticks[ticks.length - 1].value));
+            if (maxTick < 1e-4 || maxTick > 1e+15) {
+                notation = 'scientific';
+            }
+            delta = calculateDelta(tickValue, ticks);
+        }
+        const logDelta = log10(Math.abs(delta));
+        const numDecimal = isNaN(logDelta) ? 1 : Math.max(Math.min(-1 * Math.floor(logDelta), 20), 0);
+        const options = {
+            notation,
+            minimumFractionDigits: numDecimal,
+            maximumFractionDigits: numDecimal
+        };
+        return formatNumber(tickValue, locale, applyNumberFormat(options, this.options.ticks.format));
+    },
+ logarithmic (tickValue, index, ticks) {
+        if (tickValue === 0) {
+            return '0';
+        }
+        const remain = ticks[index].significand || tickValue / Math.pow(10, Math.floor(log10(tickValue)));
+        if ([
+            1,
+            2,
+            3,
+            5,
+            10,
+            15
+        ].includes(remain) || index > 0.8 * ticks.length) {
+            return formatters.numeric.call(this, tickValue, index, ticks);
+        }
+        return '';
+    }
+};
+function calculateDelta(tickValue, ticks) {
+    let delta = ticks.length > 3 ? ticks[2].value - ticks[1].value : ticks[1].value - ticks[0].value;
+    if (Math.abs(delta) >= 1 && tickValue !== Math.floor(tickValue)) {
+        delta = tickValue - Math.floor(tickValue);
+    }
+    return delta;
+}
+ var Ticks = {
+    formatters
+};
+
+function applyScaleDefaults(defaults) {
+    defaults.set('scale', {
+        display: true,
+        offset: false,
+        reverse: false,
+        beginAtZero: false,
+ bounds: 'ticks',
+        clip: true,
+ grace: 0,
+        grid: {
+            display: true,
+            lineWidth: 1,
+            drawOnChartArea: true,
+            drawTicks: true,
+            tickLength: 8,
+            tickWidth: (_ctx, options)=>options.lineWidth,
+            tickColor: (_ctx, options)=>options.color,
+            offset: false
+        },
+        border: {
+            display: true,
+            dash: [],
+            dashOffset: 0.0,
+            width: 1
+        },
+        title: {
+            display: false,
+            text: '',
+            padding: {
+                top: 4,
+                bottom: 4
+            }
+        },
+        ticks: {
+            minRotation: 0,
+            maxRotation: 50,
+            mirror: false,
+            textStrokeWidth: 0,
+            textStrokeColor: '',
+            padding: 3,
+            display: true,
+            autoSkip: true,
+            autoSkipPadding: 3,
+            labelOffset: 0,
+            callback: Ticks.formatters.values,
+            minor: {},
+            major: {},
+            align: 'center',
+            crossAlign: 'near',
+            showLabelBackdrop: false,
+            backdropColor: 'rgba(255, 255, 255, 0.75)',
+            backdropPadding: 2
+        }
+    });
+    defaults.route('scale.ticks', 'color', '', 'color');
+    defaults.route('scale.grid', 'color', '', 'borderColor');
+    defaults.route('scale.border', 'color', '', 'borderColor');
+    defaults.route('scale.title', 'color', '', 'color');
+    defaults.describe('scale', {
+        _fallback: false,
+        _scriptable: (name)=>!name.startsWith('before') && !name.startsWith('after') && name !== 'callback' && name !== 'parser',
+        _indexable: (name)=>name !== 'borderDash' && name !== 'tickBorderDash' && name !== 'dash'
+    });
+    defaults.describe('scales', {
+        _fallback: 'scale'
+    });
+    defaults.describe('scale.ticks', {
+        _scriptable: (name)=>name !== 'backdropPadding' && name !== 'callback',
+        _indexable: (name)=>name !== 'backdropPadding'
+    });
+}
+
+const overrides = Object.create(null);
+const descriptors = Object.create(null);
+ function getScope(node, key) {
+    if (!key) {
+        return node;
+    }
+    const keys = key.split('.');
+    for(let i = 0, n = keys.length; i < n; ++i){
+        const k = keys[i];
+        node = node[k] || (node[k] = Object.create(null));
+    }
+    return node;
+}
+function set(root, scope, values) {
+    if (typeof scope === 'string') {
+        return merge(getScope(root, scope), values);
+    }
+    return merge(getScope(root, ''), scope);
+}
+ class Defaults {
+    constructor(_descriptors, _appliers){
+        this.animation = undefined;
+        this.backgroundColor = 'rgba(0,0,0,0.1)';
+        this.borderColor = 'rgba(0,0,0,0.1)';
+        this.color = '#666';
+        this.datasets = {};
+        this.devicePixelRatio = (context)=>context.chart.platform.getDevicePixelRatio();
+        this.elements = {};
+        this.events = [
+            'mousemove',
+            'mouseout',
+            'click',
+            'touchstart',
+            'touchmove'
+        ];
+        this.font = {
+            family: "'Helvetica Neue', 'Helvetica', 'Arial', sans-serif",
+            size: 12,
+            style: 'normal',
+            lineHeight: 1.2,
+            weight: null
+        };
+        this.hover = {};
+        this.hoverBackgroundColor = (ctx, options)=>getHoverColor(options.backgroundColor);
+        this.hoverBorderColor = (ctx, options)=>getHoverColor(options.borderColor);
+        this.hoverColor = (ctx, options)=>getHoverColor(options.color);
+        this.indexAxis = 'x';
+        this.interaction = {
+            mode: 'nearest',
+            intersect: true,
+            includeInvisible: false
+        };
+        this.maintainAspectRatio = true;
+        this.onHover = null;
+        this.onClick = null;
+        this.parsing = true;
+        this.plugins = {};
+        this.responsive = true;
+        this.scale = undefined;
+        this.scales = {};
+        this.showLine = true;
+        this.drawActiveElementsOnTop = true;
+        this.describe(_descriptors);
+        this.apply(_appliers);
+    }
+ set(scope, values) {
+        return set(this, scope, values);
+    }
+ get(scope) {
+        return getScope(this, scope);
+    }
+ describe(scope, values) {
+        return set(descriptors, scope, values);
+    }
+    override(scope, values) {
+        return set(overrides, scope, values);
+    }
+ route(scope, name, targetScope, targetName) {
+        const scopeObject = getScope(this, scope);
+        const targetScopeObject = getScope(this, targetScope);
+        const privateName = '_' + name;
+        Object.defineProperties(scopeObject, {
+            [privateName]: {
+                value: scopeObject[name],
+                writable: true
+            },
+            [name]: {
+                enumerable: true,
+                get () {
+                    const local = this[privateName];
+                    const target = targetScopeObject[targetName];
+                    if (isObject(local)) {
+                        return Object.assign({}, target, local);
+                    }
+                    return valueOrDefault(local, target);
+                },
+                set (value) {
+                    this[privateName] = value;
+                }
+            }
+        });
+    }
+    apply(appliers) {
+        appliers.forEach((apply)=>apply(this));
+    }
+}
+var defaults = /* #__PURE__ */ new Defaults({
+    _scriptable: (name)=>!name.startsWith('on'),
+    _indexable: (name)=>name !== 'events',
+    hover: {
+        _fallback: 'interaction'
+    },
+    interaction: {
+        _scriptable: false,
+        _indexable: false
+    }
+}, [
+    applyAnimationsDefaults,
+    applyLayoutsDefaults,
+    applyScaleDefaults
+]);
+
+const LINE_HEIGHT = /^(normal|(\d+(?:\.\d+)?)(px|em|%)?)$/;
+const FONT_STYLE = /^(normal|italic|initial|inherit|unset|(oblique( -?[0-9]?[0-9]deg)?))$/;
+/**
+ * @alias Chart.helpers.options
+ * @namespace
+ */ /**
+ * Converts the given line height `value` in pixels for a specific font `size`.
+ * @param value - The lineHeight to parse (eg. 1.6, '14px', '75%', '1.6em').
+ * @param size - The font size (in pixels) used to resolve relative `value`.
+ * @returns The effective line height in pixels (size * 1.2 if value is invalid).
+ * @see https://developer.mozilla.org/en-US/docs/Web/CSS/line-height
+ * @since 2.7.0
+ */ function toLineHeight(value, size) {
+    const matches = ('' + value).match(LINE_HEIGHT);
+    if (!matches || matches[1] === 'normal') {
+        return size * 1.2;
+    }
+    value = +matches[2];
+    switch(matches[3]){
+        case 'px':
+            return value;
+        case '%':
+            value /= 100;
+            break;
+    }
+    return size * value;
+}
+const numberOrZero = (v)=>+v || 0;
+function _readValueToProps(value, props) {
+    const ret = {};
+    const objProps = isObject(props);
+    const keys = objProps ? Object.keys(props) : props;
+    const read = isObject(value) ? objProps ? (prop)=>valueOrDefault(value[prop], value[props[prop]]) : (prop)=>value[prop] : ()=>value;
+    for (const prop of keys){
+        ret[prop] = numberOrZero(read(prop));
+    }
+    return ret;
+}
+/**
+ * Converts the given value into a TRBL object.
+ * @param value - If a number, set the value to all TRBL component,
+ *  else, if an object, use defined properties and sets undefined ones to 0.
+ *  x / y are shorthands for same value for left/right and top/bottom.
+ * @returns The padding values (top, right, bottom, left)
+ * @since 3.0.0
+ */ function toTRBL(value) {
+    return _readValueToProps(value, {
+        top: 'y',
+        right: 'x',
+        bottom: 'y',
+        left: 'x'
+    });
+}
+/**
+ * Converts the given value into a TRBL corners object (similar with css border-radius).
+ * @param value - If a number, set the value to all TRBL corner components,
+ *  else, if an object, use defined properties and sets undefined ones to 0.
+ * @returns The TRBL corner values (topLeft, topRight, bottomLeft, bottomRight)
+ * @since 3.0.0
+ */ function toTRBLCorners(value) {
+    return _readValueToProps(value, [
+        'topLeft',
+        'topRight',
+        'bottomLeft',
+        'bottomRight'
+    ]);
+}
+/**
+ * Converts the given value into a padding object with pre-computed width/height.
+ * @param value - If a number, set the value to all TRBL component,
+ *  else, if an object, use defined properties and sets undefined ones to 0.
+ *  x / y are shorthands for same value for left/right and top/bottom.
+ * @returns The padding values (top, right, bottom, left, width, height)
+ * @since 2.7.0
+ */ function toPadding(value) {
+    const obj = toTRBL(value);
+    obj.width = obj.left + obj.right;
+    obj.height = obj.top + obj.bottom;
+    return obj;
+}
+/**
+ * Parses font options and returns the font object.
+ * @param options - A object that contains font options to be parsed.
+ * @param fallback - A object that contains fallback font options.
+ * @return The font object.
+ * @private
+ */ function toFont(options, fallback) {
+    options = options || {};
+    fallback = fallback || defaults.font;
+    let size = valueOrDefault(options.size, fallback.size);
+    if (typeof size === 'string') {
+        size = parseInt(size, 10);
+    }
+    let style = valueOrDefault(options.style, fallback.style);
+    if (style && !('' + style).match(FONT_STYLE)) {
+        console.warn('Invalid font style specified: "' + style + '"');
+        style = undefined;
+    }
+    const font = {
+        family: valueOrDefault(options.family, fallback.family),
+        lineHeight: toLineHeight(valueOrDefault(options.lineHeight, fallback.lineHeight), size),
+        size,
+        style,
+        weight: valueOrDefault(options.weight, fallback.weight),
+        string: ''
+    };
+    font.string = toFontString(font);
+    return font;
+}
+/**
+ * Evaluates the given `inputs` sequentially and returns the first defined value.
+ * @param inputs - An array of values, falling back to the last value.
+ * @param context - If defined and the current value is a function, the value
+ * is called with `context` as first argument and the result becomes the new input.
+ * @param index - If defined and the current value is an array, the value
+ * at `index` become the new input.
+ * @param info - object to return information about resolution in
+ * @param info.cacheable - Will be set to `false` if option is not cacheable.
+ * @since 2.7.0
+ */ function resolve(inputs, context, index, info) {
+    let cacheable = true;
+    let i, ilen, value;
+    for(i = 0, ilen = inputs.length; i < ilen; ++i){
+        value = inputs[i];
+        if (value === undefined) {
+            continue;
+        }
+        if (context !== undefined && typeof value === 'function') {
+            value = value(context);
+            cacheable = false;
+        }
+        if (index !== undefined && isArray(value)) {
+            value = value[index % value.length];
+            cacheable = false;
+        }
+        if (value !== undefined) {
+            if (info && !cacheable) {
+                info.cacheable = false;
+            }
+            return value;
+        }
+    }
+}
+/**
+ * @param minmax
+ * @param grace
+ * @param beginAtZero
+ * @private
+ */ function _addGrace(minmax, grace, beginAtZero) {
+    const { min, max } = minmax;
+    const change = toDimension(grace, (max - min) / 2);
+    const keepZero = (value, add)=>beginAtZero && value === 0 ? 0 : value + add;
+    return {
+        min: keepZero(min, -Math.abs(change)),
+        max: keepZero(max, change)
+    };
+}
+function createContext(parentContext, context) {
+    return Object.assign(Object.create(parentContext), context);
 }
 
 const getRightToLeftAdapter = function(rectX, width) {
@@ -2479,7 +2526,7 @@ function propertyFn(property) {
         normalize: (x)=>x
     };
 }
-function normalizeSegment({ start , end , count , loop , style  }) {
+function normalizeSegment({ start, end, count, loop, style }) {
     return {
         start: start % count,
         end: end % count,
@@ -2488,10 +2535,10 @@ function normalizeSegment({ start , end , count , loop , style  }) {
     };
 }
 function getSegment(segment, points, bounds) {
-    const { property , start: startBound , end: endBound  } = bounds;
-    const { between , normalize  } = propertyFn(property);
+    const { property, start: startBound, end: endBound } = bounds;
+    const { between, normalize } = propertyFn(property);
     const count = points.length;
-    let { start , end , loop  } = segment;
+    let { start, end, loop } = segment;
     let i, ilen;
     if (loop) {
         start += count;
@@ -2522,10 +2569,10 @@ function getSegment(segment, points, bounds) {
             segment
         ];
     }
-    const { property , start: startBound , end: endBound  } = bounds;
+    const { property, start: startBound, end: endBound } = bounds;
     const count = points.length;
-    const { compare , between , normalize  } = propertyFn(property);
-    const { start , end , loop , style  } = getSegment(segment, points, bounds);
+    const { compare, between, normalize } = propertyFn(property);
+    const { start, end, loop, style } = getSegment(segment, points, bounds);
     const result = [];
     let inside = false;
     let subStart = null;
@@ -2649,7 +2696,7 @@ function getSegment(segment, points, bounds) {
         return [];
     }
     const loop = !!line._loop;
-    const { start , end  } = findStartAndEnd(points, count, loop, spanGaps);
+    const { start, end } = findStartAndEnd(points, count, loop, spanGaps);
     if (spanGaps === true) {
         return splitByStyles(line, [
             {
@@ -2672,7 +2719,7 @@ function getSegment(segment, points, bounds) {
  function doSplitByStyles(line, segments, points, segmentOptions) {
     const chartContext = line._chart.getContext();
     const baseStyle = readStyle(line.options);
-    const { _datasetIndex: datasetIndex , options: { spanGaps  }  } = line;
+    const { _datasetIndex: datasetIndex, options: { spanGaps } } = line;
     const count = points.length;
     const result = [];
     let prevStyle = baseStyle;
@@ -2759,7 +2806,7 @@ function getSizeForArea(scale, chartArea, field) {
     return scale.options.clip ? scale[field] : chartArea[field];
 }
 function getDatasetArea(meta, chartArea) {
-    const { xScale , yScale  } = meta;
+    const { xScale, yScale } = meta;
     if (xScale && yScale) {
         return {
             left: getSizeForArea(xScale, chartArea, 'left'),
@@ -2784,5 +2831,5 @@ function getDatasetClipArea(chart, meta) {
     };
 }
 
-export { unclipArea as $, _rlookupByKey as A, _lookupByKey as B, _isPointInArea as C, getAngleFromPoint as D, toPadding as E, each as F, getMaximumSize as G, HALF_PI as H, _getParentNode as I, readUsedSize as J, supportsEventListenerOptions as K, throttled as L, _isDomSupported as M, _factorize as N, finiteOrDefault as O, PI as P, callback as Q, _addGrace as R, _limitValue as S, TAU as T, toDegrees as U, _measureText as V, _int16Range as W, _alignPixel as X, clipArea as Y, renderText as Z, _arrayUnique as _, resolve as a, getStyle as a$, toFont as a0, _toLeftRightCenter as a1, _alignStartEnd as a2, overrides as a3, merge as a4, _capitalize as a5, descriptors as a6, isFunction as a7, _attachContext as a8, _createResolver as a9, getRtlAdapter as aA, overrideTextDirection as aB, _textX as aC, restoreTextDirection as aD, drawPointLegend as aE, distanceBetweenPoints as aF, noop as aG, _setMinAndMaxByKey as aH, niceNum as aI, almostWhole as aJ, almostEquals as aK, _decimalPlaces as aL, Ticks as aM, log10 as aN, _longestText as aO, _filterBetween as aP, _lookup as aQ, isPatternOrGradient as aR, getHoverColor as aS, clone as aT, _merger as aU, _mergerIf as aV, _deprecated as aW, _splitKey as aX, toFontString as aY, splineCurve as aZ, splineCurveMonotone as a_, _descriptors as aa, mergeIf as ab, uid as ac, debounce as ad, retinaScale as ae, clearCanvas as af, setsEqual as ag, getDatasetClipArea as ah, _elementsEqual as ai, _isClickEvent as aj, _isBetween as ak, _normalizeAngle as al, _readValueToProps as am, _updateBezierControlPoints as an, _computeSegments as ao, _boundSegments as ap, _steppedInterpolation as aq, _bezierInterpolation as ar, _pointInLine as as, _steppedLineTo as at, _bezierCurveTo as au, drawPoint as av, addRoundedRectPath as aw, toTRBL as ax, toTRBLCorners as ay, _boundSegment as az, isArray as b, fontString as b0, toLineHeight as b1, PITAU as b2, INFINITY as b3, RAD_PER_DEG as b4, QUARTER_PI as b5, TWO_THIRDS_PI as b6, _angleDiff as b7, color as c, defaults as d, effects as e, resolveObjectKey as f, isNumberFinite as g, defined as h, isObject as i, createContext as j, isNullOrUndef as k, listenArrayEvents as l, toPercentage as m, toDimension as n, formatNumber as o, _angleBetween as p, _getStartAndCountOfVisiblePoints as q, requestAnimFrame as r, sign as s, toRadians as t, unlistenArrayEvents as u, valueOrDefault as v, _scaleRangesChanged as w, isNumber as x, _parseObjectDataRadialScale as y, getRelativePosition as z };
+export { _toLeftRightCenter as $, _isDomSupported as A, _isPointInArea as B, _limitValue as C, _longestText as D, _lookup as E, _lookupByKey as F, _measureText as G, HALF_PI as H, INFINITY as I, _merger as J, _mergerIf as K, _normalizeAngle as L, _parseObjectDataRadialScale as M, _pointInLine as N, _readValueToProps as O, PI as P, QUARTER_PI as Q, RAD_PER_DEG as R, _rlookupByKey as S, TAU as T, _scaleRangesChanged as U, _setMinAndMaxByKey as V, _splitKey as W, _steppedInterpolation as X, _steppedLineTo as Y, _textX as Z, _addGrace as _, PITAU as a, toTRBLCorners as a$, _updateBezierControlPoints as a0, addRoundedRectPath as a1, almostEquals as a2, almostWhole as a3, callback as a4, clearCanvas as a5, clipArea as a6, clone as a7, color as a8, createContext as a9, merge as aA, mergeIf as aB, niceNum as aC, noop as aD, overrideTextDirection as aE, readUsedSize as aF, renderText as aG, requestAnimFrame as aH, resolve as aI, resolveObjectKey as aJ, restoreTextDirection as aK, retinaScale as aL, setsEqual as aM, sign as aN, splineCurve as aO, splineCurveMonotone as aP, supportsEventListenerOptions as aQ, throttled as aR, toDegrees as aS, toDimension as aT, toFont as aU, toFontString as aV, toLineHeight as aW, toPadding as aX, toPercentage as aY, toRadians as aZ, toTRBL as a_, debounce as aa, defined as ab, distanceBetweenPoints as ac, drawPoint as ad, drawPointLegend as ae, each as af, effects as ag, finiteOrDefault as ah, fontString as ai, formatNumber as aj, getAngleFromPoint as ak, getDatasetClipArea as al, getHoverColor as am, getMaximumSize as an, getRelativePosition as ao, getRtlAdapter as ap, getStyle as aq, isArray as ar, isNumberFinite as as, isFunction as at, isNullOrUndef as au, isNumber as av, isObject as aw, isPatternOrGradient as ax, listenArrayEvents as ay, log10 as az, TWO_THIRDS_PI as b, uid as b0, unclipArea as b1, unlistenArrayEvents as b2, valueOrDefault as b3, defaults as b4, overrides as b5, descriptors as b6, Ticks as b7, _alignPixel as c, _alignStartEnd as d, _angleBetween as e, _angleDiff as f, _arrayUnique as g, _attachContext as h, _bezierCurveTo as i, _bezierInterpolation as j, _boundSegment as k, _boundSegments as l, _capitalize as m, _computeSegments as n, _createResolver as o, _decimalPlaces as p, _deprecated as q, _descriptors as r, _elementsEqual as s, _factorize as t, _filterBetween as u, _getParentNode as v, _getStartAndCountOfVisiblePoints as w, _int16Range as x, _isBetween as y, _isClickEvent as z };
 //# sourceMappingURL=helpers.dataset.js.map

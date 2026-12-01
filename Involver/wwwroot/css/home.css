@@ -3,18 +3,35 @@
 ==============================================
 */
 
+/* 首頁的固定色盤：Story Hero 在淺色與深色模式都是深色底，不跟著主題變化 */
+:root {
+    --home-amber: #e89f59;
+    --home-amber-rgb: 232, 159, 89;
+    --home-cta-end: #d9702f;
+    --home-cta-end-rgb: 217, 112, 47;
+    --home-cta-start: #f0a35e;
+    --home-ember-rgb: 140, 70, 30;
+    --home-highlight-end: #e8743b;
+    --home-highlight-start: #ffc27a;
+    --home-ink: #120d0a;
+    --home-ink-rgb: 18, 13, 10;
+    --home-on-cta: #1d140e;
+    --home-paper: #fdf6ee;
+    --home-paper-rgb: 253, 246, 238;
+}
+
 /* Story Hero：3D 故事樹 + 市場口號 */
 .story-hero {
     align-items: center;
     background:
-        radial-gradient(ellipse at 72% 35%, rgba(232, 159, 89, 0.26), transparent 55%),
-        radial-gradient(ellipse at 15% 95%, rgba(140, 70, 30, 0.32), transparent 60%),
-        #120d0a;
+        radial-gradient(ellipse at 72% 35%, rgba(var(--home-amber-rgb), 0.26), transparent 55%),
+        radial-gradient(ellipse at 15% 95%, rgba(var(--home-ember-rgb), 0.32), transparent 60%),
+        var(--home-ink);
     border-radius: 1.25rem;
-    color: #fdf6ee;
+    color: var(--home-paper);
+    cursor: crosshair;
     display: flex;
     isolation: isolate;
-    cursor: crosshair;
     margin-bottom: 4.5rem;
     min-height: min(82vh, 760px);
     overflow: hidden;
@@ -47,7 +64,7 @@
 }
 
 .story-hero__veil {
-    background: linear-gradient(90deg, rgba(18, 13, 10, 0.88) 0%, rgba(18, 13, 10, 0.45) 42%, transparent 68%);
+    background: linear-gradient(90deg, rgba(var(--home-ink-rgb), 0.88) 0%, rgba(var(--home-ink-rgb), 0.45) 42%, transparent 68%);
     inset: 0;
     pointer-events: none;
     position: absolute;
@@ -62,7 +79,7 @@
 }
 
 .story-hero__eyebrow {
-    color: #e89f59;
+    color: var(--home-amber);
     font-size: 0.85rem;
     font-weight: 500;
     letter-spacing: 0.24em;
@@ -83,14 +100,14 @@
 }
 
 .story-hero__highlight {
+    background: linear-gradient(90deg, var(--home-highlight-start), var(--home-highlight-end));
     -webkit-background-clip: text;
-    background: linear-gradient(90deg, #ffc27a, #e8743b);
     background-clip: text;
     color: transparent;
 }
 
 .story-hero__lead {
-    color: rgba(253, 246, 238, 0.78);
+    color: rgba(var(--home-paper-rgb), 0.78);
     font-size: 1.125rem;
     line-height: 1.85;
     margin-bottom: 2.25rem;
@@ -104,7 +121,7 @@
 
 .story-hero__hint {
     align-items: center;
-    color: rgba(253, 246, 238, 0.55);
+    color: rgba(var(--home-paper-rgb), 0.55);
     display: flex;
     font-size: 0.875rem;
     gap: 0.5rem;
@@ -135,28 +152,28 @@
 }
 
 .home-button--primary {
-    background: linear-gradient(90deg, #f0a35e, #d9702f);
+    background: linear-gradient(90deg, var(--home-cta-start), var(--home-cta-end));
     border: none;
-    box-shadow: 0 0.5rem 1.5rem rgba(217, 112, 47, 0.35);
-    color: #1d140e;
+    box-shadow: 0 0.5rem 1.5rem rgba(var(--home-cta-end-rgb), 0.35);
+    color: var(--home-on-cta);
 }
 
 .home-button--primary:hover,
 .home-button--primary:focus-visible {
-    box-shadow: 0 0.75rem 2rem rgba(217, 112, 47, 0.5);
-    color: #1d140e;
+    box-shadow: 0 0.75rem 2rem rgba(var(--home-cta-end-rgb), 0.5);
+    color: var(--home-on-cta);
 }
 
 .home-button--ghost {
-    border: 1px solid rgba(253, 246, 238, 0.4);
-    color: #fdf6ee;
+    border: 1px solid rgba(var(--home-paper-rgb), 0.4);
+    color: var(--home-paper);
 }
 
 .home-button--ghost:hover,
 .home-button--ghost:focus-visible {
-    background-color: rgba(253, 246, 238, 0.1);
-    border-color: rgba(253, 246, 238, 0.7);
-    color: #fdf6ee;
+    background-color: rgba(var(--home-paper-rgb), 0.1);
+    border-color: rgba(var(--home-paper-rgb), 0.7);
+    color: var(--home-paper);
 }
 
 .home-button--outline {
@@ -311,17 +328,17 @@
 
     /* 手機上樹長在文字後方，遮罩只壓文字區、改用文字陰影維持可讀性，讓枝枒透得出來 */
     .story-hero__veil {
-        background: linear-gradient(0deg, rgba(18, 13, 10, 0.7) 0%, rgba(18, 13, 10, 0.35) 40%, transparent 62%);
+        background: linear-gradient(0deg, rgba(var(--home-ink-rgb), 0.7) 0%, rgba(var(--home-ink-rgb), 0.35) 40%, transparent 62%);
     }
 
     .story-hero__content {
         padding: 2rem 1.5rem;
-        text-shadow: 0 1px 2px rgba(18, 13, 10, 0.9), 0 0 18px rgba(18, 13, 10, 0.85);
+        text-shadow: 0 1px 2px rgba(var(--home-ink-rgb), 0.9), 0 0 18px rgba(var(--home-ink-rgb), 0.85);
     }
 
     /* 漸層文字是透明的，text-shadow 會從字裡透出來，改用 drop-shadow */
     .story-hero__highlight {
-        filter: drop-shadow(0 0 10px rgba(18, 13, 10, 0.85));
+        filter: drop-shadow(0 0 10px rgba(var(--home-ink-rgb), 0.85));
         text-shadow: none;
     }
 

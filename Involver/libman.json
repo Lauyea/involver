@@ -4,7 +4,7 @@
   "libraries": [
     {
       "provider": "jsdelivr",
-      "library": "bootstrap@5.3.8",
+      "library": "bootstrap@5.3.9",
       "destination": "wwwroot/lib/bootstrap/",
       "files": [
         "LICENSE",
@@ -36,7 +36,7 @@
     },
     {
       "provider": "jsdelivr",
-      "library": "chart.js@4.5.1",
+      "library": "chart.js@4.6.2",
       "destination": "wwwroot/lib/chart.js/",
       "files": [
         "LICENSE.md",
@@ -46,10 +46,10 @@
     },
     {
       "provider": "jsdelivr",
-      "library": "@kurkle/color@0.3.4",
+      "library": "@kurkle/color@0.6.6",
       "destination": "wwwroot/lib/kurkle-color/",
       "files": [
-        "LICENSE.md",
+        "LICENSE",
         "dist/color.esm.js"
       ]
     }

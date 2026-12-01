@@ -225,7 +225,7 @@ const app = createApp({
             if (!this.mainEditor) return;
             const content = this.mainEditor.data.get();
             if (!content) {
-                alert("內容不能為空。"); 
+                alert('內容不能為空。');
                 return;
             }
 
