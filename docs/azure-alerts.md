@@ -194,6 +194,8 @@ traces
 
 排程的 Log 是經由 Functions host 轉送到 App Insights，`customDimensions` 不一定有 `EventId`，所以這條用訊息文字比對。目前暫停開放註冊（#273），新帳號很少，這條不太會觸發。
 
+評估頻率超過 12 小時的規則不能開「Automatically resolve alerts」，所以這條要關掉自動解除，觸發後在 Portal 手動關閉警示。
+
 ### 10. 回應變慢
 
 ```kusto
