@@ -28,8 +28,20 @@ public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddlew
     }
 
     /// <summary>
+    /// 路徑最後一段是這些值時，是爬蟲把 JS 裡的 null／undefined 當成相對網址抓，不是頁面上的連結
+    /// </summary>
+    private static readonly string[] JsLiteralSegments = ["null", "undefined"];
+
+    /// <summary>
     /// 是否為壞掉的站內連結：GET 或 HEAD、回 404、Referer 是同一個網站，而且不是 API 或爬蟲試探的路徑
     /// </summary>
+    /// <remarks>
+    /// 以下是爬蟲的行為，頁面上不會有這種連結，不記錄：
+    /// <list type="bullet">
+    /// <item>請求 Referer 頁面本身或它的上層路徑（例如從 /Novels/Details/6 試 /Novels/Details、從 /Follows/Followers 試 /Follows/）</item>
+    /// <item>最後一段是 null 或 undefined（例如 /null、/Episodes/null）</item>
+    /// </list>
+    /// </remarks>
     /// <param name="request">Request</param>
     /// <param name="statusCode">回應狀態碼</param>
     /// <param name="refererPath">Referer 的路徑（不含查詢字串）</param>
@@ -41,18 +53,58 @@ public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddlew
         if (statusCode != StatusCodes.Status404NotFound
             || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
             || request.Path.StartsWithSegments("/api")
-            || ScannerPaths.IsScannerPath(request.Path))
+            || ScannerPaths.IsScannerPath(request.Path)
+            || EndsWithJsLiteral(request.Path))
         {
             return false;
         }
 
         if (!Uri.TryCreate(request.Headers.Referer.ToString(), UriKind.Absolute, out var referer)
-            || !string.Equals(referer.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(referer.Host, request.Host.Host, StringComparison.OrdinalIgnoreCase)
+            || IsSelfOrAncestor(request.Path, Uri.UnescapeDataString(referer.AbsolutePath)))
         {
             return false;
         }
 
         refererPath = referer.AbsolutePath;
         return true;
+    }
+
+    /// <summary>
+    /// 路徑最後一段是否為 JS 的 null 或 undefined
+    /// </summary>
+    /// <param name="path">Request 路徑</param>
+    private static bool EndsWithJsLiteral(PathString path)
+    {
+        var value = path.Value?.TrimEnd('/');
+        if (string.IsNullOrEmpty(value))
+        {
+            return false;
+        }
+
+        var lastSegment = value[(value.LastIndexOf('/') + 1)..];
+        return JsLiteralSegments.Contains(lastSegment, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 請求路徑是否為 Referer 頁面本身或它的上層路徑
+    /// </summary>
+    /// <param name="path">Request 路徑</param>
+    /// <param name="refererPath">Referer 的路徑（已解碼，和 Request.Path 一樣）</param>
+    /// <remarks>
+    /// 頁面上真的有連到上層路徑的壞連結（例如麵包屑）時也會被忽略；
+    /// 這類連結很少見，而爬蟲試探上層路徑很常見，所以接受這個取捨。
+    /// </remarks>
+    private static bool IsSelfOrAncestor(PathString path, string refererPath)
+    {
+        var trimmed = path.Value?.TrimEnd('/');
+
+        // 首頁不會 404；空字串的 StartsWithSegments 一律成立，要排除
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return false;
+        }
+
+        return new PathString(refererPath).StartsWithSegments(new PathString(trimmed), StringComparison.OrdinalIgnoreCase);
     }
 }

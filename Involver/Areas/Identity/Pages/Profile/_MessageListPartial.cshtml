@@ -1,18 +1,20 @@
-@using DataAccess.Common
-@model IEnumerable<DataAccess.Models.Message>
+@model IEnumerable<Involver.Areas.Identity.Pages.Profile.MessagesModel.MessageViewModel>
 
-@foreach (Message message in Model)
+@foreach (var message in Model)
 {
     <div class="row">
         <div class="col-md-5">
-            @message.Content.ToPlainTextPreview(Parameters.ContentLength)
+            @message.Content
         </div>
         <div class="col-md-4">
-            <a asp-page="/Comments/Details"
-               asp-route-id="@message.CommentID"
-               asp-route-pageIndex="1">
-                @message.Comment.Content.ToPlainTextPreview(Parameters.SmallContentLength)
-            </a>
+            @if (message.Url != null)
+            {
+                <a href="@message.Url">@message.CommentPreview</a>
+            }
+            else
+            {
+                <span class="text-body-secondary" title="作品已不存在">@message.CommentPreview</span>
+            }
         </div>
         <div class="col-md-3" title="@message.UpdateTime">
             @Involver.Helpers.TimePeriodHelper.Get(message.UpdateTime)
