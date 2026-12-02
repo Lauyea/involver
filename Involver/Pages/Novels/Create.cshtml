@@ -1,4 +1,4 @@
-@page
+﻿@page
 @model Involver.Pages.Novels.CreateModel
 
 @{
@@ -37,7 +37,8 @@
                     </div>
                     <div class="mb-3">
                         <label asp-for="Novel.Introduction" class="form-label"></label>
-                        <textarea asp-for="Novel.Introduction" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
+                        <textarea asp-for="Novel.Introduction" id="editor" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
+                        <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Novel.Introduction" class="text-danger"></span>
                     </div>
                     <div class="mb-3">
@@ -75,4 +76,10 @@
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
     <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
+    @{
+        ViewData["EditorId"] = "editor";
+        ViewData["WordCountDivId"] = "word-count";
+        ViewData["MaxLength"] = Parameters.NovelIntroLength;
+        await Html.RenderPartialAsync("_ClassicEditorPartial");
+    }
 }

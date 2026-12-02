@@ -77,6 +77,29 @@ namespace Involver.Extensions
             return text[..cut] + "...";
         }
 
+        /// <summary>
+        /// 偵測字串裡是否有 HTML 標籤的規則（標籤名稱以英文字母或 / 開頭，排除「a &lt; b」這類文字）
+        /// </summary>
+        private static readonly Regex HtmlTagRegex = new(@"<[a-zA-Z/!][^>]*>", RegexOptions.Compiled);
+
+        /// <summary>
+        /// 把舊的純文字內容轉成 CKEditor 可以載入的 HTML：跳脫特殊字元並把換行轉成 &lt;br&gt;，整段包在 &lt;p&gt; 裡。
+        /// 已經是 HTML 的內容原樣傳回，避免重複跳脫。
+        /// </summary>
+        /// <param name="text">純文字或 HTML 內容</param>
+        /// <returns>可以放進 CKEditor 的 HTML；空字串或 null 時傳回原值</returns>
+        public static string PlainTextToHtml(this string text)
+        {
+            if (string.IsNullOrWhiteSpace(text) || HtmlTagRegex.IsMatch(text))
+            {
+                return text;
+            }
+
+            // WebUtility 只跳脫 < > & " '，中文維持原樣，不會因為編碼讓長度暴增
+            var encoded = System.Net.WebUtility.HtmlEncode(text.Trim());
+            return $"<p>{Regex.Replace(encoded, @"\r\n|\r|\n", "<br>")}</p>";
+        }
+
         private static readonly HashSet<string> _blockTags =
         [
             "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
