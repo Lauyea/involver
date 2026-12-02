@@ -120,7 +120,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         switch (sortOrder)
         {
             case "Date":
-                articles = articles.OrderBy(s => s.UpdateTime);
+                articles = articles.OrderBy(s => s.ArticleID);
                 break;
             case "View_desc":
                 articles = articles.OrderByDescending(s => s.TotalViews);
@@ -129,7 +129,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 articles = articles.OrderBy(s => s.TotalViews);
                 break;
             default:
-                articles = articles.OrderByDescending(s => s.UpdateTime);
+                articles = articles.OrderByDescending(s => s.ArticleID);
                 break;
         }
 
