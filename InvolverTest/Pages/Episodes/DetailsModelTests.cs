@@ -144,9 +144,15 @@ namespace InvolverTest.Pages.Episodes
             var httpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
 
+            // 訪客不能編輯小說，所以看不到排定中的章節（Issue #270）
+            var authorizationService = Substitute.For<IAuthorizationService>();
+            authorizationService
+                .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>())
+                .Returns(AuthorizationResult.Failed());
+
             return new DetailsModel(
                 context,
-                Substitute.For<IAuthorizationService>(),
+                authorizationService,
                 _userManager,
                 _achievementService,
                 Substitute.For<IViewCountService>(),
