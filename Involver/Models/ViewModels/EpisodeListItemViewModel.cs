@@ -24,4 +24,9 @@ public class EpisodeListItemViewModel
     /// 觀看數
     /// </summary>
     public int Views { get; set; }
+
+    /// <summary>
+    /// 排定的發布時間（UTC）；只有排定中、尚未發布的章節才有值（Issue #270）
+    /// </summary>
+    public DateTime? ScheduledAtUtc { get; set; }
 }

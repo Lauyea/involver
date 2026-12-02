@@ -1,3 +1,4 @@
+@using DataAccess.Services
 @using Involver.Common
 @model PaginatedList<Involver.Models.ViewModels.EpisodeListItemViewModel>
 
@@ -6,7 +7,14 @@
     <a href="/Episodes/Details?id=@item.EpisodeID" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
         <div>
             <h6 class="mb-1">@Html.DisplayFor(modelItem => item.Title)</h6>
-            <small class="text-body-secondary">更新時間：@item.UpdateTime.ToString("yyyy-MM-dd HH:mm")</small>
+            @if (item.ScheduledAtUtc is { } scheduledAt)
+            {
+                <span class="episode-scheduled-badge"><i class="far fa-clock" aria-hidden="true"></i>排定於 @EpisodePublishing.UtcToTaiwan(scheduledAt).ToString("yyyy-MM-dd HH:mm") 發布</span>
+            }
+            else
+            {
+                <small class="text-body-secondary">更新時間：@item.UpdateTime.ToString("yyyy-MM-dd HH:mm")</small>
+            }
         </div>
         <small class="text-secondary"><i class="far fa-eye"></i> @item.Views</small>
     </a>

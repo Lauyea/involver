@@ -1769,6 +1769,35 @@ a.tag-badge {
     height: 1px;
 }
 
+/* 章節的發布方式（Issue #270）：選「立即發布」時收起發布時間欄位 */
+.episode-publish__options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+}
+
+.episode-publish__option {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    min-height: 40px;
+}
+
+.episode-publish:has(.episode-publish__now:checked) .episode-publish__time {
+    display: none;
+}
+
+/* 排定中、尚未發布的章節標示 */
+.episode-scheduled-badge {
+    background-color: var(--md-tertiary-container);
+    border-radius: 8px;
+    color: var(--md-on-tertiary-container);
+    display: inline-flex;
+    font-size: 0.75rem;
+    gap: 4px;
+    padding: 2px 8px;
+}
+
 /* Comment Section */
 .new-comment-highlight {
     animation: highlight-fade 3s ease-out;

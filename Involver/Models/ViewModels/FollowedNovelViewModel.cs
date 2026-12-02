@@ -55,6 +55,8 @@ public class FollowedNovelViewModel
     /// <returns>可再分頁的查詢</returns>
     public static IQueryable<FollowedNovelViewModel> QueryByFollower(IQueryable<Follow> follows, string followerId)
     {
+        // 最新章節只看已發布、未刪除的（Issue #270）
+        var nowUtc = DateTime.UtcNow;
         return follows
             .Where(f => f.FollowerID == followerId)
             .Where(f => f.NovelID != null)
@@ -68,10 +70,12 @@ public class FollowedNovelViewModel
                 AuthorUserName = f.Novel.Profile.UserName,
                 NovelMonthlyInvolver = f.NovelMonthlyInvolver,
                 LatestEpisodeID = f.Novel.Episodes
+                    .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
                     .OrderByDescending(e => e.EpisodeID)
                     .Select(e => (int?)e.EpisodeID)
                     .FirstOrDefault(),
                 LatestEpisodeTitle = f.Novel.Episodes
+                    .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
                     .OrderByDescending(e => e.EpisodeID)
                     .Select(e => e.Title)
                     .FirstOrDefault(),

@@ -26,6 +26,14 @@ namespace DataAccess.Models.NovelModel
         [Display(Name = "時間")]
         public DateTime UpdateTime { get; set; }
 
+        /// <summary>
+        /// 排定的發布時間（UTC，Issue #270）。null 代表建立時就立即發布；
+        /// 有值時，到了這個時間才算已發布，在那之前只有作者看得到。判斷方式見 <see cref="DataAccess.Services.EpisodePublishing"/>
+        /// </summary>
+        [DataType(DataType.DateTime)]
+        [Display(Name = "發布時間")]
+        public DateTime? PublishAt { get; set; }
+
         [Display(Name = "觀看數")]
         public int Views { get; set; }
 

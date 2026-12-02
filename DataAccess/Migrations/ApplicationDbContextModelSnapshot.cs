@@ -1085,6 +1085,9 @@ namespace DataAccess.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<DateTime?>("PublishAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1101,6 +1104,8 @@ namespace DataAccess.Migrations
                     b.HasIndex("NovelID");
 
                     b.HasIndex("OwnerID");
+
+                    b.HasIndex("PublishAt");
 
                     b.ToTable("Episodes");
                 });

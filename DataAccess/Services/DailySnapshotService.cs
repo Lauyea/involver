@@ -89,7 +89,7 @@ namespace DataAccess.Services
                 ProfessionalUsers = await profiles.CountAsync(p => p.Professional, cancellationToken),
                 Novels = await novels.CountAsync(cancellationToken),
                 Articles = await articles.CountAsync(cancellationToken),
-                Episodes = await context.Episodes.CountAsync(e => !e.IsDeleted, cancellationToken),
+                Episodes = await context.Episodes.CountAsync(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt < window.UtcEnd), cancellationToken),
                 Comments = await context.Comments.CountAsync(cancellationToken),
                 NewNovels = await novels.CountAsync(n => n.CreateTime >= window.LocalStart && n.CreateTime < window.LocalEnd, cancellationToken),
                 NewArticles = await articles.CountAsync(a => a.CreateTime >= window.LocalStart && a.CreateTime < window.LocalEnd, cancellationToken),

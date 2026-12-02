@@ -142,8 +142,10 @@ namespace DataAccess.Services.Recommendations
         /// <returns>原始資料</returns>
         public async Task<RecommendationInput> LoadInputAsync(DateTime now, CancellationToken cancellationToken = default)
         {
+            // 只推薦至少有一個已發布章節的小說（排定中的章節不算，Issue #270）
+            var nowUtc = now.ToUniversalTime();
             var novels = await context.Novels
-                .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted))
+                .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
                 .Select(n => new
                 {
                     n.NovelID,
