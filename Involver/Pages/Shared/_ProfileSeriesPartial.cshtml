@@ -1,0 +1,30 @@
+@model IReadOnlyList<Involver.Services.SeriesSummary>
+
+@*
+    個人頁作品分頁上方：作者的系列（Issue #241）。只列出有作品的系列
+*@
+@if (Model?.Count > 0)
+{
+    <section class="mb-3" aria-labelledby="profile-series-heading">
+        <h2 id="profile-series-heading" class="h6 mb-2">系列</h2>
+        <div class="series-info">
+            @foreach (var series in Model)
+            {
+                var counts = new List<string>();
+                if (series.NovelCount > 0)
+                {
+                    counts.Add($"小說 {series.NovelCount}");
+                }
+                if (series.ArticleCount > 0)
+                {
+                    counts.Add($"文章 {series.ArticleCount}");
+                }
+                <a class="series-info__chip" asp-area="" asp-page="/Series/Details" asp-route-id="@series.SeriesId">
+                    <i class="fas fa-layer-group" aria-hidden="true"></i>
+                    <span>@series.Title</span>
+                    <span class="small">@string.Join("・", counts)</span>
+                </a>
+            }
+        </div>
+    </section>
+}

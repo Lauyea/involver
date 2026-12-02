@@ -27,6 +27,7 @@ namespace DataAccess.Services.Recommendations
         private readonly Dictionary<int, List<ContentKey>> _featureIndex = new();
         private readonly Dictionary<ContentKey, List<(ContentKey Other, double Similarity)>> _neighbors = new();
         private readonly Dictionary<string, UserState> _users = new(StringComparer.Ordinal);
+        private readonly Dictionary<ContentKey, (IReadOnlyList<ContentKey> Chain, int Index)> _chains = new();
         private readonly double _maxLogPopularity;
         private readonly double _maxLogSupport;
 
@@ -41,6 +42,19 @@ namespace DataAccess.Services.Recommendations
             Settings = settings;
             _contents = input.Contents.ToDictionary(c => c.Key);
             _trust = input.Accounts.ToDictionary(a => a.ProfileId, a => TrustOf(a, input.Now, settings), StringComparer.Ordinal);
+            foreach (var chain in input.SequelChains)
+            {
+                var members = chain.Where(_contents.ContainsKey).Distinct().ToList();
+                if (members.Count < 2)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < members.Count; i++)
+                {
+                    _chains.TryAdd(members[i], (members, i));
+                }
+            }
 
             BuildUsers();
             BuildPopularityAndSupport();
@@ -72,6 +86,20 @@ namespace DataAccess.Services.Recommendations
         /// 原始資料
         /// </summary>
         public RecommendationInput Input { get; }
+
+        /// <summary>
+        /// 內容所在的續作串與位置（Issue #241）
+        /// </summary>
+        /// <param name="key">內容</param>
+        /// <returns>續作串（第一部到最後一部）與位置；不在續作串裡時為 null</returns>
+        public (IReadOnlyList<ContentKey> Chain, int Index)? ChainOf(ContentKey key) =>
+            _chains.TryGetValue(key, out var entry) ? entry : null;
+
+        /// <summary>
+        /// 所有續作串（至少兩部）
+        /// </summary>
+        public IEnumerable<IReadOnlyList<ContentKey>> Chains =>
+            _chains.Values.Where(e => e.Index == 0).Select(e => e.Chain);
 
         /// <summary>
         /// 權重與門檻

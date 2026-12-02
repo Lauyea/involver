@@ -25,7 +25,8 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-ICategoryService categoryService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICategoryService categoryService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 分類篩選的選項
@@ -40,6 +41,11 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
     public string CurrentFilter { get; set; }
     public string CurrentSort { get; set; }
     public PaginatedList<Novel> Novels { get; set; }
+
+    /// <summary>
+    /// 續作串的位置（Issue #241）：作品 ID → 第幾部；不在續作串裡的作品沒有值
+    /// </summary>
+    public Dictionary<int, int> SequelPositions { get; private set; } = [];
 
     public async Task OnGetAsync(
         string currentType,
@@ -137,5 +143,7 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
 
         Novels = await PaginatedList<Novel>.CreateAsync(
             NovelsIQ.AsNoTracking(), PageIndex ?? 1, Parameters.ArticlePageSize);
+        SequelPositions = await seriesService.GetChainPositionsAsync(
+            DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.NovelID), cancellationToken);
     }
 }

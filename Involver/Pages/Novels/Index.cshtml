@@ -88,6 +88,10 @@
                                     </a>
                                     <div>
                                         <a asp-page="./Details" asp-route-id="@item.NovelID" class="fw-bold">@Html.DisplayFor(modelItem => item.Title)</a>
+                                        @if (Model.SequelPositions.TryGetValue(item.NovelID, out var tableSequelPosition))
+                                        {
+                                            <span class="badge text-bg-secondary ms-1">第 @tableSequelPosition 部</span>
+                                        }
                                         @if (item.Block == true)
                                         {
                                             <small class="bg-danger rounded-pill ms-1">Block</small>
@@ -134,6 +138,10 @@
                             <div class="card-body d-flex flex-column">
                                 <h5 class="card-title mb-1">
                                     <a asp-page="./Details" asp-route-id="@item.NovelID">@Html.DisplayFor(modelItem => item.Title)</a>
+                                    @if (Model.SequelPositions.TryGetValue(item.NovelID, out var cardSequelPosition))
+                                    {
+                                        <span class="badge text-bg-secondary ms-1">第 @cardSequelPosition 部</span>
+                                    }
                                     @if (item.Block == true)
                                     {
                                         <small class="bg-danger rounded-pill ms-1">Block</small>

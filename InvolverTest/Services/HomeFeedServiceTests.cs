@@ -89,6 +89,63 @@ namespace InvolverTest.Services
             Assert.That(trending.Select(c => c.ContentId).Take(2), Is.EqualTo(new[] { 2, 1 }));
         }
 
+        [Test]
+        public async Task BuildAsync_WhenReaderViewedPrequel_ShowsNewSequelInContinueReading()
+        {
+            await AddSequelAsync();
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old1");
+
+            var card = feed.ContinueReading.Single(c => c.ContentId == 3);
+            Assert.That(card.Badge, Is.EqualTo("新續作"));
+            Assert.That(card.Reason, Is.EqualTo("接續你讀過的《真的熱門》"));
+        }
+
+        [Test]
+        public async Task BuildAsync_WhenReaderAlreadyViewedSequel_DoesNotShowIt()
+        {
+            await AddSequelAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Set<NovelViewer>().Add(new NovelViewer { SeqNo = 2, ProfileID = "old1", NovelID = 3, ViewDate = DateTime.Now });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old1");
+
+            Assert.That(feed.ContinueReading.Any(c => c.ContentId == 3), Is.False);
+        }
+
+        [Test]
+        public async Task LoadNovelCardsAsync_WithSequel_SetsPositionBadge()
+        {
+            await AddSequelAsync();
+
+            await using var context = _database.CreateContext();
+            var cards = await CreateService(context, new RecommendationSettings()).LoadNovelCardsAsync([1, 2, 3]);
+
+            Assert.That(cards[1].Badge, Is.EqualTo("第 1 部"));
+            Assert.That(cards[3].Badge, Is.EqualTo("第 2 部"));
+            Assert.That(cards[2].Badge, Is.Null);
+        }
+
+        /// <summary>
+        /// 《真的熱門》（1）的續作（3），剛發表；old1 看過前作
+        /// </summary>
+        private async Task AddSequelAsync()
+        {
+            await using var context = _database.CreateContext();
+            AddNovel(context, 3, "續作", DateTime.Now);
+            await context.SaveChangesAsync();
+            var sequel = await context.Novels.FindAsync(3);
+            sequel!.PrequelNovelId = 1;
+            sequel.CreateTime = DateTime.Now.AddDays(-1);
+            context.Set<NovelViewer>().Add(new NovelViewer { SeqNo = 1, ProfileID = "old1", NovelID = 1, ViewDate = DateTime.Now.AddDays(-2) });
+            await context.SaveChangesAsync();
+        }
+
         private static HomeFeedService CreateService(ApplicationDbContext context, RecommendationSettings settings)
         {
             var cache = new MemoryCache(new MemoryCacheOptions());

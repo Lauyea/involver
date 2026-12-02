@@ -5,6 +5,7 @@
         ("/Creator/Index", "收入", "fa-coins"),
         ("/Creator/Works", "作品表現", "fa-book-open"),
         ("/Creator/Readers", "讀者與互動", "fa-people-group"),
+        ("/Creator/Series", "系列", "fa-layer-group"),
     };
 }
 
@@ -36,7 +37,8 @@
     @foreach (var (target, text, icon) in items)
     {
         var isActive = string.Equals(current, target, StringComparison.OrdinalIgnoreCase)
-            || (target == "/Creator/Works" && string.Equals(current, "/Creator/Work", StringComparison.OrdinalIgnoreCase));
+            || (target == "/Creator/Works" && string.Equals(current, "/Creator/Work", StringComparison.OrdinalIgnoreCase))
+            || (target == "/Creator/Series" && string.Equals(current, "/Creator/SeriesEdit", StringComparison.OrdinalIgnoreCase));
         <li class="nav-item">
             <a class="nav-link @(isActive ? "active" : null)" asp-area="" asp-page="@target" aria-current="@(isActive ? "page" : null)">
                 <i class="fa-solid @icon me-1" aria-hidden="true"></i>@text

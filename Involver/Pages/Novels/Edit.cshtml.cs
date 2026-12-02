@@ -4,6 +4,7 @@ using System.Text.Json;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
@@ -25,7 +26,8 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ITagService tagService,
-ICategoryService categoryService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICategoryService categoryService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Novel Novel { get; set; }
@@ -39,6 +41,17 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
     public string TagString { get; set; }
 
     public string ErrorMessage { get; set; }
+
+    /// <summary>
+    /// 送出的系列與前作（Issue #241）
+    /// </summary>
+    [BindProperty]
+    public SeriesFieldsInput SeriesInput { get; set; } = new();
+
+    /// <summary>
+    /// 系列與前作欄位的選項；null 時不顯示欄位，也不修改作品的系列與前作
+    /// </summary>
+    public SeriesFieldsViewModel SeriesFields { get; private set; }
 
     /// <summary>
     /// 使用者在標籤上的權限等級，決定標籤輸入框能不能直接新增標籤
@@ -108,6 +121,8 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
         TagString = JsonSerializer.Serialize(tags);
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, UserManager.GetUserId(User), cancellationToken);
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
+        SeriesInput = new SeriesFieldsInput { SeriesId = Novel.SeriesId, PrequelId = Novel.PrequelNovelId };
+        SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, Novel.ProfileID, Novel.NovelID, SeriesInput, cancellationToken);
 
         return Page();
     }
@@ -121,6 +136,16 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
         var userId = UserManager.GetUserId(User);
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, userId, cancellationToken);
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
+
+        // 系列與前作屬於作品的作者（管理員編輯時也是）；先載入，送出失敗重新顯示時欄位才不會消失
+        var ownerId = await Context.Novels
+            .Where(n => n.NovelID == id)
+            .Select(n => n.ProfileID)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (ownerId != null)
+        {
+            SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, ownerId, id, SeriesInput, cancellationToken);
+        }
 
         if (!ModelState.IsValid)
         {
@@ -168,6 +193,14 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
             return Page();
         }
 
+        var seriesResult = await seriesService.ResolveAsync(RecommendationContentType.Novel, novelToUpdate.ProfileID, id, SeriesInput, cancellationToken);
+        if (!seriesResult.Succeeded)
+        {
+            ErrorMessage = seriesResult.ErrorMessage;
+            Novel = novelToUpdate; // Re-assign for the view
+            return Page();
+        }
+
         // 一般標籤裡的分類已併入分類
         var updatedTags = tagResult.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Novel)).Concat(categoryResult.Categories).ToList();
 
@@ -184,6 +217,9 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
             novelToUpdate.UpdateTime = DateTime.Now;
 
             novelToUpdate.Tags = updatedTags;
+            novelToUpdate.SeriesId = seriesResult.SeriesId;
+            novelToUpdate.Series = seriesResult.NewSeries;
+            novelToUpdate.PrequelNovelId = seriesResult.PrequelId;
 
             try
             {

@@ -26,7 +26,8 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-ICategoryService categoryService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICategoryService categoryService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 分類篩選的選項
@@ -53,6 +54,11 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
     /// 本頁各文章的純文字預覽（ArticleID → 預覽文字），已去除 HTML 標籤並截斷
     /// </summary>
     public Dictionary<int, string> Previews { get; set; } = [];
+
+    /// <summary>
+    /// 續作串的位置（Issue #241）：作品 ID → 第幾篇；不在續作串裡的作品沒有值
+    /// </summary>
+    public Dictionary<int, int> SequelPositions { get; private set; } = [];
 
     public async Task OnGetAsync(
         string currentType,
@@ -149,6 +155,7 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
 
         // 只為了顯示留言數，改在資料庫端計數，不載入整個留言集合
         var articleIds = Articles.Select(a => a.ArticleID).ToList();
+        SequelPositions = await seriesService.GetChainPositionsAsync(DataAccess.Models.Recommendation.RecommendationContentType.Article, articleIds, cancellationToken);
 
         Previews = Articles.ToDictionary(
             a => a.ArticleID,

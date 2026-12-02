@@ -75,6 +75,22 @@ namespace DataAccess.Services.Recommendations
         [Range(0, 100)]
         public double DislikedAuthorPenalty { get; set; } = 1.0;
 
+        /// <summary>
+        /// 續作加成（Issue #241）：讀過前作的會員，續作串的下一部加分。
+        /// 比內容相似度的最大貢獻（權重 × 1）高，讀過前作時推薦理由會是「接續你讀過的…」
+        /// </summary>
+        [Display(Name = "續作加成", GroupName = "評分權重")]
+        [Range(0, 100)]
+        public double SequelWeight { get; set; } = 2.5;
+
+        /// <summary>
+        /// 同系列加成（Issue #241）：讀過同系列的其他作品時的小加分。
+        /// 系列裡的作品類型可能差很多，只加分、不產生候選，也只有作品本身已經相關時才當推薦理由
+        /// </summary>
+        [Display(Name = "同系列加成", GroupName = "評分權重")]
+        [Range(0, 100)]
+        public double SameSeriesWeight { get; set; } = 0.2;
+
         // ── 使用者偏好 ──────────────────────────────
 
         /// <summary>

@@ -1,0 +1,140 @@
+@page
+@model Involver.Pages.Creator.SeriesEditModel
+@using DataAccess.Common
+@using DataAccess.Models.Recommendation
+@{
+    ViewData["Title"] = $"編輯系列：{Model.Series.Title}";
+    var groups = new[]
+    {
+        (Type: RecommendationContentType.Novel, Name: "小說", Unit: "部", Items: Model.Series.Novels),
+        (Type: RecommendationContentType.Article, Name: "文章", Unit: "篇", Items: Model.Series.Articles),
+    };
+}
+
+<partial name="_CreatorNav" />
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a asp-page="./Series" class="btn btn-sm btn-outline-secondary">
+        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>所有系列
+    </a>
+    <a asp-page="/Series/Details" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-primary">
+        <i class="fas fa-eye me-1" aria-hidden="true"></i>查看系列頁
+    </a>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        @foreach (var group in groups)
+        {
+            <section class="dashboard__card p-3 mb-3" aria-labelledby="works-@group.Type">
+                <h2 id="works-@group.Type" class="h6 mb-3">@group.Name（@group.Items.Count）</h2>
+                @if (group.Items.Count == 0)
+                {
+                    <p class="text-body-secondary small mb-0">這個系列還沒有@(group.Name)。</p>
+                }
+                else
+                {
+                    <ul class="list-group list-group-flush">
+                        @foreach (var work in group.Items)
+                        {
+                            <li class="list-group-item d-flex align-items-center gap-2 px-0">
+                                <div class="flex-grow-1 text-break">
+                                    @if (work.ChainPosition > 0)
+                                    {
+                                        <span class="badge text-bg-secondary me-1">第 @work.ChainPosition @group.Unit</span>
+                                    }
+                                    <a asp-page="@work.Page" asp-route-id="@work.Id">@work.Title</a>
+                                    @if (work.Blocked)
+                                    {
+                                        <span class="badge text-bg-warning ms-1">已封鎖</span>
+                                    }
+                                </div>
+                                <form method="post" asp-page-handler="Remove" asp-route-id="@Model.Id" class="flex-shrink-0">
+                                    <input type="hidden" name="type" value="@group.Type" />
+                                    <input type="hidden" name="workId" value="@work.Id" />
+                                    <button type="submit" class="btn btn-outline-secondary text-nowrap" aria-label="把《@work.Title》移出系列">移出</button>
+                                </form>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+
+        <section class="dashboard__card p-3 mb-3" aria-labelledby="add-works-heading">
+            <h2 id="add-works-heading" class="h6 mb-1">加入既有作品</h2>
+            <p class="small text-body-secondary">只列出還沒有系列的作品。要調整續作順序，到作品的編輯頁設定前作。</p>
+            @if (Model.UnassignedWorks.Count == 0)
+            {
+                <p class="text-body-secondary small mb-0">所有作品都已經有系列了。</p>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Add" asp-route-id="@Model.Id">
+                    <div class="series-edit__choices mb-3">
+                        @foreach (var work in Model.UnassignedWorks)
+                        {
+                            var isNovel = work.Type == RecommendationContentType.Novel;
+                            var inputId = $"add-{(isNovel ? "n" : "a")}{work.Id}";
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="@inputId"
+                                       name="@(isNovel ? "NovelIds" : "ArticleIds")" value="@work.Id" />
+                                <label class="form-check-label text-break" for="@inputId">
+                                    <span class="badge @(isNovel ? "text-bg-primary" : "text-bg-success") me-1">@(isNovel ? "小說" : "文章")</span>@work.Title
+                                </label>
+                            </div>
+                        }
+                    </div>
+                    <button type="submit" class="btn btn-primary">加入系列</button>
+                </form>
+            }
+        </section>
+    </div>
+
+    <div class="col-lg-5">
+        <section class="dashboard__card p-3 mb-3" aria-labelledby="series-info-heading">
+            <h2 id="series-info-heading" class="h6 mb-3">系列資訊</h2>
+            <form method="post" asp-page-handler="Update" asp-route-id="@Model.Id">
+                <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+                <div class="mb-3">
+                    <label asp-for="Title" class="form-label"></label>
+                    <input asp-for="Title" class="form-control" maxlength="@Parameters.ArticleTitleLength" required />
+                    <span asp-validation-for="Title" class="text-danger small"></span>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Description" class="form-label"></label>
+                    <textarea asp-for="Description" class="form-control" rows="4" maxlength="@Parameters.SeriesDescriptionLength"></textarea>
+                    <span asp-validation-for="Description" class="text-danger small"></span>
+                </div>
+                <button type="submit" class="btn btn-primary">儲存</button>
+            </form>
+        </section>
+
+        <section class="dashboard__card p-3" aria-labelledby="delete-series-heading">
+            <h2 id="delete-series-heading" class="h6 mb-1">刪除系列</h2>
+            <p class="small text-body-secondary">只刪除系列，其中的作品與續作關係都會保留。</p>
+            <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#delete-series-modal">刪除系列</button>
+        </section>
+    </div>
+</div>
+
+<div class="modal fade" id="delete-series-modal" tabindex="-1" aria-labelledby="delete-series-modal-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="delete-series-modal-title">刪除〈@Model.Series.Title〉？</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body">
+                系列裡的作品不會被刪除，只是不再屬於這個系列。
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <form method="post" asp-page-handler="Delete" asp-route-id="@Model.Id">
+                    <button type="submit" class="btn btn-danger">刪除系列</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>

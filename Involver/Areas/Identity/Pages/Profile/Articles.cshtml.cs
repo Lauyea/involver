@@ -22,7 +22,8 @@ public class ArticlesModel(
     IAuthorizationService authorizationService,
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService,
-    IProfileReadingService readingService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+    IProfileReadingService readingService,
+    ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 個人檔案
@@ -40,6 +41,11 @@ public class ArticlesModel(
     public bool IsOwner { get; set; }
 
     /// <summary>
+    /// 作者有作品的系列（Issue #241），列在作品上方
+    /// </summary>
+    public IReadOnlyList<SeriesSummary> Series { get; set; } = [];
+
+    /// <summary>
     /// 顯示第一頁
     /// </summary>
     /// <param name="id">ProfileID</param>
@@ -55,6 +61,7 @@ public class ArticlesModel(
 
         IsOwner = UserManager.GetUserId(User) == id;
         Cards = await readingService.GetWorksAsync(id, RecommendationContentType.Article, 1, cancellationToken);
+        Series = await seriesService.GetAuthorSeriesAsync(id, onlyWithWorks: true, cancellationToken);
         return Page();
     }
 
