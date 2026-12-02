@@ -1,0 +1,185 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+
+using DataAccess.Common;
+using DataAccess.Data;
+using DataAccess.Models;
+using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
+
+using Involver.Common;
+using Involver.Pages.Novels;
+using Involver.Services;
+
+using InvolverTest.Infrastructure;
+
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Primitives;
+
+using NSubstitute;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Pages.Novels
+{
+    /// <summary>
+    /// 小說新增頁（/Novels/Create）的測試：作者一律是登入者，不讀表單送來的 ProfileID（Issue #292）
+    /// </summary>
+    [TestFixture]
+    public class CreateModelTests
+    {
+        private const string AuthorId = "author";
+        private const string VictimId = "victim";
+        private const string Introduction = "這是一部測試用的小說介紹。";
+
+        private SqliteTestDatabase _database = null!;
+        private UserManager<InvolverUser> _userManager = null!;
+        private IAuthorizationService _authorizationService = null!;
+        private IAchievementService _achievementService = null!;
+        private ITagService _tagService = null!;
+        private ICategoryService _categoryService = null!;
+        private ISeriesService _seriesService = null!;
+        private ServiceProvider _services = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _database = new SqliteTestDatabase();
+            using (var context = _database.CreateContext())
+            {
+                context.Users.Add(new InvolverUser { Id = AuthorId, UserName = AuthorId });
+                context.Users.Add(new InvolverUser { Id = VictimId, UserName = VictimId });
+                context.Profiles.Add(new Profile { ProfileID = AuthorId, UserName = AuthorId, SeqNo = 1 });
+                context.Profiles.Add(new Profile { ProfileID = VictimId, UserName = VictimId, SeqNo = 2 });
+                context.SaveChanges();
+            }
+
+            _userManager = Substitute.For<UserManager<InvolverUser>>(
+                Substitute.For<IUserStore<InvolverUser>>(), null, null, null, null, null, null, null, null);
+            _userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns(AuthorId);
+
+            _authorizationService = Substitute.For<IAuthorizationService>();
+            _authorizationService
+                .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>())
+                .Returns(AuthorizationResult.Success());
+
+            _achievementService = Substitute.For<IAchievementService>();
+            _achievementService.NovelCountAsync(Arg.Any<string>()).Returns(_ => new List<Toast>());
+            _achievementService.FirstTimeUseTagsAsync(Arg.Any<string>()).Returns(_ => new List<Toast>());
+
+            _tagService = Substitute.For<ITagService>();
+            _tagService
+                .ResolveTagsAsync(Arg.Any<string>(), Arg.Any<TagTarget>(), Arg.Any<string>(), Arg.Any<TagAuthorLevel>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+                .Returns(new TagResolveResult());
+
+            _categoryService = Substitute.For<ICategoryService>();
+            _categoryService
+                .SelectAsync(Arg.Any<IEnumerable<int>>(), Arg.Any<IEnumerable<Tag>>(), Arg.Any<TagTarget>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+                .Returns(new CategorySelectionResult());
+
+            _seriesService = Substitute.For<ISeriesService>();
+            _seriesService
+                .ResolveAsync(Arg.Any<RecommendationContentType>(), Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<SeriesFieldsInput>(), Arg.Any<CancellationToken>())
+                .Returns(new SeriesAssignmentResult());
+
+            // TryUpdateModelAsync 需要 MVC 的模型繫結與驗證服務
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddRazorPages();
+            _services = services.BuildServiceProvider();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _services.Dispose();
+            _database.Dispose();
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithOtherProfileIdInForm_SavesNovelUnderSignedInUser()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, VictimId);
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            using var verifyContext = _database.CreateContext();
+            var novel = await verifyContext.Novels.SingleAsync();
+            Assert.That(novel.ProfileID, Is.EqualTo(AuthorId));
+            Assert.That(novel.Title, Is.EqualTo("新小說"));
+            await _achievementService.Received(1).NovelCountAsync(AuthorId);
+            await _achievementService.DidNotReceive().NovelCountAsync(VictimId);
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithoutProfileIdInForm_SavesNovelUnderSignedInUser()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null);
+            // 表單沒有 ProfileID 時，模型繫結會留下必填的錯誤
+            page.ModelState.AddModelError("Novel.ProfileID", "必填");
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            using var verifyContext = _database.CreateContext();
+            var novel = await verifyContext.Novels.SingleAsync();
+            Assert.That(novel.ProfileID, Is.EqualTo(AuthorId));
+        }
+
+        /// <summary>
+        /// 建立以 <see cref="AuthorId"/> 登入、送出小說表單的頁面
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        /// <param name="profileIdInForm">表單送出的 Novel.ProfileID；null 為沒有送出</param>
+        /// <returns>頁面</returns>
+        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm)
+        {
+            var form = new Dictionary<string, StringValues>
+            {
+                ["Novel.Title"] = "新小說",
+                ["Novel.Introduction"] = Introduction,
+            };
+            if (profileIdInForm != null)
+            {
+                form["Novel.ProfileID"] = profileIdInForm;
+            }
+
+            var httpContext = new DefaultHttpContext
+            {
+                RequestServices = _services,
+                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, AuthorId)], "Test")),
+            };
+            httpContext.Request.Method = "POST";
+            httpContext.Request.ContentType = "application/x-www-form-urlencoded";
+            httpContext.Request.Form = new FormCollection(form);
+
+            var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
+            var pageContext = new PageContext(actionContext)
+            {
+                ValueProviderFactories = [new FormValueProviderFactory()],
+            };
+
+            return new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService)
+            {
+                PageContext = pageContext,
+                // 模擬 [BindProperty] 綁定的結果
+                Novel = new Novel { Title = "新小說", Introduction = Introduction, ProfileID = profileIdInForm! },
+            };
+        }
+    }
+}

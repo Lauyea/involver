@@ -4,7 +4,6 @@
 @{
     ViewData["Title"] = "新創作";
     Layout = "~/Pages/Shared/_Layout.cshtml";
-    string UserID = userManager.GetUserId(User);
 }
 
 @section Styles {
@@ -30,8 +29,6 @@
                     {
                         <div class="alert alert-danger">@Model.ErrorMessage</div>
                     }
-                    <input type="hidden" value="@UserID" asp-for="Novel.ProfileID" />
-
                     <div class="mb-3">
                         <label asp-for="Novel.Title" class="form-label"></label>
                         <input asp-for="Novel.Title" class="form-control" />
