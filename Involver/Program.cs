@@ -26,7 +26,6 @@ using Microsoft.EntityFrameworkCore;
 using OpenTelemetry.Instrumentation.AspNetCore;
 
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.RateLimiting;
 using SendGrid;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -168,20 +167,10 @@ services.AddSingleton<IPasswordHasher<DataAccess.Models.Preview>, PasswordHasher
 services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.OnRejected = async (context, cancellationToken) =>
-    {
-        var httpContext = context.HttpContext;
-        httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
-            .CreateLogger("Involver.RateLimiting")
-            .LogWarning(LogEventIds.RateLimitExceeded, "Rate limit exceeded: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
-
-        // API 只回 429；帳號頁面是一般表單送出，給一段看得懂的文字
-        if (httpContext.Request.Path.StartsWithSegments("/Identity"))
-        {
-            httpContext.Response.ContentType = "text/plain; charset=utf-8";
-            await httpContext.Response.WriteAsync("嘗試次數過多，請 10 分鐘後再試。", cancellationToken);
-        }
-    };
+    options.OnRejected = RateLimitRejection.OnRejectedAsync;
+    // 未登入流量依 IP 限流，擋下不理會 robots.txt 的爬蟲；登入的使用者不限制
+    options.GlobalLimiter = AnonymousRateLimiter.Create(
+        builder.Configuration.GetValue(AnonymousRateLimiter.PermitPerMinuteConfigKey, AnonymousRateLimiter.DefaultPermitPerMinute));
     options.AddPolicy(RateLimitPolicies.PreviewAuth, httpContext =>
     {
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -348,11 +337,13 @@ app.UseCookiePolicy();
 
 app.UseRouting();
 
+app.UseAuthentication();
+
+// 放在 UseAuthentication 之後：全域限流要分得出是否登入
 app.UseRateLimiter();
 
 app.UseResponseCaching();
 
-app.UseAuthentication();
 app.UseAuthorization();
 
 //app.UseSession(); // 暫時沒有用到 Session
