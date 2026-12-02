@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Services;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
@@ -87,9 +88,10 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         Writer = Novel.Profile;
 
-        // 只需要總頁數，不必載入章節全文
+        // 只需要總頁數，不必載入章節全文。與章節列表的條件一致：不算已刪除的，排定中的章節只算給作者與管理者（Issue #270）
         var episodeCount = await Context.Episodes
-            .Where(e => e.NovelID == id)
+            .WhereVisible(DateTime.UtcNow, isAuthorized || UserId == Novel.ProfileID)
+            .Where(e => e.NovelID == id && !e.IsDeleted)
             .CountAsync();
 
         EpisodeTotalPages = (int)Math.Ceiling(episodeCount / (double)Parameters.EpisodePageSize);

@@ -10,8 +10,10 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Involver.Authorization.Comment;
+using Involver.Authorization.Novel;
 using Involver.Authorization.Voting;
 using Involver.Common;
 using Involver.Extensions;
@@ -58,6 +60,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
     public bool CanCreateVoting { get; set; } = false;
 
+    /// <summary>
+    /// 章節排定中、尚未發布（Issue #270）。只有作者與管理者看得到這種章節
+    /// </summary>
+    public bool IsSchedulePending { get; set; }
+
+    /// <summary>
+    /// 排定的發布時間（台灣時間），<see cref="IsSchedulePending"/> 時才有值
+    /// </summary>
+    public DateTime? ScheduledAtTaiwan { get; set; }
+
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
@@ -79,21 +91,38 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         Novel = Episode.Novel;
 
+        // 排定中的章節只有作者（與可以編輯小說的管理者）看得到，其他人當作不存在
+        var nowUtc = DateTime.UtcNow;
+        var canSeeScheduled = (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Update)).Succeeded;
+        IsSchedulePending = !Episode.IsPublished(nowUtc);
+        if (IsSchedulePending && !canSeeScheduled)
+        {
+            return NotFound();
+        }
+
+        if (IsSchedulePending)
+        {
+            ScheduledAtTaiwan = EpisodePublishing.UtcToTaiwan(Episode.PublishAt!.Value);
+        }
+
         PreviousEpisode = await Context.Episodes
+            .WhereVisible(nowUtc, canSeeScheduled)
             .Where(e => e.NovelID == Novel.NovelID)
             .Where(e => e.EpisodeID < id)
             .Where(e => !e.IsDeleted)
             .OrderByDescending(e => e.EpisodeID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         NextEpisode = await Context.Episodes
+            .WhereVisible(nowUtc, canSeeScheduled)
             .Where(e => e.NovelID == Novel.NovelID)
             .Where(e => e.EpisodeID > id)
             .Where(e => !e.IsDeleted)
             .OrderBy(e => e.EpisodeID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         var isLastEpisode = !await Context.Episodes
+            .WhereVisible(nowUtc, canSeeScheduled)
             .AnyAsync(e => e.NovelID == Novel.NovelID && e.EpisodeID > id && !e.IsDeleted, cancellationToken);
         if (isLastEpisode)
         {
@@ -150,6 +179,13 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                     voting.End = true;
                 }
             }
+        }
+
+        // 作者預覽排定中的章節不算觀看、閱讀紀錄與任務
+        if (IsSchedulePending)
+        {
+            CanCreateVoting = Episode.OwnerID == UserID;
+            return Page();
         }
 
         // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數

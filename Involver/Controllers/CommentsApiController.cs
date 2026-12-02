@@ -40,9 +40,10 @@ public class CommentsApiController(
     /// <param name="ownerId">作者 ID（搭配 authorOnly）</param>
     /// <param name="authorOnly">只看作者的評論</param>
     /// <param name="focusId">要定位的評論 ID；有值時忽略 page，改回傳這則評論所在的頁（most_agrees 排序不支援）</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpGet]
     [AllowAnonymous]
-    public async Task<IActionResult> GetCommentsAsync([FromQuery] string from, [FromQuery] int fromID, [FromQuery] int page = 1, [FromQuery] string sortBy = "oldest", [FromQuery] string ownerId = null, [FromQuery] bool authorOnly = false, [FromQuery] int? focusId = null)
+    public async Task<IActionResult> GetCommentsAsync([FromQuery] string from, [FromQuery] int fromID, [FromQuery] int page = 1, [FromQuery] string sortBy = "oldest", [FromQuery] string ownerId = null, [FromQuery] bool authorOnly = false, [FromQuery] int? focusId = null, CancellationToken cancellationToken = default)
     {
         IQueryable<Comment> commentsQuery = context.Comments
             .Include(c => c.Profile)
@@ -74,9 +75,14 @@ public class CommentsApiController(
             case "episodes":
                 var episode = await context.Episodes
                     .Where(e => e.EpisodeID == fromID)
-                    .Select(e => new { e.IsCommentOrderFixed, e.NovelID })
+                    .Select(e => new { e.IsCommentOrderFixed, e.NovelID, e.PublishAt, AuthorId = e.Novel!.ProfileID })
                     .AsNoTracking()
-                    .FirstOrDefaultAsync();
+                    .FirstOrDefaultAsync(cancellationToken);
+                // 排定中、尚未發布的章節只有作者看得到評論（Issue #270）
+                if (episode != null && episode.PublishAt > DateTime.UtcNow && episode.AuthorId != userManager.GetUserId(User))
+                {
+                    return NotFound();
+                }
                 if (episode != null)
                 {
                     isCommentOrderFixed = episode.IsCommentOrderFixed;
@@ -228,7 +234,7 @@ public class CommentsApiController(
     }
 
     [HttpPost]
-    public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto)
+    public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto, CancellationToken cancellationToken)
     {
         var user = await userManager.GetUserAsync(User);
 
@@ -263,6 +269,16 @@ public class CommentsApiController(
                 comment.NovelID = createDto.FromID;
                 break;
             case "episodes":
+                // 排定中、尚未發布的章節只有作者看得到，其他人不能留言（Issue #270）
+                var episodeInfo = await context.Episodes
+                    .Where(e => e.EpisodeID == createDto.FromID)
+                    .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (episodeInfo == null || (episodeInfo.PublishAt > DateTime.UtcNow && episodeInfo.AuthorId != user.Id))
+                {
+                    return NotFound();
+                }
                 comment.EpisodeID = createDto.FromID;
                 break;
             default:

@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Involver.Models.ViewModels.Feed;
 using Involver.Models.ViewModels.Profiles;
@@ -72,7 +73,9 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
 
         var cards = await homeFeedService.LoadNovelCardsAsync(novelIds, cancellationToken);
 
+        // 排定中、尚未發布的章節不列入（Issue #270）
         var episodes = await context.Episodes
+            .WherePublished(DateTime.UtcNow)
             .Where(e => novelIds.Contains(e.NovelID) && !e.IsDeleted)
             .Select(e => new { e.EpisodeID, e.NovelID, e.Title, e.UpdateTime })
             .AsNoTracking()

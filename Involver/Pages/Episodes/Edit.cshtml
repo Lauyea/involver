@@ -31,6 +31,11 @@
                         <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Episode.Content" class="text-danger"></span>
                     </div>
+                    @if (Model.IsSchedulePending)
+                    {
+                        <partial name="_PublishOptionsPartial" for="PublishForm" />
+                    }
+
                     <div class="mb-3 d-flex justify-content-end">
                         <a asp-page="./Details" asp-route-id="@Model.Episode.EpisodeID" class="btn btn-secondary me-2">取消</a>
                         <input type="submit" value="儲存" class="btn btn-primary" />

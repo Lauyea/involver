@@ -470,6 +470,8 @@ namespace DataAccess.Data
             {
                 e.Property(x => x.OwnerID).HasMaxLength(450);
                 e.HasIndex(x => x.OwnerID);
+                // Issue #270：排程依發布時間找出剛發布的章節
+                e.HasIndex(x => x.PublishAt);
             });
             modelBuilder.Entity<Voting>(v =>
             {

@@ -3,6 +3,7 @@ using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 using DataAccess.Services.Recommendations;
 
 using Involver.Models.ViewModels.Feed;
@@ -315,11 +316,15 @@ public class HomeFeedService(
     }
 
     /// <summary>
-    /// 未刪除、未封鎖、至少有一個未刪除章節的作品
+    /// 未刪除、未封鎖、至少有一個已發布且未刪除章節的作品（排定中的章節不算，Issue #270）
     /// </summary>
-    private IQueryable<Novel> ReadableNovels() => context.Novels
-        .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted))
-        .AsNoTracking();
+    private IQueryable<Novel> ReadableNovels()
+    {
+        var nowUtc = DateTime.UtcNow;
+        return context.Novels
+            .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
+            .AsNoTracking();
+    }
 
     /// <summary>
     /// 繼續閱讀：追蹤中的作品裡，上次看過之後更新、而且還沒讀過的章節
@@ -353,6 +358,7 @@ public class HomeFeedService(
 
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
         var episodes = await context.Episodes
+            .WherePublished(DateTime.UtcNow)
             .Where(e => followedNovelIds.Contains(e.NovelID) && !e.IsDeleted && e.UpdateTime >= since)
             .Where(e => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.EpisodeId == e.EpisodeID))
             .Select(e => new { e.EpisodeID, e.NovelID, e.Title, e.UpdateTime })
@@ -409,10 +415,11 @@ public class HomeFeedService(
     private async Task<List<ContentCardViewModel>> GetNewSequelsAsync(string profileId, CancellationToken cancellationToken)
     {
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
+        var nowUtc = DateTime.UtcNow;
 
         var novels = await context.Novels
             .Where(n => n.PrequelNovelId != null && !n.IsDeleted && !n.Block && n.CreateTime >= since && n.ProfileID != profileId)
-            .Where(n => n.Episodes!.Any(e => !e.IsDeleted))
+            .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
             .Where(n => context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.PrequelNovelId))
             .Where(n => !context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.NovelID))
             .Where(n => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.Episode!.NovelID == n.NovelID))
@@ -630,8 +637,10 @@ public class HomeFeedService(
         CancellationToken cancellationToken)
     {
         var now = DateTime.Now;
+        var nowUtc = DateTime.UtcNow;
         var open = context.Votings
             .Where(v => !v.End
+                && (v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc)
                 && !v.Episode!.IsDeleted
                 && !v.Episode.Novel!.IsDeleted
                 && !v.Episode.Novel.Block)

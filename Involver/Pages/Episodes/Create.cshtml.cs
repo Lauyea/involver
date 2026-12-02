@@ -4,9 +4,11 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Models.ViewModels;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -36,14 +38,24 @@ public class CreateModel(
     [BindProperty]
     public Episode Episode { get; set; }
 
+    /// <summary>
+    /// 發布方式：立即發布或排定時間（Issue #270）
+    /// </summary>
+    [BindProperty]
+    public EpisodePublishForm PublishForm { get; set; } = new();
+
     public string ErrorMessage { get; set; }
     public Novel Novel { get; set; }
 
-    // To protect from overposting attacks, please enable the specific properties you want to bind to, for
-    // more details see https://aka.ms/RazorPagesCRUD.
-    public async Task<IActionResult> OnPostAsync(int id)
+    /// <summary>
+    /// 新增章節；可以立即發布或排定時間發布（Issue #270）
+    /// </summary>
+    /// <param name="id">小說 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>成功時回到小說頁</returns>
+    public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
-        Novel = await Context.Novels.Where(n => n.NovelID == id).FirstOrDefaultAsync();
+        Novel = await Context.Novels.Where(n => n.NovelID == id).FirstOrDefaultAsync(cancellationToken);
 
         if (Episode.Content?.Length > Parameters.ArticleLength)
         {
@@ -52,6 +64,12 @@ public class CreateModel(
 
         if (!ModelState.IsValid)
         {
+            return Page();
+        }
+
+        if (!PublishForm.TryGetPublishAt(DateTime.UtcNow, out var publishAt, out var publishError))
+        {
+            ModelState.AddModelError($"{nameof(PublishForm)}.{nameof(EpisodePublishForm.ScheduledAt)}", publishError);
             return Page();
         }
 
@@ -77,7 +95,9 @@ public class CreateModel(
             "Episode",   // Prefix for form value.
             e => e.Title, e => e.Content))
         {
-            emptyEpisode.UpdateTime = DateTime.Now;
+            // 排定發布的章節，更新時間就是發布時間；小說的更新時間等發布後由排程推進（InvolverEpisodePublishWork）
+            emptyEpisode.PublishAt = publishAt;
+            emptyEpisode.UpdateTime = publishAt is { } scheduledAt ? EpisodePublishing.UtcToServerLocal(scheduledAt) : DateTime.Now;
             emptyEpisode.NovelID = id;
             var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == emptyEpisode.OwnerID);
             emptyEpisode.OwnerID = Episode.OwnerID;
@@ -87,15 +107,18 @@ public class CreateModel(
 
             // 「其他章節改為非最後一集」與「新增章節」放在同一個交易，新增失敗時不會讓所有章節都不是最後一集。
             // 也移到授權檢查之後，未授權的請求不會改到章節。
-            await using (var transaction = await Context.Database.BeginTransactionAsync())
+            await using (var transaction = await Context.Database.BeginTransactionAsync(cancellationToken))
             {
                 await SetOtherEpisodesNotLastAsync(id);
 
                 Context.Episodes.Add(emptyEpisode);
-                Novel.UpdateTime = DateTime.Now;
-                await Context.SaveChangesAsync();
+                if (publishAt == null)
+                {
+                    Novel.UpdateTime = DateTime.Now;
+                }
+                await Context.SaveChangesAsync(cancellationToken);
 
-                await transaction.CommitAsync();
+                await transaction.CommitAsync(cancellationToken);
             }
 
             var toasts = await AchievementService.EpisodeCountAsync(Novel.ProfileID);

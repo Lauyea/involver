@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
@@ -87,6 +88,33 @@ namespace InvolverTest.Services
             var trending = await service.GetTrendingAsync();
 
             Assert.That(trending.Select(c => c.ContentId).Take(2), Is.EqualTo(new[] { 2, 1 }));
+        }
+
+        [Test]
+        public async Task BuildAsync_VotingOnScheduledEpisode_IsNotShown()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Episodes.Add(new Episode
+                {
+                    EpisodeID = 10,
+                    Title = "排定中的章節",
+                    Content = "內容",
+                    NovelID = 1,
+                    OwnerID = "author",
+                    PublishAt = DateTime.UtcNow.AddDays(1),
+                    UpdateTime = DateTime.Now.AddDays(1),
+                });
+                setup.Votings.AddRange(
+                    new Voting { VotingID = 1, Title = "已發布章節的投票", EpisodeID = 1, OwnerID = "author", Limit = LimitType.Number, CreateTime = DateTime.Now },
+                    new Voting { VotingID = 2, Title = "排定章節的投票", EpisodeID = 10, OwnerID = "author", Limit = LimitType.Number, CreateTime = DateTime.Now });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old1");
+
+            Assert.That(feed.Votings.Select(v => v.VotingId), Is.EquivalentTo(new[] { 1 }), "排定中的章節還沒發布，它的投票不出現在首頁（Issue #270）");
         }
 
         [Test]

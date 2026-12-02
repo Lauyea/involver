@@ -17,6 +17,15 @@
 }
 <partial name="_StatusMessage" model="Model.StatusMessage" />
 
+@if (Model.IsSchedulePending)
+{
+    <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
+        <i class="far fa-clock" aria-hidden="true"></i>
+        <span>這個章節排定於 <strong>@Model.ScheduledAtTaiwan?.ToString("yyyy/MM/dd HH:mm")</strong>（台灣時間）發布，在那之前只有你看得到。</span>
+        <a asp-page="./Edit" asp-route-id="@Model.Episode.EpisodeID" class="alert-link ms-auto">修改發布時間</a>
+    </div>
+}
+
 <nav aria-label="Episode navigation" class="d-flex justify-content-between align-items-center mb-3" style="background:none;">
     @if (Model.PreviousEpisode != null)
     {
@@ -63,7 +72,14 @@
     </div>
     <div class="card-body">
         <div class="text-body-secondary mb-3">
-            <small>發布於：<span title="@Model.Episode.UpdateTime">@TimePeriodHelper.Get(Model.Episode.UpdateTime)</span></small>
+            @if (Model.IsSchedulePending)
+            {
+                <small>排定於：@Model.ScheduledAtTaiwan?.ToString("yyyy/MM/dd HH:mm") 發布</small>
+            }
+            else
+            {
+                <small>發布於：<span title="@Model.Episode.UpdateTime">@TimePeriodHelper.Get(Model.Episode.UpdateTime)</span></small>
+            }
             <small class="ms-3">觀看數：@Html.DisplayFor(model => model.Episode.Views)</small>
         </div>
         <article class="ck-content">
@@ -74,8 +90,11 @@
         </article>
         @if (Model.UserID != null)
         {
-            @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報 *@
-            <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
+            @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報。排定中的章節不記閱讀紀錄 *@
+            @if (!Model.IsSchedulePending)
+            {
+                <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
+            }
             @Html.AntiForgeryToken()
         }
     </div>
@@ -142,7 +161,7 @@
 <div id="fb-root"></div>
 
 @section Scripts{
-    @if (Model.UserID != null)
+    @if (Model.UserID != null && !Model.IsSchedulePending)
     {
         <script type="module" src="~/js/recommendations/episode-read.js" asp-append-version="true"></script>
     }

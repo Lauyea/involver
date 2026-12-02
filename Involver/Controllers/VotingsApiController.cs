@@ -3,6 +3,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services;
 
 using Involver.Extensions;
 using Involver.Helpers;
@@ -98,7 +99,8 @@ public class VotingsApiController(
         bool isFreeVote = voteValue == 0;
 
         var episode = await context.Episodes.FindAsync(voting.EpisodeID);
-        if (episode == null)
+        // 排定中、尚未發布的章節還不能投票（Issue #270）
+        if (episode == null || !episode.IsPublished(DateTime.UtcNow))
         {
             return NotFound("找不到章節資料。");
         }
@@ -368,6 +370,17 @@ public class VotingsApiController(
     public async Task<ActionResult<IEnumerable<object>>> GetByEpisodeId(int episodeId)
     {
         var userId = userManager.GetUserId(User);
+
+        // 排定中、尚未發布的章節只有作者看得到投票（Issue #270）
+        var episode = await context.Episodes
+            .Where(e => e.EpisodeID == episodeId)
+            .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
+            .AsNoTracking()
+            .FirstOrDefaultAsync();
+        if (episode != null && episode.PublishAt > DateTime.UtcNow && episode.AuthorId != userId)
+        {
+            return NotFound();
+        }
 
         var votings = await context.Votings
             .Include(v => v.NormalOptions)
