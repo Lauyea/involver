@@ -1,6 +1,6 @@
 ---
 name: run-involver
-description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽器驗證，結束後釋放資源。涵蓋 dev server 啟動方式（Claude 的 preview_start 或 dotnet run）、本機 SQL Server、開發用免密碼登入、測試帳號（Tools/DevSeed）、找頁面網址與權限（Tools/PageInventory），以及停止伺服器與 dotnet build-server shutdown。Use whenever you need to run the app, log in as a role, or check a page in the browser.
+description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽器驗證，結束後釋放資源。涵蓋 dev server 啟動方式（Claude 的 preview_start 或 dotnet watch）、本機 SQL Server、開發用免密碼登入、測試帳號（Tools/DevSeed）、找頁面網址與權限（Tools/PageInventory），以及停止伺服器與 dotnet build-server shutdown。Use whenever you need to run the app, log in as a role, or check a page in the browser.
 ---
 
 # 啟動與驗證 Involver
@@ -17,11 +17,12 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
 
 ## 啟動
 
-- **Claude Code（桌面版）**：用 `preview_start`，名稱 `involver`（設定在 `.claude/launch.json`）。
+- **Claude Code（桌面版）**：用 `preview_start`，名稱 `involver`（設定在 `.claude/launch.json`，以 `dotnet watch --non-interactive` 啟動，支援 Hot Reload）。
 - **其他 Agent 或終端機**（在儲存庫根目錄，背景執行）：
   ```
-  dotnet run --project Involver/Involver.csproj --launch-profile Involver
+  dotnet watch --non-interactive --project Involver/Involver.csproj --launch-profile Involver
   ```
+  - 不需要 Hot Reload 時，也可以把 `watch --non-interactive` 換成 `run`。
   - 網址：https://localhost:5001。http://localhost:5000 會轉到 https，瀏覽器請直接開 https。
 - **port 已被占用**（使用者自己開著網站、其他 session 或 worktree 正在跑）：不要結束別人的行程，改用別的 port：`dotnet run --project Involver/Involver.csproj --launch-profile Involver --urls https://localhost:5101`，下面網址的 5001 都換成你的 port。`preview_start` 的 `involver` 固定用 5000，這時也改用這個方式，再用瀏覽器工具開網址。
 - **啟動後要等編譯完成才連得上**（第一次約一分鐘）。這段時間開頁面會顯示連線失敗，那不是權限問題。先輪詢到有回應再開頁面：
@@ -29,8 +30,9 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
   curl -k -s -o /dev/null -w "%{http_code}" https://localhost:5001/
   ```
   回傳 `200` 或 `302` 就可以繼續；回傳 `000` 代表還沒好，等幾秒再試。
-  - 環境是 `Development`，會啟用開發用登入，以及 Razor 執行階段編譯（改 .cshtml 不用重啟）。
-  - 改 C# 程式碼要重新啟動。
+  - 環境是 `Development`，會啟用開發用登入。
+  - 用 `dotnet watch` 啟動時，改 `.cshtml`、`.css` 與大部分 C# 會直接套用（Hot Reload），瀏覽器重新整理就看得到。Hot Reload 無法套用的修改（例如改 `Program.cs`、新增類別成員），`--non-interactive` 會自動重新編譯並重啟，期間連線會短暫失敗，照上面的方式輪詢到有回應即可。
+  - 用 `dotnet run` 啟動時，改任何檔案都要重新啟動（Razor 執行階段編譯在 .NET 10 已過時，專案已移除）。
 
 ## 用不同身分登入
 
