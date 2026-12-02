@@ -1,2 +1,15 @@
+# 擋下 AI 模型訓練用的爬蟲。
+# 使用者觸發的讀取（ChatGPT-User、Claude-User、Perplexity-User）與 AI 搜尋（OAI-SearchBot、Claude-SearchBot、PerplexityBot）不擋。
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: CCBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Bytespider
+User-agent: meta-externalagent
+User-agent: Amazonbot
+Disallow: /
+
+# 其他爬蟲：全站開放；未登入流量另有伺服器端限流（Program.cs 的 AnonymousRateLimiter）
 User-agent: *
-Crawl-delay: 30
+Crawl-delay: 5

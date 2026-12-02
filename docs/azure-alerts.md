@@ -224,7 +224,7 @@ union traces, exceptions
 | where toint(customDimensions.EventId) between (1201 .. 1220)
 ```
 
-包含 reCAPTCHA 沒通過、超過送出次數（429）、暫停註冊期間的註冊。後台的重要事件也會累計次數，但不會即時通知。想看是哪一種事件，在 Logs 加上 `| summarize count() by tostring(customDimensions.EventId)`。
+包含 reCAPTCHA 沒通過、超過送出次數（429）、暫停註冊期間的註冊。429 同一個 IP 每分鐘只記一次（未登入流量的全域限流會擋下爬蟲，每個請求都記的話會吃滿每天的收集上限），所以次數是「被擋的 IP × 分鐘」，不是被擋的請求數。後台的重要事件也會累計次數，但不會即時通知。想看是哪一種事件，在 Logs 加上 `| summarize count() by tostring(customDimensions.EventId)`。
 
 ### 13. App Insights 費用
 
