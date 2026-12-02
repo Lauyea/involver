@@ -82,12 +82,14 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         PreviousEpisode = await Context.Episodes
             .Where(e => e.NovelID == Novel.NovelID)
             .Where(e => e.EpisodeID < id)
+            .Where(e => !e.IsDeleted)
             .OrderByDescending(e => e.EpisodeID)
             .FirstOrDefaultAsync();
 
         NextEpisode = await Context.Episodes
             .Where(e => e.NovelID == Novel.NovelID)
             .Where(e => e.EpisodeID > id)
+            .Where(e => !e.IsDeleted)
             .OrderBy(e => e.EpisodeID)
             .FirstOrDefaultAsync();
 
