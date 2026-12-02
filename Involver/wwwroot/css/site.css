@@ -2646,6 +2646,129 @@ h6:hover .anchor-link {
         min-width: 12rem;
     }
 
+/* 創作者中心的寫作分頁：每部小說一列，封面＋章節進度＋新增章節；手機上按鈕換到下一行並排滿 */
+.writing__section-header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: space-between;
+    margin-bottom: .75rem;
+}
+
+.writing__create,
+.writing-item__actions .btn {
+    align-items: center;
+    display: inline-flex;
+    gap: .375rem;
+    justify-content: center;
+    min-height: 40px;
+}
+
+.writing__toggle {
+    align-items: center;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    font-size: inherit;
+    font-weight: inherit;
+    gap: .5rem;
+    min-height: 40px;
+    padding: 0 .5rem;
+    text-decoration: none;
+}
+
+    .writing__toggle:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+@media (prefers-reduced-motion: no-preference) {
+    .writing__toggle-icon {
+        transition: transform .2s ease;
+    }
+}
+
+.writing__toggle:not(.collapsed) .writing__toggle-icon {
+    transform: rotate(180deg);
+}
+
+.writing-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.writing-item {
+    align-items: center;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+    padding: 1rem;
+}
+
+    .writing-item:first-child {
+        border-top: 0;
+    }
+
+.writing-item__cover {
+    align-items: center;
+    aspect-ratio: 3 / 4;
+    background-color: var(--md-surface-container-high);
+    border-radius: .375rem;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex: 0 0 4rem;
+    font-size: 1.5rem;
+    justify-content: center;
+    overflow: hidden;
+}
+
+    .writing-item__cover img {
+        height: 100%;
+        object-fit: cover;
+        width: 100%;
+    }
+
+.writing-item__body {
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+.writing-item__title {
+    margin-bottom: .25rem;
+    overflow-wrap: anywhere;
+}
+
+.writing-item__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    margin-bottom: .25rem;
+    overflow-wrap: anywhere;
+}
+
+    .writing-item__meta:last-child {
+        margin-bottom: 0;
+    }
+
+.writing-item__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-left: auto;
+}
+
+@media (max-width: 575.98px) {
+    .writing-item__actions {
+        flex-basis: 100%;
+    }
+
+        .writing-item__actions .btn {
+            flex: 1 1 0;
+        }
+}
+
 /* 重要事件（後台）：訊息保留換行，例外堆疊在卡片內捲動，不撐開頁面 */
 .important-event__message {
     overflow-wrap: anywhere;

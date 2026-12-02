@@ -1,0 +1,49 @@
+@model Involver.Pages.Creator.WritingModel.NovelRow
+@* 寫作分頁的一部小說：封面、章節進度，以及新增章節與編輯作品。已完結的作品把新增章節改成外框按鈕。
+   封面只是裝飾，連到作品頁的是標題 *@
+
+<li class="writing-item">
+    <div class="writing-item__cover" aria-hidden="true">
+        @if (string.IsNullOrEmpty(Model.ImageUrl))
+        {
+            <i class="fas fa-book" aria-hidden="true"></i>
+        }
+        else
+        {
+            <img src="@Model.ImageUrl" alt="" loading="lazy" />
+        }
+    </div>
+
+    <div class="writing-item__body">
+        <h3 class="writing-item__title h6">
+            <a asp-area="" asp-page="/Novels/Details" asp-route-id="@Model.NovelId">@Model.Title</a>
+            @if (Model.Block)
+            {
+                <span class="badge text-bg-danger ms-1">已被管理者隱藏</span>
+            }
+        </h3>
+        <p class="writing-item__meta small text-body-secondary">
+            <span>@Model.PublishedCount 章</span>
+            @if (Model.LatestEpisodeId is { } latestId)
+            {
+                <span>最新：<a asp-area="" asp-page="/Episodes/Details" asp-route-id="@latestId">@Model.LatestEpisodeTitle</a></span>
+            }
+            <span>更新於 @Model.UpdateTime.ToString("yyyy/MM/dd")</span>
+        </p>
+        @if (Model.ScheduledCount > 0)
+        {
+            <p class="writing-item__meta small">
+                <span><i class="far fa-clock me-1" aria-hidden="true"></i>@Model.ScheduledCount 章排定中，下一章 @Model.NextPublishAtTaiwan?.ToString("yyyy/MM/dd HH:mm")（台灣時間）發布</span>
+            </p>
+        }
+    </div>
+
+    <div class="writing-item__actions">
+        <a class="btn @(Model.End ? "btn-outline-primary" : "btn-primary")" asp-area="" asp-page="/Episodes/Create" asp-route-id="@Model.NovelId">
+            <i class="fas fa-plus" aria-hidden="true"></i>新增章節
+        </a>
+        <a class="btn btn-outline-secondary" asp-area="" asp-page="/Novels/Edit" asp-route-id="@Model.NovelId">
+            <i class="fas fa-pen" aria-hidden="true"></i>編輯作品
+        </a>
+    </div>
+</li>

@@ -85,6 +85,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         { "Events", "重要事件" },
         // 創作者中心
         { "Creator", "創作者中心" },
+        { "Writing", "寫作" },
         { "Works", "作品表現" },
         { "Work", "作品趨勢" },
         { "Readers", "讀者與互動" },
