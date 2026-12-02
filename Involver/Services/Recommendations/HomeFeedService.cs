@@ -39,7 +39,7 @@ public interface IHomeFeedService
     /// 儲存會員喜歡的主分類（冷啟動），取代原本的選擇
     /// </summary>
     /// <param name="profileId">會員</param>
-    /// <param name="tagIds">分類標籤 ID（最多 <see cref="HomeFeedService.MaxPreferredCategories"/> 個，不是分類的會略過）</param>
+    /// <param name="tagIds">分類標籤 ID（最多 <see cref="HomeFeedService.MaxPreferredCategories"/> 個，不是小說適用分類的會略過）</param>
     /// <param name="cancellationToken">取消權杖</param>
     Task SavePreferredCategoriesAsync(string profileId, IEnumerable<int> tagIds, CancellationToken cancellationToken = default);
 
@@ -136,9 +136,10 @@ public class HomeFeedService(
         var continueReading = await GetContinueReadingAsync(profileId, followedNovelIds, cancellationToken);
         continueReading = MergeContinueReading(continueReading, await GetNewSequelsAsync(profileId, cancellationToken));
 
-        var categories = await categoryService.GetCategoriesAsync(cancellationToken);
+        // 喜歡的分類只列小說適用的分類，只適用文章的分類不顯示
+        var categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
         var preferredCategoryIds = await context.ProfileCategoryPreferences
-            .Where(p => p.ProfileId == profileId && p.Tag!.IsCategory)
+            .Where(p => p.ProfileId == profileId && p.Tag!.IsCategory && (p.Tag.CategoryScope & CategoryScope.Novel) != 0)
             .OrderBy(p => p.Tag!.CategoryOrder)
             .Select(p => p.TagId)
             .ToListAsync(cancellationToken);
@@ -244,7 +245,7 @@ public class HomeFeedService(
     public async Task SavePreferredCategoriesAsync(string profileId, IEnumerable<int> tagIds, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
-        var categoryIds = (await categoryService.GetCategoriesAsync(cancellationToken)).Select(c => c.TagId).ToHashSet();
+        var categoryIds = (await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken)).Select(c => c.TagId).ToHashSet();
         var selected = (tagIds ?? [])
             .Where(categoryIds.Contains)
             .Distinct()
