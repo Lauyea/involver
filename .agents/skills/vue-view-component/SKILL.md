@@ -106,6 +106,7 @@ public class FoosApiController(ApplicationDbContext context, UserManager<Involve
 
 - Vue 的事件在 Razor 裡要寫成 **`@@click`**、`@@submit.prevent`。`:prop` 和 `v-bind` 可以直接寫。
 - 用 `data-foo` 這類屬性當掛載目標，不要用固定 id：同一頁放多個實例（例如列表裡每一列一個按鈕）也能用。
+- 元件裡的其他元素也不要用固定 id：JS 要操作的元素（modal、編輯器、捲動目標）用 Vue 的 `ref` 加 `this.$refs.xxx`，或在 `el` 底下 `querySelector`；`label for` 需要的 id 由 ViewModel 給每個實例不同的前綴（參考 `CommentSection` 的 `InstanceId`）。
 - 在元件裡放 `@Html.AntiForgeryToken()`，不必依賴頁面剛好有 `<form method="post">`。
 - `v-cloak` 讓掛載前不會閃出 `{{ }}`，要在 `site.css` 加上 `.foo[v-cloak] { visibility: hidden; }`（參考 `.bracket-builder[v-cloak]`）。
 - 模板寫在 .cshtml 裡，由瀏覽器編譯（in-DOM template）：有子元素的標籤不要用 `v-text`／`v-html`，標籤名稱與屬性要小寫。編譯錯誤會出現在 console。
