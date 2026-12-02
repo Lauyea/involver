@@ -4,8 +4,9 @@
     {
       "name": "involver",
       "runtimeExecutable": "dotnet",
-      "runtimeArgs": ["run", "--project", "Involver/Involver.csproj", "--launch-profile", "Involver"],
+      "runtimeArgs": ["watch", "--non-interactive", "--project", "Involver/Involver.csproj", "--launch-profile", "Involver"],
       "env": {
+        "DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER": "1",
         "ConnectionStrings__ConnectionStrings": "Server=.\\SQLEXPRESS;Database=Involver;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
       },
       "port": 5000
