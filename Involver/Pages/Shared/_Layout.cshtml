@@ -35,8 +35,8 @@
               asp-fallback-test-value="absolute"
               integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous" />
     </environment>
+    @* 編輯器樣式（ckeditor5-editor.css）只在建立編輯器時由 ckeditor-setup.js 載入 *@
     <link rel="stylesheet" href="~/lib/ckeditor5/dist/browser/ckeditor5-content.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/lib/ckeditor5/dist/browser/ckeditor5-editor.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.1/css/all.min.css" integrity="sha512-KfkfwYDsLkIlwQp6LFnl8zNdLGxu9YAA1QvwINks4PhcElQSvqcyVLLD9aMhXd13uQjoXtEKNosOWaZqXgel0g==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
     <link rel="stylesheet" asp-append-version="true" href="~/css/site.css" />
@@ -144,7 +144,6 @@
     </environment>
     <script type="module" src="~/js/notifications.js" asp-append-version="true"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
-    <script src="https://www.google.com/recaptcha/api.js"></script>
     <script src="~/js/form-validation.js" asp-append-version="true"></script>
 
     @{

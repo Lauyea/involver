@@ -9,7 +9,7 @@
 }
 
 @section Styles {
-    <link href="https://cdn.jsdelivr.net/npm/@@yaireo/tagify/dist/tagify.css" rel="stylesheet" type="text/css" />
+    <link rel="stylesheet" href="~/lib/tagify/dist/tagify.css" asp-append-version="true" />
 }
 
 <div class="row justify-content-center">
@@ -78,8 +78,7 @@
 </div>
 
 @section Scripts {
-    <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify/dist/tagify.polyfills.min.js"></script>
+    <script src="~/lib/tagify/dist/tagify.js" asp-append-version="true"></script>
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
     <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
