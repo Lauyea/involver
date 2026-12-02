@@ -82,5 +82,17 @@ namespace InvolverTest.Extensions
 
             Assert.That(result, Is.EqualTo("ab..."));
         }
-}
+
+        [TestCase("第一行\r\n第二行", "<p>第一行<br>第二行</p>")]
+        [TestCase("第一行\n第二行", "<p>第一行<br>第二行</p>")]
+        [TestCase("a < b & c", "<p>a &lt; b &amp; c</p>")]
+        [TestCase("<p>已經是 HTML</p>", "<p>已經是 HTML</p>")]
+        [TestCase("", "")]
+        public void PlainTextToHtml_WithInput_ReturnsEditorHtml(string text, string expected)
+        {
+            var result = text.PlainTextToHtml();
+
+            Assert.That(result, Is.EqualTo(expected));
+        }
+    }
 }

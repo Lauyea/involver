@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
 using DataAccess.Common;
@@ -8,6 +8,7 @@ using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 using Involver.Services;
 
@@ -114,6 +115,9 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         {
             return Forbid();
         }
+
+        // 介紹改用 CKEditor 編輯，舊的純文字介紹先轉成 HTML，換行才不會在編輯器裡消失
+        Novel.Introduction = Novel.Introduction.PlainTextToHtml();
 
         // 分類在分類選擇裡顯示，標籤輸入框只放一般標籤
         var tags = Novel.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Novel)).Select(t => new { value = t.Name });
