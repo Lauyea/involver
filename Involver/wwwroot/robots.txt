@@ -13,3 +13,6 @@ Disallow: /
 # 其他爬蟲：全站開放；未登入流量另有伺服器端限流（Program.cs 的 AnonymousRateLimiter）
 User-agent: *
 Crawl-delay: 5
+
+# 讓搜尋引擎找到網站地圖（由 SitemapController 動態產生）
+Sitemap: https://involver.tw/sitemap.xml

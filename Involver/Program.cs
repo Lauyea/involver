@@ -13,6 +13,7 @@ using Involver.Services.Monitoring;
 using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 using Involver.Services.Recommendations;
+using Involver.Services.Sitemap;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -160,6 +161,7 @@ services.AddMemoryCache();
 services.AddScoped<IEpisodeReadService, EpisodeReadService>();
 services.AddScoped<IHomeFeedService, HomeFeedService>();
 services.AddScoped<IProfileReadingService, ProfileReadingService>();
+services.AddScoped<ISitemapService, SitemapService>();
 services.AddScoped<IRecommendationSettingsService, RecommendationSettingsService>();
 services.AddScoped<IRecommendationAnomalyService, RecommendationAnomalyService>();
 services.AddHttpContextAccessor();
