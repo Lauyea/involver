@@ -7,11 +7,14 @@
             @agree.Content
         </div>
         <div class="col-md-4">
-            <a asp-page="@agree.PageName"
-               asp-route-id="@agree.RouteId"
-               asp-fragment="@agree.Fragment">
-                @agree.DestinationTitle
-            </a>
+            @if (agree.Url != null)
+            {
+                <a href="@agree.Url">@agree.DestinationTitle</a>
+            }
+            else
+            {
+                <span class="text-body-secondary" title="作品已不存在">@agree.DestinationTitle</span>
+            }
         </div>
         <div class="col-md-3" title="@agree.UpdateTime">
             @Involver.Helpers.TimePeriodHelper.Get(agree.UpdateTime)
