@@ -112,6 +112,9 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
         SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, userId, null, SeriesInput, cancellationToken);
 
+        // 作者一律是登入者，不讀表單的值（Issue #292）；ProfileID 是必填，綁定時沒有送出的錯誤要先移除
+        ModelState.Remove($"{nameof(Novel)}.{nameof(Novel.ProfileID)}");
+
         if (!ModelState.IsValid)
         {
             return Page();
@@ -162,7 +165,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             {
                 Title = "temp title",
                 Introduction = "temp introduction",
-                ProfileID = Novel.ProfileID
+                ProfileID = userId
             };
 
         // Code below use for upload file
@@ -188,7 +191,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         if (await TryUpdateModelAsync<Novel>(
             emptyNovel,
             "Novel",   // Prefix for form value.
-            n => n.Title, n => n.Introduction, n => n.PrimeRead, n => n.Block, n => n.ProfileID, n => n.ImageUrl))
+            n => n.Title, n => n.Introduction, n => n.PrimeRead, n => n.Block, n => n.ImageUrl))
         {
             //if (memoryStream.Length != 0)
             //{
@@ -196,8 +199,6 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             //}
             emptyNovel.UpdateTime = DateTime.Now;
             emptyNovel.CreateTime = DateTime.Now;
-            //var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Novel.ProfileID);
-            //emptyNovel.ProfileID = Novel.ProfileID;
 
             emptyNovel.Tags = allTags;
             emptyNovel.SeriesId = seriesResult.SeriesId;
@@ -209,11 +210,11 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
             await tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), cancellationToken);
 
-            var toasts = await AchievementService.NovelCountAsync(Novel.ProfileID);
+            var toasts = await AchievementService.NovelCountAsync(userId);
 
             if (tagResult.Tags.Count > 0)
             {
-                toasts.AddRange(await AchievementService.FirstTimeUseTagsAsync(Novel.ProfileID));
+                toasts.AddRange(await AchievementService.FirstTimeUseTagsAsync(userId));
             }
 
             if (toasts.Count > 0)
