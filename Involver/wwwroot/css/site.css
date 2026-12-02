@@ -2787,6 +2787,30 @@ h6:hover .anchor-link {
     min-width: 16rem;
 }
 
+/* 多選列：捲動時貼在頁首下方，勾完下面的事件不用捲回來。
+   --top-head-height 是頁首高度再加 16 px（site.js），這裡扣掉，避免列的上方露出捲過去的卡片 */
+.important-event-bulk {
+    position: sticky;
+    top: calc(var(--top-head-height, 16px) - 16px);
+    z-index: 10;
+}
+
+/* 勾選框連同文字都可以點，觸控目標至少 40 px */
+.important-event__select {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    gap: .5rem;
+    min-height: 40px;
+    min-width: 40px;
+}
+
+/* 選取的事件加上主色框線（純裝飾，不支援 :has() 時只是沒有框線） */
+.important-event:has(.important-event__select input:checked) {
+    outline: 2px solid var(--md-primary);
+    outline-offset: -2px;
+}
+
 .important-event__detail summary {
     cursor: pointer;
     min-height: 40px;

@@ -117,12 +117,43 @@
 }
 else
 {
+    @if (Model.OpenCountOnPage > 0)
+    {
+        @* 各事件的勾選框在卡片裡（卡片內已有單筆的表單，不能巢狀），用 form 屬性關聯到這個表單 *@
+        <form id="important-event-bulk" method="post" asp-page-handler="SetStatusBulk" data-bulk-form
+              class="dashboard__card important-event-bulk d-flex flex-wrap align-items-center gap-2 px-3 py-2 mb-2"
+              aria-label="多選處理">
+            <input type="hidden" name="returnQuery" value="@returnQuery" />
+            <label class="important-event__select">
+                <input type="checkbox" class="form-check-input m-0" data-bulk-select-all />
+                <span>全選本頁未處理（@Model.OpenCountOnPage 筆）</span>
+            </label>
+            <span class="small text-body-secondary" aria-live="polite" data-bulk-count></span>
+            <div class="d-flex flex-wrap gap-2 ms-auto">
+                <button type="submit" name="status" value="@ImportantEventStatus.Acknowledged" class="btn btn-sm btn-success important-event__action">
+                    <i class="fa-solid fa-check-double me-1" aria-hidden="true"></i>確認所選
+                </button>
+                <button type="submit" name="status" value="@ImportantEventStatus.Ignored" class="btn btn-sm btn-outline-secondary important-event__action">
+                    <i class="fa-solid fa-eye-slash me-1" aria-hidden="true"></i>忽略所選
+                </button>
+            </div>
+        </form>
+    }
+
     <div class="d-flex flex-column gap-2">
         @foreach (var e in Model.Events)
         {
             var link = Model.AppInsightsLink(e);
             <article class="dashboard__card important-event p-3">
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    @if (e.Status == ImportantEventStatus.Open)
+                    {
+                        <label class="important-event__select">
+                            <input type="checkbox" class="form-check-input m-0" name="ids" value="@e.Id" form="important-event-bulk"
+                                   aria-describedby="important-event-message-@e.Id" />
+                            <span class="visually-hidden">選取這筆事件</span>
+                        </label>
+                    }
                     <span class="badge @LevelBadge(e.Level)">@LevelText(e.Level)</span>
                     <span class="badge text-bg-secondary">@e.Category.GetDisplayName()</span>
                     <span class="badge @StatusBadge(e.Status)">@e.Status.GetDisplayName()</span>
@@ -131,7 +162,7 @@ else
                     </span>
                 </div>
 
-                <p class="important-event__message mb-1">@e.Message</p>
+                <p class="important-event__message mb-1" id="important-event-message-@e.Id">@e.Message</p>
                 <p class="small text-body-secondary text-break mb-2">
                     @e.Source
                     @if (e.EventId != 0)
@@ -213,3 +244,7 @@ else
 <div class="d-flex justify-content-end mt-2">
     <partial name="_Pager" model="(Model.PageIndex, Model.TotalPages)" />
 </div>
+
+@section Scripts {
+    <script type="module" src="~/js/admin/bulk-select.js" asp-append-version="true"></script>
+}

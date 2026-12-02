@@ -98,6 +98,11 @@ public class IndexModel(
     public List<ImportantEvent> Events { get; private set; } = [];
 
     /// <summary>
+    /// 本頁未處理的事件數；有才顯示多選列
+    /// </summary>
+    public int OpenCountOnPage => Events.Count(e => e.Status == ImportantEventStatus.Open);
+
+    /// <summary>
     /// 篩選可選的等級
     /// </summary>
     public static IReadOnlyList<LogLevel> LevelOptions { get; } = [LogLevel.Warning, LogLevel.Error, LogLevel.Critical];
@@ -289,35 +294,75 @@ public class IndexModel(
             return BackToList(returnQuery);
         }
 
-        var importantEvent = await context.ImportantEvents.FirstOrDefaultAsync(e => e.Id == id, cancellationToken);
-        if (importantEvent is null)
+        // 改回未處理時會清除處理人，不需要查
+        var handler = status == ImportantEventStatus.Open ? null : await GetHandlerAsync(cancellationToken);
+        if (!await ImportantEventStatusUpdater.SetStatusAsync(context, id, status, handler, cancellationToken))
         {
             StatusMessage = "錯誤：找不到這筆事件。";
             return BackToList(returnQuery);
         }
 
-        importantEvent.Status = status;
-        if (status == ImportantEventStatus.Open)
-        {
-            importantEvent.HandledByProfileId = null;
-            importantEvent.HandledByUserName = null;
-            importantEvent.HandledAt = null;
-        }
-        else
-        {
-            var profileId = userManager.GetUserId(User);
-            importantEvent.HandledByProfileId = profileId;
-            importantEvent.HandledByUserName = await context.Profiles
-                .Where(p => p.ProfileID == profileId)
-                .Select(p => p.UserName)
-                .AsNoTracking()
-                .FirstOrDefaultAsync(cancellationToken) ?? User.Identity?.Name;
-            importantEvent.HandledAt = DateTime.UtcNow;
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
         StatusMessage = $"已將事件標記為「{status.GetDisplayName()}」。";
         return BackToList(returnQuery);
+    }
+
+    /// <summary>
+    /// 把勾選的未處理事件一次標記為已確認或已忽略，回到原本的篩選條件。
+    /// 已被處理過的事件會略過
+    /// </summary>
+    /// <param name="ids">勾選的事件 Id</param>
+    /// <param name="status">新狀態：已確認或已忽略</param>
+    /// <param name="returnQuery">原本的查詢字串（以 ? 開頭）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回到列表</returns>
+    public async Task<IActionResult> OnPostSetStatusBulkAsync(long[] ids, ImportantEventStatus status, string returnQuery, CancellationToken cancellationToken)
+    {
+        // 狀態值無法解析時 status 會是預設的 Open，在這裡擋下
+        if (status is not (ImportantEventStatus.Acknowledged or ImportantEventStatus.Ignored))
+        {
+            StatusMessage = "錯誤：狀態不正確。";
+            return BackToList(returnQuery);
+        }
+
+        // 其他的 ModelState 錯誤只會來自格式錯誤的 ids
+        if (!ModelState.IsValid || ids is null || ids.Length == 0)
+        {
+            StatusMessage = "錯誤：請先勾選要處理的事件。";
+            return BackToList(returnQuery);
+        }
+
+        var distinctIds = ids.Distinct().ToArray();
+        if (distinctIds.Length > ImportantEventStatusUpdater.MaxBatchSize)
+        {
+            StatusMessage = $"錯誤：一次最多處理 {ImportantEventStatusUpdater.MaxBatchSize} 筆。";
+            return BackToList(returnQuery);
+        }
+
+        var handler = await GetHandlerAsync(cancellationToken);
+        var changed = await ImportantEventStatusUpdater.HandleOpenEventsAsync(context, distinctIds, status, handler, cancellationToken);
+        var skipped = distinctIds.Length - changed;
+
+        StatusMessage = skipped > 0
+            ? $"已將 {changed} 筆事件標記為「{status.GetDisplayName()}」，{skipped} 筆已被處理或不存在，沒有變更。"
+            : $"已將 {changed} 筆事件標記為「{status.GetDisplayName()}」。";
+        return BackToList(returnQuery);
+    }
+
+    /// <summary>
+    /// 目前登入的管理員（處理人）
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>處理人資訊</returns>
+    private async Task<ImportantEventHandler> GetHandlerAsync(CancellationToken cancellationToken)
+    {
+        var profileId = userManager.GetUserId(User);
+        var userName = await context.Profiles
+            .Where(p => p.ProfileID == profileId)
+            .Select(p => p.UserName)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken) ?? User.Identity?.Name;
+
+        return new ImportantEventHandler(profileId, userName, DateTime.UtcNow);
     }
 
     /// <summary>
