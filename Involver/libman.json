@@ -52,6 +52,16 @@
         "LICENSE",
         "dist/color.esm.js"
       ]
+    },
+    {
+      "provider": "jsdelivr",
+      "library": "@yaireo/tagify@4.39.0",
+      "destination": "wwwroot/lib/tagify/",
+      "files": [
+        "LICENSE",
+        "dist/tagify.css",
+        "dist/tagify.js"
+      ]
     }
   ]
 }
