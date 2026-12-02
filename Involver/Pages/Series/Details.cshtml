@@ -1,0 +1,86 @@
+@page "/Series/{id:int}"
+@model Involver.Pages.Series.DetailsModel
+@using DataAccess.Models.Recommendation
+@{
+    ViewData["Title"] = $"〈{Model.Series.Title}〉系列";
+    var isNovel = Model.ActiveType == RecommendationContentType.Novel;
+    var unit = isNovel ? "部" : "篇";
+    var first = Model.Works.FirstOrDefault();
+    var tabs = new (RecommendationContentType Type, string Key, string Icon, string Label, int Count)[]
+    {
+        (RecommendationContentType.Novel, "novels", "fa-book", "小說", Model.Series.Novels.Count),
+        (RecommendationContentType.Article, "articles", "fa-newspaper", "文章", Model.Series.Articles.Count),
+    };
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <p class="small text-body-secondary mb-1"><i class="fas fa-layer-group me-1" aria-hidden="true"></i>系列</p>
+        <h1 class="h3 text-break">@Model.Series.Title</h1>
+        <p class="text-body-secondary mb-2">
+            作者：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Series.AuthorId">@Model.Series.AuthorName</a>
+            <span class="ms-2">小說 @Model.Series.Novels.Count 部・文章 @Model.Series.Articles.Count 篇</span>
+        </p>
+        @if (!string.IsNullOrWhiteSpace(Model.Series.Description))
+        {
+            <p class="series-page__description mb-3">@Model.Series.Description</p>
+        }
+        @if (first != null)
+        {
+            <a class="btn btn-primary" asp-page="@first.Page" asp-route-id="@first.Id">
+                <i class="fas fa-book-open me-1" aria-hidden="true"></i>從第一@(unit)開始讀
+            </a>
+        }
+    </div>
+</div>
+
+@if (Model.ShowTabs)
+{
+    <nav class="feed-tabs" aria-label="作品類型">
+        @foreach (var tab in tabs)
+        {
+            var isActive = tab.Type == Model.ActiveType;
+            <a class="feed-tabs__tab @(isActive ? "feed-tabs__tab--active" : null)"
+               asp-page="/Series/Details" asp-route-id="@Model.Series.SeriesId" asp-route-tab="@tab.Key"
+               aria-current="@(isActive ? "page" : null)">
+                <i class="fas @tab.Icon feed-tabs__icon" aria-hidden="true"></i>
+                <span class="feed-tabs__label">@tab.Label（@tab.Count）</span>
+            </a>
+        }
+    </nav>
+}
+
+@if (Model.Works.Count == 0)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-layer-group" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">這個系列還沒有作品</p>
+        <p class="feed-empty__text">作者把作品加入系列後，會顯示在這裡。</p>
+    </div>
+}
+else
+{
+    <ol class="list-group mb-4">
+        @foreach (var work in Model.Works)
+        {
+            <li class="list-group-item d-flex flex-column flex-sm-row gap-1 justify-content-between align-items-sm-center">
+                <div class="text-break">
+                    @if (work.ChainPosition > 0)
+                    {
+                        <span class="badge text-bg-secondary me-1">第 @work.ChainPosition @unit</span>
+                    }
+                    <a asp-page="@work.Page" asp-route-id="@work.Id" class="fw-semibold">@work.Title</a>
+                </div>
+                <div class="small text-body-secondary text-nowrap">
+                    <span title="@work.CreateTime">@work.CreateTime.ToString("yyyy/MM/dd")</span>
+                    <span class="ms-2"><i class="fas fa-eye me-1" aria-hidden="true"></i><span class="visually-hidden">觀看數</span>@work.TotalViews.ToString("N0")</span>
+                </div>
+            </li>
+        }
+    </ol>
+}
+
+@section Styles {
+    @* 分頁標籤（.feed-tabs）與空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}

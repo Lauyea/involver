@@ -115,6 +115,26 @@ namespace DataAccess.Models.ArticleModel
         public Profile? Profile { get; set; }
 
         /// <summary>
+        /// FK to 系列（Issue #241）；一篇文章最多屬於一個系列
+        /// </summary>
+        public int? SeriesId { get; set; }
+
+        /// <summary>
+        /// Reference navigation to 系列
+        /// </summary>
+        public Series? Series { get; set; }
+
+        /// <summary>
+        /// 前作（Issue #241）：這篇文章接在哪一篇後面。一篇文章最多只有一篇續作
+        /// </summary>
+        public int? PrequelArticleId { get; set; }
+
+        /// <summary>
+        /// Reference navigation to 前作
+        /// </summary>
+        public Article? PrequelArticle { get; set; }
+
+        /// <summary>
         /// Collection navigation to Comments
         /// </summary>
         public ICollection<Comment>? Comments { get; set; }

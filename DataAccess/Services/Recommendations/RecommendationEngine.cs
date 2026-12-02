@@ -4,6 +4,7 @@ using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services.Sequels;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -151,6 +152,7 @@ namespace DataAccess.Services.Recommendations
                     AuthorName = n.Profile!.UserName,
                     n.CreateTime,
                     n.UpdateTime,
+                    n.SeriesId,
                     TagIds = n.Tags!.Where(t => t.Status == TagStatus.Approved).Select(t => t.TagId).ToList(),
                 })
                 .AsNoTracking()
@@ -166,15 +168,18 @@ namespace DataAccess.Services.Recommendations
                     AuthorName = a.Profile!.UserName,
                     a.CreateTime,
                     a.UpdateTime,
+                    a.SeriesId,
                     TagIds = a.Tags!.Where(t => t.Status == TagStatus.Approved).Select(t => t.TagId).ToList(),
                 })
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
 
             var contents = novels
-                .Select(n => new ContentItem(ContentKey.Novel(n.NovelID), n.Title, n.ProfileID, n.AuthorName, n.TagIds, n.CreateTime, n.UpdateTime))
-                .Concat(articles.Select(a => new ContentItem(ContentKey.Article(a.ArticleID), a.Title, a.ProfileID, a.AuthorName, a.TagIds, a.CreateTime, a.UpdateTime)))
+                .Select(n => new ContentItem(ContentKey.Novel(n.NovelID), n.Title, n.ProfileID, n.AuthorName, n.TagIds, n.CreateTime, n.UpdateTime, n.SeriesId))
+                .Concat(articles.Select(a => new ContentItem(ContentKey.Article(a.ArticleID), a.Title, a.ProfileID, a.AuthorName, a.TagIds, a.CreateTime, a.UpdateTime, a.SeriesId)))
                 .ToList();
+
+            var sequelChains = await LoadSequelChainsAsync(contents.Select(c => c.Key).ToHashSet(), cancellationToken);
 
             var tags = await context.Tags
                 .Where(t => t.Status == TagStatus.Approved)
@@ -282,7 +287,34 @@ namespace DataAccess.Services.Recommendations
                     .ToList(),
                 NotInterested = notInterested,
                 PreferredCategories = preferredCategories,
+                SequelChains = sequelChains,
             };
+        }
+
+        /// <summary>
+        /// 續作串（Issue #241）：讀入全部作品的前作關係（包含看不到的作品，才能跨過它們接起來），
+        /// 只保留可以被推薦的內容，至少兩部的串
+        /// </summary>
+        /// <param name="recommendable">可以被推薦的內容</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>續作串</returns>
+        private async Task<List<IReadOnlyList<ContentKey>>> LoadSequelChainsAsync(
+            HashSet<ContentKey> recommendable,
+            CancellationToken cancellationToken)
+        {
+            var novelLinks = await context.Novels
+                .Select(n => new SequelLink(n.NovelID, n.PrequelNovelId))
+                .ToListAsync(cancellationToken);
+            var articleLinks = await context.Articles
+                .Where(a => a.Type == ArticleType.General)
+                .Select(a => new SequelLink(a.ArticleID, a.PrequelArticleId))
+                .ToListAsync(cancellationToken);
+
+            return SequelChains.Build(novelLinks).Select(c => c.Select(ContentKey.Novel).ToList())
+                .Concat(SequelChains.Build(articleLinks).Select(c => c.Select(ContentKey.Article).ToList()))
+                .Select(c => (IReadOnlyList<ContentKey>)c.Where(recommendable.Contains).ToList())
+                .Where(c => c.Count >= 2)
+                .ToList();
         }
     }
 }

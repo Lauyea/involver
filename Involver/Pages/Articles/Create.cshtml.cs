@@ -4,6 +4,7 @@ using System.Text.Json;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Article;
 using Involver.Common;
@@ -24,12 +25,14 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ITagService tagService,
-ICategoryService categoryService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICategoryService categoryService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, UserManager.GetUserId(User), cancellationToken);
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Article, cancellationToken);
+        SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Article, UserManager.GetUserId(User), null, SeriesInput, cancellationToken);
         return Page();
     }
 
@@ -45,6 +48,17 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
     public string TagString { get; set; }
 
     public string ErrorMessage { get; set; }
+
+    /// <summary>
+    /// 送出的系列與前作（Issue #241）
+    /// </summary>
+    [BindProperty]
+    public SeriesFieldsInput SeriesInput { get; set; } = new();
+
+    /// <summary>
+    /// 系列與前作欄位的選項
+    /// </summary>
+    public SeriesFieldsViewModel SeriesFields { get; private set; }
 
     /// <summary>
     /// 使用者在標籤上的權限等級，決定標籤輸入框能不能直接新增標籤
@@ -89,6 +103,7 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
         var userId = UserManager.GetUserId(User);
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, userId, cancellationToken);
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Article, cancellationToken);
+        SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Article, userId, null, SeriesInput, cancellationToken);
 
         if (Article.Content?.Length > Parameters.ArticleLength)
         {
@@ -130,6 +145,13 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
             return Page();
         }
 
+        var seriesResult = await seriesService.ResolveAsync(RecommendationContentType.Article, userId, null, SeriesInput, cancellationToken);
+        if (!seriesResult.Succeeded)
+        {
+            ErrorMessage = seriesResult.ErrorMessage;
+            return Page();
+        }
+
         // 一般標籤裡的分類已併入分類
         var allTags = tagResult.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Article)).Concat(categoryResult.Categories).ToList();
 
@@ -156,6 +178,9 @@ ICategoryService categoryService) : DI_BasePageModel(context, authorizationServi
             emptyArticle.MonthlyCoins = 0;
 
             emptyArticle.Tags = allTags;
+            emptyArticle.SeriesId = seriesResult.SeriesId;
+            emptyArticle.Series = seriesResult.NewSeries;
+            emptyArticle.PrequelArticleId = seriesResult.PrequelId;
 
             Context.Articles.Add(emptyArticle);
             await Context.SaveChangesAsync(cancellationToken);

@@ -41,6 +41,7 @@ namespace DataAccess.Services.Recommendations
     /// <param name="TagIds">正式標籤（包含分類標籤）</param>
     /// <param name="CreatedAt">建立時間</param>
     /// <param name="UpdatedAt">更新時間</param>
+    /// <param name="SeriesId">所屬的系列（Issue #241）；同系列只是小的加分訊號</param>
     public sealed record ContentItem(
         ContentKey Key,
         string Title,
@@ -48,7 +49,8 @@ namespace DataAccess.Services.Recommendations
         string AuthorName,
         IReadOnlyList<int> TagIds,
         DateTime CreatedAt,
-        DateTime UpdatedAt);
+        DateTime UpdatedAt,
+        int? SeriesId = null);
 
     /// <summary>
     /// 互動的種類
@@ -151,6 +153,12 @@ namespace DataAccess.Services.Recommendations
         /// 自選的分類（冷啟動）：會員 → 分類標籤 ID
         /// </summary>
         public IReadOnlyList<(string ProfileId, int TagId)> PreferredCategories { get; init; } = [];
+
+        /// <summary>
+        /// 續作串（Issue #241）：每串由第一部排到最後一部，只包含可以被推薦的內容，至少兩部。
+        /// 同一串只推薦一部（第一部沒讀過的）
+        /// </summary>
+        public IReadOnlyList<IReadOnlyList<ContentKey>> SequelChains { get; init; } = [];
     }
 
     /// <summary>

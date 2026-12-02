@@ -51,6 +51,7 @@
                         <input asp-for="Article.ImageUrl" class="form-control" />
                         <span asp-validation-for="Article.ImageUrl" class="text-danger"></span>
                     </div>
+                    <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
                     <partial name="_CategoryPickerPartial" model="Model.CategoryPicker" />
                     <partial name="_TagInputPartial" model="Model.TagInput" />
                     <span asp-validation-for="TagString" class="text-danger"></span>
@@ -69,6 +70,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify"></script>
     <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify/dist/tagify.polyfills.min.js"></script>
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
     @{
         ViewData["EditorId"] = "editor";
         ViewData["WordCountDivId"] = "word-count";

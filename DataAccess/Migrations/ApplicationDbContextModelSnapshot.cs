@@ -249,9 +249,15 @@ namespace DataAccess.Migrations
                     b.Property<decimal>("MonthlyCoins")
                         .HasColumnType("money");
 
+                    b.Property<int?>("PrequelArticleId")
+                        .HasColumnType("int");
+
                     b.Property<string>("ProfileID")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<int?>("SeriesId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -272,7 +278,13 @@ namespace DataAccess.Migrations
 
                     b.HasKey("ArticleID");
 
+                    b.HasIndex("PrequelArticleId")
+                        .IsUnique()
+                        .HasFilter("[PrequelArticleId] IS NOT NULL");
+
                     b.HasIndex("ProfileID");
+
+                    b.HasIndex("SeriesId");
 
                     b.HasIndex("UpdateTime");
 
@@ -1159,12 +1171,18 @@ namespace DataAccess.Migrations
                     b.Property<decimal>("MonthlyCoins")
                         .HasColumnType("money");
 
+                    b.Property<int?>("PrequelNovelId")
+                        .HasColumnType("int");
+
                     b.Property<bool>("PrimeRead")
                         .HasColumnType("bit");
 
                     b.Property<string>("ProfileID")
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<int?>("SeriesId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -1184,7 +1202,13 @@ namespace DataAccess.Migrations
 
                     b.HasIndex("MonthlyCoins");
 
+                    b.HasIndex("PrequelNovelId")
+                        .IsUnique()
+                        .HasFilter("[PrequelNovelId] IS NOT NULL");
+
                     b.HasIndex("ProfileID");
+
+                    b.HasIndex("SeriesId");
 
                     b.HasIndex("TotalCoins");
 
@@ -1673,6 +1697,44 @@ namespace DataAccess.Migrations
                     b.HasIndex("ProfileId", "Rank");
 
                     b.ToTable("UserRecommendations");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.Series", b =>
+                {
+                    b.Property<int>("SeriesId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SeriesId"));
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("UpdateTime")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("SeriesId");
+
+                    b.HasIndex("ProfileId", "IsDeleted");
+
+                    b.ToTable("Series");
                 });
 
             modelBuilder.Entity("DataAccess.Models.StatisticalData.CoinMonthlyBalance", b =>
@@ -2238,13 +2300,27 @@ namespace DataAccess.Migrations
 
             modelBuilder.Entity("DataAccess.Models.ArticleModel.Article", b =>
                 {
+                    b.HasOne("DataAccess.Models.ArticleModel.Article", "PrequelArticle")
+                        .WithMany()
+                        .HasForeignKey("PrequelArticleId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DataAccess.Models.Profile", "Profile")
                         .WithMany("Articles")
                         .HasForeignKey("ProfileID")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("DataAccess.Models.Series", "Series")
+                        .WithMany("Articles")
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("PrequelArticle");
+
                     b.Navigation("Profile");
+
+                    b.Navigation("Series");
                 });
 
             modelBuilder.Entity("DataAccess.Models.ArticleModel.ArticleViewer", b =>
@@ -2446,13 +2522,27 @@ namespace DataAccess.Migrations
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.Novel", b =>
                 {
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "PrequelNovel")
+                        .WithMany()
+                        .HasForeignKey("PrequelNovelId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DataAccess.Models.Profile", "Profile")
                         .WithMany("Novels")
                         .HasForeignKey("ProfileID")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("DataAccess.Models.Series", "Series")
+                        .WithMany("Novels")
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("PrequelNovel");
+
                     b.Navigation("Profile");
+
+                    b.Navigation("Series");
                 });
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.NovelViewer", b =>
@@ -2555,6 +2645,17 @@ namespace DataAccess.Migrations
                     b.Navigation("Profile");
 
                     b.Navigation("Tag");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.Series", b =>
+                {
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
                 });
 
             modelBuilder.Entity("DataAccess.Models.StatisticalData.CoinMonthlyBalance", b =>
@@ -2775,6 +2876,13 @@ namespace DataAccess.Migrations
                     b.Navigation("Novels");
 
                     b.Navigation("ProfileAchievements");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.Series", b =>
+                {
+                    b.Navigation("Articles");
+
+                    b.Navigation("Novels");
                 });
 
             modelBuilder.Entity("DataAccess.Models.Tag", b =>

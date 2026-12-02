@@ -6,6 +6,8 @@
     ViewData["ProfileID"] = Model.Profile.ProfileID;
 }
 
+<partial name="_ProfileSeriesPartial" model="Model.Series" />
+
 @if (Model.Cards.Count == 0)
 {
     <div class="feed-empty">

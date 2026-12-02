@@ -8,6 +8,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
@@ -28,10 +29,16 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-IViewCountService viewCountService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IViewCountService viewCountService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public Novel Novel { get; set; }
     public Profile Writer { get; set; }
+
+    /// <summary>
+    /// 系列與前作、續作（Issue #241）
+    /// </summary>
+    public WorkSeriesInfo SeriesInfo { get; set; }
 
     /// <summary>
     /// 章節總頁數，供前端分頁使用（章節列表本身由 EpisodeList View Component 載入）
@@ -48,7 +55,7 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
 
     public string UserId { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, int? pageIndexEpisode)
+    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, int? pageIndexEpisode, CancellationToken cancellationToken)
     {
         if (id == null)
         {
@@ -150,6 +157,8 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
                 throw;
             }
         }
+
+        SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
 
         var toasts = await AchievementService.ReadNovelAsync(UserId);
 

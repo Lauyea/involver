@@ -1,0 +1,48 @@
+@model Involver.Services.SeriesFieldsViewModel
+@using DataAccess.Common
+@using DataAccess.Models.Recommendation
+@using Involver.Services
+
+@*
+    文章與小說新增、編輯頁的「系列」與「這是續作嗎？」（Issue #241）。
+    series-fields.js：選「新增系列」時顯示名稱欄位；選了前作而作品還沒有系列時，帶入前作的系列。
+*@
+@if (Model != null)
+{
+    var isNovel = Model.Type == RecommendationContentType.Novel;
+    var unit = isNovel ? "部" : "篇";
+    var isNew = Model.Input.SeriesId == SeriesFieldsInput.NewSeriesValue;
+    <fieldset class="series-fields mb-3" data-series-fields>
+        <legend class="form-label fs-6 mb-2">系列與續作</legend>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label for="series-select" class="form-label small text-body-secondary">系列</label>
+                <select id="series-select" name="SeriesInput.SeriesId" class="form-select" data-series-select aria-describedby="series-help">
+                    <option value="">不屬於任何系列</option>
+                    @foreach (var series in Model.Series)
+                    {
+                        <option value="@series.SeriesId" selected="@(series.SeriesId == Model.Input.SeriesId)">@series.Title</option>
+                    }
+                    <option value="@SeriesFieldsInput.NewSeriesValue" selected="@isNew">＋ 新增系列…</option>
+                </select>
+                <div class="mt-2" data-new-series hidden="@(!isNew)">
+                    <label for="new-series-title" class="visually-hidden">新系列的名稱</label>
+                    <input id="new-series-title" name="SeriesInput.NewSeriesTitle" class="form-control" value="@Model.Input.NewSeriesTitle"
+                           maxlength="@Parameters.ArticleTitleLength" placeholder="新系列的名稱，例如：中土世界" />
+                </div>
+                <div id="series-help" class="form-text">同一個世界或主題的作品，類型不同也可以放在一起。</div>
+            </div>
+            <div class="col-md-6">
+                <label for="prequel-select" class="form-label small text-body-secondary">這是續作嗎？</label>
+                <select id="prequel-select" name="SeriesInput.PrequelId" class="form-select" data-prequel-select aria-describedby="prequel-help">
+                    <option value="">不是續作</option>
+                    @foreach (var prequel in Model.Prequels)
+                    {
+                        <option value="@prequel.Id" data-series-id="@prequel.SeriesId" selected="@(prequel.Id == Model.Input.PrequelId)">@prequel.Title</option>
+                    }
+                </select>
+                <div id="prequel-help" class="form-text">選擇前一@(unit)。讀者會看到「第 2 @unit」與前後@(unit)的連結，推薦時也只會推下一@(unit)。</div>
+            </div>
+        </div>
+    </fieldset>
+}

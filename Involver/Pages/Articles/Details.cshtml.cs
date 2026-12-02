@@ -8,6 +8,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Article;
 using Involver.Authorization.Comment;
@@ -33,13 +34,19 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 IViewCountService viewCountService,
-IMissionService missionService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IMissionService missionService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public Article Article { get; set; }
     public List<TocItem> Toc { get; set; }
     public string ProcessedContent { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex)
+    /// <summary>
+    /// 系列與前後篇（Issue #241）；公告與意見回饋沒有
+    /// </summary>
+    public WorkSeriesInfo SeriesInfo { get; set; }
+
+    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         if (id == null)
         {
@@ -111,6 +118,11 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
             {
                 throw;
             }
+        }
+
+        if (Article.Type == ArticleType.General)
+        {
+            SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Article, Article.ArticleID, cancellationToken);
         }
 
         var toasts = await AchievementService.ReadArticleAsync(currentUserId);

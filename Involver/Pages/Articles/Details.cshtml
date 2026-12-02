@@ -92,6 +92,11 @@
                     </small>
                 </div>
 
+                @if (Model.SeriesInfo != null)
+                {
+                    <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
+                }
+
                 <article class="ck-content mb-4">
                     @Html.AntiXssRaw(Model.ProcessedContent)
                 </article>
@@ -135,6 +140,11 @@
                 </div>
             </div>
         </div>
+
+        @if (Model.SeriesInfo != null)
+        {
+            <partial name="_SeriesFooterPartial" model="new Involver.Services.SeriesFooterViewModel(Model.SeriesInfo)" />
+        }
 
         @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Article.ArticleID })
     </div>

@@ -104,7 +104,57 @@ namespace DataAccess.Services.Recommendations
                 || user.NotInterested.Contains(key)
                 || corpus.Contents[key].AuthorId == user.ProfileId);
 
-            return candidates;
+            // 續作串只推一部（Issue #241）：串裡任何一部是候選，都換成第一部沒讀過的；
+            // 讀過串裡任何一部的會員，下一部一定是候選
+            var result = new HashSet<ContentKey>();
+            foreach (var key in candidates)
+            {
+                if (corpus.ChainOf(key) is { } entry)
+                {
+                    if (NextInChain(corpus, user, entry.Chain) is { } next)
+                    {
+                        result.Add(next);
+                    }
+                }
+                else
+                {
+                    result.Add(key);
+                }
+            }
+
+            foreach (var chain in corpus.Chains)
+            {
+                if (chain.Any(user.Seen.Contains) && NextInChain(corpus, user, chain) is { } next)
+                {
+                    result.Add(next);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 續作串裡第一部沒讀過的作品。串裡有任何一部按了不感興趣、或是自己的作品時，整串都不推
+        /// </summary>
+        private static ContentKey? NextInChain(
+            RecommendationCorpus corpus,
+            RecommendationCorpus.UserState user,
+            IReadOnlyList<ContentKey> chain)
+        {
+            if (chain.Any(user.NotInterested.Contains) || corpus.Contents[chain[0]].AuthorId == user.ProfileId)
+            {
+                return null;
+            }
+
+            foreach (var key in chain)
+            {
+                if (!user.Seen.Contains(key))
+                {
+                    return key;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -131,6 +181,21 @@ namespace DataAccess.Services.Recommendations
             if (user.FollowedAuthors.Contains(item.AuthorId))
             {
                 parts.Add((settings.FollowedAuthorWeight, $"你追蹤的作者 {Shorten(item.AuthorName)}"));
+            }
+
+            // 續作：讀過串裡前面的作品
+            var chainEntry = corpus.ChainOf(key);
+            if (chainEntry is { } entry && LastSeenBefore(user, entry.Chain, entry.Index) is { } prequel)
+            {
+                parts.Add((settings.SequelWeight, $"接續你讀過的《{Shorten(corpus.Contents[prequel].Title)}》"));
+            }
+
+            // 同系列：只是小的加分；作品本身已經相關（內容相似或共同觀看）時才當推薦理由
+            if (SameSeriesSource(corpus, user, item, chainEntry?.Chain) is { } sameSeries)
+            {
+                var isRelevant = contentSimilarity > 0 || collaborative > 0;
+                parts.Add((settings.SameSeriesWeight,
+                    isRelevant ? $"與你讀過的《{Shorten(corpus.Contents[sameSeries].Title)}》同系列" : string.Empty));
             }
 
             var penalty = user.DislikedAuthors.Contains(item.AuthorId) ? settings.DislikedAuthorPenalty : 0;
@@ -202,6 +267,50 @@ namespace DataAccess.Services.Recommendations
             }
 
             return (best, source);
+        }
+
+        /// <summary>
+        /// 續作串中，位置在 <paramref name="index"/> 之前、會員讀過的最後一部
+        /// </summary>
+        private static ContentKey? LastSeenBefore(RecommendationCorpus.UserState user, IReadOnlyList<ContentKey> chain, int index)
+        {
+            for (var i = index - 1; i >= 0; i--)
+            {
+                if (user.Seen.Contains(chain[i]))
+                {
+                    return chain[i];
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 會員互動過、與候選同系列的作品（不含同一串續作）；有多部時取 ID 最小的，結果可重現
+        /// </summary>
+        private static ContentKey? SameSeriesSource(
+            RecommendationCorpus corpus,
+            RecommendationCorpus.UserState user,
+            ContentItem item,
+            IReadOnlyList<ContentKey>? chain)
+        {
+            if (item.SeriesId is not { } seriesId)
+            {
+                return null;
+            }
+
+            foreach (var engaged in user.Engagement.Keys.Order())
+            {
+                if (engaged != item.Key
+                    && corpus.Contents.TryGetValue(engaged, out var other)
+                    && other.SeriesId == seriesId
+                    && (chain is null || !chain.Contains(engaged)))
+                {
+                    return engaged;
+                }
+            }
+
+            return null;
         }
 
         private static string ContentReason(RecommendationCorpus corpus, int? feature)

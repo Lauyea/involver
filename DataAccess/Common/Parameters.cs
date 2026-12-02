@@ -52,6 +52,11 @@ namespace DataAccess.Common
 
         public const int ProfileIntroLength = 256;
 
+        /// <summary>
+        /// 系列說明最多的字數
+        /// </summary>
+        public const int SeriesDescriptionLength = 1000;
+
         public const int ArticleLength = 65536;
 
         public const int CommentLength = 16384;

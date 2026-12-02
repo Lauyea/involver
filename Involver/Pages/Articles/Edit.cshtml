@@ -50,6 +50,10 @@
                         <input asp-for="Article.ImageUrl" class="form-control">
                         <span asp-validation-for="Article.ImageUrl" class="text-danger"></span>
                     </div>
+                    @if (Model.SeriesFields != null)
+                    {
+                        <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
+                    }
                     <partial name="_CategoryPickerPartial" model="Model.CategoryPicker" />
                     <partial name="_TagInputPartial" model="Model.TagInput" />
                     <span asp-validation-for="TagString" class="text-danger"></span>
@@ -77,6 +81,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify"></script>
     <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify/dist/tagify.polyfills.min.js"></script>
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
     @{
         ViewData["EditorId"] = "editor";

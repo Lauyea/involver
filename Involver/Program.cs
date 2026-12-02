@@ -154,6 +154,7 @@ services.AddScoped<IUserAccountService, UserAccountService>();
 services.AddScoped<IProfileSetupService, ProfileSetupService>();
 services.AddScoped<ITagService, TagService>();
 services.AddScoped<ICategoryService, CategoryService>();
+services.AddScoped<ISeriesService, SeriesService>();
 services.AddScoped<IAdminAuditService, AdminAuditService>();
 services.AddScoped<IPayoutService, PayoutService>();
 services.AddMemoryCache();

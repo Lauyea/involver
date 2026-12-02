@@ -51,6 +51,11 @@
                             作者：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Novel.ProfileID">@Model.Writer.UserName</a>
                         </p>
 
+                        @if (Model.SeriesInfo != null)
+                        {
+                            <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
+                        }
+
                         <p class="card-text ck-content">@Html.AntiXssRaw(Model.Novel.Introduction.Replace("\r\n", "<br />"))</p>
 
                         <div class="mt-auto">
@@ -155,6 +160,11 @@
                 <ul id="episodesPagination" class="pagination"></ul>
             </div>
         </div>
+
+        @if (Model.SeriesInfo != null)
+        {
+            <partial name="_SeriesFooterPartial" model="new Involver.Services.SeriesFooterViewModel(Model.SeriesInfo)" />
+        }
 
         <div class="card">
              <div class="card-header"><h5 class="mb-0">評論</h5></div>

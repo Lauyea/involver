@@ -79,6 +79,26 @@ namespace DataAccess.Models.NovelModel
         public Profile? Profile { get; set; }
 
         /// <summary>
+        /// FK to 系列（Issue #241）；一部小說最多屬於一個系列
+        /// </summary>
+        public int? SeriesId { get; set; }
+
+        /// <summary>
+        /// Reference navigation to 系列
+        /// </summary>
+        public Series? Series { get; set; }
+
+        /// <summary>
+        /// 前作（Issue #241）：這部小說接在哪一部後面。一部小說最多只有一部續作
+        /// </summary>
+        public int? PrequelNovelId { get; set; }
+
+        /// <summary>
+        /// Reference navigation to 前作
+        /// </summary>
+        public Novel? PrequelNovel { get; set; }
+
+        /// <summary>
         /// Collection navigation to Episodes
         /// </summary>
         public ICollection<Episode>? Episodes { get; set; }

@@ -140,6 +140,11 @@ namespace DataAccess.Data
         /// </summary>
         public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
+        /// <summary>
+        /// 系列（Issue #241）
+        /// </summary>
+        public DbSet<Series> Series { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.Entity<Profile>(p =>
@@ -328,6 +333,7 @@ namespace DataAccess.Data
             ConfigureAccountOwnership(modelBuilder);
             ConfigureDashboard(modelBuilder);
             ConfigureRecommendation(modelBuilder);
+            ConfigureSeries(modelBuilder);
 
             base.OnModelCreating(modelBuilder);
             // Customize the ASP.NET Identity model and override the defaults if needed.
@@ -543,6 +549,59 @@ namespace DataAccess.Data
                     .WithMany()
                     .HasForeignKey(e => e.TagId)
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+        }
+
+        /// <summary>
+        /// Issue #241：系列與前作／續作。外鍵一律 NoAction，刪除與解除關聯由程式處理（作品只會軟刪除）
+        /// </summary>
+        /// <param name="modelBuilder">Model builder</param>
+        private static void ConfigureSeries(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<Series>(s =>
+            {
+                // 創作者中心與編輯頁列出自己的系列
+                s.HasIndex(e => new { e.ProfileId, e.IsDeleted });
+                s.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<Article>(a =>
+            {
+                a.HasOne(e => e.Series)
+                    .WithMany(s => s.Articles)
+                    .HasForeignKey(e => e.SeriesId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                a.HasIndex(e => e.SeriesId);
+
+                a.HasOne(e => e.PrequelArticle)
+                    .WithMany()
+                    .HasForeignKey(e => e.PrequelArticleId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                // 一篇文章最多只有一篇續作，續作串一定是一條直線
+                a.HasIndex(e => e.PrequelArticleId)
+                    .IsUnique()
+                    .HasFilter("[PrequelArticleId] IS NOT NULL");
+            });
+
+            modelBuilder.Entity<Novel>(n =>
+            {
+                n.HasOne(e => e.Series)
+                    .WithMany(s => s.Novels)
+                    .HasForeignKey(e => e.SeriesId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                n.HasIndex(e => e.SeriesId);
+
+                n.HasOne(e => e.PrequelNovel)
+                    .WithMany()
+                    .HasForeignKey(e => e.PrequelNovelId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                // 一部小說最多只有一部續作，續作串一定是一條直線
+                n.HasIndex(e => e.PrequelNovelId)
+                    .IsUnique()
+                    .HasFilter("[PrequelNovelId] IS NOT NULL");
             });
         }
 

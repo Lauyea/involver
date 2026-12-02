@@ -9,6 +9,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Comment;
 using Involver.Authorization.Voting;
@@ -35,7 +36,8 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 IViewCountService viewCountService,
 IMissionService missionService,
-IEpisodeReadService episodeReadService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IEpisodeReadService episodeReadService,
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public Episode Episode { get; set; }
 
@@ -45,13 +47,18 @@ IEpisodeReadService episodeReadService) : DI_BasePageModel(context, authorizatio
 
     public Novel Novel { get; set; }
 
+    /// <summary>
+    /// 最後一章才有：小說的續作與同系列的其他作品（Issue #241）
+    /// </summary>
+    public WorkSeriesInfo SeriesInfo { get; set; }
+
     public List<Voting> Votings { get; set; }
 
     public string UserID { get; set; }
 
     public bool CanCreateVoting { get; set; } = false;
 
-    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex)
+    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
 
@@ -83,6 +90,13 @@ IEpisodeReadService episodeReadService) : DI_BasePageModel(context, authorizatio
             .Where(e => e.EpisodeID > id)
             .OrderBy(e => e.EpisodeID)
             .FirstOrDefaultAsync();
+
+        var isLastEpisode = !await Context.Episodes
+            .AnyAsync(e => e.NovelID == Novel.NovelID && e.EpisodeID > id && !e.IsDeleted, cancellationToken);
+        if (isLastEpisode)
+        {
+            SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
+        }
 
         Votings = await Context.Votings
             .Where(v => v.EpisodeID == id)

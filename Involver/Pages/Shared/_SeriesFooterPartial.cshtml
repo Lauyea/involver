@@ -1,0 +1,54 @@
+@model Involver.Services.SeriesFooterViewModel
+@using DataAccess.Models.Recommendation
+
+@*
+    作品結尾：前作／續作導覽與同系列的其他作品（Issue #241）。
+    文章放在留言區之前；小說放在小說頁與最後一章的結尾（SequelOnly：只顯示續作）。
+*@
+@{
+    var info = Model?.Info;
+    var isNovel = info?.Type == RecommendationContentType.Novel;
+    var prequel = Model?.SequelOnly == true ? null : info?.Prequel;
+    var sequel = info?.Sequel;
+    var prequelLabel = isNovel ? "前作" : "上一篇";
+    var sequelLabel = isNovel ? "續作" : "下一篇";
+}
+@if (info != null && (prequel != null || sequel != null || info.OtherWorks.Count > 0))
+{
+    @if (prequel != null || sequel != null)
+    {
+        <nav class="sequel-nav" aria-label="@(isNovel ? "前作與續作" : "上一篇與下一篇")">
+            @if (prequel != null)
+            {
+                <a class="sequel-nav__link" asp-area="" asp-page="@prequel.Page" asp-route-id="@prequel.Id" rel="prev">
+                    <span class="sequel-nav__label"><i class="fas fa-arrow-left me-1" aria-hidden="true"></i>@prequelLabel</span>
+                    <span class="sequel-nav__title">@prequel.Title</span>
+                </a>
+            }
+            @if (sequel != null)
+            {
+                <a class="sequel-nav__link sequel-nav__link--next" asp-area="" asp-page="@sequel.Page" asp-route-id="@sequel.Id" rel="next">
+                    <span class="sequel-nav__label">@sequelLabel<i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></span>
+                    <span class="sequel-nav__title">@sequel.Title</span>
+                </a>
+            }
+        </nav>
+    }
+    @if (info.Series != null && info.OtherWorks.Count > 0)
+    {
+        <section class="series-more" aria-labelledby="series-more-heading">
+            <h2 id="series-more-heading" class="h6 mb-2">〈@info.Series.Title〉的其他作品</h2>
+            <ul class="series-more__list">
+                @foreach (var work in info.OtherWorks)
+                {
+                    var workIsNovel = work.Type == RecommendationContentType.Novel;
+                    <li>
+                        <span class="badge @(workIsNovel ? "text-bg-primary" : "text-bg-success") me-1">@(workIsNovel ? "小說" : "文章")</span>
+                        <a asp-area="" asp-page="@work.Page" asp-route-id="@work.Id">@work.Title</a>
+                    </li>
+                }
+            </ul>
+            <a class="series-more__all small" asp-area="" asp-page="/Series/Details" asp-route-id="@info.Series.SeriesId">查看整個系列</a>
+        </section>
+    }
+}

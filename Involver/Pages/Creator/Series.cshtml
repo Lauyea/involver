@@ -1,0 +1,81 @@
+@page
+@model Involver.Pages.Creator.SeriesModel
+@using DataAccess.Common
+@{
+    ViewData["Title"] = "系列";
+}
+
+<partial name="_CreatorNav" />
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+
+<p class="text-body-secondary">
+    把屬於同一個世界或主題的小說與文章放進同一個系列，類型不同也沒關係。
+    要依序閱讀的作品（例如三部曲），在作品的編輯頁設定「這是續作嗎？」。
+</p>
+
+<div class="row g-3">
+    <div class="col-lg-8">
+        @if (Model.Series.Count > 0)
+        {
+            <div class="dashboard__card table-responsive">
+                <table class="table table-hover align-middle mb-0 dashboard__table">
+                    <thead>
+                        <tr>
+                            <th scope="col">系列</th>
+                            <th scope="col" class="text-end text-nowrap">小說</th>
+                            <th scope="col" class="text-end text-nowrap">文章</th>
+                            <th scope="col" class="text-end text-nowrap">總觀看</th>
+                            <th scope="col" class="text-nowrap">最後更新</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var series in Model.Series)
+                        {
+                            <tr>
+                                <td class="text-break">
+                                    <a asp-page="./SeriesEdit" asp-route-id="@series.SeriesId">@series.Title</a>
+                                </td>
+                                <td class="text-end">@series.NovelCount.ToString("N0")</td>
+                                <td class="text-end">@series.ArticleCount.ToString("N0")</td>
+                                <td class="text-end">@series.TotalViews.ToString("N0")</td>
+                                <td class="small text-nowrap">@series.UpdateTime.ToString("yyyy/MM/dd")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        else
+        {
+            <div class="feed-empty">
+                <div class="feed-empty__icon"><i class="fas fa-layer-group" aria-hidden="true"></i></div>
+                <p class="feed-empty__title">還沒有系列</p>
+                <p class="feed-empty__text">建立系列後，讀者可以在系列頁看到同一個世界或主題的所有作品。</p>
+            </div>
+        }
+    </div>
+    <div class="col-lg-4">
+        <section class="dashboard__card p-3" aria-labelledby="new-series-heading">
+            <h2 id="new-series-heading" class="h6 mb-3">新增系列</h2>
+            <form method="post" asp-page-handler="Create">
+                <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+                <div class="mb-3">
+                    <label asp-for="NewTitle" class="form-label"></label>
+                    <input asp-for="NewTitle" class="form-control" maxlength="@Parameters.ArticleTitleLength" placeholder="例如：中土世界" required />
+                    <span asp-validation-for="NewTitle" class="text-danger small"></span>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="NewDescription" class="form-label"></label>
+                    <textarea asp-for="NewDescription" class="form-control" rows="3" maxlength="@Parameters.SeriesDescriptionLength"></textarea>
+                    <span asp-validation-for="NewDescription" class="text-danger small"></span>
+                </div>
+                <button type="submit" class="btn btn-primary">新增</button>
+            </form>
+        </section>
+    </div>
+</div>
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}

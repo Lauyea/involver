@@ -87,11 +87,24 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         { "Creator", "創作者中心" },
         { "Works", "作品表現" },
         { "Work", "作品趨勢" },
-        { "Readers", "讀者與互動" }
+        { "Readers", "讀者與互動" },
+        { "Series", "系列" },
+        { "SeriesEdit", "編輯系列" }
     };
 
-    public async Task<IViewComponentResult> InvokeAsync()
+    /// <summary>
+    /// 系列頁（/Series/{id}）沒有索引頁
+    /// </summary>
+    private const string SeriesSegment = "Series";
+
+    /// <summary>
+    /// 依網址產生麵包屑
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖；沒有傳入時使用請求的取消權杖</param>
+    /// <returns>麵包屑</returns>
+    public async Task<IViewComponentResult> InvokeAsync(CancellationToken cancellationToken = default)
     {
+        var token = cancellationToken.CanBeCanceled ? cancellationToken : HttpContext.RequestAborted;
         var breadcrumbs = new List<BreadcrumbItemViewModel>();
         var path = HttpContext.Request.Path.ToString().Trim('/').Split('/');
 
@@ -105,6 +118,23 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         }
 
         string currentUrl = "/";
+
+        // 系列頁：首頁 / 系列名稱
+        if (path.Length == 2
+            && path[0].Equals(SeriesSegment, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(path[1], out var seriesPageId))
+        {
+            var seriesTitle = await context.Series
+                .Where(s => s.SeriesId == seriesPageId && !s.IsDeleted)
+                .Select(s => s.Title)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(token);
+            if (seriesTitle != null)
+            {
+                breadcrumbs.Add(new BreadcrumbItemViewModel { Text = $"〈{seriesTitle}〉系列", Url = null, IsActive = true });
+                return View(breadcrumbs);
+            }
+        }
 
         // 動態（/Feed）沒有索引頁。追蹤文章、熱門創作和會員首頁是同一組分頁標籤（_FeedTabsPartial），不顯示麵包屑
         if (path.Length == 2
@@ -198,7 +228,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                             NovelTitle = e.Novel.Title,
                         })
                         .AsNoTracking()
-                        .FirstOrDefaultAsync();
+                        .FirstOrDefaultAsync(token);
 
                     if (episode != null && episode.NovelTitle != null)
                     {
@@ -223,17 +253,21 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
             if (isDetailsPage)
             {
                 string title = null;
+                // 作品屬於系列時，在作品標題前加上系列（Issue #241）
+                BreadcrumbItemViewModel seriesCrumb = null;
                 // Case 1: ID in path (e.g., /Novels/Details/10)
                 if (segment.Equals("Novels", StringComparison.OrdinalIgnoreCase) && i + 2 < path.Length)
                 {
                     var id = path[i + 2];
                     if (int.TryParse(id, out int novelId))
                     {
-                        title = await context.Novels
+                        var novel = await context.Novels
                             .Where(n => n.NovelID == novelId)
-                            .Select(n => n.Title)
+                            .Select(n => new { n.Title, n.SeriesId, SeriesTitle = n.Series!.IsDeleted ? null : n.Series.Title })
                             .AsNoTracking()
-                            .FirstOrDefaultAsync();
+                            .FirstOrDefaultAsync(token);
+                        title = novel?.Title;
+                        seriesCrumb = SeriesCrumb(novel?.SeriesId, novel?.SeriesTitle);
                         if (title != null) i += 2; // Skip action and id
                     }
                 }
@@ -243,11 +277,13 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                     string idFromQuery = HttpContext.Request.Query["id"];
                     if (!string.IsNullOrEmpty(idFromQuery) && segment.Equals("Articles", StringComparison.OrdinalIgnoreCase) && int.TryParse(idFromQuery, out int articleId))
                     {
-                        title = await context.Articles
+                        var article = await context.Articles
                             .Where(a => a.ArticleID == articleId)
-                            .Select(a => a.Title)
+                            .Select(a => new { a.Title, a.SeriesId, SeriesTitle = a.Series!.IsDeleted ? null : a.Series.Title })
                             .AsNoTracking()
-                            .FirstOrDefaultAsync();
+                            .FirstOrDefaultAsync(token);
+                        title = article?.Title;
+                        seriesCrumb = SeriesCrumb(article?.SeriesId, article?.SeriesTitle);
                         if(title != null) i += 1; // Skip action
                     }
                 }
@@ -255,6 +291,10 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                 if (title != null)
                 {
                     breadcrumbs.Add(new BreadcrumbItemViewModel { Text = text, Url = url });
+                    if (seriesCrumb != null)
+                    {
+                        breadcrumbs.Add(seriesCrumb);
+                    }
                     breadcrumbs.Add(new BreadcrumbItemViewModel { Text = title, Url = null, IsActive = true });
                     continue;
                 }
@@ -272,4 +312,15 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
 
         return View(breadcrumbs);
     }
+
+    /// <summary>
+    /// 作品所屬系列的麵包屑
+    /// </summary>
+    /// <param name="seriesId">系列 ID</param>
+    /// <param name="seriesTitle">系列名稱；系列已刪除時為 null</param>
+    /// <returns>麵包屑；沒有系列時為 null</returns>
+    private static BreadcrumbItemViewModel SeriesCrumb(int? seriesId, string seriesTitle) =>
+        seriesId is { } id && seriesTitle != null
+            ? new BreadcrumbItemViewModel { Text = $"〈{seriesTitle}〉系列", Url = $"/Series/{id}" }
+            : null;
 }
