@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -6,9 +7,12 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 
+using Involver.Common;
 using Involver.Controllers;
+using Involver.Services;
 
 using InvolverTest.Infrastructure;
 
@@ -19,6 +23,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+
+using NSubstitute;
 
 using NUnit.Framework;
 
@@ -76,7 +82,10 @@ namespace InvolverTest.Controllers
                 ? new ClaimsIdentity()
                 : new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "Test");
 
-            return new FollowsApiController(context, userManager)
+            var achievementService = Substitute.For<IAchievementService>();
+            achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
+
+            return new FollowsApiController(context, userManager, achievementService)
             {
                 ControllerContext = new ControllerContext
                 {

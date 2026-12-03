@@ -3548,10 +3548,16 @@ h6:hover .anchor-link {
 }
 
 /* Gradient Backgrounds：獎牌色固定，不隨主題變化 */
+.platinum,
 .gold,
 .silver,
 .bronze {
     background-image: linear-gradient(195deg, var(--medal-highlight), var(--medal-base));
+}
+
+.platinum {
+    --medal-base: #a7b4c9;
+    --medal-highlight: #f1f4f9;
 }
 
 .gold {

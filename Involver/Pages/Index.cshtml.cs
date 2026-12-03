@@ -123,9 +123,7 @@ IHomeFeedService homeFeedService) : DI_BasePageModel(context, authorizationServi
             }
         }
 
-        var toasts = await AchievementService.GetCoinsCountAsync(userId, UserProfile.VirtualCoins + UserProfile.RealCoins);
-
-        toasts.AddRange(await AchievementService.CheckGradeAsync(UserProfile.ProfileID, UserProfile.EnrollmentDate));
+        var toasts = await AchievementService.EvaluateAsync(UserProfile.ProfileID, AchievementTriggers.Visit, cancellationToken);
 
         if (toasts.Count > 0)
         {

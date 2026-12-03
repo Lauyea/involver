@@ -1,0 +1,445 @@
+#nullable enable
+
+using System.Globalization;
+using System.Net;
+
+using DataAccess.Common;
+using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
+using DataAccess.Services;
+
+using Involver.Extensions;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Involver.Services;
+
+/// <summary>
+/// 依資料庫現有的紀錄計算成就指標。每個指標都能從歷史資料算出來，
+/// 所以改版或補發時重新計算一次就能得到正確結果。
+/// </summary>
+/// <remarks>
+/// 時間欄位分兩種：<c>Episode.PublishAt</c> 是 UTC，其餘（<c>UpdateTime</c>、<c>ReachedEndAt</c> 等）是伺服器本地時間。
+/// 「凌晨」「除夕」都以台灣時間判斷，所以先換算成台灣時間再比較。
+/// </remarks>
+public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvider timeProvider) : IAchievementMetricCalculator
+{
+    /// <summary>
+    /// 章節發布後多久內讀完算「首映」
+    /// </summary>
+    public static readonly TimeSpan SoonAfterPublishWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// 台灣時間「凌晨」的起點（含）
+    /// </summary>
+    public const int LateNightStartHour = 2;
+
+    /// <summary>
+    /// 台灣時間「凌晨」的終點（不含）
+    /// </summary>
+    public const int LateNightEndHour = 5;
+
+    /// <summary>
+    /// 計算除夕日期的起始年（網站開站前，不會有更早的紀錄）
+    /// </summary>
+    private const int LunarNewYearFirstYear = 2015;
+
+    /// <inheritdoc />
+    public async Task<long> GetValueAsync(string profileId, AchievementMetric metric, CancellationToken cancellationToken = default)
+    {
+        return metric switch
+        {
+            AchievementMetric.ProfileIntroduction => await context.Profiles
+                .AnyAsync(p => p.ProfileID == profileId && p.Introduction != null && p.Introduction.Trim() != string.Empty, cancellationToken) ? 1 : 0,
+            AchievementMetric.NovelsOpened => await CountNovelsOpenedAsync(profileId, cancellationToken),
+            AchievementMetric.ArticlesRead => await context.Views
+                .Where(v => v.UserId == profileId && v.ArticleId != null && v.Article!.Type == ArticleType.General)
+                .Select(v => v.ArticleId)
+                .Distinct()
+                .CountAsync(cancellationToken),
+            AchievementMetric.EpisodesReadToEnd => await context.EpisodeReads
+                .CountAsync(r => r.ProfileId == profileId && r.ReachedEnd, cancellationToken),
+            AchievementMetric.CompletedNovelsRead => await CountCompletedNovelsReadAsync(profileId, cancellationToken),
+            // 從自己的閱讀紀錄出發，不掃描全站的分類與作品
+            AchievementMetric.CategoriesRead => await context.EpisodeReads
+                .Where(r => r.ProfileId == profileId)
+                .SelectMany(r => r.Episode!.Novel!.Tags!.Where(t => t.IsCategory))
+                .Select(t => t.TagId)
+                .Distinct()
+                .CountAsync(cancellationToken),
+            AchievementMetric.EpisodeReadSoonAfterPublish => await CountReadsSoonAfterPublishAsync(profileId, cancellationToken),
+            AchievementMetric.EpisodeReadLateNight => await CountReadsLateNightAsync(profileId, cancellationToken),
+            AchievementMetric.VotesCast => await context.Votes
+                .CountAsync(v => v.OwnerID == profileId, cancellationToken),
+            AchievementMetric.CoinsSpentOnVotes => (long)await context.Votes
+                .Where(v => v.OwnerID == profileId)
+                .SumAsync(v => v.Value, cancellationToken),
+            AchievementMetric.CommentsPosted => await context.Comments
+                .CountAsync(c => c.ProfileID == profileId, cancellationToken),
+            AchievementMetric.AgreesGiven => await context.Agrees
+                .CountAsync(a => a.ProfileID == profileId, cancellationToken),
+            AchievementMetric.AgreesReceived => await CountAgreesReceivedAsync(profileId, cancellationToken),
+            AchievementMetric.MaxAgreesOnComment => await GetMaxAgreesOnCommentAsync(profileId, cancellationToken),
+            AchievementMetric.FirstCommentOnEpisode => await context.Comments
+                .Where(c => c.ProfileID == profileId && c.EpisodeID != null)
+                .Where(c => !context.Comments.Any(o => o.EpisodeID == c.EpisodeID && o.CommentID < c.CommentID))
+                .CountAsync(cancellationToken),
+            AchievementMetric.CreatorsFollowed => await context.Follows
+                .CountAsync(f => f.FollowerID == profileId && f.ProfileID != null, cancellationToken),
+            AchievementMetric.NovelsFollowed => await context.Follows
+                .CountAsync(f => f.FollowerID == profileId && f.NovelID != null, cancellationToken),
+            AchievementMetric.DiceRolled => await context.Dices
+                .CountAsync(d => d.Comment!.ProfileID == profileId, cancellationToken),
+            AchievementMetric.DiceCritical => await context.Dices
+                .CountAsync(d => d.Comment!.ProfileID == profileId && d.Sides == 20 && d.Value == 20, cancellationToken),
+            AchievementMetric.DiceFumble => await context.Dices
+                .CountAsync(d => d.Comment!.ProfileID == profileId && d.Sides == 20 && d.Value == 1, cancellationToken),
+            AchievementMetric.NovelsPublished => await context.Novels
+                .CountAsync(n => n.ProfileID == profileId && !n.IsDeleted, cancellationToken),
+            AchievementMetric.EpisodesPublished => await PublishedEpisodes(profileId)
+                .CountAsync(cancellationToken),
+            AchievementMetric.ArticlesPublished => await context.Articles
+                .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.General && !a.IsDeleted, cancellationToken),
+            AchievementMetric.WordsPublished => await CountWordsPublishedAsync(profileId, cancellationToken),
+            AchievementMetric.NovelsCompleted => await context.Novels
+                .CountAsync(n => n.ProfileID == profileId && n.End && !n.IsDeleted, cancellationToken),
+            AchievementMetric.SeriesCreated => await context.Series
+                .CountAsync(s => s.ProfileId == profileId && !s.IsDeleted, cancellationToken),
+            AchievementMetric.EpisodesScheduled => await context.Episodes
+                .CountAsync(e => e.OwnerID == profileId && e.PublishAt != null && !e.IsDeleted, cancellationToken),
+            AchievementMetric.TagsUsed => await context.Novels
+                    .CountAsync(n => n.ProfileID == profileId && !n.IsDeleted && n.Tags!.Any(), cancellationToken)
+                + await context.Articles
+                    .CountAsync(a => a.ProfileID == profileId && !a.IsDeleted && a.Tags!.Any(), cancellationToken),
+            AchievementMetric.VotingsHosted => await context.Votings
+                .CountAsync(v => v.OwnerID == profileId, cancellationToken),
+            AchievementMetric.WeeklyPublishStreak => GetLongestWeeklyStreak(await GetPublishTimesInTaiwanAsync(profileId, cancellationToken)),
+            AchievementMetric.EpisodePublishedLateNight => (await GetPublishTimesInTaiwanAsync(profileId, cancellationToken))
+                .Count(IsLateNight),
+            AchievementMetric.UniqueReaders => await context.EpisodeReads
+                .Where(r => r.ReachedEnd && r.Episode!.OwnerID == profileId && r.ProfileId != profileId)
+                .Select(r => r.ProfileId)
+                .Distinct()
+                .CountAsync(cancellationToken),
+            AchievementMetric.Followers => await context.Follows
+                .Where(f => f.ProfileID == profileId && f.FollowerID != profileId)
+                .Select(f => f.FollowerID)
+                .Distinct()
+                .CountAsync(cancellationToken),
+            AchievementMetric.FeedbacksPosted => await context.Articles
+                .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.Feedback && !a.IsDeleted, cancellationToken),
+            AchievementMetric.FeedbacksAccepted => await context.Articles
+                .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.Feedback && a.Accept == true, cancellationToken),
+            AchievementMetric.CreatorsSponsored => await context.Involvings
+                .Where(i => i.InvolverID == profileId)
+                .Select(i => i.ProfileID ?? (i.Novel != null ? i.Novel.ProfileID : i.Article!.ProfileID))
+                .Where(creatorId => creatorId != null && creatorId != profileId)
+                .Distinct()
+                .CountAsync(cancellationToken),
+            AchievementMetric.MonthlySponsor => await context.Follows
+                    .AnyAsync(f => f.FollowerID == profileId && (f.ProfileMonthlyInvolver || f.NovelMonthlyInvolver), cancellationToken)
+                || await context.Involvings
+                    .AnyAsync(i => i.InvolverID == profileId && i.MonthlyValue > 0, cancellationToken) ? 1 : 0,
+            AchievementMetric.SponsorshipsReceived => await context.Involvings
+                .CountAsync(i => i.InvolverID != profileId
+                    && (i.ProfileID == profileId
+                        || (i.Novel != null && i.Novel.ProfileID == profileId)
+                        || (i.Article != null && i.Article.ProfileID == profileId)), cancellationToken),
+            AchievementMetric.MembershipYears => await GetMembershipYearsAsync(profileId, cancellationToken),
+            AchievementMetric.Professional => await context.Profiles
+                .AnyAsync(p => p.ProfileID == profileId && p.Professional, cancellationToken) ? 1 : 0,
+            AchievementMetric.BetaLogin => 1,
+            AchievementMetric.LunarNewYearEve => await CountLunarNewYearEvePostsAsync(profileId, cancellationToken),
+            AchievementMetric.AprilFools => TaiwanNow() is { Month: 4, Day: 1 } ? 1 : 0,
+            AchievementMetric.StarterSet => await context.Set<ProfileAchievement>()
+                .CountAsync(pa => pa.ProfileID == profileId
+                    && pa.Achievement!.Category == AchievementCategory.Starter
+                    && pa.Achievement.Metric != AchievementMetric.StarterSet, cancellationToken),
+            _ => 0,
+        };
+    }
+
+    /// <summary>
+    /// 伺服器本地時間要加上多少分鐘才是台灣時間（伺服器在台灣時區時為 0）
+    /// </summary>
+    private double ServerLocalToTaiwanMinutes()
+    {
+        var serverOffset = timeProvider.LocalTimeZone.GetUtcOffset(timeProvider.GetUtcNow());
+        return (EpisodePublishing.TaiwanOffset - serverOffset).TotalMinutes;
+    }
+
+    /// <summary>
+    /// UTC 時間要加上多少分鐘才是伺服器本地時間
+    /// </summary>
+    private double UtcToServerLocalMinutes() =>
+        timeProvider.LocalTimeZone.GetUtcOffset(timeProvider.GetUtcNow()).TotalMinutes;
+
+    /// <summary>
+    /// 現在的台灣時間
+    /// </summary>
+    private DateTime TaiwanNow() => EpisodePublishing.UtcToTaiwan(timeProvider.GetUtcNow().UtcDateTime);
+
+    /// <summary>
+    /// 台灣時間是否在凌晨
+    /// </summary>
+    private static bool IsLateNight(DateTime taiwanTime) =>
+        taiwanTime.Hour >= LateNightStartHour && taiwanTime.Hour < LateNightEndHour;
+
+    /// <summary>
+    /// 這位作者已發布、沒有刪除的章節
+    /// </summary>
+    private IQueryable<DataAccess.Models.NovelModel.Episode> PublishedEpisodes(string profileId) =>
+        context.Episodes
+            .Where(e => e.OwnerID == profileId && !e.IsDeleted)
+            .WherePublished(timeProvider.GetUtcNow().UtcDateTime);
+
+    /// <summary>
+    /// 打開過的創作數：瀏覽紀錄（只保留一段時間）與章節閱讀紀錄的聯集
+    /// </summary>
+    private async Task<long> CountNovelsOpenedAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var viewed = context.Views
+            .Where(v => v.UserId == profileId && v.NovelId != null)
+            .Select(v => v.NovelId!.Value);
+        var read = context.EpisodeReads
+            .Where(r => r.ProfileId == profileId)
+            .Select(r => r.Episode!.NovelID);
+
+        return await viewed.Union(read).CountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 已完結、而且每一個已發布章節都讀到結尾的作品數
+    /// </summary>
+    private async Task<long> CountCompletedNovelsReadAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+
+        // 只檢查自己讀到結尾過的作品，不掃描全站的完結作品
+        var readNovelIds = context.EpisodeReads
+            .Where(r => r.ProfileId == profileId && r.ReachedEnd)
+            .Select(r => r.Episode!.NovelID)
+            .Distinct();
+
+        return await context.Novels
+            .Where(n => readNovelIds.Contains(n.NovelID) && n.End && !n.IsDeleted)
+            .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
+            .Where(n => n.Episodes!
+                .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                .All(e => context.EpisodeReads.Any(r => r.EpisodeId == e.EpisodeID && r.ProfileId == profileId && r.ReachedEnd)))
+            .CountAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 在章節發布後 <see cref="SoonAfterPublishWindow"/> 內讀到結尾的次數（不含作者自己）。
+    /// 沒有排程的章節以最後更新時間當作發布時間。
+    /// </summary>
+    private async Task<long> CountReadsSoonAfterPublishAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var utcToLocal = UtcToServerLocalMinutes();
+        var window = SoonAfterPublishWindow.TotalMinutes;
+
+        return await context.EpisodeReads
+            .Where(r => r.ProfileId == profileId && r.ReachedEnd && r.ReachedEndAt != null && r.Episode!.OwnerID != profileId)
+            .Select(r => new
+            {
+                ReadAt = r.ReachedEndAt!.Value,
+                PublishedAt = r.Episode!.PublishAt != null ? r.Episode.PublishAt.Value.AddMinutes(utcToLocal) : r.Episode.UpdateTime,
+            })
+            .CountAsync(x => x.ReadAt >= x.PublishedAt && x.ReadAt <= x.PublishedAt.AddMinutes(window), cancellationToken);
+    }
+
+    /// <summary>
+    /// 在台灣時間凌晨讀到結尾的次數
+    /// </summary>
+    private async Task<long> CountReadsLateNightAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var toTaiwan = ServerLocalToTaiwanMinutes();
+
+        return await context.EpisodeReads
+            .Where(r => r.ProfileId == profileId && r.ReachedEnd && r.ReachedEndAt != null)
+            .Select(r => r.ReachedEndAt!.Value.AddMinutes(toTaiwan).Hour)
+            .CountAsync(hour => hour >= LateNightStartHour && hour < LateNightEndHour, cancellationToken);
+    }
+
+    /// <summary>
+    /// 自己的留言與回覆被別人讚的數量。
+    /// 每筆 Agree 只會屬於一則留言或一則回覆（有 CHECK 約束），分開計數再相加，各自走 ProfileID 索引
+    /// </summary>
+    private async Task<long> CountAgreesReceivedAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var commentAgreeCount = await context.Comments
+            .Where(c => c.ProfileID == profileId)
+            .SelectMany(c => c.Agrees!)
+            .CountAsync(a => a.ProfileID != profileId, cancellationToken);
+
+        var messageAgreeCount = await context.Messages
+            .Where(m => m.ProfileID == profileId)
+            .SelectMany(m => m.Agrees!)
+            .CountAsync(a => a.ProfileID != profileId, cancellationToken);
+
+        return commentAgreeCount + messageAgreeCount;
+    }
+
+    /// <summary>
+    /// 單則留言或回覆得到別人讚的最多數量
+    /// </summary>
+    private async Task<long> GetMaxAgreesOnCommentAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var commentMax = await context.Comments
+            .Where(c => c.ProfileID == profileId)
+            .Select(c => c.Agrees!.Count(a => a.ProfileID != profileId))
+            .OrderByDescending(count => count)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var messageMax = await context.Messages
+            .Where(m => m.ProfileID == profileId)
+            .Select(m => m.Agrees!.Count(a => a.ProfileID != profileId))
+            .OrderByDescending(count => count)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return Math.Max(commentMax, messageMax);
+    }
+
+    /// <summary>
+    /// 已發布章節的累計字數：去掉 HTML 標籤、還原 HTML 實體後，不計空白的字元數
+    /// </summary>
+    private async Task<long> CountWordsPublishedAsync(string profileId, CancellationToken cancellationToken)
+    {
+        long total = 0;
+        await foreach (var content in PublishedEpisodes(profileId).Select(e => e.Content).AsAsyncEnumerable().WithCancellation(cancellationToken))
+        {
+            total += CountCharacters(content);
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// 計算 HTML 內容的字數（不計空白）
+    /// </summary>
+    /// <param name="html">HTML 內容</param>
+    /// <returns>字數</returns>
+    public static long CountCharacters(string? html)
+    {
+        if (string.IsNullOrEmpty(html))
+        {
+            return 0;
+        }
+
+        var text = WebUtility.HtmlDecode(html.StripHTML());
+        long count = 0;
+        var enumerator = StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext())
+        {
+            if (!string.IsNullOrWhiteSpace(enumerator.GetTextElement()))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// 已發布章節的發布時間（台灣時間）。沒有排程的章節以最後更新時間當作發布時間
+    /// </summary>
+    private async Task<List<DateTime>> GetPublishTimesInTaiwanAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var toTaiwan = TimeSpan.FromMinutes(ServerLocalToTaiwanMinutes());
+        var times = await PublishedEpisodes(profileId)
+            .Select(e => new { e.PublishAt, e.UpdateTime })
+            .ToListAsync(cancellationToken);
+
+        return times
+            .Select(t => t.PublishAt is { } publishAt ? EpisodePublishing.UtcToTaiwan(publishAt) : t.UpdateTime + toTaiwan)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 連續每週都有發表的最長週數（週一為一週的開始，以台灣時間計算）
+    /// </summary>
+    /// <param name="taiwanTimes">發表時間（台灣時間）</param>
+    /// <returns>最長連續週數</returns>
+    public static long GetLongestWeeklyStreak(IEnumerable<DateTime> taiwanTimes)
+    {
+        var weeks = taiwanTimes
+            .Select(t => DateOnly.FromDateTime(t.Date.AddDays(-(((int)t.DayOfWeek + 6) % 7))))
+            .Distinct()
+            .Order()
+            .ToList();
+
+        long longest = 0;
+        long current = 0;
+        DateOnly? previous = null;
+        foreach (var week in weeks)
+        {
+            current = previous is { } p && p.AddDays(7) == week ? current + 1 : 1;
+            longest = Math.Max(longest, current);
+            previous = week;
+        }
+
+        return longest;
+    }
+
+    /// <summary>
+    /// 註冊滿幾年
+    /// </summary>
+    private async Task<long> GetMembershipYearsAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var enrollmentDate = await context.Profiles
+            .Where(p => p.ProfileID == profileId)
+            .Select(p => p.EnrollmentDate)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (enrollmentDate == default)
+        {
+            return 0;
+        }
+
+        var now = timeProvider.GetLocalNow().DateTime;
+        var years = now.Year - enrollmentDate.Year;
+        if (enrollmentDate.AddYears(years) > now)
+        {
+            years--;
+        }
+
+        return Math.Max(years, 0);
+    }
+
+    /// <summary>
+    /// 在台灣時間農曆除夕發表章節或留言的次數
+    /// </summary>
+    private async Task<long> CountLunarNewYearEvePostsAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var eves = GetLunarNewYearEves(LunarNewYearFirstYear, TaiwanNow().Year + 1)
+            .Select(d => d.ToDateTime(TimeOnly.MinValue))
+            .ToList();
+        var toTaiwan = ServerLocalToTaiwanMinutes();
+
+        var comments = await context.Comments
+            .Where(c => c.ProfileID == profileId)
+            .CountAsync(c => eves.Contains(c.UpdateTime.AddMinutes(toTaiwan).Date), cancellationToken);
+
+        var episodes = (await GetPublishTimesInTaiwanAsync(profileId, cancellationToken))
+            .Count(t => eves.Contains(t.Date));
+
+        return comments + episodes;
+    }
+
+    /// <summary>
+    /// 農曆除夕的國曆日期
+    /// </summary>
+    /// <param name="firstYear">起始年（含）</param>
+    /// <param name="lastYear">結束年（含）</param>
+    /// <returns>每年除夕的日期</returns>
+    public static IEnumerable<DateOnly> GetLunarNewYearEves(int firstYear, int lastYear)
+    {
+        var calendar = new TaiwanLunisolarCalendar();
+        for (var year = firstYear; year <= lastYear; year++)
+        {
+            // 正月初一的前一天是除夕；TaiwanLunisolarCalendar 的年份是民國年
+            var newYear = calendar.ToDateTime(year - 1911, 1, 1, 0, 0, 0, 0);
+            yield return DateOnly.FromDateTime(newYear.AddDays(-1));
+        }
+    }
+}

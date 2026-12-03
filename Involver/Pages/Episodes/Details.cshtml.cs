@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
@@ -215,7 +216,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID);
         }
 
-        var toasts = await AchievementService.ReadEpisodeAsync(UserID);
+        // 第一次打開章節也算打開了一部創作
+        var toasts = await AchievementService.EvaluateAsync(UserID, [AchievementMetric.NovelsOpened], cancellationToken);
 
         if (toasts.Count > 0)
         {

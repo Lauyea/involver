@@ -121,7 +121,7 @@ public class CreateModel(
                 await transaction.CommitAsync(cancellationToken);
             }
 
-            var toasts = await AchievementService.EpisodeCountAsync(Novel.ProfileID);
+            var toasts = await AchievementService.EvaluateAsync(Novel.ProfileID, AchievementTriggers.EpisodePublished, cancellationToken);
 
             if (toasts.Count > 0)
             {

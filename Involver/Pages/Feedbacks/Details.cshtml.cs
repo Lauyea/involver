@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Data;
 using DataAccess.Models;
@@ -65,13 +66,6 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             return Forbid();
         }
 
-        var toasts = await AchievementService.ReadFeedbackAsync(UserID);
-
-        if (toasts.Count > 0)
-        {
-            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-        }
-
         return Page();
     }
 
@@ -98,7 +92,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         return RedirectToPage("./Index");
     }
 
-    public async Task<IActionResult> OnPostAcceptAsync(int id)
+    /// <summary>
+    /// 採納意見回饋，並替回饋者檢查成就
+    /// </summary>
+    /// <param name="id">意見回饋的 ArticleID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostAcceptAsync(int id, CancellationToken cancellationToken)
     {
         var feedback = await Context.Articles
             .FirstOrDefaultAsync(m => m.ArticleID == id);
@@ -134,7 +133,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
         await transaction.CommitAsync();
 
-        var toasts = await AchievementService.AcceptCountAsync(feedback.ProfileID);
+        // 被採納的是意見的作者，通知透過站內通知送給作者，不顯示在管理員畫面上
+        var toasts = await AchievementService.EvaluateAsync(feedback.ProfileID, [AchievementMetric.FeedbacksAccepted], cancellationToken);
 
         await notificationSetter.ForFeedbackAcceptAsync(feedback.ArticleID, feedback.Title, feedback.ProfileID, toasts);
 

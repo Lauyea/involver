@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
+using DataAccess.Common;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
@@ -174,6 +175,18 @@ namespace DataAccess.Data
                     j.HasKey(a => new { a.ProfileID, a.AchievementID }).IsClustered(false);
                     j.HasIndex(a => a.SeqNo).IsUnique().IsClustered();
                 });
+
+            modelBuilder.Entity<Achievement>(a =>
+            {
+                // 代碼是匯入時比對成就的依據
+                a.HasIndex(e => e.Code).IsUnique();
+                // 列舉以名稱字串儲存，調整列舉順序或新增值不會影響既有資料
+                a.Property(e => e.Category).HasConversion<string>().HasMaxLength(Parameters.AchievementEnumLength);
+                a.Property(e => e.Tier).HasConversion<string>().HasMaxLength(Parameters.AchievementEnumLength);
+                a.Property(e => e.Metric).HasConversion<string>().HasMaxLength(Parameters.AchievementEnumLength);
+                // 評估時依指標找出啟用中的成就
+                a.HasIndex(e => new { e.Metric, e.IsActive });
+            });
 
             modelBuilder.Entity<Novel>()
             .HasMany(n => n.Viewers)

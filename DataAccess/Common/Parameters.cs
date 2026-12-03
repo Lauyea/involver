@@ -88,6 +88,36 @@ namespace DataAccess.Common
 
         public const decimal GoldBadgeAward = 100;
 
+        /// <summary>
+        /// 白金成就的預設獎勵（虛擬 In 幣）
+        /// </summary>
+        public const decimal PlatinumBadgeAward = 300;
+
+        /// <summary>
+        /// 成就圖示名稱的最大長度
+        /// </summary>
+        public const int AchievementIconLength = 64;
+
+        /// <summary>
+        /// 成就分類、等級、指標以名稱字串儲存時的最大長度
+        /// </summary>
+        public const int AchievementEnumLength = 32;
+
+        /// <summary>
+        /// 成就解鎖時發放的虛擬 In 幣：有個別設定就用個別設定，否則依等級
+        /// </summary>
+        /// <param name="tier">等級</param>
+        /// <param name="reward">個別設定的獎勵</param>
+        /// <returns>發放的虛擬 In 幣</returns>
+        public static decimal GetAchievementAward(Models.AchievementModel.AchievementTier tier, decimal? reward = null) =>
+            reward ?? tier switch
+            {
+                Models.AchievementModel.AchievementTier.Bronze => BronzeBadgeAward,
+                Models.AchievementModel.AchievementTier.Silver => SilverBadgeAward,
+                Models.AchievementModel.AchievementTier.Gold => GoldBadgeAward,
+                _ => PlatinumBadgeAward,
+            };
+
         public const int ViewRecordDays = -30;
 
         public const int AchievementCodeLength = 32;

@@ -193,6 +193,11 @@ const app = createApp({
                 });
 
                 if (response.ok) {
+                    const created = await response.json();
+                    if (created.toasts && created.toasts.length > 0) {
+                        showGlobalToasts(created.toasts);
+                    }
+
                     const modalEl = document.getElementById('createVotingModal');
                     const modal = bootstrap.Modal.getInstance(modalEl); // 這裡可以用 getInstance 因為已經打開了
                     if (modal) {
