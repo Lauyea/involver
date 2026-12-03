@@ -335,10 +335,11 @@ app.UseRewriter(new RewriteOptions()
     .AddRedirect("(?i)^StatisticalData/ProfitSharings(/.*)?$", "Admin/Payouts", StatusCodes.Status301MovedPermanently)
     // 「關於 Involver」已刪除，內容由未登入首頁取代
     .AddRedirect("(?i)^Descriptions/AboutInvolver/?$", "/", StatusCodes.Status301MovedPermanently));
-app.UseStaticFiles();
-app.UseCookiePolicy();
 
+// 靜態檔案由下面的 MapStaticAssets().ShortCircuit() 在這裡就回應，後面的 middleware（限流、驗證等）都不會執行
 app.UseRouting();
+
+app.UseCookiePolicy();
 
 app.UseAuthentication();
 
@@ -351,7 +352,12 @@ app.UseAuthorization();
 
 //app.UseSession(); // 暫時沒有用到 Session
 
-app.MapRazorPages();
+// 靜態檔案：建置時就壓縮（gzip、Brotli）並依內容產生指紋與 ETag。
+// ShortCircuit 讓靜態檔案比對到就直接回應，不經過限流與驗證，和原本的 UseStaticFiles 一樣
+app.MapStaticAssets().ShortCircuit();
+
+// WithStaticAssets：asp-append-version 等 tag helper 改用建置時算好的指紋
+app.MapRazorPages().WithStaticAssets();
 //加上MapDefaultControllerRoute()
 app.MapDefaultControllerRoute();
 //支援透過Attribute指定路由
