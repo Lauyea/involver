@@ -167,6 +167,25 @@ public class ContentListsApiController(
     }
 
     /// <summary>
+    /// 復原期限內刪除的自訂清單；已經復原過時也回傳成功
+    /// </summary>
+    /// <param name="id">清單 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>結果；不是自己的清單或超過期限時 404</returns>
+    [HttpPost("{id:int}/restore")]
+    public async Task<IActionResult> RestoreListAsync(int id, CancellationToken cancellationToken)
+    {
+        var userId = userManager.GetUserId(User);
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await contentListService.RestoreAsync(userId, id, cancellationToken);
+        return result.Succeeded ? Ok(new { listId = result.Id }) : ToActionResult(result);
+    }
+
+    /// <summary>
     /// 把作品加入清單（排在最後）；已經在清單裡時回傳原本的項目
     /// </summary>
     /// <param name="id">清單 ID</param>
@@ -248,7 +267,7 @@ public class ContentListsApiController(
     /// </summary>
     /// <param name="id">清單 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>移除的作品數</returns>
+    /// <returns>移除的作品數與清單項目 ID（前端用來移除畫面上的作品並提供復原）</returns>
     [HttpDelete("{id:int}/watched-items")]
     public async Task<IActionResult> RemoveWatchedItemsAsync(int id, CancellationToken cancellationToken)
     {
@@ -259,7 +278,9 @@ public class ContentListsApiController(
         }
 
         var result = await contentListService.RemoveWatchedAsync(userId, id, cancellationToken);
-        return result.Succeeded ? Ok(new { removed = result.Count }) : ToActionResult(result);
+        return result.Succeeded
+            ? Ok(new { removed = result.Count, itemIds = result.ItemIds ?? [] })
+            : ToActionResult(result);
     }
 
     /// <summary>

@@ -62,6 +62,11 @@ namespace DataAccess.Common
         /// </summary>
         public const int ContentListDescriptionLength = 1000;
 
+        /// <summary>
+        /// 刪除的清單在幾天內可以復原；超過後清單裡的作品會在下次刪除清單時一併清除
+        /// </summary>
+        public const int ContentListRestoreDays = 30;
+
         public const int ArticleLength = 65536;
 
         public const int CommentLength = 16384;

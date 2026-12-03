@@ -3,7 +3,8 @@
 
 @*
     清單頁與「喜歡的內容」的一列：類型、標題、作者、觀看數。
-    擁有者的上移、下移、移出與取消喜歡由 /js/content-lists.js 處理。
+    擁有者的上移、下移、移出與取消喜歡由 /js/content-lists.js 處理；
+    data-content-type 與 data-content-id 用來在復原時把作品加回清單。
 *@
 @{
     var work = Model.Work;
@@ -11,7 +12,7 @@
     var likeUrl = $"/api/v1/{(isNovel ? "novels" : "articles")}/{work.Id}/like";
 }
 
-<li class="content-list__item" data-item-id="@work.ItemId" data-title="@work.Title">
+<li class="content-list__item" data-item-id="@work.ItemId" data-title="@work.Title" data-content-type="@((int)work.Type)" data-content-id="@work.Id">
     <div class="content-list__info">
         <a class="content-list__title" asp-page="@work.Page" asp-route-id="@work.Id">
             <span class="badge @(isNovel ? "text-bg-primary" : "text-bg-info") me-1">@(isNovel ? "小說" : "文章")</span>@work.Title

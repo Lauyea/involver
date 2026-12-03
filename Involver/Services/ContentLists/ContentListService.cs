@@ -166,11 +166,52 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
             return ContentListCommandResult.Invalid("稍後觀看不能刪除");
         }
 
-        var items = await context.ContentListItems
-            .Where(i => i.ContentListId == listId)
-            .ToListAsync(cancellationToken);
-        context.ContentListItems.RemoveRange(items);
+        // 保留清單裡的作品，期限內可以復原。已刪除的清單不能再修改，所以 UpdateTime 就是刪除時間
+        var now = DateTime.Now;
         list.IsDeleted = true;
+        list.UpdateTime = now;
+        await context.SaveChangesAsync(cancellationToken);
+
+        // 順便清掉這位會員已經超過復原期限的清單裡的作品
+        var cutoff = RestoreCutoff(now);
+        await context.ContentListItems
+            .Where(i => i.ContentList!.ProfileId == ownerId
+                && i.ContentList.IsDeleted
+                && i.ContentList.UpdateTime < cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        return ContentListCommandResult.Ok(list.ContentListId);
+    }
+
+    /// <inheritdoc />
+    public async Task<ContentListCommandResult> RestoreAsync(string ownerId, int listId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(ownerId))
+        {
+            return ContentListCommandResult.NotFound();
+        }
+
+        // 只有擁有者能復原自己在期限內刪除的自訂清單；其他情況一律視為找不到，不透露清單存在
+        var cutoff = RestoreCutoff(DateTime.Now);
+        var list = await context.ContentLists
+            .FirstOrDefaultAsync(l => l.ContentListId == listId && l.ProfileId == ownerId, cancellationToken);
+        if (list == null || list.Kind != ContentListKind.Custom)
+        {
+            return ContentListCommandResult.NotFound();
+        }
+
+        // 已經復原過（例如連點）視為成功
+        if (!list.IsDeleted)
+        {
+            return ContentListCommandResult.Ok(list.ContentListId);
+        }
+
+        if (list.UpdateTime < cutoff)
+        {
+            return ContentListCommandResult.NotFound();
+        }
+
+        list.IsDeleted = false;
         list.UpdateTime = DateTime.Now;
         await context.SaveChangesAsync(cancellationToken);
         return ContentListCommandResult.Ok(list.ContentListId);
@@ -337,7 +378,10 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
             await context.SaveChangesAsync(cancellationToken);
         }
 
-        return ContentListCommandResult.Ok(list.ContentListId, watched.Count);
+        return ContentListCommandResult.Ok(list.ContentListId, watched.Count) with
+        {
+            ItemIds = watched.Select(i => i.ContentListItemId).ToList(),
+        };
     }
 
     /// <inheritdoc />
@@ -460,12 +504,32 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
             .Where(l => l.ProfileId == ownerId)
             .CountAsync(IsAvailableLike, cancellationToken);
 
+        var cutoff = RestoreCutoff(DateTime.Now);
+        var deleted = await context.ContentLists
+            .Where(l => l.ProfileId == ownerId
+                && l.IsDeleted
+                && l.Kind == ContentListKind.Custom
+                && l.UpdateTime >= cutoff)
+            .OrderByDescending(l => l.UpdateTime)
+            .ThenByDescending(l => l.ContentListId)
+            .Select(l => new DeletedContentListSummary
+            {
+                Id = l.ContentListId,
+                Title = l.Title,
+                Visibility = l.Visibility,
+                WorkCount = l.Items!.AsQueryable().Count(IsAvailableItem),
+                DeletedTime = l.UpdateTime,
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
         return new MyListsOverview
         {
             WatchLaterId = watchLater?.Id,
             WatchLaterCount = watchLater?.WorkCount ?? 0,
             LikedCount = likedCount,
             Lists = lists.Where(l => l.Kind == ContentListKind.Custom).ToList(),
+            RecentlyDeleted = deleted,
         };
     }
 
@@ -564,6 +628,13 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
                     && l.Kind == ContentListKind.Custom
                     && l.Visibility == ContentListVisibility.Public))
             .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// 復原期限的起點：在這個時間之後刪除的清單還能復原
+    /// </summary>
+    /// <param name="now">現在時間</param>
+    /// <returns>起點</returns>
+    private static DateTime RestoreCutoff(DateTime now) => now.AddDays(-Parameters.ContentListRestoreDays);
 
     /// <summary>
     /// 檢查並整理清單名稱與說明
