@@ -151,6 +151,8 @@ services.TryAddSingleton(TimeProvider.System);
 services.AddScoped<IAchievementMetricCalculator, AchievementMetricCalculator>();
 services.AddScoped<IAchievementService, AchievementService>();
 services.AddScoped<IAchievementProfileService, AchievementProfileService>();
+services.AddScoped<IAchievementCatalogService, AchievementCatalogService>();
+services.AddScoped<IAchievementRevampService, AchievementRevampService>();
 services.AddScoped<ICoinService, CoinService>();
 services.AddScoped<IMissionService, MissionService>();
 services.AddScoped<IViewCountService, ViewCountService>();

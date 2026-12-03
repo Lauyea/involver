@@ -166,6 +166,18 @@ namespace Involver.Services.NotificationSetterService
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task ForAchievementsAsync(string userId, List<Toast> toasts, CancellationToken cancellationToken = default)
+        {
+            if (toasts is not { Count: > 0 })
+            {
+                return;
+            }
+
+            AddAchievements(userId, toasts);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
         /// </summary>

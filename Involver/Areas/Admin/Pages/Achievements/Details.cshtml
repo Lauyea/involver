@@ -1,0 +1,156 @@
+@page
+@model Involver.Areas.Admin.Pages.Achievements.DetailsModel
+@using Involver.Models.ViewModels
+@{
+    var achievement = Model.Achievement;
+    var tierClass = achievement.Tier.ToString().ToLowerInvariant();
+    ViewData["Title"] = achievement.Title;
+    var backfillView = Model.Backfill is null ? null : new AchievementBatchView("Backfill", Model.Backfill, Model.BackfillWithReward, Model.BackfillNotify, false, achievement.AchievementID);
+}
+
+<p class="mb-3">
+    <a asp-page="./Index"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>成就列表</a>
+</p>
+
+<section class="dashboard__card p-3 mb-3" aria-label="成就內容">
+    <div class="d-flex flex-wrap align-items-start gap-3">
+        <span class="achievement-icon achievement-icon--large @tierClass">
+            <i class="fa-solid @UnlockedAchievementItem.NormalizeIcon(achievement.Icon)" aria-hidden="true"></i>
+        </span>
+        <div class="flex-grow-1">
+            <p class="h5 mb-1">
+                @achievement.Title
+                <span class="achievement-tier @tierClass">@achievement.Tier.GetDisplayName()</span>
+                @if (achievement.IsHidden)
+                {
+                    <span class="badge text-bg-secondary">隱藏</span>
+                }
+                @if (achievement.IsActive)
+                {
+                    <span class="badge text-bg-success">發放中</span>
+                }
+                else
+                {
+                    <span class="badge text-bg-secondary">停發</span>
+                }
+            </p>
+            <p class="text-body-secondary mb-2">@achievement.Content</p>
+            <dl class="achievement-facts">
+                <div><dt>代碼</dt><dd><code>@achievement.Code</code></dd></div>
+                <div><dt>分類</dt><dd>@achievement.Category.GetDisplayName()</dd></div>
+                <div><dt>條件</dt><dd>@AchievementCatalogService.DescribeCondition(achievement.Metric, achievement.Threshold)</dd></div>
+                <div><dt>獎勵</dt><dd>@Parameters.GetAchievementAward(achievement.Tier, achievement.Reward).ToString("0") 虛擬 In 幣@(achievement.Reward is null ? "（依等級）" : null)</dd></div>
+                <div><dt>擁有</dt><dd>@Model.OwnerCount.ToString("N0") 人（@IndexModel.FormatOwnerPercent(Model.OwnerCount, Model.UserCount)）</dd></div>
+                <div><dt>建立</dt><dd>@achievement.CreatedAt.ToString("yyyy/MM/dd HH:mm")</dd></div>
+            </dl>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a asp-page="./Edit" asp-route-id="@achievement.AchievementID" class="btn btn-sm btn-outline-primary"><i class="fa-solid fa-pen me-1" aria-hidden="true"></i>編輯</a>
+            <form method="post" asp-page-handler="SetActive" asp-route-id="@achievement.AchievementID">
+                <input type="hidden" name="isActive" value="@(achievement.IsActive ? "false" : "true")" />
+                <button type="submit" class="btn btn-sm btn-outline-secondary">@(achievement.IsActive ? "停發" : "恢復發放")</button>
+            </form>
+            @if (Model.OwnerCount == 0)
+            {
+                <form method="post" asp-page-handler="Delete" asp-route-id="@achievement.AchievementID" data-confirm="確定要刪除「@achievement.Title」？刪除後無法復原。">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">刪除</button>
+                </form>
+            }
+        </div>
+    </div>
+    @if (Model.OwnerCount > 0)
+    {
+        <p class="small text-body-secondary mb-0 mt-2">已經有人擁有，不能刪除；不再發放時請停發。</p>
+    }
+</section>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-6">
+        <form method="post" asp-page-handler="Grant" asp-route-id="@achievement.AchievementID" class="dashboard__card p-3 h-100">
+            <h2 class="h6">手動頒發</h2>
+            <p class="small text-body-secondary">不看條件直接頒發，並通知使用者。</p>
+            <label for="grant-user" class="form-label small">使用者 ID 或用戶名</label>
+            <input id="grant-user" name="user" class="form-control mb-2" required autocomplete="off" />
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="checkbox" id="grant-reward" name="withReward" value="true" checked />
+                <label class="form-check-label" for="grant-reward">發放 @Parameters.GetAchievementAward(achievement.Tier, achievement.Reward).ToString("0") 虛擬 In 幣</label>
+            </div>
+            <button type="submit" class="btn btn-primary">頒發</button>
+        </form>
+    </div>
+    <div class="col-lg-6">
+        <section class="dashboard__card p-3 h-100" aria-labelledby="backfill-heading">
+            <h2 id="backfill-heading" class="h6">補發給已符合條件的人</h2>
+            @if (!Model.CanBackfill)
+            {
+                <p class="small text-body-secondary mb-0">
+                    @(achievement.IsActive ? "管理員頒發、或只在登入當下評估的成就不能補發。" : "停發中的成就不能補發。")
+                </p>
+            }
+            else if (backfillView is not null)
+            {
+                <partial name="_BatchProgressPartial" model="backfillView" />
+            }
+            else
+            {
+                <p class="small text-body-secondary">新增成就或調整門檻後，已經符合條件的人要等下次觸發才會解鎖。在這裡分批檢查所有使用者並補發。</p>
+                <form method="post" asp-page-handler="Backfill" asp-route-id="@achievement.AchievementID"
+                      data-confirm="要檢查所有使用者並補發這個成就嗎？">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="backfill-reward" name="withReward" value="true" checked />
+                        <label class="form-check-label" for="backfill-reward">發放虛擬 In 幣</label>
+                    </div>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="backfill-notify" name="notify" value="true" checked />
+                        <label class="form-check-label" for="backfill-notify">通知解鎖的使用者</label>
+                    </div>
+                    <button type="submit" class="btn btn-outline-primary">開始補發</button>
+                </form>
+            }
+        </section>
+    </div>
+</div>
+
+<section aria-labelledby="owners-heading">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h2 id="owners-heading" class="h6 text-body-secondary mb-0">取得者（@Model.OwnerCount.ToString("N0")）</h2>
+        <partial name="_Pager" model="(Model.PageIndex, Model.TotalPages)" />
+    </div>
+    <div class="dashboard__card table-responsive">
+        <table class="table table-sm align-middle mb-0 dashboard__table">
+            <thead>
+                <tr>
+                    <th scope="col">使用者</th>
+                    <th scope="col">取得時間</th>
+                    <th scope="col" class="text-end">發放</th>
+                    <th scope="col" class="text-end">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var owner in Model.Owners)
+                {
+                    <tr>
+                        <td><a asp-page="/Users/Details" asp-route-id="@owner.ProfileId">@(owner.UserName ?? owner.ProfileId)</a></td>
+                        <td>@owner.AchieveDate.ToString("yyyy/MM/dd HH:mm")</td>
+                        <td class="text-end">@owner.RewardedCoins.ToString("0")</td>
+                        <td class="text-end">
+                            <form method="post" asp-page-handler="Revoke" asp-route-id="@achievement.AchievementID" asp-route-pageIndex="@Model.PageIndex" class="d-inline"
+                                  data-confirm="要撤回「@(owner.UserName ?? owner.ProfileId)」的這個成就嗎？已發放的虛擬 In 幣不會收回。">
+                                <input type="hidden" name="profileId" value="@owner.ProfileId" />
+                                <button type="submit" class="btn btn-sm btn-outline-danger">撤回</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                @if (Model.Owners.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-body-secondary py-3">還沒有人取得</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@section Scripts {
+    <script type="module" src="~/js/admin/auto-continue.js" asp-append-version="true"></script>
+}

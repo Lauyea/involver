@@ -330,5 +330,118 @@ namespace InvolverTest.Services
 
             Assert.That(toasts, Is.Empty);
         }
+
+        [TestCase(true, 30)]
+        [TestCase(false, 0)]
+        public async Task GrantAsync_WithManualAchievement_UnlocksWithOrWithoutReward(bool withReward, int expectedAward)
+        {
+            var manual = AddAchievement(AchievementMetric.Manual, tier: AchievementTier.Silver);
+
+            using var context = _database.CreateContext();
+            var toast = await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward);
+
+            Assert.That(toast, Is.Not.Null);
+            Assert.That(toast!.Award, Is.EqualTo(expectedAward));
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { manual.AchievementID }));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + expectedAward));
+        }
+
+        [Test]
+        public async Task GrantAsync_WhenAlreadyOwned_ReturnsNullWithoutSecondReward()
+        {
+            var manual = AddAchievement(AchievementMetric.Manual);
+
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward: true);
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                Assert.That(await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward: true), Is.Null);
+            }
+
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + 10));
+        }
+
+        [Test]
+        public async Task GrantAsync_WhenProfileOrAchievementMissing_ReturnsNull()
+        {
+            var manual = AddAchievement(AchievementMetric.Manual);
+
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            Assert.That(await service.GrantAsync("nobody", manual.AchievementID, withReward: true), Is.Null);
+            Assert.That(await service.GrantAsync(UserId, 9999, withReward: true), Is.Null);
+        }
+
+        [Test]
+        public async Task BackfillAsync_WithoutReward_UnlocksEligibleWithoutCoins()
+        {
+            var comments = AddAchievement(AchievementMetric.CommentsPosted, threshold: 2);
+            AddAchievement(AchievementMetric.CommentsPosted, threshold: 5);
+            AddComments(3);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).BackfillAsync(UserId, null, withReward: false);
+
+            Assert.That(toasts.Select(t => t.Award), Is.EqualTo(new decimal[] { 0 }));
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { comments.AchievementID }));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins));
+            Assert.That(await GetTransactionsAsync(), Is.Empty);
+        }
+
+        [Test]
+        public async Task BackfillAsync_WithAchievementIds_OnlyUnlocksThoseAchievements()
+        {
+            var first = AddAchievement(AchievementMetric.CommentsPosted, threshold: 1);
+            AddAchievement(AchievementMetric.CommentsPosted, threshold: 2);
+            AddComments(2);
+
+            using var context = _database.CreateContext();
+            await CreateService(context).BackfillAsync(UserId, [first.AchievementID], withReward: true);
+
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { first.AchievementID }));
+        }
+
+        [Test]
+        public async Task BackfillAsync_WithLoginMomentAndManualMetrics_DoesNotUnlockThem()
+        {
+            AddAchievement(AchievementMetric.BetaLogin);
+            AddAchievement(AchievementMetric.Manual);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).BackfillAsync(UserId, null, withReward: true);
+
+            Assert.That(toasts, Is.Empty);
+            Assert.That(await GetUnlockedIdsAsync(), Is.Empty);
+        }
+
+        [Test]
+        public async Task BackfillAsync_WhenStartersUnlocked_UnlocksStarterSetInSameCall()
+        {
+            var starter = AddAchievement(AchievementMetric.CommentsPosted, category: AchievementCategory.Starter);
+            var set = AddAchievement(AchievementMetric.StarterSet, threshold: 1, category: AchievementCategory.Starter);
+            AddComments(1);
+
+            using var context = _database.CreateContext();
+            await CreateService(context).BackfillAsync(UserId, null, withReward: true);
+
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { starter.AchievementID, set.AchievementID }));
+        }
+
+        [Test]
+        public async Task BackfillAsync_WithStarterAchievementId_AlsoUnlocksStarterSet()
+        {
+            var starter = AddAchievement(AchievementMetric.CommentsPosted, category: AchievementCategory.Starter);
+            var set = AddAchievement(AchievementMetric.StarterSet, threshold: 1, category: AchievementCategory.Starter);
+            AddComments(1);
+
+            using var context = _database.CreateContext();
+            await CreateService(context).BackfillAsync(UserId, [starter.AchievementID], withReward: true);
+
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { starter.AchievementID, set.AchievementID }));
+        }
     }
 }

@@ -4,6 +4,7 @@ using DataAccess.Data;
 
 using Involver.Common;
 using Involver.Services;
+using Involver.Services.Admin;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -36,7 +37,7 @@ public class AchievementGiveawayViewComponent(
             return Content(string.Empty);
         }
 
-        var cacheKey = $"AchievementGiveaway:None:{profileId}";
+        var cacheKey = AchievementGiveawayCache.NoneKey(cache, profileId);
         if (cache.TryGetValue(cacheKey, out _))
         {
             return Content(string.Empty);

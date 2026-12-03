@@ -50,5 +50,13 @@ namespace Involver.Services.NotificationSetterService
         /// <param name="toasts">因此獲得的成就</param>
         /// <param name="cancellationToken">取消權杖</param>
         Task ForFeedbackAcceptAsync(int feedbackId, string feedbackTitle, string userId, List<Toast> toasts, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 不是使用者自己的動作解鎖的成就（管理員頒發、補發），用通知告訴使用者
+        /// </summary>
+        /// <param name="userId">獲得成就的人</param>
+        /// <param name="toasts">新成就</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForAchievementsAsync(string userId, List<Toast> toasts, CancellationToken cancellationToken = default);
     }
 }

@@ -90,4 +90,20 @@ public static class AchievementTriggers
         AchievementMetric.CreatorsSponsored,
         AchievementMetric.MonthlySponsor,
     ];
+
+    /// <summary>
+    /// 只在登入當下才有意義的指標（例如 beta 期間登入、4 月 1 日登入）。補發時不評估，否則所有人都會解鎖
+    /// </summary>
+    public static readonly AchievementMetric[] LoginMoment =
+    [
+        AchievementMetric.BetaLogin,
+        AchievementMetric.AprilFools,
+    ];
+
+    /// <summary>
+    /// 補發與改版重新評估時檢查的指標：管理員頒發與登入當下的指標以外，全部都評估
+    /// </summary>
+    public static readonly AchievementMetric[] Backfill = Enum.GetValues<AchievementMetric>()
+        .Where(m => m != AchievementMetric.Manual && !LoginMoment.Contains(m))
+        .ToArray();
 }

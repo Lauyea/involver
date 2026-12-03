@@ -1918,6 +1918,65 @@ a.tag-badge {
     width: 3.25rem;
 }
 
+/* 後台成就管理：表單預覽、詳細資料、分批處理的進度 */
+.achievement-preview {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: .75rem;
+    padding: .75rem;
+}
+
+.achievement-preview__title {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-weight: 600;
+    gap: .5rem;
+}
+
+.achievement-preview__toast {
+    max-width: 100%;
+}
+
+.achievement-facts,
+.achievement-batch__stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1.5rem;
+    margin-bottom: 0;
+}
+
+.achievement-facts dt,
+.achievement-batch__stats dt {
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+    font-weight: 400;
+}
+
+.achievement-facts dd,
+.achievement-batch__stats dd {
+    margin-bottom: 0;
+}
+
+.achievement-batch {
+    background-color: var(--md-surface-container);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    padding: .75rem 1rem;
+}
+
+.achievement-batch--done {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+.achievement-batch--done .achievement-batch__stats dt {
+    color: inherit;
+}
+
 /* Dice Roll Info */
 .dice-roll-info {
     background: var(--md-surface-container);

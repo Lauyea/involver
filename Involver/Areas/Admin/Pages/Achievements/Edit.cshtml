@@ -1,0 +1,150 @@
+@page
+@model Involver.Areas.Admin.Pages.Achievements.EditModel
+@using DataAccess.Models.AchievementModel
+@using Involver.Models.ViewModels
+@{
+    ViewData["Title"] = Model.IsNew ? "新增成就" : "編輯成就";
+    var tiers = Enum.GetValues<AchievementTier>();
+}
+
+<p class="mb-3">
+    <a asp-page="./Index"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>成就列表</a>
+    @if (!Model.IsNew)
+    {
+        <span class="text-body-secondary mx-1">／</span>
+        <a asp-page="./Details" asp-route-id="@Model.Id">詳細</a>
+    }
+</p>
+
+@if (Model.Errors.Count > 0)
+{
+    <div class="alert alert-danger" role="alert">
+        <ul class="mb-0">
+            @foreach (var error in Model.Errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    </div>
+}
+
+<div class="row g-3">
+    <div class="col-xl-7">
+        <form method="post" class="dashboard__card p-3" id="achievement-form">
+            <div class="row g-3">
+                <div class="col-sm-6">
+                    <label asp-for="Input.Code" class="form-label">代碼</label>
+                    @if (Model.IsNew)
+                    {
+                        <input asp-for="Input.Code" class="form-control" maxlength="@Parameters.AchievementCodeLength" pattern="[A-Za-z0-9]+" required aria-describedby="code-help" />
+                        <div id="code-help" class="form-text">英文字母與數字，建立後不能修改，匯入時用來比對</div>
+                    }
+                    else
+                    {
+                        <input asp-for="Input.Code" class="form-control" readonly aria-describedby="code-help" />
+                        <div id="code-help" class="form-text">建立後不能修改</div>
+                    }
+                </div>
+                <div class="col-sm-6">
+                    <label asp-for="Input.Title" class="form-label">名稱</label>
+                    <input asp-for="Input.Title" class="form-control" maxlength="@Parameters.AchievementCodeLength" required data-preview-source="title" />
+                </div>
+                <div class="col-12">
+                    <label asp-for="Input.Description" class="form-label">說明</label>
+                    <input asp-for="Input.Description" class="form-control" maxlength="@Parameters.AchievementContentLength" data-preview-source="description" />
+                </div>
+                <div class="col-sm-4">
+                    <label asp-for="Input.Category" class="form-label">分類</label>
+                    <select asp-for="Input.Category" class="form-select">
+                        @foreach (var category in Enum.GetValues<AchievementCategory>())
+                        {
+                            <option value="@category">@category.GetDisplayName()</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-4">
+                    <label asp-for="Input.Tier" class="form-label">等級</label>
+                    <select asp-for="Input.Tier" class="form-select" data-preview-source="tier">
+                        @foreach (var tier in tiers)
+                        {
+                            <option value="@tier" data-award="@Parameters.GetAchievementAward(tier).ToString("0")">@tier.GetDisplayName()</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-4">
+                    <label asp-for="Input.Reward" class="form-label">獎勵（虛擬 In 幣）</label>
+                    <input asp-for="Input.Reward" type="number" min="0" max="@AchievementCatalogService.MaxReward" step="1" class="form-control" aria-describedby="reward-help" data-preview-source="reward" />
+                    <div id="reward-help" class="form-text">留空時依等級發放</div>
+                </div>
+                <div class="col-sm-8">
+                    <label asp-for="Input.Metric" class="form-label">條件</label>
+                    <select asp-for="Input.Metric" class="form-select" data-preview-source="metric">
+                        @foreach (var metric in Enum.GetValues<AchievementMetric>())
+                        {
+                            <option value="@metric">@metric.GetDisplayName()</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-4" data-threshold-group>
+                    <label asp-for="Input.Threshold" class="form-label">門檻（≥）</label>
+                    <input asp-for="Input.Threshold" type="number" min="1" step="1" class="form-control" />
+                </div>
+                <div class="col-sm-6">
+                    <label asp-for="Input.Icon" class="form-label">圖示</label>
+                    <input asp-for="Input.Icon" class="form-control" maxlength="@Parameters.AchievementIconLength" placeholder="例如 fa-feather" aria-describedby="icon-help" data-preview-source="icon" />
+                    <div id="icon-help" class="form-text">Font Awesome 6 免費的 solid 圖示名稱</div>
+                </div>
+                <div class="col-sm-6">
+                    <label asp-for="Input.SortOrder" class="form-label">排序</label>
+                    <input asp-for="Input.SortOrder" type="number" step="1" class="form-control" />
+                </div>
+                <div class="col-12 d-flex flex-wrap gap-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" asp-for="Input.IsActive" />
+                        <label class="form-check-label" asp-for="Input.IsActive">發放中</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" asp-for="Input.IsHidden" data-preview-source="hidden" />
+                        <label class="form-check-label" asp-for="Input.IsHidden">隱藏成就</label>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <button type="submit" class="btn btn-primary">@(Model.IsNew ? "新增" : "儲存")</button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="col-xl-5">
+        <section class="dashboard__card p-3" aria-labelledby="preview-heading">
+            <h2 id="preview-heading" class="h6">預覽</h2>
+            <p class="small text-body-secondary mb-2">個人成就頁的一列</p>
+            <div class="achievement-preview mb-3">
+                <span class="achievement-icon bronze" data-preview="icon"><i class="fa-solid fa-trophy" aria-hidden="true"></i></span>
+                <div>
+                    <p class="achievement-preview__title mb-0">
+                        <span data-preview="title"></span>
+                        <span class="achievement-tier bronze" data-preview="tier"></span>
+                        <span class="badge text-bg-secondary" data-preview="hidden" hidden>隱藏</span>
+                    </p>
+                    <p class="small text-body-secondary mb-0" data-preview="description"></p>
+                </div>
+            </div>
+            <p class="small text-body-secondary mb-2">解鎖通知</p>
+            <div class="toast show achievement-preview__toast" aria-hidden="true">
+                <div class="toast-header gap-2">
+                    <span class="achievement-icon achievement-icon--small bronze" data-preview="toast-icon"><i class="fa-solid fa-trophy"></i></span>
+                    <strong class="me-auto" data-preview="toast-title"></strong>
+                </div>
+                <div class="toast-body">
+                    <p class="mb-0" data-preview="toast-description"></p>
+                    <p class="achievement-toast__award" data-preview="award"></p>
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/admin/achievement-form.js" asp-append-version="true"></script>
+}
