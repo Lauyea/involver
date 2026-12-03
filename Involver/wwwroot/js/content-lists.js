@@ -66,9 +66,20 @@ const emptyState = document.querySelector('[data-list-empty]');
 let undoAction = null;
 
 /**
- * 顯示「復原」列，取代前一次的操作
+ * 復原的快捷鍵：Mac 是 ⌘Z，其他平台是 Ctrl+Z
+ */
+const UNDO_SHORTCUT = /Mac|iPhone|iPad/.test(navigator.userAgentData?.platform ?? navigator.platform ?? '') ? '⌘Z' : 'Ctrl+Z';
+
+/**
+ * 主要是觸控的裝置沒有鍵盤，不提示快捷鍵（與 site.css 的 .undo-snackbar__shortcut 同一個條件）
+ */
+const coarsePointer = matchMedia('(pointer: coarse)');
+
+/**
+ * 顯示「復原」列，取代前一次的操作，並宣告結果與快捷鍵。
+ * 焦點留在清單裡，連續移出不會被打斷；鍵盤使用者按快捷鍵復原
  * @param {string} message - 顯示的訊息
- * @param {() => Promise<HTMLElement|null>} action - 按「復原」時執行
+ * @param {() => Promise<HTMLElement|null>} action - 按「復原」或快捷鍵時執行
  */
 const showUndo = (message, action) => {
   if (!undoSnackbar) {
@@ -76,10 +87,21 @@ const showUndo = (message, action) => {
   }
 
   undoSnackbar.querySelector('[data-undo-text]').textContent = message;
+  undoSnackbar.querySelector('[data-undo-shortcut]').textContent = UNDO_SHORTCUT;
   clearBusy(undoButton);
   undoAction = action;
   undoSnackbar.hidden = false;
+  announce(coarsePointer.matches ? message : `${message}，按 ${UNDO_SHORTCUT} 可以復原`);
 };
+
+/**
+ * 焦點是否在可以輸入文字的地方（這時 Ctrl+Z 是復原文字，不攔截）
+ * @param {Element|null} element - 目前的焦點
+ * @returns {boolean} 是否為輸入框
+ */
+const isTextInput = (element) => element instanceof HTMLTextAreaElement
+  || element?.isContentEditable === true
+  || (element instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(element.type));
 
 /**
  * 隱藏「復原」列；焦點在復原列裡時移到主要內容，避免掉到 body
@@ -534,9 +556,7 @@ const deleteItemAsync = async (list, button) => {
   }
 
   const { title } = item.dataset;
-  const message = `已將《${title}》移出清單`;
-  announce(message);
-  showUndo(message, async () => {
+  showUndo(`已將《${title}》移出清單`, async () => {
     // 加回去時排在最後，再送出畫面上的順序排回原本的位置
     const response = await sendJsonAsync(`/api/v1/lists/${list.dataset.contentList}/items`, 'POST', workOf(item));
     const { itemId } = await response.json();
@@ -583,9 +603,7 @@ const deleteLikeAsync = async (button) => {
   updateEmptyState(list);
 
   const { title } = item.dataset;
-  const message = `已取消喜歡《${title}》`;
-  announce(message);
-  showUndo(message, async () => {
+  showUndo(`已取消喜歡《${title}》`, async () => {
     await sendJsonAsync(button.dataset.unlike, 'PUT');
     insertAt(list, item, index);
     updateEmptyState(list);
@@ -653,6 +671,26 @@ document.addEventListener('click', (event) => {
   }
 
   if (event.target.closest('[data-undo-close]')) {
+    hideUndo();
+  }
+});
+
+// 復原列開著時：Ctrl+Z（Mac 為 ⌘Z）復原，Esc 關閉。輸入框裡的 Ctrl+Z 不攔截；對話框與側邊選單裡的按鍵交給它們處理
+// （Bootstrap 在事件傳到 document 之前就關掉對話框，所以看事件來源，不看 .modal.show）
+document.addEventListener('keydown', (event) => {
+  if (!undoSnackbar || undoSnackbar.hidden || !undoAction || event.isComposing
+    || event.target.closest?.('.modal, .offcanvas')) {
+    return;
+  }
+
+  const isUndoKey = event.key.toLowerCase() === 'z' && (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey;
+  if (isUndoKey && !isTextInput(document.activeElement)) {
+    event.preventDefault();
+    runUndoAsync();
+    return;
+  }
+
+  if (event.key === 'Escape') {
     hideUndo();
   }
 });

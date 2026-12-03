@@ -3925,6 +3925,23 @@ h6:hover .anchor-link {
     padding-block: .5rem;
 }
 
+/* 快捷鍵提示：觸控裝置沒有鍵盤，不顯示 */
+.undo-snackbar__shortcut {
+    background-color: transparent;
+    border: 1px solid currentColor;
+    border-radius: .25rem;
+    color: var(--md-inverse-on-surface);
+    flex-shrink: 0;
+    font-size: .75rem;
+    padding: .125rem .375rem;
+}
+
+@media (pointer: coarse) {
+    .undo-snackbar__shortcut {
+        display: none;
+    }
+}
+
 /* 觸控目標至少 40 px；html 的字級是 14 px，用 rem 會只有 35 px */
 .undo-snackbar__action,
 .undo-snackbar__close {
