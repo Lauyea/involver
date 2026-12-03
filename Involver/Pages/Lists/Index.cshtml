@@ -1,8 +1,24 @@
 @page
 @model Involver.Pages.Lists.IndexModel
+@using DataAccess.Common
+@using DataAccess.Models.ContentListModel
 @{
     ViewData["Title"] = "我的清單";
 }
+
+@Html.AntiForgeryToken()
+
+@if (Model.JustDeleted != null)
+{
+    <div class="alert alert-secondary d-flex flex-wrap align-items-center gap-2" role="status">
+        <span class="flex-grow-1 text-break">已刪除「@Model.JustDeleted.Title」，@Parameters.ContentListRestoreDays 天內可以復原。</span>
+        <button type="button" class="btn btn-outline-primary content-list-button" data-restore-list="@Model.JustDeleted.Id">
+            <i class="fas fa-rotate-left me-1" aria-hidden="true"></i>復原
+        </button>
+    </div>
+}
+
+<p class="text-danger small mb-0" role="status" data-list-status></p>
 
 <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
     <h1 class="h3 mb-0">我的清單</h1>
@@ -52,6 +68,36 @@ else
             <partial name="_ContentListTilePartial" model="list" />
         }
     </div>
+}
+
+@if (Model.Overview.RecentlyDeleted.Count > 0)
+{
+    <section class="mt-4" aria-labelledby="recently-deleted-title">
+        <h2 class="h5 mb-1" id="recently-deleted-title">最近刪除</h2>
+        <p class="small text-body-secondary mb-3">刪除的清單會保留 @Parameters.ContentListRestoreDays 天，期間可以連同裡面的作品一起復原。</p>
+        <ul class="content-list content-list--unnumbered">
+            @foreach (var list in Model.Overview.RecentlyDeleted)
+            {
+                var isPublic = list.Visibility == ContentListVisibility.Public;
+                <li class="content-list__item">
+                    <div class="content-list__info">
+                        <span class="content-list__title">@list.Title</span>
+                        <div class="content-list__meta">
+                            <span><i class="fas @(isPublic ? "fa-globe" : "fa-lock") me-1" aria-hidden="true"></i>@(isPublic ? "公開" : "私人")</span>
+                            <span>@list.WorkCount 部作品</span>
+                            <span title="@list.DeletedTime">刪除於 @TimePeriodHelper.Get(list.DeletedTime)</span>
+                            <span title="@list.RestoreDeadline">還能復原 @Involver.Pages.Lists.IndexModel.DaysLeft(list) 天</span>
+                        </div>
+                    </div>
+                    <div class="content-list__controls">
+                        <button type="button" class="btn btn-outline-primary content-list-button" data-restore-list="@list.Id" aria-label="復原「@list.Title」">
+                            <i class="fas fa-rotate-left me-1" aria-hidden="true"></i>復原
+                        </button>
+                    </div>
+                </li>
+            }
+        </ul>
+    </section>
 }
 
 <div class="modal fade" id="create-list-modal" tabindex="-1" aria-labelledby="create-list-title" aria-hidden="true">

@@ -3842,6 +3842,11 @@ h6:hover .anchor-link {
         text-align: end;
     }
 
+/* 「最近刪除」等不需要編號的列表 */
+.content-list--unnumbered > .content-list__item::before {
+    content: none;
+}
+
 .content-list__info {
     flex: 1 1 12rem;
     min-width: 0;
@@ -3893,6 +3898,90 @@ h6:hover .anchor-link {
     overflow-wrap: anywhere;
     white-space: pre-line;
 }
+
+/* 移出作品、取消喜歡後的「復原」（Material Design 3 snackbar）：固定在畫面下方，
+   右側讓出回到頂端按鈕，手機上讓出底部導覽列 */
+.undo-snackbar {
+    align-items: center;
+    background-color: var(--md-inverse-surface);
+    border-radius: .25rem;
+    bottom: calc(var(--bottom-nav-offset) + 1rem);
+    box-shadow: 0 3px 8px rgba(var(--md-shadow-rgb), .3);
+    color: var(--md-inverse-on-surface);
+    display: flex;
+    gap: .25rem;
+    left: 1rem;
+    max-width: 36rem;
+    padding: .25rem .25rem .25rem 1rem;
+    position: fixed;
+    right: 5rem;
+    z-index: 1030;
+}
+
+.undo-snackbar__text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-block: .5rem;
+}
+
+/* 快捷鍵提示：觸控裝置沒有鍵盤，不顯示 */
+.undo-snackbar__shortcut {
+    background-color: transparent;
+    border: 1px solid currentColor;
+    border-radius: .25rem;
+    color: var(--md-inverse-on-surface);
+    flex-shrink: 0;
+    font-size: .75rem;
+    padding: .125rem .375rem;
+}
+
+@media (pointer: coarse) {
+    .undo-snackbar__shortcut {
+        display: none;
+    }
+}
+
+/* 觸控目標至少 40 px；html 的字級是 14 px，用 rem 會只有 35 px */
+.undo-snackbar__action,
+.undo-snackbar__close {
+    align-items: center;
+    background-color: transparent;
+    border: 0;
+    border-radius: .25rem;
+    display: inline-flex;
+    flex-shrink: 0;
+    justify-content: center;
+    min-height: 40px;
+    min-width: 40px;
+}
+
+.undo-snackbar__action {
+    color: var(--md-inverse-primary);
+    font-weight: 600;
+    padding-inline: .75rem;
+}
+
+.undo-snackbar__close {
+    color: var(--md-inverse-on-surface);
+    padding: 0;
+}
+
+    .undo-snackbar__action:hover,
+    .undo-snackbar__close:hover {
+        background-color: color-mix(in oklab, currentColor 8%, transparent);
+    }
+
+    .undo-snackbar__action:active,
+    .undo-snackbar__close:active {
+        background-color: color-mix(in oklab, currentColor 12%, transparent);
+    }
+
+    .undo-snackbar__action:focus-visible,
+    .undo-snackbar__close:focus-visible {
+        outline: 2px solid var(--md-inverse-primary);
+        outline-offset: 2px;
+    }
 
 /* ==============================================
     9. 通用類別 (Utility Classes)

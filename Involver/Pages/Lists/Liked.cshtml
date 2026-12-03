@@ -9,7 +9,7 @@
     <div class="card-body">
         <p class="small text-body-secondary mb-1"><i class="fas fa-lock me-1" aria-hidden="true"></i>私人：只有你看得到</p>
         <h1 class="h3">喜歡的內容</h1>
-        <p class="text-body-secondary mb-0">@Model.Liked.Works.Count 部作品，最近喜歡的在前。</p>
+        <p class="text-body-secondary mb-0"><span data-work-count>@Model.Liked.Works.Count</span> 部作品，最近喜歡的在前。</p>
         <p class="small text-body-secondary mt-2 mb-0" role="status" data-list-status></p>
     </div>
 </div>
@@ -21,16 +21,15 @@
     </p>
 }
 
-@if (Model.Liked.Works.Count == 0)
-{
-    <div class="feed-empty">
-        <div class="feed-empty__icon"><i class="fas fa-heart" aria-hidden="true"></i></div>
-        <p class="feed-empty__title">還沒有喜歡的作品</p>
-        <p class="feed-empty__text">在作品頁按「喜歡」，作品就會出現在這裡。</p>
-        <a class="btn btn-primary" asp-page="/Novels/Index">去找作品</a>
-    </div>
-}
-else
+@* 取消最後一個喜歡時，content-lists.js 不重新載入，改顯示空狀態，才能按「復原」 *@
+<div class="feed-empty" data-list-empty hidden="@(Model.Liked.Works.Count > 0)">
+    <div class="feed-empty__icon"><i class="fas fa-heart" aria-hidden="true"></i></div>
+    <p class="feed-empty__title">還沒有喜歡的作品</p>
+    <p class="feed-empty__text">在作品頁按「喜歡」，作品就會出現在這裡。</p>
+    <a class="btn btn-primary" asp-page="/Novels/Index">去找作品</a>
+</div>
+
+@if (Model.Liked.Works.Count > 0)
 {
     @Html.AntiForgeryToken()
     <ol class="content-list">
@@ -39,6 +38,7 @@ else
             <partial name="_ContentListWorkItemPartial" model="new ContentListWorkItemViewModel { Work = work, CanUnlike = true }" />
         }
     </ol>
+    <partial name="_UndoSnackbarPartial" />
 }
 
 @section Styles {

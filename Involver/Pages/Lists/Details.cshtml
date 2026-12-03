@@ -18,7 +18,7 @@
         <h1 class="h3 text-break">@list.Title</h1>
         <p class="text-body-secondary mb-2">
             擁有者：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@list.OwnerId">@list.OwnerName</a>
-            <span class="ms-2">@list.Works.Count 部作品</span>
+            <span class="ms-2"><span data-work-count>@list.Works.Count</span> 部作品</span>
             <span class="ms-2" title="@list.UpdateTime">更新於 @TimePeriodHelper.Get(list.UpdateTime)</span>
         </p>
         @if (!string.IsNullOrWhiteSpace(list.Description))
@@ -52,14 +52,15 @@
 
 @if (list.UnavailableCount > 0)
 {
-    <p class="alert alert-secondary">
-        <i class="fas fa-circle-info me-1" aria-hidden="true"></i>有 @list.UnavailableCount 部作品已無法閱讀（已刪除或被封鎖），不會顯示在清單裡。
+    <p class="alert alert-secondary" data-unavailable-alert>
+        <i class="fas fa-circle-info me-1" aria-hidden="true"></i>有 <span data-unavailable-count>@list.UnavailableCount</span> 部作品已無法閱讀（已刪除或被封鎖），不會顯示在清單裡。
     </p>
 }
 
-@if (list.Works.Count == 0)
+@* 擁有者移出最後一部作品時，content-lists.js 不重新載入，改顯示空狀態，才能按「復原」 *@
+@if (list.Works.Count == 0 || list.IsOwner)
 {
-    <div class="feed-empty">
+    <div class="feed-empty" data-list-empty hidden="@(list.Works.Count > 0)">
         <div class="feed-empty__icon"><i class="fas @(isWatchLater ? "fa-clock" : "fa-list-ul")" aria-hidden="true"></i></div>
         <p class="feed-empty__title">這個清單還沒有作品</p>
         @if (list.IsOwner)
@@ -69,7 +70,8 @@
         }
     </div>
 }
-else
+
+@if (list.Works.Count > 0)
 {
     <ol class="content-list" data-content-list="@(list.IsOwner ? (int?)list.Id : null)">
         @foreach (var work in list.Works)
@@ -77,6 +79,10 @@ else
             <partial name="_ContentListWorkItemPartial" model="new ContentListWorkItemViewModel { Work = work, CanEdit = list.IsOwner }" />
         }
     </ol>
+    @if (list.IsOwner)
+    {
+        <partial name="_UndoSnackbarPartial" />
+    }
 }
 
 @if (list.IsOwner && !isWatchLater)
@@ -107,7 +113,7 @@ else
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
                 <div class="modal-body">
-                    <p class="mb-0">確定要刪除「@list.Title」嗎？清單裡的作品不受影響，但清單無法復原。</p>
+                    <p class="mb-0">確定要刪除「@list.Title」嗎？作品本身不受影響。刪除後 @DataAccess.Common.Parameters.ContentListRestoreDays 天內，可以在「我的清單」復原。</p>
                     <p class="text-danger small mt-2 mb-0" role="alert" data-form-error></p>
                 </div>
                 <div class="modal-footer">

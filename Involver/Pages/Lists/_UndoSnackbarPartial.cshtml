@@ -1,0 +1,14 @@
+@*
+    移出作品、移除已觀看、取消喜歡之後的「復原」列（Material Design 3 的 snackbar），由 /js/content-lists.js 控制。
+    只保留最後一次的操作，直到下一次移出、按關閉、按 Esc 或離開頁面為止，不會自動消失。
+    焦點留在清單裡，鍵盤使用者按 Ctrl+Z（Mac 為 ⌘Z）復原；快捷鍵的文字由 JS 依平台填入。
+    結果由頁面上 role="status" 的元素宣告，這裡不重複宣告。
+*@
+<div class="undo-snackbar" data-undo-snackbar hidden>
+    <span class="undo-snackbar__text" data-undo-text></span>
+    <kbd class="undo-snackbar__shortcut" data-undo-shortcut aria-hidden="true"></kbd>
+    <button type="button" class="undo-snackbar__action" data-undo-action aria-keyshortcuts="Control+Z Meta+Z">復原</button>
+    <button type="button" class="undo-snackbar__close" data-undo-close aria-label="關閉">
+        <i class="fas fa-xmark" aria-hidden="true"></i>
+    </button>
+</div>

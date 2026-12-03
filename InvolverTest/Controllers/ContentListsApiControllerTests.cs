@@ -233,6 +233,35 @@ namespace InvolverTest.Controllers
         }
 
         [Test]
+        public async Task RestoreListAsync_ByOwner_ReturnsOkAndOthersCannotRestore()
+        {
+            int listId;
+            await using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                listId = (await service.CreateAsync(OwnerId, new ContentListInput { Title = "清單", Visibility = ContentListVisibility.Public })).Id!.Value;
+                await service.DeleteAsync(OwnerId, listId);
+            }
+
+            await using (var context = _database.CreateContext())
+            {
+                var other = await CreateListsController(context, OtherId).RestoreListAsync(listId, CancellationToken.None);
+                var signedOut = await CreateListsController(context, null).RestoreListAsync(listId, CancellationToken.None);
+                Assert.That(other, Is.InstanceOf<NotFoundResult>());
+                Assert.That(signedOut, Is.InstanceOf<UnauthorizedResult>());
+            }
+
+            await using (var context = _database.CreateContext())
+            {
+                var result = await CreateListsController(context, OwnerId).RestoreListAsync(listId, CancellationToken.None);
+                Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            }
+
+            await using var check = _database.CreateContext();
+            Assert.That(await check.ContentLists.AnyAsync(l => l.ContentListId == listId && !l.IsDeleted), Is.True);
+        }
+
+        [Test]
         public async Task LikeNovelAsync_WhenSignedOut_ReturnsUnauthorized()
         {
             await using var context = _database.CreateContext();

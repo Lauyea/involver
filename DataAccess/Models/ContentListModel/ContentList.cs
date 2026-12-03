@@ -58,12 +58,12 @@ namespace DataAccess.Models.ContentListModel
         public DateTime CreateTime { get; set; }
 
         /// <summary>
-        /// 更新時間（改名稱、加入、移出、調整順序）
+        /// 更新時間（改名稱、加入、移出、調整順序）。已刪除的清單不能再修改，這個欄位就是刪除時間
         /// </summary>
         public DateTime UpdateTime { get; set; }
 
         /// <summary>
-        /// 軟刪除
+        /// 軟刪除。刪除時保留清單裡的作品，在 <see cref="Parameters.ContentListRestoreDays"/> 天內可以復原
         /// </summary>
         public bool IsDeleted { get; set; }
 

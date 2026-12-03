@@ -37,12 +37,14 @@ public enum ContentListCommandStatus
 /// <param name="Id">新增的清單或清單項目 ID</param>
 /// <param name="Count">影響的筆數（例如移除已觀看的作品數）</param>
 /// <param name="ListId">作品所在的清單 ID（加入稍後觀看時，前端還不知道清單 ID）</param>
+/// <param name="ItemIds">移除的清單項目 ID（移除已觀看時，前端用來移除畫面上的作品並提供復原）</param>
 public sealed record ContentListCommandResult(
     ContentListCommandStatus Status,
     string Error = null,
     int? Id = null,
     int Count = 0,
-    int? ListId = null)
+    int? ListId = null,
+    IReadOnlyList<int> ItemIds = null)
 {
     /// <summary>
     /// 是否成功
@@ -163,6 +165,47 @@ public sealed class MyListsOverview
     /// 自訂清單，最近更新的在前
     /// </summary>
     public IReadOnlyList<ContentListSummary> Lists { get; init; } = [];
+
+    /// <summary>
+    /// 還能復原的已刪除清單，最近刪除的在前
+    /// </summary>
+    public IReadOnlyList<DeletedContentListSummary> RecentlyDeleted { get; init; } = [];
+}
+
+/// <summary>
+/// 已刪除、還能復原的清單（「我的清單」的「最近刪除」）
+/// </summary>
+public sealed class DeletedContentListSummary
+{
+    /// <summary>
+    /// 清單 ID
+    /// </summary>
+    public int Id { get; init; }
+
+    /// <summary>
+    /// 名稱
+    /// </summary>
+    public string Title { get; init; }
+
+    /// <summary>
+    /// 公開設定（復原後沿用）
+    /// </summary>
+    public ContentListVisibility Visibility { get; init; }
+
+    /// <summary>
+    /// 還能閱讀的作品數
+    /// </summary>
+    public int WorkCount { get; init; }
+
+    /// <summary>
+    /// 刪除時間（已刪除清單的 UpdateTime）
+    /// </summary>
+    public DateTime DeletedTime { get; init; }
+
+    /// <summary>
+    /// 復原期限：超過這個時間就不能復原
+    /// </summary>
+    public DateTime RestoreDeadline => DeletedTime.AddDays(DataAccess.Common.Parameters.ContentListRestoreDays);
 }
 
 /// <summary>

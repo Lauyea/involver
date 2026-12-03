@@ -364,11 +364,12 @@ namespace InvolverTest.Services
         public async Task RemoveWatchedAsync_RemovesOnlyWorksViewedAfterAdding()
         {
             int listId;
+            int? novelItemId;
             using (var context = _database.CreateContext())
             {
                 var service = new ContentListService(context);
                 listId = await service.GetOrCreateWatchLaterIdAsync(OwnerId);
-                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+                novelItemId = (await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId)).Id;
                 await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Article, ArticleId);
             }
 
@@ -385,6 +386,8 @@ namespace InvolverTest.Services
             {
                 var result = await new ContentListService(context).RemoveWatchedAsync(OwnerId, listId);
                 Assert.That(result.Count, Is.EqualTo(1));
+                // 前端用移除的項目 ID 移除畫面上的作品並提供復原
+                Assert.That(result.ItemIds, Is.EqualTo(new[] { novelItemId!.Value }));
             }
 
             using var check = _database.CreateContext();
@@ -404,7 +407,7 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task DeleteAsync_ByOwner_HidesListAndRemovesItems()
+        public async Task DeleteAsync_ByOwner_HidesListAndKeepsItemsForRestore()
         {
             var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單", Visibility = ContentListVisibility.Public });
             using (var context = _database.CreateContext())
@@ -416,9 +419,115 @@ namespace InvolverTest.Services
 
             using var check = _database.CreateContext();
             var checkService = new ContentListService(check);
-            Assert.That(await checkService.GetListPageAsync(listId, OwnerId), Is.Null);
-            Assert.That(await checkService.GetPublicListsAsync(OwnerId), Is.Empty);
-            Assert.That(await check.ContentListItems.CountAsync(), Is.Zero);
+            var page = await checkService.GetListPageAsync(listId, OwnerId);
+            var publicLists = await checkService.GetPublicListsAsync(OwnerId);
+            var overview = await checkService.GetOverviewAsync(OwnerId);
+            var itemCount = await check.ContentListItems.CountAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(page, Is.Null);
+                Assert.That(publicLists, Is.Empty);
+                Assert.That(overview.Lists, Is.Empty);
+                Assert.That(overview.RecentlyDeleted.Select(l => (l.Id, l.WorkCount)), Is.EqualTo(new[] { (listId, 1) }));
+                Assert.That(itemCount, Is.EqualTo(1));
+            });
+        }
+
+        [Test]
+        public async Task RestoreAsync_WithinRestorePeriod_RestoresListWithItems()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單", Visibility = ContentListVisibility.Public });
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Article, ArticleId);
+                await service.DeleteAsync(OwnerId, listId);
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                Assert.That((await service.RestoreAsync(OwnerId, listId)).Succeeded, Is.True);
+                // 連點：已經復原過也視為成功
+                Assert.That((await service.RestoreAsync(OwnerId, listId)).Succeeded, Is.True);
+            }
+
+            using var check = _database.CreateContext();
+            var checkService = new ContentListService(check);
+            var page = await checkService.GetListPageAsync(listId, null);
+            var overview = await checkService.GetOverviewAsync(OwnerId);
+            Assert.Multiple(() =>
+            {
+                Assert.That(page, Is.Not.Null);
+                Assert.That(page!.Works.Select(w => w.Id), Is.EqualTo(new[] { NovelId, ArticleId }));
+                Assert.That(overview.RecentlyDeleted, Is.Empty);
+                Assert.That(overview.Lists.Select(l => l.Id), Is.EqualTo(new[] { listId }));
+            });
+        }
+
+        [Test]
+        public async Task RestoreAsync_AfterRestorePeriod_ReturnsNotFound()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            using (var context = _database.CreateContext())
+            {
+                await new ContentListService(context).DeleteAsync(OwnerId, listId);
+                await ExpireAsync(context, listId);
+            }
+
+            using var check = _database.CreateContext();
+            var service = new ContentListService(check);
+
+            var result = await service.RestoreAsync(OwnerId, listId);
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+            Assert.That((await service.GetOverviewAsync(OwnerId)).RecentlyDeleted, Is.Empty);
+        }
+
+        [Test]
+        public async Task RestoreAsync_ByOtherUser_ReturnsNotFound()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "公開", Visibility = ContentListVisibility.Public });
+            using (var context = _database.CreateContext())
+            {
+                await new ContentListService(context).DeleteAsync(OwnerId, listId);
+            }
+
+            using var check = _database.CreateContext();
+
+            var result = await new ContentListService(check).RestoreAsync(OtherId, listId);
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+            Assert.That(await check.ContentLists.AnyAsync(l => l.ContentListId == listId && l.IsDeleted), Is.True);
+        }
+
+        [Test]
+        public async Task DeleteAsync_WithExpiredDeletedList_PurgesOnlyOwnExpiredItems()
+        {
+            var expiredId = await CreateListAsync(OwnerId, new ContentListInput { Title = "過期" });
+            var recentId = await CreateListAsync(OwnerId, new ContentListInput { Title = "剛刪" });
+            var otherUsersId = await CreateListAsync(OtherId, new ContentListInput { Title = "別人的" });
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                await service.AddItemAsync(OwnerId, expiredId, RecommendationContentType.Novel, NovelId);
+                await service.AddItemAsync(OwnerId, recentId, RecommendationContentType.Novel, NovelId);
+                await service.AddItemAsync(OtherId, otherUsersId, RecommendationContentType.Novel, NovelId);
+                await service.DeleteAsync(OwnerId, expiredId);
+                await service.DeleteAsync(OtherId, otherUsersId);
+                await ExpireAsync(context, expiredId);
+                await ExpireAsync(context, otherUsersId);
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                await new ContentListService(context).DeleteAsync(OwnerId, recentId);
+            }
+
+            using var check = _database.CreateContext();
+            var remaining = await check.ContentListItems.Select(i => i.ContentListId).OrderBy(id => id).ToListAsync();
+            Assert.That(remaining, Is.EqualTo(new[] { recentId, otherUsersId }.OrderBy(id => id)));
         }
 
         [Test]
@@ -449,6 +558,14 @@ namespace InvolverTest.Services
             Assert.That(memberships[0].ListId, Is.Null);
             Assert.That(memberships[1].ItemId, Is.EqualTo(itemId));
         }
+
+        /// <summary>
+        /// 把已刪除清單的刪除時間改到復原期限之前
+        /// </summary>
+        private static Task ExpireAsync(ApplicationDbContext context, int listId) =>
+            context.ContentLists
+                .Where(l => l.ContentListId == listId)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.UpdateTime, DateTime.Now.AddDays(-Parameters.ContentListRestoreDays - 1)));
 
         /// <summary>
         /// 透過服務建立自訂清單，回傳清單 ID

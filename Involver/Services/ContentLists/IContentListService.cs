@@ -58,13 +58,24 @@ public interface IContentListService
     Task<ContentListCommandResult> UpdateAsync(string ownerId, int listId, ContentListInput input, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 刪除自訂清單（軟刪除，清單裡的項目一併移除）；稍後觀看不能刪除
+    /// 刪除自訂清單（軟刪除，保留清單裡的作品，期限內可以復原）；稍後觀看不能刪除。
+    /// 同時清除這位會員已經超過復原期限的清單裡的作品
     /// </summary>
     /// <param name="ownerId">目前的使用者</param>
     /// <param name="listId">清單 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>結果</returns>
     Task<ContentListCommandResult> DeleteAsync(string ownerId, int listId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 復原自己在 <see cref="DataAccess.Common.Parameters.ContentListRestoreDays"/> 天內刪除的自訂清單，
+    /// 清單裡的作品、順序與公開設定都恢復原狀。已經復原過時視為成功
+    /// </summary>
+    /// <param name="ownerId">目前的使用者</param>
+    /// <param name="listId">清單 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>結果；不是自己的清單、稍後觀看或超過期限時為 NotFound</returns>
+    Task<ContentListCommandResult> RestoreAsync(string ownerId, int listId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 把作品加入清單，排在最後。已經在清單裡時視為成功
@@ -108,7 +119,7 @@ public interface IContentListService
     /// <param name="ownerId">目前的使用者</param>
     /// <param name="listId">清單 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>結果；Count 為移除的作品數</returns>
+    /// <returns>結果；Count 為移除的作品數，ItemIds 為移除的清單項目 ID</returns>
     Task<ContentListCommandResult> RemoveWatchedAsync(string ownerId, int listId, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -156,7 +167,7 @@ public interface IContentListService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 「我的清單」頁：稍後觀看、喜歡的內容的數量與自訂清單
+    /// 「我的清單」頁：稍後觀看、喜歡的內容的數量、自訂清單與最近刪除（還能復原）的清單
     /// </summary>
     /// <param name="ownerId">目前的使用者</param>
     /// <param name="cancellationToken">取消權杖</param>
