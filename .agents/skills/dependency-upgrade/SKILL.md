@@ -54,7 +54,7 @@ description: Involver 的套件升級與弱點修正：升級 NuGet 套件（含
    - 出現 `LIB003`（檔案寫不進去）通常是檔案被占用（網站正在執行或其他程序），停掉網站後再跑一次。
    - 最後用 `git status` 確認變更的檔案就是 `libman.json` 和預期的檔案，沒有多餘或缺少。
 4. **ES module 函式庫**：檔名或路徑變了，要同步修改 `Involver/Helpers/ImportMapHelper.cs` 的對應表。Vue 必須用含模板編譯器的 `vue.esm-browser.prod.min.js`，因為元件模板直接寫在 .cshtml 裡。
-5. **CKEditor 5**：翻譯檔與深色模式樣式都在 `wwwroot/lib/ckeditor5`，升級後要確認編輯器在深色模式的顯示（`site.css` 有 `:root[data-bs-theme]` 的覆寫）。
+5. **CKEditor 5**：翻譯檔與深色模式樣式都在 `wwwroot/lib/ckeditor5`，升級後要確認編輯器在深色模式的顯示（`site.css` 有 `:root[data-bs-theme]` 的覆寫）。`ckeditor5-editor.css` 不在 `_Layout.cshtml`，而是由 `ckeditor-setup.js` 在建立編輯器時載入，檔名或路徑變了要一併修改。
 6. **確認**：
    ```
    cd Tools/FrontendLint
@@ -67,6 +67,7 @@ description: Involver 的套件升級與弱點修正：升級 NuGet 套件（含
    | Vue | 小說、文章或章節的詳細頁的留言區（`comments.js`）、章節頁的投票（`voting.js`）、`/Functions/BracketBuilder`（不用登入，只是純前端） | 登入後展開留言、送出並刪除一則留言 |
    | CKEditor 5 | 新增或編輯文章、小說、章節 | 輸入文字、插入連結，淺色與深色都看 |
    | Chart.js | `/Creator` 統計頁（作者帳號） | 圖表有畫出來，切換深色模式 |
+   | Tagify | 新增或編輯小說、文章（`tag-input.js`） | 輸入標籤、從建議清單選取，淺色與深色都看 |
    | Bootstrap | 首頁、導覽列、任一 modal 與 dropdown | 展開收合正常，深色模式正常 |
 
 7. **Bootstrap** 的版本要和 AGENTS.md「相容性與相依性」一致，升級時一併修改 AGENTS.md。

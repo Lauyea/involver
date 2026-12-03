@@ -71,6 +71,11 @@ namespace DataAccess.Services.Recommendations
         /// 付費支持
         /// </summary>
         Involve,
+
+        /// <summary>
+        /// 喜歡（Issue #286）
+        /// </summary>
+        Like,
     }
 
     /// <summary>
@@ -130,7 +135,7 @@ namespace DataAccess.Services.Recommendations
         public IReadOnlyList<ReaderAccount> Accounts { get; init; } = [];
 
         /// <summary>
-        /// 看過、追蹤、Involve
+        /// 看過、追蹤、Involve、喜歡
         /// </summary>
         public IReadOnlyList<Interaction> Interactions { get; init; } = [];
 
@@ -148,6 +153,11 @@ namespace DataAccess.Services.Recommendations
         /// 不感興趣
         /// </summary>
         public IReadOnlyList<(string ProfileId, ContentKey Content)> NotInterested { get; init; } = [];
+
+        /// <summary>
+        /// 稍後觀看裡的作品（Issue #286）：會員已經打算讀，不再推薦
+        /// </summary>
+        public IReadOnlyList<(string ProfileId, ContentKey Content)> WatchLater { get; init; } = [];
 
         /// <summary>
         /// 自選的分類（冷啟動）：會員 → 分類標籤 ID

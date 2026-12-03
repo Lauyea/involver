@@ -9,7 +9,7 @@
 //   XMLDOC      新增的類別、介面、列舉、委派、方法、建構函式、屬性沒有 XML 註解（/// <summary> 或 /// <inheritdoc />）。
 //               不分 public／internal／private；不含欄位與列舉值。override、明確介面實作、測試方法（[Test]、[TestCase]、[SetUp] 等）不需要。
 //               「新增」是指成員名稱那一行在改到的行裡，而且比較基準的同一個檔案沒有同名的成員（改簽章或內容不算新增）。
-//   ASYNCTOKEN  新增或修改的非同步方法（名稱以 Async 結尾、回傳 Task／ValueTask）沒有 CancellationToken 參數。
+//   ASYNCTOKEN  新增或修改的非同步方法（名稱以 Async 結尾、回傳 Task／ValueTask）沒有 CancellationToken 參數（ViewComponent 的 InvokeAsync 除外，改用 HttpContext.RequestAborted）。
 //               方法的任何一行改到就算修改。override、明確介面實作、有 /// <inheritdoc /> 的方法（簽章由介面或基底類別決定）
 //               與測試專案（InvolverTest）不檢查。
 //
@@ -208,6 +208,7 @@ if (!all)
             if (!method.Identifier.Text.EndsWith("Async", StringComparison.Ordinal)
                 || SimpleName(method.ReturnType) is not ("Task" or "ValueTask")
                 || IsSignatureInherited(method)
+                || IsViewComponentInvoke(method)
                 || method.ParameterList.Parameters.Any(p => p.Type is not null && SimpleName(p.Type) == "CancellationToken")
                 || !Enumerable.Range(span.StartLinePosition.Line + 1, span.EndLinePosition.Line - span.StartLinePosition.Line + 1).Any(lines.Contains))
             {
@@ -293,6 +294,12 @@ static bool IsOverrideOrExplicit(MemberDeclarationSyntax member) =>
 static bool IsSignatureInherited(MemberDeclarationSyntax member) =>
     IsOverrideOrExplicit(member)
     || member.GetLeadingTrivia().Any(t => t.HasStructure && t.ToFullString().Contains("<inheritdoc", StringComparison.Ordinal));
+
+// ViewComponent 的 InvokeAsync：參數由頁面傳入的匿名物件繫結，無法加 CancellationToken，改用 HttpContext.RequestAborted
+static bool IsViewComponentInvoke(MethodDeclarationSyntax method) =>
+    method.Identifier.Text == "InvokeAsync"
+    && method.Parent is ClassDeclarationSyntax { BaseList: { } baseList }
+    && baseList.Types.Any(t => SimpleName(t.Type) == "ViewComponent");
 
 // 不需要 XML 註解：override、明確介面實作，以及測試方法（名稱已經依 [方法]_[情境]_[預期結果] 說明用途）
 static bool IsDocExempt(MemberDeclarationSyntax member) =>

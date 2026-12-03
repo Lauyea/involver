@@ -8,13 +8,19 @@ import { sendJsonAsync } from '/js/api-client.js';
 const marker = document.querySelector('.episode-end-marker[data-episode-id]');
 
 /**
- * 回報讀到結尾
+ * 回報讀到結尾；讀到結尾解鎖成就時，伺服器回傳 200 與通知
  * @param {string} episodeId - 章節 ID
  * @returns {Promise<void>}
  */
 const updateReachedEndAsync = async (episodeId) => {
   try {
-    await sendJsonAsync(`/api/v1/episodes/${encodeURIComponent(episodeId)}/read`, 'PUT', { reachedEnd: true });
+    const response = await sendJsonAsync(`/api/v1/episodes/${encodeURIComponent(episodeId)}/read`, 'PUT', { reachedEnd: true });
+    if (response.status === 200) {
+      const { toasts } = await response.json();
+      if (toasts && toasts.length > 0 && typeof window.showGlobalToasts === 'function') {
+        window.showGlobalToasts(toasts);
+      }
+    }
   } catch (error) {
     console.warn('Failed to record reading progress.', error);
   }

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 
 using Involver.Common;
@@ -102,7 +103,7 @@ namespace InvolverTest.Controllers
                 NullLogger<UserManager<InvolverUser>>.Instance);
 
             var achievementService = Substitute.For<IAchievementService>();
-            achievementService.VoteCountAsync(Arg.Any<string>()).Returns(new List<Toast>());
+            achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
 
             var identity = userId == null
                 ? new ClaimsIdentity()

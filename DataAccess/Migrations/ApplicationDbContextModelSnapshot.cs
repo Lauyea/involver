@@ -115,6 +115,11 @@ namespace DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("AchievementID"));
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -124,15 +129,52 @@ namespace DataAccess.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
-                    b.Property<int>("Rank")
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Icon")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<decimal?>("Reward")
+                        .HasColumnType("money");
+
+                    b.Property<int>("SortOrder")
                         .HasColumnType("int");
+
+                    b.Property<int>("Threshold")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Tier")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
 
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("nvarchar(32)");
 
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
                     b.HasKey("AchievementID");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("Metric", "IsActive");
 
                     b.ToTable("Achievements");
                 });
@@ -149,6 +191,9 @@ namespace DataAccess.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<decimal>("RewardedCoins")
+                        .HasColumnType("money");
 
                     b.Property<int>("SeqNo")
                         .ValueGeneratedOnAddOrUpdate()
@@ -375,6 +420,143 @@ namespace DataAccess.Migrations
                     b.ToTable("Comments", t =>
                         {
                             t.HasCheckConstraint("CK_Comments_ExactlyOneParent", "(CASE WHEN [NovelID] IS NULL THEN 0 ELSE 1 END + CASE WHEN [EpisodeID] IS NULL THEN 0 ELSE 1 END + CASE WHEN [ArticleID] IS NULL THEN 0 ELSE 1 END) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentLike", b =>
+                {
+                    b.Property<int>("ContentLikeId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ContentLikeId"));
+
+                    b.Property<int?>("ArticleId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("NovelId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("ContentLikeId");
+
+                    b.HasIndex("ArticleId");
+
+                    b.HasIndex("NovelId");
+
+                    b.HasIndex("ProfileId", "ArticleId")
+                        .IsUnique()
+                        .HasFilter("[ArticleId] IS NOT NULL");
+
+                    b.HasIndex("ProfileId", "CreateTime");
+
+                    b.HasIndex("ProfileId", "NovelId")
+                        .IsUnique()
+                        .HasFilter("[NovelId] IS NOT NULL");
+
+                    b.ToTable("ContentLikes", t =>
+                        {
+                            t.HasCheckConstraint("CK_ContentLikes_ExactlyOneTarget", "(CASE WHEN [ArticleId] IS NULL THEN 0 ELSE 1 END + CASE WHEN [NovelId] IS NULL THEN 0 ELSE 1 END) = 1");
+                        });
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentList", b =>
+                {
+                    b.Property<int>("ContentListId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ContentListId"));
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("UpdateTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Visibility")
+                        .HasColumnType("int");
+
+                    b.HasKey("ContentListId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex(new[] { "ProfileId" }, "IX_ContentLists_ProfileId_WatchLater")
+                        .IsUnique()
+                        .HasFilter("[Kind] = 0");
+
+                    b.ToTable("ContentLists");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentListItem", b =>
+                {
+                    b.Property<int>("ContentListItemId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ContentListItemId"));
+
+                    b.Property<DateTime>("AddedTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ArticleId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ContentListId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("NovelId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("ContentListItemId");
+
+                    b.HasIndex("ArticleId");
+
+                    b.HasIndex("NovelId");
+
+                    b.HasIndex("ContentListId", "ArticleId")
+                        .IsUnique()
+                        .HasFilter("[ArticleId] IS NOT NULL");
+
+                    b.HasIndex("ContentListId", "NovelId")
+                        .IsUnique()
+                        .HasFilter("[NovelId] IS NOT NULL");
+
+                    b.HasIndex("ContentListId", "SortOrder");
+
+                    b.ToTable("ContentListItems", t =>
+                        {
+                            t.HasCheckConstraint("CK_ContentListItems_ExactlyOneTarget", "(CASE WHEN [ArticleId] IS NULL THEN 0 ELSE 1 END + CASE WHEN [NovelId] IS NULL THEN 0 ELSE 1 END) = 1");
                         });
                 });
 
@@ -1085,6 +1267,9 @@ namespace DataAccess.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<DateTime?>("PublishAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1101,6 +1286,8 @@ namespace DataAccess.Migrations
                     b.HasIndex("NovelID");
 
                     b.HasIndex("OwnerID");
+
+                    b.HasIndex("PublishAt");
 
                     b.ToTable("Episodes");
                 });
@@ -2371,6 +2558,67 @@ namespace DataAccess.Migrations
                     b.Navigation("Profile");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentLike", b =>
+                {
+                    b.HasOne("DataAccess.Models.ArticleModel.Article", "Article")
+                        .WithMany()
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
+                        .WithMany()
+                        .HasForeignKey("NovelId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Article");
+
+                    b.Navigation("Novel");
+
+                    b.Navigation("Profile");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentList", b =>
+                {
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentListItem", b =>
+                {
+                    b.HasOne("DataAccess.Models.ArticleModel.Article", "Article")
+                        .WithMany()
+                        .HasForeignKey("ArticleId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("DataAccess.Models.ContentListModel.ContentList", "ContentList")
+                        .WithMany("Items")
+                        .HasForeignKey("ContentListId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
+                        .WithMany()
+                        .HasForeignKey("NovelId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Article");
+
+                    b.Navigation("ContentList");
+
+                    b.Navigation("Novel");
+                });
+
             modelBuilder.Entity("DataAccess.Models.Dashboard.CreatorPayout", b =>
                 {
                     b.HasOne("DataAccess.Models.Profile", null)
@@ -2801,6 +3049,11 @@ namespace DataAccess.Migrations
                     b.Navigation("Dices");
 
                     b.Navigation("Messages");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentList", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("DataAccess.Models.Message", b =>

@@ -11,7 +11,7 @@
     <div id="involving-container">
         <partial name="_InvolvingListPartial" model="Model.PageViewModel" />
     </div>
-    <div id="loading" style="display: none;" class="text-center">
+    <div id="infinite-scroll-loading" style="display: none;" class="text-center">
         <p>正在加載更多...</p>
     </div>
 </div>
@@ -22,7 +22,7 @@
         document.addEventListener('DOMContentLoaded', function() {
             var profileId = "@Model.Profile.ProfileID";
             var timeSpan = "@Model.PageViewModel.TimeSpan";
-            setupInfiniteScroll('#involving-container', '#loading', 'LoadMore', { id: profileId, timeSpan: timeSpan });
+            setupInfiniteScroll('#involving-container', '#infinite-scroll-loading', 'LoadMore', { id: profileId, timeSpan: timeSpan });
         });
     </script>
 }

@@ -52,7 +52,12 @@ document.addEventListener('DOMContentLoaded', function () {
     submitButtons.forEach(function (button) {
         // 因為 submit 會在 Constraint Validation 之後才觸發，所以改監聽 click 事件。
         button.addEventListener('click', function (event) {
-            
+            // 由頁面自己的 JS 在 submit 事件處理送出的表單（例如呼叫 API 的對話框），
+            // 交回瀏覽器原生流程：先做 Constraint Validation，再觸發 submit 事件
+            if (button.closest('form[data-js-submit]')) {
+                return;
+            }
+
             // 立即停止預設行為 (提交表單)
             event.preventDefault(); 
 

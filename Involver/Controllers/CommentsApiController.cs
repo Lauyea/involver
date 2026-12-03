@@ -1,5 +1,6 @@
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 
@@ -40,9 +41,10 @@ public class CommentsApiController(
     /// <param name="ownerId">作者 ID（搭配 authorOnly）</param>
     /// <param name="authorOnly">只看作者的評論</param>
     /// <param name="focusId">要定位的評論 ID；有值時忽略 page，改回傳這則評論所在的頁（most_agrees 排序不支援）</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpGet]
     [AllowAnonymous]
-    public async Task<IActionResult> GetCommentsAsync([FromQuery] string from, [FromQuery] int fromID, [FromQuery] int page = 1, [FromQuery] string sortBy = "oldest", [FromQuery] string ownerId = null, [FromQuery] bool authorOnly = false, [FromQuery] int? focusId = null)
+    public async Task<IActionResult> GetCommentsAsync([FromQuery] string from, [FromQuery] int fromID, [FromQuery] int page = 1, [FromQuery] string sortBy = "oldest", [FromQuery] string ownerId = null, [FromQuery] bool authorOnly = false, [FromQuery] int? focusId = null, CancellationToken cancellationToken = default)
     {
         IQueryable<Comment> commentsQuery = context.Comments
             .Include(c => c.Profile)
@@ -74,9 +76,14 @@ public class CommentsApiController(
             case "episodes":
                 var episode = await context.Episodes
                     .Where(e => e.EpisodeID == fromID)
-                    .Select(e => new { e.IsCommentOrderFixed, e.NovelID })
+                    .Select(e => new { e.IsCommentOrderFixed, e.NovelID, e.PublishAt, AuthorId = e.Novel!.ProfileID })
                     .AsNoTracking()
-                    .FirstOrDefaultAsync();
+                    .FirstOrDefaultAsync(cancellationToken);
+                // 排定中、尚未發布的章節只有作者看得到評論（Issue #270）
+                if (episode != null && episode.PublishAt > DateTime.UtcNow && episode.AuthorId != userManager.GetUserId(User))
+                {
+                    return NotFound();
+                }
                 if (episode != null)
                 {
                     isCommentOrderFixed = episode.IsCommentOrderFixed;
@@ -228,7 +235,7 @@ public class CommentsApiController(
     }
 
     [HttpPost]
-    public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto)
+    public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto, CancellationToken cancellationToken)
     {
         var user = await userManager.GetUserAsync(User);
 
@@ -263,6 +270,16 @@ public class CommentsApiController(
                 comment.NovelID = createDto.FromID;
                 break;
             case "episodes":
+                // 排定中、尚未發布的章節只有作者看得到，其他人不能留言（Issue #270）
+                var episodeInfo = await context.Episodes
+                    .Where(e => e.EpisodeID == createDto.FromID)
+                    .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (episodeInfo == null || (episodeInfo.PublishAt > DateTime.UtcNow && episodeInfo.AuthorId != user.Id))
+                {
+                    return NotFound();
+                }
                 comment.EpisodeID = createDto.FromID;
                 break;
             default:
@@ -336,12 +353,9 @@ public class CommentsApiController(
         await notificationSetter.ForCommentAsync(comment);
 
         // Achievement check and get achievement toasts
-        var toasts = await achievementService.CommentCountAsync(user.Id);
-        if (hasDices)
-        {
-            var diceToasts = await achievementService.RollDicesAsync(user.Id);
-            toasts.AddRange(diceToasts);
-        }
+        var toasts = await achievementService.EvaluateAsync(
+            user.Id,
+            hasDices ? [.. AchievementTriggers.CommentPosted, .. AchievementTriggers.DiceRolled] : AchievementTriggers.CommentPosted, cancellationToken);
 
         // Calculate the new total pages
         IQueryable<Comment> commentsQuery = context.Comments;
@@ -393,8 +407,14 @@ public class CommentsApiController(
         return CreatedAtAction(nameof(GetCommentsAsync), new { from = createDto.From, fromID = createDto.FromID }, response);
     }
 
+    /// <summary>
+    /// 編輯留言
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="updateDto">新的留言內容</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateCommentAsync(int id, [FromBody] UpdateCommentDto updateDto)
+    public async Task<IActionResult> UpdateCommentAsync(int id, [FromBody] UpdateCommentDto updateDto, CancellationToken cancellationToken)
     {
         var comment = await context.Comments.FindAsync(id);
 
@@ -430,9 +450,7 @@ public class CommentsApiController(
             }
         }
 
-        var toasts = await achievementService.FirstTimeEditAsync(comment.ProfileID);
-
-        return Ok(new { Toasts = toasts });
+        return Ok(new { Toasts = Array.Empty<Toast>() });
     }
 
     [HttpDelete("{id}")]
@@ -465,8 +483,13 @@ public class CommentsApiController(
         return NoContent();
     }
 
+    /// <summary>
+    /// 贊同或取消贊同留言，第一次贊同時替留言者與贊同者檢查成就
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpPost("{id}/agree")]
-    public async Task<IActionResult> ToggleAgreeAsync(int id)
+    public async Task<IActionResult> ToggleAgreeAsync(int id, CancellationToken cancellationToken)
     {
         var currentUserID = userManager.GetUserId(User);
         if (currentUserID == null)
@@ -526,7 +549,7 @@ public class CommentsApiController(
                 // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
                 await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed);
 
-                var toasts = await achievementService.GetAgreeCountAsync(comment.ProfileID);
+                var toasts = await achievementService.EvaluateAsync(comment.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 
                 // 通知評論者
                 await notificationSetter.ForCommentAgreedAsync(comment, currentUserID, toasts);
@@ -534,7 +557,7 @@ public class CommentsApiController(
         }
 
         // Check achievements for user
-        List<Toast> userToasts = await achievementService.AgreeCountAsync(currentUserID);
+        List<Toast> userToasts = await achievementService.EvaluateAsync(currentUserID, [AchievementMetric.AgreesGiven], cancellationToken);
 
         await context.SaveChangesAsync();
 

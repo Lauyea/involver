@@ -1,8 +1,10 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 using DataAccess.Services.Recommendations;
 
 using Involver.Models.ViewModels.Feed;
@@ -39,7 +41,7 @@ public interface IHomeFeedService
     /// 儲存會員喜歡的主分類（冷啟動），取代原本的選擇
     /// </summary>
     /// <param name="profileId">會員</param>
-    /// <param name="tagIds">分類標籤 ID（最多 <see cref="HomeFeedService.MaxPreferredCategories"/> 個，不是分類的會略過）</param>
+    /// <param name="tagIds">分類標籤 ID（最多 <see cref="HomeFeedService.MaxPreferredCategories"/> 個，不是小說適用分類的會略過）</param>
     /// <param name="cancellationToken">取消權杖</param>
     Task SavePreferredCategoriesAsync(string profileId, IEnumerable<int> tagIds, CancellationToken cancellationToken = default);
 
@@ -136,9 +138,10 @@ public class HomeFeedService(
         var continueReading = await GetContinueReadingAsync(profileId, followedNovelIds, cancellationToken);
         continueReading = MergeContinueReading(continueReading, await GetNewSequelsAsync(profileId, cancellationToken));
 
-        var categories = await categoryService.GetCategoriesAsync(cancellationToken);
+        // 喜歡的分類只列小說適用的分類，只適用文章的分類不顯示
+        var categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
         var preferredCategoryIds = await context.ProfileCategoryPreferences
-            .Where(p => p.ProfileId == profileId && p.Tag!.IsCategory)
+            .Where(p => p.ProfileId == profileId && p.Tag!.IsCategory && (p.Tag.CategoryScope & CategoryScope.Novel) != 0)
             .OrderBy(p => p.Tag!.CategoryOrder)
             .Select(p => p.TagId)
             .ToListAsync(cancellationToken);
@@ -244,7 +247,7 @@ public class HomeFeedService(
     public async Task SavePreferredCategoriesAsync(string profileId, IEnumerable<int> tagIds, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
-        var categoryIds = (await categoryService.GetCategoriesAsync(cancellationToken)).Select(c => c.TagId).ToHashSet();
+        var categoryIds = (await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken)).Select(c => c.TagId).ToHashSet();
         var selected = (tagIds ?? [])
             .Where(categoryIds.Contains)
             .Distinct()
@@ -314,11 +317,15 @@ public class HomeFeedService(
     }
 
     /// <summary>
-    /// 未刪除、未封鎖、至少有一個未刪除章節的作品
+    /// 未刪除、未封鎖、至少有一個已發布且未刪除章節的作品（排定中的章節不算，Issue #270）
     /// </summary>
-    private IQueryable<Novel> ReadableNovels() => context.Novels
-        .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted))
-        .AsNoTracking();
+    private IQueryable<Novel> ReadableNovels()
+    {
+        var nowUtc = DateTime.UtcNow;
+        return context.Novels
+            .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
+            .AsNoTracking();
+    }
 
     /// <summary>
     /// 繼續閱讀：追蹤中的作品裡，上次看過之後更新、而且還沒讀過的章節
@@ -352,6 +359,7 @@ public class HomeFeedService(
 
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
         var episodes = await context.Episodes
+            .WherePublished(DateTime.UtcNow)
             .Where(e => followedNovelIds.Contains(e.NovelID) && !e.IsDeleted && e.UpdateTime >= since)
             .Where(e => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.EpisodeId == e.EpisodeID))
             .Select(e => new { e.EpisodeID, e.NovelID, e.Title, e.UpdateTime })
@@ -408,10 +416,11 @@ public class HomeFeedService(
     private async Task<List<ContentCardViewModel>> GetNewSequelsAsync(string profileId, CancellationToken cancellationToken)
     {
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
+        var nowUtc = DateTime.UtcNow;
 
         var novels = await context.Novels
             .Where(n => n.PrequelNovelId != null && !n.IsDeleted && !n.Block && n.CreateTime >= since && n.ProfileID != profileId)
-            .Where(n => n.Episodes!.Any(e => !e.IsDeleted))
+            .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
             .Where(n => context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.PrequelNovelId))
             .Where(n => !context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.NovelID))
             .Where(n => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.Episode!.NovelID == n.NovelID))
@@ -510,6 +519,15 @@ public class HomeFeedService(
                 .ToListAsync(cancellationToken))
             .Select(f => (f.ContentType, f.ContentId))
             .ToHashSet();
+
+        // 排程算完之後才加入稍後觀看的作品也不再推薦（Issue #286）
+        var watchLater = await context.ContentListItems
+            .Where(i => i.ContentList!.ProfileId == profileId && i.ContentList.Kind == ContentListKind.WatchLater)
+            .Select(i => new { i.NovelId, i.ArticleId })
+            .ToListAsync(cancellationToken);
+        dismissed.UnionWith(watchLater.Select(i => i.NovelId is { } novelId
+            ? (RecommendationContentType.Novel, novelId)
+            : (RecommendationContentType.Article, i.ArticleId!.Value)));
 
         var novelIds = rows.Where(r => r.ContentType == RecommendationContentType.Novel).Select(r => r.ContentId).ToList();
         var articleIds = rows.Where(r => r.ContentType == RecommendationContentType.Article).Select(r => r.ContentId).ToList();
@@ -629,8 +647,10 @@ public class HomeFeedService(
         CancellationToken cancellationToken)
     {
         var now = DateTime.Now;
+        var nowUtc = DateTime.UtcNow;
         var open = context.Votings
             .Where(v => !v.End
+                && (v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc)
                 && !v.Episode!.IsDeleted
                 && !v.Episode.Novel!.IsDeleted
                 && !v.Episode.Novel.Block)

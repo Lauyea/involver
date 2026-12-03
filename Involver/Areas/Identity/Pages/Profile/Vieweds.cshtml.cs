@@ -3,6 +3,7 @@ using DataAccess.Data;
 using DataAccess.Models.NovelModel;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -59,9 +60,7 @@ public class ViewesModel(
             {
                 NovelID = r.NovelID,
                 Title = r.Title,
-                Introduction = r.Introduction.Length < Parameters.ContentLength
-                    ? r.Introduction
-                    : r.Introduction.Substring(0, Parameters.ContentLength) + "...",
+                Introduction = r.Introduction.ToPlainTextPreview(Parameters.ContentLength),
                 ViewDate = r.ViewDate,
             })
             .ToList();

@@ -133,8 +133,7 @@ public class IndexModel(
             }.Count(done => done);
 
             // 成就與 Toast 只屬於本人：造訪別人的頁面時不可替對方檢查成就，否則 Toast 會顯示在造訪者畫面上
-            var toasts = await AchievementService.GetCoinsCountAsync(Profile.ProfileID, Profile.VirtualCoins + Profile.RealCoins);
-            toasts.AddRange(await AchievementService.CheckGradeAsync(Profile.ProfileID, Profile.EnrollmentDate));
+            var toasts = await AchievementService.EvaluateAsync(Profile.ProfileID, AchievementTriggers.Visit, cancellationToken);
             if (toasts.Count > 0)
             {
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);

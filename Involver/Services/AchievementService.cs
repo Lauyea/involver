@@ -1,302 +1,201 @@
+#nullable enable
+
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.StatisticalData;
+
 using Involver.Common;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Services;
 
-public class AchievementService(ApplicationDbContext context, ICoinService coinService) : IAchievementService
+/// <summary>
+/// 成就的評估與發放。成就的內容（名稱、條件、門檻）都在資料庫，這裡只依指標計算是否達到門檻。
+/// </summary>
+public class AchievementService(
+    ApplicationDbContext context,
+    ICoinService coinService,
+    IAchievementMetricCalculator metricCalculator) : IAchievementService
 {
-    public async Task<List<Toast>> BeBetaInvolverAsync(string profileId)
+    /// <inheritdoc />
+    public async Task<List<Toast>> EvaluateAsync(string? profileId, IReadOnlyCollection<AchievementMetric> metrics, CancellationToken cancellationToken = default)
     {
-        List<Toast> list = [new Toast { Header = AchievementNames.BetaInvolver }];
-        return await GetToasts(profileId, list);
+        List<Toast> toasts = [];
+        if (string.IsNullOrEmpty(profileId) || metrics.Count == 0)
+        {
+            return toasts;
+        }
+
+        // 全收集成就要等其他新手成就都處理完才判斷，所以分開評估
+        var requested = metrics
+            .Where(m => m is not AchievementMetric.Manual and not AchievementMetric.StarterSet)
+            .Distinct()
+            .ToList();
+
+        var unlockedStarter = false;
+        if (requested.Count > 0)
+        {
+            var unlocked = await UnlockEligibleAsync(profileId, requested, withReward: true, achievementIds: null, cancellationToken);
+            toasts.AddRange(unlocked.Select(u => u.Toast));
+            unlockedStarter = unlocked.Any(u => u.Achievement.Category == AchievementCategory.Starter);
+        }
+
+        if (unlockedStarter || metrics.Contains(AchievementMetric.StarterSet))
+        {
+            var unlocked = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward: true, achievementIds: null, cancellationToken);
+            toasts.AddRange(unlocked.Select(u => u.Toast));
+        }
+
+        return toasts;
     }
 
-    public async Task<List<Toast>> BeProfessionalAsync(string profileId)
+    /// <inheritdoc />
+    public async Task<Toast?> GrantAsync(string profileId, int achievementId, bool withReward, CancellationToken cancellationToken = default)
     {
-        List<Toast> list = [new Toast { Header = AchievementNames.Professional }];
-        return await GetToasts(profileId, list);
+        var achievement = await context.Achievements
+            .Where(a => a.AchievementID == achievementId)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (achievement is null
+            || !await context.Profiles.AnyAsync(p => p.ProfileID == profileId, cancellationToken)
+            || await context.Set<ProfileAchievement>().AnyAsync(pa => pa.ProfileID == profileId && pa.AchievementID == achievementId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await UnlockAsync(profileId, achievement, withReward, cancellationToken);
     }
 
-    public async Task<List<Toast>> FirstTimeEditAsync(string profileId)
+    /// <inheritdoc />
+    public async Task<List<Toast>> BackfillAsync(string profileId, IReadOnlyCollection<int>? achievementIds, bool withReward, CancellationToken cancellationToken = default)
     {
-        List<Toast> list = [new Toast { Header = AchievementNames.Editor }];
-        return await GetToasts(profileId, list);
-    }
+        // 全收集成就要等其他新手成就都處理完才判斷
+        var metrics = AchievementTriggers.Backfill.Where(m => m != AchievementMetric.StarterSet).ToList();
+        var unlocked = await UnlockEligibleAsync(profileId, metrics, withReward, achievementIds, cancellationToken);
+        // 只補發特定成就時，若解鎖了新手成就，全收集成就也要一起檢查
+        var starterSetIds = unlocked.Any(u => u.Achievement.Category == AchievementCategory.Starter) ? null : achievementIds;
+        var starterSet = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward, starterSetIds, cancellationToken);
 
-    public async Task<List<Toast>> FirstTimeDeleteAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Discipline }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> BeAutobiographerAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Autobiographer }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> FirstTimeCreateVotingAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Assemblies }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> FirstTimeUseTagsAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Taxonomist }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> ReadAnnouncementAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Witness }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> ReadNovelAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Gilgamesh }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> ReadEpisodeAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.LongTimeAgo }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> ReadArticleAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Reader }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> ReadFeedbackAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Brainstorm }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> RollDicesAsync(string profileId)
-    {
-        List<Toast> list = [new Toast { Header = AchievementNames.Rubicon }];
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> CheckGradeAsync(string profileId, DateTime enrollmentDate)
-    {
-        List<Toast> list = [];
-        var now = DateTime.Now;
-        if (now.AddYears(-1) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.FirstGrade });
-        if (now.AddYears(-2) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.SecondGrade });
-        if (now.AddYears(-3) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.ThirdGrade });
-        if (now.AddYears(-4) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.FourthGrade });
-        if (now.AddYears(-5) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.FifthGrade });
-        if (now.AddYears(-6) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.SixthGrade });
-        if (now.AddYears(-7) > enrollmentDate) list.Add(new Toast { Header = AchievementNames.SeventhGrade });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> VoteCountAsync(string profileId)
-    {
-        int voteCount = await context.Votes.Where(v => v.OwnerID == profileId).CountAsync();
-        List<Toast> list = [];
-        if (voteCount > 0) list.Add(new Toast { Header = AchievementNames.Vote1 });
-        if (voteCount > 29) list.Add(new Toast { Header = AchievementNames.Vote30 });
-        if (voteCount > 299) list.Add(new Toast { Header = AchievementNames.Vote300 });
-        if (voteCount > 599) list.Add(new Toast { Header = AchievementNames.Vote600 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> NovelCountAsync(string profileId)
-    {
-        var novelCount = await context.Novels.Where(n => n.ProfileID == profileId).CountAsync();
-        List<Toast> list = [];
-        if (novelCount > 0) list.Add(new Toast { Header = AchievementNames.Novel1 });
-        if (novelCount > 29) list.Add(new Toast { Header = AchievementNames.Novel30 });
-        if (novelCount > 99) list.Add(new Toast { Header = AchievementNames.Novel100 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> EpisodeCountAsync(string profileId)
-    {
-        var episodeCount = await context.Episodes.Where(e => e.OwnerID == profileId).CountAsync();
-        List<Toast> list = [];
-        if (episodeCount > 0) list.Add(new Toast { Header = AchievementNames.Episode1 });
-        if (episodeCount > 29) list.Add(new Toast { Header = AchievementNames.Episode30 });
-        if (episodeCount > 99) list.Add(new Toast { Header = AchievementNames.Episode100 });
-        if (episodeCount > 299) list.Add(new Toast { Header = AchievementNames.Episode300 });
-        if (episodeCount > 999) list.Add(new Toast { Header = AchievementNames.Episode1000 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> ArticleCountAsync(string profileId)
-    {
-        var articleCount = await context.Articles.Where(e => e.ProfileID == profileId).CountAsync();
-        List<Toast> list = [];
-        if (articleCount > 0) list.Add(new Toast { Header = AchievementNames.Article1 });
-        if (articleCount > 29) list.Add(new Toast { Header = AchievementNames.Article30 });
-        if (articleCount > 99) list.Add(new Toast { Header = AchievementNames.Article100 });
-        if (articleCount > 299) list.Add(new Toast { Header = AchievementNames.Article300 });
-        if (articleCount > 599) list.Add(new Toast { Header = AchievementNames.Article600 });
-        if (articleCount > 999) list.Add(new Toast { Header = AchievementNames.Article1000 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> FeedbackCountAsync(string profileId)
-    {
-        var feedbackCount = await context.Articles.Where(n => n.ProfileID == profileId && n.Type == ArticleType.Feedback).CountAsync();
-        List<Toast> list = [];
-        if (feedbackCount > 0) list.Add(new Toast { Header = AchievementNames.Feedback1 });
-        if (feedbackCount > 29) list.Add(new Toast { Header = AchievementNames.Feedback30 });
-        if (feedbackCount > 99) list.Add(new Toast { Header = AchievementNames.Feedback100 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> CommentCountAsync(string profileId)
-    {
-        var commentCount = await context.Comments.Where(n => n.ProfileID == profileId).CountAsync();
-        List<Toast> list = [];
-        if (commentCount > 0) list.Add(new Toast { Header = AchievementNames.Comment1 });
-        if (commentCount > 29) list.Add(new Toast { Header = AchievementNames.Comment30 });
-        if (commentCount > 299) list.Add(new Toast { Header = AchievementNames.Comment300 });
-        if (commentCount > 599) list.Add(new Toast { Header = AchievementNames.Comment600 });
-        if (commentCount > 999) list.Add(new Toast { Header = AchievementNames.Comment1000 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> AcceptCountAsync(string profileId)
-    {
-        var feedbackCount = await context.Articles.Where(n => n.ProfileID == profileId && n.Accept == true).CountAsync();
-        List<Toast> list = [];
-        if (feedbackCount > 0) list.Add(new Toast { Header = AchievementNames.Accept1 });
-        if (feedbackCount > 29) list.Add(new Toast { Header = AchievementNames.Accept30 });
-        if (feedbackCount > 99) list.Add(new Toast { Header = AchievementNames.Accept100 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> GetCoinsCountAsync(string profileId, decimal coins)
-    {
-        List<Toast> list = [];
-        if (coins > 0) list.Add(new Toast { Header = AchievementNames.GetCoin1 });
-        if (coins > 999) list.Add(new Toast { Header = AchievementNames.GetCoin1000 });
-        if (coins > 9999) list.Add(new Toast { Header = AchievementNames.GetCoin10000 });
-        if (coins > 99999) list.Add(new Toast { Header = AchievementNames.GetCoin100000 });
-        if (coins > 666665) list.Add(new Toast { Header = AchievementNames.GetCoin666666 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> UseCoinsCountAsync(string profileId, decimal coins)
-    {
-        List<Toast> list = [];
-        if (coins > 0) list.Add(new Toast { Header = AchievementNames.UseCoin1 });
-        if (coins > 499) list.Add(new Toast { Header = AchievementNames.UseCoin500 });
-        if (coins > 999) list.Add(new Toast { Header = AchievementNames.UseCoin1000 });
-        if (coins > 9999) list.Add(new Toast { Header = AchievementNames.UseCoin10000 });
-        if (coins > 29999) list.Add(new Toast { Header = AchievementNames.UseCoin30000 });
-        if (coins > 77776) list.Add(new Toast { Header = AchievementNames.UseCoin77777 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> AgreeCountAsync(string profileId)
-    {
-        var agreeCount = await context.Agrees.Where(a => a.ProfileID == profileId).CountAsync();
-        List<Toast> list = [];
-        if (agreeCount > 0) list.Add(new Toast { Header = AchievementNames.Agree1 });
-        if (agreeCount > 29) list.Add(new Toast { Header = AchievementNames.Agree30 });
-        if (agreeCount > 99) list.Add(new Toast { Header = AchievementNames.Agree100 });
-        if (agreeCount > 299) list.Add(new Toast { Header = AchievementNames.Agree300 });
-        if (agreeCount > 999) list.Add(new Toast { Header = AchievementNames.Agree1000 });
-        return await GetToasts(profileId, list);
-    }
-
-    public async Task<List<Toast>> GetAgreeCountAsync(string profileId)
-    {
-        // 每筆 Agree 只會屬於一則留言或一則回覆（有 CHECK 約束），分開計數再相加，
-        // 才能各自走 Comments/Messages 的 ProfileID 索引與 Agrees 的外鍵索引，不必全表掃描 Agrees
-        var commentAgreeCount = await context.Comments
-            .Where(c => c.ProfileID == profileId)
-            .SelectMany(c => c.Agrees)
-            .Where(a => a.ProfileID != profileId)
-            .CountAsync();
-
-        var messageAgreeCount = await context.Messages
-            .Where(m => m.ProfileID == profileId)
-            .SelectMany(m => m.Agrees)
-            .Where(a => a.ProfileID != profileId)
-            .CountAsync();
-
-        var totalCount = commentAgreeCount + messageAgreeCount;
-        List<Toast> list = [];
-        if (totalCount > 0) list.Add(new Toast { Header = AchievementNames.GetAgree1 });
-        if (totalCount > 29) list.Add(new Toast { Header = AchievementNames.GetAgree30 });
-        if (totalCount > 299) list.Add(new Toast { Header = AchievementNames.GetAgree300 });
-        if (totalCount > 599) list.Add(new Toast { Header = AchievementNames.GetAgree600 });
-        if (totalCount > 999) list.Add(new Toast { Header = AchievementNames.GetAgree1000 });
-        return await GetToasts(profileId, list);
+        return [.. unlocked.Select(u => u.Toast), .. starterSet.Select(u => u.Toast)];
     }
 
     /// <summary>
-    /// 解鎖尚未取得的成就並發放獎勵
+    /// 找出指定指標中啟用、尚未取得的成就，計算指標數值，解鎖達到門檻的成就
     /// </summary>
-    /// <param name="profileId">使用者 ID；未登入時為 null</param>
-    /// <param name="list">符合條件的成就（以 <see cref="Toast.Header"/> 放成就代碼）</param>
-    /// <returns>這次新解鎖的成就通知</returns>
-    private async Task<List<Toast>> GetToasts(string profileId, List<Toast> list)
+    /// <param name="profileId">使用者 ID</param>
+    /// <param name="metrics">要評估的指標（依呼叫端的順序發放）</param>
+    /// <param name="withReward">是否發放虛擬 In 幣</param>
+    /// <param name="achievementIds">只評估這些成就；null 時評估指標下的所有成就</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>這次新解鎖的成就與通知</returns>
+    private async Task<List<(Achievement Achievement, Toast Toast)>> UnlockEligibleAsync(
+        string profileId,
+        List<AchievementMetric> metrics,
+        bool withReward,
+        IReadOnlyCollection<int>? achievementIds,
+        CancellationToken cancellationToken)
     {
-        List<Toast> toasts = [];
-        if (profileId == null || list.Count == 0)
+        List<(Achievement, Toast)> unlocked = [];
+
+        // 大部分呼叫時成就都已經取得過，先只查還沒取得的，沒有就不必計算指標
+        var query = context.Achievements
+            .Where(a => a.IsActive && metrics.Contains(a.Metric))
+            .Where(a => !a.ProfileAchievements!.Any(pa => pa.ProfileID == profileId));
+        if (achievementIds is not null)
         {
-            return toasts;
+            query = query.Where(a => achievementIds.Contains(a.AchievementID));
         }
 
-        var codes = list.Select(t => t.Header).ToList();
-
-        // 大部分呼叫的成就都已經取得過，只查這幾個代碼，不載入使用者的全部成就
-        var ownedCodes = await context.Set<ProfileAchievement>()
-            .Where(pa => pa.ProfileID == profileId && codes.Contains(pa.Achievement.Code))
-            .Select(pa => pa.Achievement.Code)
-            .ToListAsync();
-
-        var newCodes = codes.Except(ownedCodes).ToList();
-        if (newCodes.Count == 0)
+        var candidates = await query
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        if (candidates.Count == 0)
         {
-            return toasts;
+            return unlocked;
         }
 
-        if (!await context.Profiles.AnyAsync(p => p.ProfileID == profileId))
+        if (!await context.Profiles.AnyAsync(p => p.ProfileID == profileId, cancellationToken))
         {
-            return toasts;
+            return unlocked;
         }
 
-        var achievements = await context.Achievements
-            .Where(a => newCodes.Contains(a.Code))
-            .ToListAsync();
-
-        // 依呼叫端給的順序發放，通知顯示順序不變
-        foreach (var achievement in achievements.OrderBy(a => newCodes.IndexOf(a.Code)))
+        Dictionary<AchievementMetric, long> values = [];
+        foreach (var metric in candidates.Select(a => a.Metric).Distinct())
         {
-            // 獎勵依成就等級決定，通知上顯示的金額與實際發放的金額必須一致
-            decimal award = GetAward(achievement.Rank);
+            values[metric] = await metricCalculator.GetValueAsync(profileId, metric, cancellationToken);
+        }
 
-            // 解鎖成就與發獎勵要一起成功或失敗。
-            // 同一個成就被併發解鎖時，後到的請求存檔會撞到 ProfileAchievements 的主鍵，不會重複領獎勵
-            await using var transaction = context.Database.CurrentTransaction is null
-                ? await context.Database.BeginTransactionAsync()
-                : null;
+        // 門檻至少為 1，避免設成 0 的成就對所有人自動解鎖
+        var eligible = candidates
+            .Where(a => values[a.Metric] >= Math.Max(a.Threshold, 1))
+            .OrderBy(a => metrics.IndexOf(a.Metric))
+            .ThenBy(a => a.Threshold)
+            .ThenBy(a => a.SortOrder);
 
-            context.Set<ProfileAchievement>().Add(new ProfileAchievement
+        foreach (var achievement in eligible)
+        {
+            var toast = await UnlockAsync(profileId, achievement, withReward, cancellationToken);
+            if (toast is not null)
             {
-                ProfileID = profileId,
-                AchievementID = achievement.AchievementID
-            });
-            await context.SaveChangesAsync();
+                unlocked.Add((achievement, toast));
+            }
+        }
 
+        return unlocked;
+    }
+
+    /// <summary>
+    /// 解鎖一個成就並發放獎勵。解鎖與發獎勵要一起成功或失敗
+    /// </summary>
+    /// <param name="profileId">使用者 ID</param>
+    /// <param name="achievement">成就</param>
+    /// <param name="withReward">是否發放虛擬 In 幣</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>解鎖通知；同一個成就被併發解鎖、已經取得時為 null</returns>
+    private async Task<Toast?> UnlockAsync(string profileId, Achievement achievement, bool withReward, CancellationToken cancellationToken)
+    {
+        // 獎勵依成就設定決定，通知上顯示的金額與實際發放的金額必須一致
+        var award = withReward ? Parameters.GetAchievementAward(achievement.Tier, achievement.Reward) : 0;
+
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        var profileAchievement = new ProfileAchievement
+        {
+            ProfileID = profileId,
+            AchievementID = achievement.AchievementID,
+            RewardedCoins = award,
+        };
+        context.Set<ProfileAchievement>().Add(profileAchievement);
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // 同一個成就被併發解鎖時，後到的請求會撞到主鍵：已經有人發過，不重複領獎勵
+            context.Entry(profileAchievement).State = EntityState.Detached;
+            if (transaction is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+            }
+
+            var alreadyUnlocked = await context.Set<ProfileAchievement>()
+                .AnyAsync(pa => pa.ProfileID == profileId && pa.AchievementID == achievement.AchievementID, cancellationToken);
+            if (alreadyUnlocked)
+            {
+                return null;
+            }
+
+            throw;
+        }
+
+        if (award > 0)
+        {
             // 獎勵經過 CoinService 原子加值並寫入流水帳，不改動追蹤中的 profile 餘額
             await coinService.AddVirtualCoinsAsync(
                 profileId,
@@ -305,31 +204,22 @@ public class AchievementService(ApplicationDbContext context, ICoinService coinS
                     CoinTransactionType.AchievementReward,
                     CoinReferenceType.Achievement,
                     achievement.AchievementID.ToString(),
-                    Note: achievement.Title));
-
-            if (transaction is not null)
-            {
-                await transaction.CommitAsync();
-            }
-
-            toasts.Add(new Toast
-            {
-                Header = achievement.Title,
-                Body = achievement.Content,
-                Award = award
-            });
+                    Note: achievement.Title),
+                cancellationToken);
         }
 
-        return toasts;
-    }
-
-    private static decimal GetAward(int rank)
-    {
-        return rank switch
+        if (transaction is not null)
         {
-            1 => Parameters.BronzeBadgeAward,
-            2 => Parameters.SilverBadgeAward,
-            _ => Parameters.GoldBadgeAward,
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return new Toast
+        {
+            Header = achievement.Title,
+            Body = achievement.Content ?? string.Empty,
+            Award = award,
+            Tier = achievement.Tier.ToString().ToLowerInvariant(),
+            Icon = achievement.Icon,
         };
     }
 }

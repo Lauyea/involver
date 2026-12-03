@@ -1,8 +1,11 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 
+using Involver.Common;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Identity;
@@ -15,7 +18,11 @@ namespace Involver.Pages.Creator;
 /// </summary>
 /// <param name="seriesService">系列服務</param>
 /// <param name="userManager">帳號管理</param>
-public class SeriesModel(ISeriesService seriesService, UserManager<InvolverUser> userManager) : CreatorPageModel(userManager)
+/// <param name="achievementService">成就服務</param>
+public class SeriesModel(
+    ISeriesService seriesService,
+    UserManager<InvolverUser> userManager,
+    IAchievementService achievementService) : CreatorPageModel(userManager)
 {
     /// <summary>
     /// 自己的系列
@@ -68,6 +75,12 @@ public class SeriesModel(ISeriesService seriesService, UserManager<InvolverUser>
             ModelState.AddModelError(nameof(NewTitle), result.ErrorMessage);
             Series = await seriesService.GetAuthorSeriesAsync(UserId, cancellationToken: cancellationToken);
             return Page();
+        }
+
+        var toasts = await achievementService.EvaluateAsync(UserId, [AchievementMetric.SeriesCreated], cancellationToken);
+        if (toasts.Count > 0)
+        {
+            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
         StatusMessage = "已新增系列，接著把作品加入系列。";

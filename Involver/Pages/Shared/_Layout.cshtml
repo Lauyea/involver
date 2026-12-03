@@ -16,7 +16,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Involver - @ViewData["Title"]</title>
     @* Import map 必須出現在任何 type="module" 腳本之前，對應表定義在 ImportMapHelper *@
-    <script type="importmap" asp-importmap="@ImportMapHelper.Create(FileVersionProvider, Context.Request.PathBase)"></script>
+    <script type="importmap" asp-importmap="@ImportMapHelper.Create(Context, FileVersionProvider)"></script>
     @* Vue 不再以全域 <script> 載入：元件以 import { createApp } from 'vue' 取得，只有用到 Vue 的頁面才會下載 *@
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -35,8 +35,8 @@
               asp-fallback-test-value="absolute"
               integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous" />
     </environment>
+    @* 編輯器樣式（ckeditor5-editor.css）只在建立編輯器時由 ckeditor-setup.js 載入 *@
     <link rel="stylesheet" href="~/lib/ckeditor5/dist/browser/ckeditor5-content.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/lib/ckeditor5/dist/browser/ckeditor5-editor.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.1/css/all.min.css" integrity="sha512-KfkfwYDsLkIlwQp6LFnl8zNdLGxu9YAA1QvwINks4PhcElQSvqcyVLLD9aMhXd13uQjoXtEKNosOWaZqXgel0g==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
     <link rel="stylesheet" asp-append-version="true" href="~/css/site.css" />
@@ -121,6 +121,7 @@
         <div id="toast-container" style="position: absolute; bottom: 0; right: 0;">
         </div>
     </div>
+    @await Component.InvokeAsync("AchievementGiveaway")
     @* 管理員後台、創作者中心需要較寬的版面，以 ViewData["ContainerClass"] 指定 *@
     <div class="@(ViewData["ContainerClass"] as string ?? "container") mb-4">
         <main role="main" id="main-content" class="pb-3" tabindex="-1">
@@ -143,8 +144,13 @@
                 crossorigin="anonymous"></script>
     </environment>
     <script type="module" src="~/js/notifications.js" asp-append-version="true"></script>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        @* 作品卡片的「稍後觀看」與全站共用的「加入清單」對話框（Issue #286）；未登入時按鈕是登入連結，不需要這些 *@
+        <script type="module" src="~/js/watch-later.js" asp-append-version="true"></script>
+        <partial name="_ContentListDialogPartial" />
+    }
     <script src="~/js/site.js" asp-append-version="true"></script>
-    <script src="https://www.google.com/recaptcha/api.js"></script>
     <script src="~/js/form-validation.js" asp-append-version="true"></script>
 
     @{
@@ -169,11 +175,11 @@
         }
     }
 
-    <a href="#" id="gotop">
-        <i class="fa fa-angle-up"></i>
+    <a href="#" id="gotop" aria-label="回到頂端">
+        <i class="fa fa-angle-up" aria-hidden="true"></i>
     </a>
-    <a href="#" id="gobottom">
-        <i class="fa fa-angle-down"></i>
+    <a href="#" id="gobottom" aria-label="到頁面底部">
+        <i class="fa fa-angle-down" aria-hidden="true"></i>
     </a>
 
     @RenderSection("Scripts", required: false)

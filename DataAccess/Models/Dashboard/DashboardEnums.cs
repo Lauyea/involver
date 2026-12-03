@@ -97,6 +97,42 @@ namespace DataAccess.Models.Dashboard
         [Display(Name = "移除分類")]
         CategoryRemoved = 47,
 
+        /// <summary>新增成就</summary>
+        [Display(Name = "新增成就")]
+        AchievementCreated = 50,
+
+        /// <summary>修改成就</summary>
+        [Display(Name = "修改成就")]
+        AchievementUpdated = 51,
+
+        /// <summary>刪除成就（沒有人擁有時才能刪除）</summary>
+        [Display(Name = "刪除成就")]
+        AchievementDeleted = 52,
+
+        /// <summary>手動頒發成就</summary>
+        [Display(Name = "頒發成就")]
+        AchievementGranted = 53,
+
+        /// <summary>撤回成就</summary>
+        [Display(Name = "撤回成就")]
+        AchievementRevoked = 54,
+
+        /// <summary>匯入成就 JSON</summary>
+        [Display(Name = "匯入成就")]
+        AchievementsImported = 55,
+
+        /// <summary>補發成就給已符合條件的人（一批）</summary>
+        [Display(Name = "補發成就")]
+        AchievementsBackfilled = 56,
+
+        /// <summary>清除改版前的成就取得紀錄</summary>
+        [Display(Name = "重置成就紀錄")]
+        AchievementsReset = 57,
+
+        /// <summary>建立成就大放送通知</summary>
+        [Display(Name = "成就大放送")]
+        AchievementGiveawayCreated = 58,
+
         /// <summary>設定 KPI 目標</summary>
         [Display(Name = "設定 KPI 目標")]
         KpiTargetSaved = 60,

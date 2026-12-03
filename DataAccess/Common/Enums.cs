@@ -77,7 +77,11 @@ public enum NotificationType
 
     /// <summary>獲得成就</summary>
     [Display(Name = "成就")]
-    Achievement = 6
+    Achievement = 6,
+
+    /// <summary>成就改版的大放送：未讀時登入後顯示一次彙總對話框</summary>
+    [Display(Name = "成就大放送")]
+    AchievementGiveaway = 7
 }
 
 // 標籤 Enums

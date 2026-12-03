@@ -1,11 +1,23 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
+
 using DataAccess.Data;
+
 using Involver.Models.ViewModels;
+
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Views.Shared.Components.Breadcrumb;
 
-public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewComponent
+/// <summary>
+/// 依目前網址產生麵包屑
+/// </summary>
+/// <param name="context">資料庫</param>
+/// <param name="endpointDataSource">端點清單，用來判斷中間層的網址是不是真的有頁面</param>
+public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataSource endpointDataSource) : ViewComponent
 {
     private const string FeedSegment = "Feed";
 
@@ -83,14 +95,27 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         { "Targets", "KPI 目標" },
         { "Recommendations", "推薦設定" },
         { "Events", "重要事件" },
+        { "Import", "匯入" },
+        { "Revamp", "補發與改版工具" },
         // 創作者中心
         { "Creator", "創作者中心" },
+        { "Writing", "寫作" },
         { "Works", "作品表現" },
         { "Work", "作品趨勢" },
         { "Readers", "讀者與互動" },
         { "Series", "系列" },
-        { "SeriesEdit", "編輯系列" }
+        { "SeriesEdit", "編輯系列" },
+        // 清單（Issue #286）
+        { "Lists", "我的清單" },
+        { "WatchLater", "稍後觀看" },
+        { "Liked", "喜歡的內容" },
+        { "ContentLists", "清單" }
     };
+
+    /// <summary>
+    /// 清單頁（/Lists/{id}）：擁有者看到「我的清單 / 清單名稱」，其他人只看到清單名稱
+    /// </summary>
+    private const string ListsSegment = "Lists";
 
     /// <summary>
     /// 系列頁（/Series/{id}）沒有索引頁
@@ -136,6 +161,30 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
             }
         }
 
+        // 清單頁：私人清單只有擁有者看得到，別人看到的是 404 頁，不顯示名稱
+        if (path.Length == 2
+            && path[0].Equals(ListsSegment, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(path[1], out var listId))
+        {
+            var viewerId = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
+            var list = await context.ContentLists
+                .Where(l => l.ContentListId == listId && !l.IsDeleted)
+                .Where(l => l.Visibility == DataAccess.Models.ContentListModel.ContentListVisibility.Public || l.ProfileId == viewerId)
+                .Select(l => new { l.Title, l.ProfileId })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(token);
+            if (list != null)
+            {
+                if (list.ProfileId == viewerId)
+                {
+                    breadcrumbs.Add(new BreadcrumbItemViewModel { Text = _pathTranslations[ListsSegment], Url = "/Lists" });
+                }
+
+                breadcrumbs.Add(new BreadcrumbItemViewModel { Text = list.Title, Url = null, IsActive = true });
+                return View(breadcrumbs);
+            }
+        }
+
         // 動態（/Feed）沒有索引頁。追蹤文章、熱門創作和會員首頁是同一組分頁標籤（_FeedTabsPartial），不顯示麵包屑
         if (path.Length == 2
             && path[0].Equals(FeedSegment, StringComparison.OrdinalIgnoreCase)
@@ -148,6 +197,12 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         if (path.Length > 1 && path[0].Equals("Identity", StringComparison.OrdinalIgnoreCase) && path[1].Equals("Profile", StringComparison.OrdinalIgnoreCase))
         {
             string userId = HttpContext.Request.Query["id"];
+            // 沒有 id 時（例如導覽列的「我的書架」）頁面顯示的是自己的資料
+            if (string.IsNullOrEmpty(userId))
+            {
+                userId = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
+            }
+
             if (!string.IsNullOrEmpty(userId))
             {
                 // Add "個人資料" breadcrumb linking to the user's profile page
@@ -212,8 +267,8 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
             }
 
             // Special handling for Episode pages to show Novel path
-            if (segment.Equals("Episodes", StringComparison.OrdinalIgnoreCase) 
-                && i + 1 < path.Length && path[i+1].Equals("Details", StringComparison.OrdinalIgnoreCase))
+            if (segment.Equals("Episodes", StringComparison.OrdinalIgnoreCase)
+                && i + 1 < path.Length && path[i + 1].Equals("Details", StringComparison.OrdinalIgnoreCase))
             {
                 string idFromQuery = HttpContext.Request.Query["id"];
                 if (int.TryParse(idFromQuery, out int episodeId))
@@ -284,7 +339,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                             .FirstOrDefaultAsync(token);
                         title = article?.Title;
                         seriesCrumb = SeriesCrumb(article?.SeriesId, article?.SeriesTitle);
-                        if(title != null) i += 1; // Skip action
+                        if (title != null) i += 1; // Skip action
                     }
                 }
 
@@ -300,7 +355,8 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                 }
             }
 
-            breadcrumbs.Add(new BreadcrumbItemViewModel { Text = text, Url = url });
+            // 中間層（例如 /Novels/Edit/、/Episodes/）不一定有頁面，沒有頁面時只顯示文字，避免連到 404
+            breadcrumbs.Add(new BreadcrumbItemViewModel { Text = text, Url = HasPage(url) ? url : null });
             currentUrl = url;
         }
 
@@ -311,6 +367,46 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         }
 
         return View(breadcrumbs);
+    }
+
+    /// <summary>
+    /// 網址是否對應到不需要路由參數的 Razor Page（例如 /Novels/ 有，/Novels/Edit/ 沒有）
+    /// </summary>
+    /// <param name="url">以 / 開頭與結尾的網址</param>
+    /// <returns>有頁面時為 true</returns>
+    private bool HasPage(string url)
+    {
+        var path = url.Trim('/');
+        return endpointDataSource.Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<PageActionDescriptor>() != null)
+            .Select(e => LiteralPath(e.RoutePattern))
+            .Any(p => p != null && p.Equals(path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 路由樣板不帶參數時的網址
+    /// </summary>
+    /// <param name="pattern">路由樣板</param>
+    /// <returns>例如 Novels/Index；有必填參數時為 null</returns>
+    private static string LiteralPath(RoutePattern pattern)
+    {
+        var segments = new List<string>();
+        foreach (var segment in pattern.PathSegments)
+        {
+            if (segment.Parts.All(p => p is RoutePatternLiteralPart))
+            {
+                segments.Add(string.Concat(segment.Parts.Cast<RoutePatternLiteralPart>().Select(p => p.Content)));
+                continue;
+            }
+
+            // 選填參數之後就結束；必填參數代表少了參數連不到
+            return segment.Parts.OfType<RoutePatternParameterPart>().All(p => p.IsOptional || p.Default != null)
+                ? string.Join('/', segments)
+                : null;
+        }
+
+        return string.Join('/', segments);
     }
 
     /// <summary>

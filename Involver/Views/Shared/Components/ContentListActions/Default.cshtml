@@ -1,0 +1,42 @@
+@model Involver.Views.Shared.Components.ContentListActions.ContentListActionsViewModel
+@* Views/ 底下沒有 _ViewImports，要在這裡註冊，asp-area／asp-page 才會產生 href *@
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+
+@*
+    作品頁的「喜歡」與「加入清單」（Issue #286）。喜歡由 /js/components/content-list-actions.js 掛載；
+    「加入清單」開啟 _Layout 裡全站共用的對話框（_ContentListDialogPartial）。
+    未登入時照樣顯示按鈕，點擊時導向登入頁。
+*@
+<div class="content-list-actions" data-content-list-actions
+     data-signed-in="@Model.IsSignedIn.ToString().ToLowerInvariant()"
+     data-liked="@Model.IsLiked.ToString().ToLowerInvariant()"
+     data-like-url="@Model.LikeUrl"
+     data-login-url="@Model.LoginUrl"
+     v-cloak>
+    @Html.AntiForgeryToken()
+    <button type="button" class="btn btn-sm content-list-actions__like"
+            :class="liked ? 'btn-primary' : 'btn-outline-primary'"
+            :aria-pressed="liked ? 'true' : 'false'"
+            :aria-disabled="isSavingLike ? 'true' : null"
+            @@click="updateLikeAsync">
+        <i class="fa-heart me-1" :class="liked ? 'fa-solid' : 'fa-regular'" aria-hidden="true"></i>喜歡
+    </button>
+    @if (Model.IsSignedIn)
+    {
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-add-to-list aria-haspopup="dialog"
+                data-content-type="@((byte)Model.ContentType)"
+                data-content-id="@Model.ContentId"
+                data-content-title="@Model.Title">
+            <i class="fa-solid fa-list-check me-1" aria-hidden="true"></i>加入清單
+        </button>
+    }
+    else
+    {
+        <a class="btn btn-sm btn-outline-secondary" href="@Model.LoginUrl">
+            <i class="fa-solid fa-list-check me-1" aria-hidden="true"></i>加入清單
+        </a>
+    }
+    <small v-if="likeError" class="text-danger" role="alert">{{ likeError }}</small>
+</div>
+
+<script src="~/js/components/content-list-actions.js" type="module" asp-append-version="true"></script>

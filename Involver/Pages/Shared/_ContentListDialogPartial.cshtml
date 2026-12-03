@@ -1,0 +1,71 @@
+@*
+    「加入清單」對話框（Issue #286）：全站共用一份，由 _Layout 在登入時載入。
+    作品頁與作品卡片上帶 data-add-to-list 的按鈕都會開啟它，作品資訊放在按鈕的
+    data-content-type、data-content-id、data-content-title。互動由 /js/components/content-list-dialog.js 處理。
+    Vue 在第一次開啟時才掛載，所以模板放在 <template> 裡：還沒編譯的 :id、:for 不會變成頁面上沒有 label 的欄位。
+*@
+@Html.AntiForgeryToken()
+<div class="modal fade content-list-dialog" data-content-list-dialog tabindex="-1" aria-labelledby="content-list-dialog-title" aria-hidden="true">
+    <template data-content-list-dialog-template>
+        <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5 text-break" id="content-list-dialog-title">把《{{ title }}》加入清單</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body">
+                    <div v-if="isLoading" class="text-center text-body-secondary py-3">
+                        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>正在載入清單…
+                    </div>
+                    <ul v-else class="content-list-dialog__lists" aria-label="我的清單">
+                        <li v-for="list in lists" :key="list.key" class="content-list-dialog__list">
+                            <input class="form-check-input" type="checkbox"
+                                   :id="'content-list-dialog-list-' + list.key"
+                                   :checked="list.itemId !== null"
+                                   :aria-disabled="list.isSaving ? 'true' : null"
+                                   @@change="updateMembershipAsync(list, $event)">
+                            <label class="form-check-label content-list-dialog__label" :for="'content-list-dialog-list-' + list.key">
+                                <i class="fa-solid me-2" :class="list.kind === 'WatchLater' ? 'fa-clock' : 'fa-list-ul'" aria-hidden="true"></i>
+                                <span class="text-break">{{ list.title }}</span>
+                            </label>
+                            <span class="content-list-dialog__visibility">
+                                <i class="fa-solid me-1" :class="list.isPublic ? 'fa-globe' : 'fa-lock'" aria-hidden="true"></i>{{ list.isPublic ? '公開' : '私人' }}
+                            </span>
+                        </li>
+                    </ul>
+
+                    <form v-if="isCreating" class="content-list-dialog__create" data-js-submit @@submit.prevent="createListAsync">
+                        <div class="mb-2">
+                            <label class="form-label" for="content-list-dialog-new-title">清單名稱</label>
+                            <input class="form-control" id="content-list-dialog-new-title" ref="newTitle" v-model="newTitle"
+                                   maxlength="@DataAccess.Common.Parameters.ArticleTitleLength" required autocomplete="off">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="content-list-dialog-new-visibility">公開設定</label>
+                            <select class="form-select" id="content-list-dialog-new-visibility" v-model="newVisibility">
+                                <option value="0">私人：只有自己看得到</option>
+                                <option value="1">公開：列在個人頁的「清單」</option>
+                            </select>
+                        </div>
+                        <div class="d-flex gap-2 justify-content-end">
+                            <button type="button" class="btn btn-outline-secondary content-list-button" @@click="cancelCreating">取消</button>
+                            <button type="submit" class="btn btn-primary content-list-button" :aria-disabled="isSavingList ? 'true' : null">建立並加入</button>
+                        </div>
+                    </form>
+                    <button v-else-if="!isLoading" type="button" class="btn btn-outline-primary w-100 mt-2 content-list-button" ref="createButton" @@click="startCreating">
+                        <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>新增清單
+                    </button>
+
+                    <p v-if="error" class="text-danger small mt-2 mb-0" role="alert">{{ error }}</p>
+                    <p class="visually-hidden" role="status">{{ status }}</p>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <a class="btn btn-link px-0 content-list-button" asp-area="" asp-page="/Lists/Index">管理我的清單</a>
+                    <button type="button" class="btn btn-primary content-list-button" data-bs-dismiss="modal">完成</button>
+                </div>
+            </div>
+        </div>
+    </template>
+</div>
+
+<script src="~/js/components/content-list-dialog.js" type="module" asp-append-version="true"></script>

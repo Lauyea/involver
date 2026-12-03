@@ -99,7 +99,7 @@
                         </div>
 
                         <div class="mb-3">
-                            <label asp-for="Input.ContentHtml" class="form-label fw-bold"></label>
+                            <label asp-for="Input.ContentHtml" for="editor" class="form-label fw-bold"></label>
                             <textarea asp-for="Input.ContentHtml" id="editor" class="form-control" rows="14" placeholder="在這裡貼上或撰寫小說試閱內容..."></textarea>
                             <div id="word-count" class="text-end text-body-secondary mt-1"></div>
                             <span asp-validation-for="Input.ContentHtml" class="text-danger"></span>
@@ -126,7 +126,7 @@
                         </div>
 
                         <div class="mb-4">
-                            <label asp-for="Input.ExpiresAt" class="form-label fw-bold">
+                            <label asp-for="Input.ExpiresAt" for="expiresAtInput" class="form-label fw-bold">
                                 <i class="fas fa-calendar-alt text-info"></i> 有效期限
                             </label>
                             <div class="input-group mb-2">

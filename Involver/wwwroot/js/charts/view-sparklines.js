@@ -4,11 +4,12 @@ import { createChart } from '/js/charts/chart-theme.js';
 const SPARKLINE_DAYS = 7;
 
 /**
- * 每種內容的畫布 ID 前綴與批次查詢 API
+ * 每種內容的畫布種類（data-sparkline）與批次查詢 API。
+ * 同一個作品在手機與桌面版面各有一個畫布，所以用 data-id 而不是 id 對應作品
  */
 const SOURCES = [
-  { prefix: 'novel-chart-', endpoint: '/api/Views/GetBatchNovelViews' },
-  { prefix: 'article-chart-', endpoint: '/api/Views/GetBatchArticleViews' },
+  { type: 'novel', endpoint: '/api/Views/GetBatchNovelViews' },
+  { type: 'article', endpoint: '/api/Views/GetBatchArticleViews' },
 ];
 
 /**
@@ -44,20 +45,20 @@ const getBatchViewsAsync = async (endpoint, ids) => {
 
 /**
  * 在列表的每個畫布上畫出最近 7 天的觀看趨勢
- * @param {{ prefix: string, endpoint: string }} source - 內容種類
+ * @param {{ type: string, endpoint: string }} source - 內容種類
  */
-const renderSparklinesAsync = async ({ prefix, endpoint }) => {
-  const canvases = document.querySelectorAll(`canvas[id^="${prefix}"]`);
+const renderSparklinesAsync = async ({ type, endpoint }) => {
+  const canvases = document.querySelectorAll(`canvas[data-sparkline="${type}"]`);
   if (canvases.length === 0) {
     return;
   }
 
-  const ids = [...new Set(Array.from(canvases).map((canvas) => canvas.id.slice(prefix.length)))];
+  const ids = [...new Set(Array.from(canvases).map((canvas) => canvas.dataset.id))];
   const batchData = await getBatchViewsAsync(endpoint, ids);
   const labels = getRecentDates();
 
   canvases.forEach((canvas) => {
-    const viewsData = batchData[canvas.id.slice(prefix.length)] || [];
+    const viewsData = batchData[canvas.dataset.id] || [];
     const data = labels.map((label) => viewsData.find((d) => d.date.startsWith(label))?.views ?? 0);
 
     createChart(canvas, {

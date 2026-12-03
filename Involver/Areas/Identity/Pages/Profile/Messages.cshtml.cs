@@ -3,7 +3,9 @@ using DataAccess.Data;
 using DataAccess.Models;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
+using Involver.Services.NotificationSetterService;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -19,40 +21,88 @@ public class MessagesModel(
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
-    public DataAccess.Models.Profile Profile { get; set; }
-    public List<Message> Messages { get; set; }
-
-    public async Task<IActionResult> OnGetAsync(string id)
+    /// <summary>
+    /// 互動紀錄裡的一則留言
+    /// </summary>
+    public class MessageViewModel
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        /// <summary>
+        /// 留言內容的純文字預覽
+        /// </summary>
+        public string Content { get; set; }
+
+        /// <summary>
+        /// 被留言的評論的純文字預覽
+        /// </summary>
+        public string CommentPreview { get; set; }
+
+        /// <summary>
+        /// 捲動到評論並打開留言的站內網址；作品已不存在時為 null
+        /// </summary>
+        public string Url { get; set; }
+
+        /// <summary>
+        /// 留言的更新時間
+        /// </summary>
+        public DateTime UpdateTime { get; set; }
+    }
+
+    public DataAccess.Models.Profile Profile { get; set; }
+
+    /// <summary>
+    /// 第一頁的留言
+    /// </summary>
+    public List<MessageViewModel> Messages { get; set; }
+
+    /// <summary>
+    /// 取得使用者的留言，並找出每則留言所在的頁面
+    /// </summary>
+    /// <param name="id">使用者 ID</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task<List<MessageViewModel>> GetMessagesAsync(string id, int pageIndex, CancellationToken cancellationToken)
+    {
+        var messages = await Context.Messages
+            .Include(m => m.Comment)
+            .Where(m => m.ProfileID == id)
+            .OrderByDescending(m => m.UpdateTime)
+            .Skip((Math.Max(pageIndex, 1) - 1) * Parameters.PageSize)
+            .Take(Parameters.PageSize)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        var targets = await CommentTargets.ResolveManyAsync(Context, messages.Select(m => m.Comment), cancellationToken);
+
+        return messages
+            .Select(m => new MessageViewModel
+            {
+                Content = m.Content.ToPlainTextPreview(Parameters.ContentLength),
+                CommentPreview = m.Comment?.Content.ToPlainTextPreview(Parameters.SmallContentLength),
+                Url = targets.TryGetValue(m.CommentID, out var target) ? target.RepliesUrl(m.CommentID) : null,
+                UpdateTime = m.UpdateTime,
+            })
+            .ToList();
+    }
+
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
+    {
+        Profile = await Context.Profiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
             return NotFound();
         }
 
-        Messages = await Context.Messages
-            .Include(m => m.Comment)
-            .Where(m => m.ProfileID == id)
-            .OrderByDescending(m => m.UpdateTime)
-            .Take(Parameters.PageSize)
-            .AsNoTracking()
-            .ToListAsync();
+        Messages = await GetMessagesAsync(id, 1, cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken)
     {
-        var messages = await Context.Messages
-            .Include(m => m.Comment)
-            .Where(m => m.ProfileID == id)
-            .OrderByDescending(m => m.UpdateTime)
-            .Skip((pageIndex - 1) * Parameters.PageSize)
-            .Take(Parameters.PageSize)
-            .AsNoTracking()
-            .ToListAsync();
-
+        var messages = await GetMessagesAsync(id, pageIndex, cancellationToken);
         return Partial("_MessageListPartial", messages);
     }
 }

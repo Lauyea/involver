@@ -206,6 +206,14 @@ namespace InvolverTest.Services
         [TestCase("GET", "/Novels/Details", 404, "", false)]
         [TestCase("GET", "/api/v1/comments/3", 404, "https://involver.tw/Novels", false)]
         [TestCase("GET", "/wp-login.php", 404, "https://involver.tw/", false)]
+        [TestCase("GET", "/Nov", 404, "https://involver.tw/Novels", true)]
+        [TestCase("GET", "/Novels/Details", 404, "https://involver.tw/Novels/Details/6", false)]
+        [TestCase("GET", "/Follows/", 404, "https://involver.tw/Follows/Followers", false)]
+        [TestCase("GET", "/.well-known/", 404, "https://involver.tw/.well-known/", false)]
+        [TestCase("GET", "/null", 404, "https://involver.tw/Novels", false)]
+        [TestCase("GET", "/Episodes/undefined", 404, "https://involver.tw/Episodes/Details?id=3", false)]
+        [TestCase("GET", "/Novels/nullable", 404, "https://involver.tw/Novels", true)]
+        [TestCase("GET", "/Tags/奇幻", 404, "https://involver.tw/Tags/%E5%A5%87%E5%B9%BB/Novels", false)]
         public void IsBrokenInternalLink_Request_ReturnsExpected(string method, string path, int status, string referer, bool expected)
         {
             var context = new DefaultHttpContext();

@@ -10,6 +10,8 @@
         ("periodViews", $"{Model.Days} 天瀏覽", true),
         ("readers", "不重複讀者", true),
         ("follows", "追蹤", true),
+        ("likes", "喜歡", true),
+        ("lists", "加入清單", true),
         ("comments", "留言", true),
         ("coins", "收到 In 幣", true),
         ("periodCoins", $"{Model.Days} 天 In 幣", true),
@@ -51,6 +53,8 @@
                     <td class="text-end">@work.PeriodViews.ToString("N0")</td>
                     <td class="text-end">@work.Readers.ToString("N0")</td>
                     <td class="text-end">@(work.Follows?.ToString("N0") ?? "—")</td>
+                    <td class="text-end">@work.Likes.ToString("N0")</td>
+                    <td class="text-end">@work.Listed.ToString("N0")</td>
                     <td class="text-end">@work.Comments.ToString("N0")</td>
                     <td class="text-end">@work.Coins.ToString("N0")</td>
                     <td class="text-end">@work.PeriodCoins.ToString("N0")</td>
@@ -59,12 +63,13 @@
             }
             @if (Model.Works.Count == 0)
             {
-                <tr><td colspan="9" class="text-center text-body-secondary py-4">還沒有作品或文章。<a asp-page="/Novels/Create">開始創作</a></td></tr>
+                <tr><td colspan="11" class="text-center text-body-secondary py-4">還沒有作品或文章。<a asp-page="/Novels/Create">開始創作</a></td></tr>
             }
         </tbody>
     </table>
 </div>
 <p class="small text-body-secondary mt-2">
     不重複讀者是看過的登入讀者數；期間數字取自每日快照（每天午夜寫入前一天）。
+    喜歡數只有你看得到，作品頁不會公開；加入清單包含讀者的稍後觀看與自訂清單。
     每集的讀者數需要章節閱讀紀錄（#238）上線後才能提供。
 </p>

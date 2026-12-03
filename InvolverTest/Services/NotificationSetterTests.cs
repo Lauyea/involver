@@ -181,7 +181,7 @@ namespace InvolverTest.Services
 
                 await setter.ForCommentAgreedAsync(comment, AuthorId, []);
                 await setter.ForCommentAgreedAsync(comment, Reader2Id,
-                    [new Toast { Header = "受歡迎", Body = "被讚 10 次", Award = Parameters.SilverBadgeAward }]);
+                    [new Toast { Header = "受歡迎", Body = "被讚 10 次", Award = Parameters.SilverBadgeAward, Tier = "silver" }]);
             }
 
             await using var verify = _database.CreateContext();

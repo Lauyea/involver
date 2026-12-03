@@ -126,6 +126,19 @@ public class UserAccountService(
             .Where(v => v.ProfileID == user.Id)
             .ExecuteDeleteAsync(cancellationToken);
 
+        // 清單與喜歡（Issue #286）：外鍵是 NoAction，先刪清單裡的作品再刪清單
+        await context.ContentListItems
+            .Where(i => i.ContentList!.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await context.ContentLists
+            .Where(l => l.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        await context.ContentLikes
+            .Where(l => l.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
     }
 }

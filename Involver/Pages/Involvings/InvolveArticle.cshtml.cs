@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Models.ArticleModel;
@@ -63,7 +64,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
     }
 
-    public async Task<IActionResult> OnPostAsync(int id)
+    /// <summary>
+    /// 贊助文章
+    /// </summary>
+    /// <param name="id">ArticleID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         ArticleID = id;
         await LoadAsync(ArticleID);
@@ -132,7 +138,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         // In 幣是直接以 SQL 更新，重新載入才會拿到最新的已使用 In 幣供成就計算
         await Context.Entry(Involver).ReloadAsync();
 
-        var toasts = await AchievementService.UseCoinsCountAsync(Involver.ProfileID, Involver.UsedCoins);
+        var toasts = await AchievementService.EvaluateAsync(
+            Involver.ProfileID,
+            [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
+
+        // 收到贊助的作者也有成就；通知不顯示給贊助者
+        await AchievementService.EvaluateAsync(Article.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], cancellationToken);
 
         if (toasts.Count > 0)
         {

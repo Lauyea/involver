@@ -1,8 +1,10 @@
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services;
 
 using Involver.Extensions;
 using Involver.Helpers;
@@ -98,7 +100,8 @@ public class VotingsApiController(
         bool isFreeVote = voteValue == 0;
 
         var episode = await context.Episodes.FindAsync(voting.EpisodeID);
-        if (episode == null)
+        // 排定中、尚未發布的章節還不能投票（Issue #270）
+        if (episode == null || !episode.IsPublished(DateTime.UtcNow))
         {
             return NotFound("找不到章節資料。");
         }
@@ -174,7 +177,7 @@ public class VotingsApiController(
             await context.SaveChangesAsync();
             await transaction.CommitAsync();
 
-            var freeVoteToasts = await achievementService.VoteCountAsync(userId);
+            var freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast]);
             return Ok(new { Toasts = freeVoteToasts, MissionMessage = missionMessage });
         }
 
@@ -225,10 +228,11 @@ public class VotingsApiController(
         // 成就服務會用同一個 DbContext 修改 voter，必須先載入最新餘額，避免以舊值覆寫
         await context.Entry(voter).ReloadAsync();
 
-        // Achievement check
-        var toasts = await achievementService.VoteCountAsync(userId);
-        var usedCoinsToasts = await achievementService.UseCoinsCountAsync(userId, voter.UsedCoins);
-        toasts.AddRange(usedCoinsToasts);
+        // 用 In 幣投票同時也是贊助作者（上面會建立或更新 Involving）
+        var toasts = await achievementService.EvaluateAsync(
+            userId,
+            [AchievementMetric.VotesCast, AchievementMetric.CoinsSpentOnVotes, .. AchievementTriggers.Sponsored]);
+        await achievementService.EvaluateAsync(novel.ProfileID, [AchievementMetric.SponsorshipsReceived]);
 
         return Ok(new { Toasts = toasts, MissionMessage = missionMessage });
     }
@@ -336,6 +340,8 @@ public class VotingsApiController(
         context.Votings.Add(voting);
         await context.SaveChangesAsync();
 
+        var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted]);
+
         var result = new
         {
             voting.VotingID,
@@ -356,7 +362,8 @@ public class VotingsApiController(
                 TotalCoins = 0,
                 VotesCount = 0
             }),
-            Voted = false
+            Voted = false,
+            Toasts = toasts,
         };
 
         // Return the created voting with a 201 status code
@@ -368,6 +375,17 @@ public class VotingsApiController(
     public async Task<ActionResult<IEnumerable<object>>> GetByEpisodeId(int episodeId)
     {
         var userId = userManager.GetUserId(User);
+
+        // 排定中、尚未發布的章節只有作者看得到投票（Issue #270）
+        var episode = await context.Episodes
+            .Where(e => e.EpisodeID == episodeId)
+            .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
+            .AsNoTracking()
+            .FirstOrDefaultAsync();
+        if (episode != null && episode.PublishAt > DateTime.UtcNow && episode.AuthorId != userId)
+        {
+            return NotFound();
+        }
 
         var votings = await context.Votings
             .Include(v => v.NormalOptions)

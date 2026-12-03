@@ -122,6 +122,48 @@ const TOOLBAR_ITEMS = [
  */
 const getStickyHeaderHeight = () => document.querySelector('#TopHead')?.offsetHeight ?? 0;
 
+/** 編輯器介面樣式的檔名；與 _Layout.cshtml 一律載入的 ckeditor5-content.css 放在同一個資料夾 */
+const EDITOR_STYLESHEET = 'ckeditor5-editor.css';
+
+/** 載入中或已載入的編輯器樣式，同一頁建立多個編輯器時只載入一次 */
+let editorStylesheetPromise = null;
+
+/**
+ * 載入 CKEditor 的編輯器介面樣式（約 200 KB）。只有建立編輯器的頁面才需要，所以不放在 _Layout 讓每一頁都下載。
+ * 插在 ckeditor5-content.css 後面，維持原本的樣式順序，讓 site.css 的覆寫（含深色模式）仍然生效；
+ * 網址沿用 content 樣式的版本參數（asp-append-version），升級 CKEditor 後不會用到快取裡的舊檔。
+ * @returns {Promise<void>} 樣式載入完成（或載入失敗）後 resolve，不會讓編輯器建立失敗
+ */
+const loadEditorStylesheetAsync = () => {
+  if (editorStylesheetPromise) {
+    return editorStylesheetPromise;
+  }
+
+  const contentLink = document.querySelector('link[rel="stylesheet"][href*="ckeditor5-content.css"]');
+  const href = contentLink
+    ? contentLink.href.replace('ckeditor5-content.css', EDITOR_STYLESHEET)
+    : `/lib/ckeditor5/dist/browser/${EDITOR_STYLESHEET}`;
+
+  editorStylesheetPromise = new Promise((resolve) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    link.addEventListener('load', () => resolve(), { once: true });
+    link.addEventListener('error', () => {
+      console.error(`CKEditor 編輯器樣式載入失敗：${href}`);
+      resolve();
+    }, { once: true });
+
+    if (contentLink) {
+      contentLink.after(link);
+    } else {
+      document.head.append(link);
+    }
+  });
+
+  return editorStylesheetPromise;
+};
+
 /**
  * 以 Involver 的共用設定建立 ClassicEditor。
  * @param {HTMLElement} element - 要轉換成編輯器的 textarea 或元素
@@ -132,6 +174,9 @@ const getStickyHeaderHeight = () => document.querySelector('#TopHead')?.offsetHe
  * @returns {Promise<ClassicEditor>} 建立完成的編輯器實體
  */
 export async function createClassicEditorAsync(element, { maxLength, onLimitExceeded, wordCountContainer } = {}) {
+  // 先等編輯器樣式載入，避免工具列在沒有樣式的狀態下閃一下
+  await loadEditorStylesheetAsync();
+
   const editor = await ClassicEditor.create(element, {
     licenseKey: 'GPL',
     language: 'zh',

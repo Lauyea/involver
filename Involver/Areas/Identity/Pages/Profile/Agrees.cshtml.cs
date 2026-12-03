@@ -5,6 +5,7 @@ using DataAccess.Models;
 using Involver.Common;
 using Involver.Extensions;
 using Involver.Services;
+using Involver.Services.NotificationSetterService;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -20,32 +21,55 @@ public class AgreesModel(
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
+    /// <summary>
+    /// 互動紀錄裡的一個讚
+    /// </summary>
     public class AgreeViewModel
     {
+        /// <summary>
+        /// 被讚的評論或留言的純文字預覽
+        /// </summary>
         public string Content { get; set; }
-        public string PageName { get; set; }
-        public string RouteId { get; set; }
-        public string Fragment { get; set; }
+
+        /// <summary>
+        /// 被讚的內容所在位置的站內網址；作品已不存在時為 null
+        /// </summary>
+        public string Url { get; set; }
+
+        /// <summary>
+        /// 連結文字：評論顯示作品標題，留言顯示所屬評論的預覽
+        /// </summary>
         public string DestinationTitle { get; set; }
+
+        /// <summary>
+        /// 按讚的時間
+        /// </summary>
         public DateTime UpdateTime { get; set; }
     }
 
     public DataAccess.Models.Profile Profile { get; set; }
     public List<AgreeViewModel> Agrees { get; set; }
 
-    private async Task<List<AgreeViewModel>> GetAgrees(string id, int pageIndex = 1)
+    /// <summary>
+    /// 取得使用者按過的讚，並找出被讚的評論或留言所在的頁面
+    /// </summary>
+    /// <param name="id">使用者 ID</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task<List<AgreeViewModel>> GetAgreesAsync(string id, int pageIndex, CancellationToken cancellationToken)
     {
         var agrees = await Context.Agrees
-            .Include(a => a.Comment).ThenInclude(c => c.Novel)
-            .Include(a => a.Comment).ThenInclude(c => c.Episode)
-            .Include(a => a.Comment).ThenInclude(c => c.Article)
+            .Include(a => a.Comment)
             .Include(a => a.Message).ThenInclude(m => m.Comment)
             .Where(a => a.ProfileID == id)
             .OrderByDescending(a => a.UpdateTime)
-            .Skip((pageIndex - 1) * Parameters.PageSize)
+            .Skip((Math.Max(pageIndex, 1) - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
+
+        var comments = agrees.Select(a => a.Comment ?? a.Message?.Comment);
+        var targets = await CommentTargets.ResolveManyAsync(Context, comments, cancellationToken);
 
         var agreeViewModels = new List<AgreeViewModel>();
 
@@ -60,32 +84,25 @@ public class AgreesModel(
             {
                 vm.Content = agree.Comment.Content.ToPlainTextPreview(Parameters.ContentLength);
 
-                if (agree.Comment.NovelID != null)
+                if (targets.TryGetValue(agree.Comment.CommentID, out var target))
                 {
-                    vm.PageName = "/Novels/Details";
-                    vm.RouteId = agree.Comment.NovelID.ToString();
-                    vm.DestinationTitle = agree.Comment.Novel.Title;
+                    vm.Url = target.CommentUrl(agree.Comment.CommentID);
+                    vm.DestinationTitle = target.Title;
                 }
-                else if (agree.Comment.EpisodeID != null)
+                else
                 {
-                    vm.PageName = "/Episodes/Details";
-                    vm.RouteId = agree.Comment.EpisodeID.ToString();
-                    vm.DestinationTitle = agree.Comment.Episode.Title;
+                    vm.DestinationTitle = "（作品已不存在）";
                 }
-                else if (agree.Comment.ArticleID != null)
-                {
-                    vm.PageName = "/Articles/Details";
-                    vm.RouteId = agree.Comment.ArticleID.ToString();
-                    vm.DestinationTitle = agree.Comment.Article.Title;
-                }
-                vm.Fragment = "CommentHead";
             }
             else if (agree.Message != null)
             {
                 vm.Content = agree.Message.Content.ToPlainTextPreview(Parameters.ContentLength);
-                vm.PageName = "/Comments/Details";
-                vm.RouteId = agree.Message.CommentID.ToString();
-                vm.DestinationTitle = agree.Message.Comment.Content.ToPlainTextPreview(Parameters.SmallContentLength);
+                vm.DestinationTitle = agree.Message.Comment?.Content.ToPlainTextPreview(Parameters.SmallContentLength) ?? "（評論已不存在）";
+
+                if (targets.TryGetValue(agree.Message.CommentID, out var target))
+                {
+                    vm.Url = target.RepliesUrl(agree.Message.CommentID);
+                }
             }
 
             agreeViewModels.Add(vm);
@@ -94,23 +111,25 @@ public class AgreesModel(
         return agreeViewModels;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
             return NotFound();
         }
 
-        Agrees = await GetAgrees(id);
+        Agrees = await GetAgreesAsync(id, 1, cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken)
     {
-        var agrees = await GetAgrees(id, pageIndex);
+        var agrees = await GetAgreesAsync(id, pageIndex, cancellationToken);
         return Partial("_AgreeListPartial", agrees);
     }
 }

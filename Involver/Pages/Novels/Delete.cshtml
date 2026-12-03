@@ -21,7 +21,7 @@
                     <dd class="col-sm-9">@Html.DisplayFor(model => model.Novel.Title)</dd>
 
                     <dt class="col-sm-3">@Html.DisplayNameFor(model => model.Novel.Introduction)</dt>
-                    <dd class="col-sm-9">@Model.Novel.Introduction</dd>
+                    <dd class="col-sm-9">@Model.Novel.Introduction.ToPlainTextPreview(Parameters.NovelIntroLength)</dd>
 
                     <dt class="col-sm-3">分類</dt>
                     <dd class="col-sm-9">@string.Join("、", (Model.Novel.Tags ?? []).Where(t => t.IsCategoryFor(CategoryScope.Novel)).OrderBy(t => t.CategoryOrder).Select(t => t.Name))</dd>

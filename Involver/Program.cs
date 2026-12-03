@@ -13,6 +13,7 @@ using Involver.Services.Monitoring;
 using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 using Involver.Services.Recommendations;
+using Involver.Services.Sitemap;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -21,6 +22,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using OpenTelemetry.Instrumentation.AspNetCore;
 
@@ -144,7 +146,12 @@ services.AddControllers(config =>
 
 ServiceExtension.AddAuthorizationHandlers(services);
 
+services.TryAddSingleton(TimeProvider.System);
+services.AddScoped<IAchievementMetricCalculator, AchievementMetricCalculator>();
 services.AddScoped<IAchievementService, AchievementService>();
+services.AddScoped<IAchievementProfileService, AchievementProfileService>();
+services.AddScoped<IAchievementCatalogService, AchievementCatalogService>();
+services.AddScoped<IAchievementRevampService, AchievementRevampService>();
 services.AddScoped<ICoinService, CoinService>();
 services.AddScoped<IMissionService, MissionService>();
 services.AddScoped<IViewCountService, ViewCountService>();
@@ -153,12 +160,15 @@ services.AddScoped<IProfileSetupService, ProfileSetupService>();
 services.AddScoped<ITagService, TagService>();
 services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<ISeriesService, SeriesService>();
+services.AddScoped<Involver.Services.ContentLists.IContentListService, Involver.Services.ContentLists.ContentListService>();
+services.AddScoped<Involver.Services.ContentLists.WatchLaterLookup>();
 services.AddScoped<IAdminAuditService, AdminAuditService>();
 services.AddScoped<IPayoutService, PayoutService>();
 services.AddMemoryCache();
 services.AddScoped<IEpisodeReadService, EpisodeReadService>();
 services.AddScoped<IHomeFeedService, HomeFeedService>();
 services.AddScoped<IProfileReadingService, ProfileReadingService>();
+services.AddScoped<ISitemapService, SitemapService>();
 services.AddScoped<IRecommendationSettingsService, RecommendationSettingsService>();
 services.AddScoped<IRecommendationAnomalyService, RecommendationAnomalyService>();
 services.AddHttpContextAccessor();
@@ -326,10 +336,11 @@ app.UseMiddleware<BrokenLinkLoggingMiddleware>();
 
 // www 轉到主網域、已搬移或刪除的頁面，永久轉址
 app.UseRewriter(InvolverRewriteExtensions.CreateInvolverRewriteOptions());
-app.UseStaticFiles();
-app.UseCookiePolicy();
 
+// 靜態檔案由下面的 MapStaticAssets().ShortCircuit() 在這裡就回應，後面的 middleware（限流、驗證等）都不會執行
 app.UseRouting();
+
+app.UseCookiePolicy();
 
 app.UseAuthentication();
 
@@ -342,7 +353,12 @@ app.UseAuthorization();
 
 //app.UseSession(); // 暫時沒有用到 Session
 
-app.MapRazorPages();
+// 靜態檔案：建置時就壓縮（gzip、Brotli）並依內容產生指紋與 ETag。
+// ShortCircuit 讓靜態檔案比對到就直接回應，不經過限流與驗證，和原本的 UseStaticFiles 一樣
+app.MapStaticAssets().ShortCircuit();
+
+// WithStaticAssets：asp-append-version 等 tag helper 改用建置時算好的指紋
+app.MapRazorPages().WithStaticAssets();
 //加上MapDefaultControllerRoute()
 app.MapDefaultControllerRoute();
 //支援透過Attribute指定路由

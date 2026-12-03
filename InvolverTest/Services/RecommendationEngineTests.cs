@@ -175,6 +175,25 @@ namespace InvolverTest.Services
             Assert.That(input.Readings, Has.Exactly(1).Matches<ReadingRecord>(r => r!.NovelId == 2 && r.ReachedEnd));
         }
 
+        [Test]
+        public async Task LoadInputAsync_NovelWithOnlyScheduledEpisodes_IsExcludedUntilPublished()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddNovel(context, 5, "只有排定章節");
+                var episode = await context.Episodes.FindAsync(5);
+                episode!.PublishAt = Now.ToUniversalTime().AddHours(1);
+                await context.SaveChangesAsync();
+            }
+
+            await using var verify = _database.CreateContext();
+            var before = await new RecommendationEngine(verify).LoadInputAsync(Now);
+            var after = await new RecommendationEngine(verify).LoadInputAsync(Now.AddHours(2));
+
+            Assert.That(before.Contents.Select(c => c.Key), Does.Not.Contain(ContentKey.Novel(5)), "排定的時間還沒到，不推薦");
+            Assert.That(after.Contents.Select(c => c.Key), Does.Contain(ContentKey.Novel(5)), "到了發布時間就推薦");
+        }
+
         private static void AddUser(ApplicationDbContext context, string id, int seqNo, DateTime? lastLogin = null)
         {
             context.Users.Add(new InvolverUser { Id = id, UserName = id });

@@ -1,13 +1,15 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 using Involver.Services;
 
@@ -114,6 +116,9 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         {
             return Forbid();
         }
+
+        // 介紹改用 CKEditor 編輯，舊的純文字介紹先轉成 HTML，換行才不會在編輯器裡消失
+        Novel.Introduction = Novel.Introduction.PlainTextToHtml();
 
         // 分類在分類選擇裡顯示，標籤輸入框只放一般標籤
         var tags = Novel.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Novel)).Select(t => new { value = t.Name });
@@ -239,17 +244,14 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
             await tagService.PromotePendingTagsAsync(updatedTags.Select(t => t.TagId), cancellationToken);
 
-            // 成就屬於執行操作的人：管理員編輯/刪除別人的內容時，不可替作者跳成就，否則 Toast 會顯示在管理員畫面上
-            var actorId = UserManager.GetUserId(User);
+            // 標籤、系列、完結是作者的成就：管理員編輯別人的作品時照樣替作者解鎖，
+            // 但通知只顯示給作者本人，否則 Toast 會顯示在管理員畫面上
+            var toasts = await AchievementService.EvaluateAsync(
+                novelToUpdate.ProfileID,
+                [AchievementMetric.TagsUsed, AchievementMetric.SeriesCreated, AchievementMetric.NovelsCompleted],
+                cancellationToken);
 
-            var toasts = await AchievementService.FirstTimeEditAsync(actorId);
-
-            if (updatedTags.Count > 0)
-            {
-                toasts.AddRange(await AchievementService.FirstTimeUseTagsAsync(actorId));
-            }
-
-            if (toasts.Count > 0)
+            if (toasts.Count > 0 && novelToUpdate.ProfileID == UserManager.GetUserId(User))
             {
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
             }

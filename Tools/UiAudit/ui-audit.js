@@ -14,6 +14,10 @@
  *   - unlabeled：只有圖示、沒有可讀名稱的按鈕與連結（需要 aria-label）
  *   - smallTargets：高度或寬度小於 40 px 的觸控目標（段落內的文字連結不算）
  *   - missingAlt：沒有 alt 屬性的圖片
+ *   - unlabeledFields：沒有 label、aria-label、aria-labelledby 或 title 的表單欄位（placeholder 不算）。
+ *     包含隱藏中的欄位（例如 modal 裡的表單），和 Chrome DevTools 的 Issues 面板一致
+ *   - brokenLabels：<label for> 指向不存在的 id（常見原因：欄位另外寫了 id，覆蓋掉 asp-for 產生的 id）
+ *   - duplicateIds：重複的 id（getElementById、querySelector 只會找到第一個）
  *   - lowContrast：文字與背景對比不足（一般文字 < 4.5、大字 < 3）；背景是圖片、漸層或半透明色時略過。
  *     顏色用 1×1 canvas 解析，所以 color-mix() 算出的 oklab()、oklch()、color(srgb …) 也能比較。
  *
@@ -171,6 +175,37 @@
     .slice(0, MAX_ITEMS)
     .map((img) => img.getAttribute('src') || describe(img));
 
+  /**
+   * 表單欄位是否有可讀名稱（label、aria-label、aria-labelledby 或 title；placeholder 不算）
+   * @param {Element} field - input、select 或 textarea
+   * @returns {boolean} 有名稱時為 true
+   */
+  const hasFieldName = (field) => {
+    const labelText = [...(field.labels || [])].some((label) => label.textContent.trim());
+    const labelledBy = (field.getAttribute('aria-labelledby') || '')
+      .split(/\s+/)
+      .some((id) => id && document.getElementById(id)?.textContent.trim());
+    return labelText || labelledBy || !!field.getAttribute('aria-label')?.trim() || !!field.getAttribute('title')?.trim();
+  };
+
+  // 表單欄位：包含隱藏中的欄位（modal、摺疊區塊），和 Chrome DevTools 的 Issues 面板一致
+  const unlabeledFields = [...document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea')]
+    .filter((field) => !hasFieldName(field))
+    .slice(0, MAX_ITEMS)
+    .map((field) => `${describe(field)}${field.name ? `[name=${field.name}]` : ''}${isVisible(field) ? '' : '（隱藏）'}`);
+
+  const brokenLabels = [...document.querySelectorAll('label[for]')]
+    .filter((label) => !document.getElementById(label.htmlFor))
+    .slice(0, MAX_ITEMS)
+    .map((label) => `label for="${label.htmlFor}"「${label.textContent.trim().slice(0, 20)}」`);
+
+  const idCounts = new Map();
+  document.querySelectorAll('[id]').forEach((element) => idCounts.set(element.id, (idCounts.get(element.id) || 0) + 1));
+  const duplicateIds = [...idCounts]
+    .filter(([, count]) => count > 1)
+    .slice(0, MAX_ITEMS)
+    .map(([id, count]) => `#${id} ×${count}`);
+
   // 對比：只檢查直接含有文字的元素
   const lowContrast = [...document.body.querySelectorAll('*')]
     .filter((element) => isVisible(element) && [...element.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim()))
@@ -200,8 +235,11 @@
     unlabeled,
     smallTargets,
     missingAlt,
+    unlabeledFields,
+    brokenLabels,
+    duplicateIds,
     lowContrast,
   };
-  report.summary = `水平捲動：${report.horizontalScroll ? '有' : '無'}；超出右緣 ${overflowing.length}、缺 aria-label ${unlabeled.length}、觸控目標過小 ${smallTargets.length}、缺 alt ${missingAlt.length}、對比不足 ${lowContrast.length}（每項最多列 ${MAX_ITEMS} 個）`;
+  report.summary = `水平捲動：${report.horizontalScroll ? '有' : '無'}；超出右緣 ${overflowing.length}、缺 aria-label ${unlabeled.length}、觸控目標過小 ${smallTargets.length}、缺 alt ${missingAlt.length}、欄位缺 label ${unlabeledFields.length}、label for 對不到 ${brokenLabels.length}、重複 id ${duplicateIds.length}、對比不足 ${lowContrast.length}（每項最多列 ${MAX_ITEMS} 個）`;
   return report;
 })();

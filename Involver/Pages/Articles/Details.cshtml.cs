@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.Recommendation;
@@ -125,7 +126,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Article, Article.ArticleID, cancellationToken);
         }
 
-        var toasts = await AchievementService.ReadArticleAsync(currentUserId);
+        var toasts = await AchievementService.EvaluateAsync(currentUserId, [AchievementMetric.ArticlesRead], cancellationToken);
 
         if (toasts.Count > 0)
         {

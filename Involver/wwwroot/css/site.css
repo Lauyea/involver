@@ -1578,24 +1578,45 @@ button.accept-policy {
         margin-right: .35rem;
     }
 
-.content-card__dismiss {
+/* 封面右上角的動作：稍後觀看、加入清單（Issue #286）、不感興趣。
+   /Novels、/Articles 列表頁的封面也用（_ContentCoverActionsPartial），外層加 position-relative */
+.content-card__actions {
+    display: flex;
+    gap: .5rem;
+    position: absolute;
+    right: .5rem;
+    top: .5rem;
+}
+
+/* 高度只有 80px 的縮圖（/Novels 的列表檢視）：貼近角落、按鈕靠緊，少遮一點圖 */
+.content-card__actions--tight {
+    gap: .25rem;
+    right: .25rem;
+    top: .25rem;
+}
+
+.content-card__action {
     align-items: center;
     background-color: rgba(var(--md-scrim-rgb), .55);
     border: 0;
     border-radius: 999px;
     color: var(--on-scrim);
     display: inline-flex;
-    height: 2rem;
+    height: 40px;
     justify-content: center;
-    position: absolute;
-    right: .5rem;
-    top: .5rem;
-    width: 2rem;
+    text-decoration: none;
+    width: 40px;
 }
 
-    .content-card__dismiss:hover,
-    .content-card__dismiss:focus-visible {
+    .content-card__action:hover,
+    .content-card__action:focus-visible {
         background-color: rgba(var(--md-scrim-rgb), .8);
+        color: var(--on-scrim);
+    }
+
+    .content-card__action[aria-pressed="true"] {
+        background-color: var(--md-primary-fill);
+        color: var(--md-on-primary-fill);
     }
 
 .content-card__dismissed {
@@ -1769,6 +1790,35 @@ a.tag-badge {
     height: 1px;
 }
 
+/* 章節的發布方式（Issue #270）：選「立即發布」時收起發布時間欄位 */
+.episode-publish__options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+}
+
+.episode-publish__option {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    min-height: 40px;
+}
+
+.episode-publish:has(.episode-publish__now:checked) .episode-publish__time {
+    display: none;
+}
+
+/* 排定中、尚未發布的章節標示 */
+.episode-scheduled-badge {
+    background-color: var(--md-tertiary-container);
+    border-radius: 8px;
+    color: var(--md-on-tertiary-container);
+    display: inline-flex;
+    font-size: 0.75rem;
+    gap: 4px;
+    padding: 2px 8px;
+}
+
 /* Comment Section */
 .new-comment-highlight {
     animation: highlight-fade 3s ease-out;
@@ -1790,6 +1840,141 @@ a.tag-badge {
     box-sizing: border-box;
     max-width: 100%;
     width: 100%;
+}
+
+/* 成就（個人成就頁、解鎖通知、大放送對話框共用）：底色是固定的獎牌色（見通用類別的 .bronze 等），前景用 --medal-on */
+.achievement-icon {
+    align-items: center;
+    border-radius: 50%;
+    color: var(--medal-on);
+    display: inline-flex;
+    flex: none;
+    font-size: 1.125rem;
+    height: 2.75rem;
+    justify-content: center;
+    width: 2.75rem;
+}
+
+.achievement-icon--large {
+    font-size: 1.375rem;
+    height: 3.25rem;
+    width: 3.25rem;
+}
+
+.achievement-icon--small {
+    font-size: .875rem;
+    height: 2rem;
+    width: 2rem;
+}
+
+.achievement-tier {
+    border-radius: 999px;
+    color: var(--medal-on);
+    display: inline-block;
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 0 .5rem;
+    vertical-align: middle;
+}
+
+.achievement-toast__award {
+    color: var(--md-on-surface-variant);
+    font-size: .8125rem;
+    margin: .25rem 0 0;
+}
+
+.achievement-dialog__count {
+    font-size: 2.5rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 0;
+}
+
+.achievement-dialog__text {
+    color: var(--md-on-surface-variant);
+    margin: 0 0 1rem;
+}
+
+.achievement-dialog__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: center;
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+}
+
+.achievement-dialog__more {
+    align-items: center;
+    background-color: var(--md-surface-container-highest);
+    border-radius: 50%;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    font-weight: 600;
+    height: 3.25rem;
+    justify-content: center;
+    width: 3.25rem;
+}
+
+/* 後台成就管理：表單預覽、詳細資料、分批處理的進度 */
+.achievement-preview {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: .75rem;
+    padding: .75rem;
+}
+
+.achievement-preview__title {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-weight: 600;
+    gap: .5rem;
+}
+
+.achievement-preview__toast {
+    max-width: 100%;
+}
+
+.achievement-facts,
+.achievement-batch__stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem 1.5rem;
+    margin-bottom: 0;
+}
+
+.achievement-facts dt,
+.achievement-batch__stats dt {
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+    font-weight: 400;
+}
+
+.achievement-facts dd,
+.achievement-batch__stats dd {
+    margin-bottom: 0;
+}
+
+.achievement-batch {
+    background-color: var(--md-surface-container);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    padding: .75rem 1rem;
+}
+
+.achievement-batch--done {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+.achievement-batch--done .achievement-batch__stats dt {
+    color: inherit;
 }
 
 /* Dice Roll Info */
@@ -2617,6 +2802,129 @@ h6:hover .anchor-link {
         min-width: 12rem;
     }
 
+/* 創作者中心的寫作分頁：每部小說一列，封面＋章節進度＋新增章節；手機上按鈕換到下一行並排滿 */
+.writing__section-header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: space-between;
+    margin-bottom: .75rem;
+}
+
+.writing__create,
+.writing-item__actions .btn {
+    align-items: center;
+    display: inline-flex;
+    gap: .375rem;
+    justify-content: center;
+    min-height: 40px;
+}
+
+.writing__toggle {
+    align-items: center;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    font-size: inherit;
+    font-weight: inherit;
+    gap: .5rem;
+    min-height: 40px;
+    padding: 0 .5rem;
+    text-decoration: none;
+}
+
+    .writing__toggle:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+@media (prefers-reduced-motion: no-preference) {
+    .writing__toggle-icon {
+        transition: transform .2s ease;
+    }
+}
+
+.writing__toggle:not(.collapsed) .writing__toggle-icon {
+    transform: rotate(180deg);
+}
+
+.writing-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.writing-item {
+    align-items: center;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+    padding: 1rem;
+}
+
+    .writing-item:first-child {
+        border-top: 0;
+    }
+
+.writing-item__cover {
+    align-items: center;
+    aspect-ratio: 3 / 4;
+    background-color: var(--md-surface-container-high);
+    border-radius: .375rem;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex: 0 0 4rem;
+    font-size: 1.5rem;
+    justify-content: center;
+    overflow: hidden;
+}
+
+    .writing-item__cover img {
+        height: 100%;
+        object-fit: cover;
+        width: 100%;
+    }
+
+.writing-item__body {
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+.writing-item__title {
+    margin-bottom: .25rem;
+    overflow-wrap: anywhere;
+}
+
+.writing-item__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+    margin-bottom: .25rem;
+    overflow-wrap: anywhere;
+}
+
+    .writing-item__meta:last-child {
+        margin-bottom: 0;
+    }
+
+.writing-item__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-left: auto;
+}
+
+@media (max-width: 575.98px) {
+    .writing-item__actions {
+        flex-basis: 100%;
+    }
+
+        .writing-item__actions .btn {
+            flex: 1 1 0;
+        }
+}
+
 /* 重要事件（後台）：訊息保留換行，例外堆疊在卡片內捲動，不撐開頁面 */
 .important-event__message {
     overflow-wrap: anywhere;
@@ -2633,6 +2941,30 @@ h6:hover .anchor-link {
 /* 匯出選單的說明文字不要被擠成好幾行 */
 .important-event__export-menu {
     min-width: 16rem;
+}
+
+/* 多選列：捲動時貼在頁首下方，勾完下面的事件不用捲回來。
+   --top-head-height 是頁首高度再加 16 px（site.js），這裡扣掉，避免列的上方露出捲過去的卡片 */
+.important-event-bulk {
+    position: sticky;
+    top: calc(var(--top-head-height, 16px) - 16px);
+    z-index: 10;
+}
+
+/* 勾選框連同文字都可以點，觸控目標至少 40 px */
+.important-event__select {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    gap: .5rem;
+    min-height: 40px;
+    min-width: 40px;
+}
+
+/* 選取的事件加上主色框線（純裝飾，不支援 :has() 時只是沒有框線） */
+.important-event:has(.important-event__select input:checked) {
+    outline: 2px solid var(--md-primary);
+    outline-offset: -2px;
 }
 
 .important-event__detail summary {
@@ -3355,6 +3687,213 @@ h6:hover .anchor-link {
     padding: 0;
 }
 
+/* 清單（Issue #286）：作品頁的「喜歡」與「加入清單」（ContentListActions） */
+.content-list-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.content-list-actions[v-cloak] {
+    visibility: hidden;
+}
+
+/* 全站共用的「加入清單」對話框（_ContentListDialogPartial），作品頁與作品卡片都會開啟 */
+.content-list-dialog__lists {
+    display: flex;
+    flex-direction: column;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.content-list-dialog__list {
+    align-items: center;
+    border-radius: .5rem;
+    display: flex;
+    gap: .75rem;
+    min-height: 3rem;
+    padding: 0 .5rem;
+}
+
+    .content-list-dialog__list:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .content-list-dialog__list .form-check-input {
+        flex-shrink: 0;
+        margin: 0;
+    }
+
+.content-list-dialog__label {
+    align-items: center;
+    cursor: pointer;
+    display: flex;
+    flex: 1;
+    min-height: 3rem;
+    min-width: 0;
+}
+
+.content-list-dialog__visibility {
+    color: var(--md-on-surface-variant);
+    flex-shrink: 0;
+    font-size: .8125rem;
+}
+
+.content-list-dialog__create {
+    border-top: 1px solid var(--md-outline-variant);
+    margin-top: .75rem;
+    padding-top: .75rem;
+}
+
+/* 我的清單與個人頁的「清單」：清單卡片 */
+.content-list-grid {
+    display: grid;
+    gap: .75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+
+.content-list-tile {
+    align-items: center;
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: .75rem;
+    min-height: 4.5rem;
+    padding: .75rem 1rem;
+    text-decoration: none;
+}
+
+    .content-list-tile:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, var(--card-bg-color));
+        color: var(--md-on-surface);
+    }
+
+    .content-list-tile:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.content-list-tile__icon {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: .75rem;
+    color: var(--md-on-secondary-container);
+    display: inline-flex;
+    flex-shrink: 0;
+    height: 3rem;
+    justify-content: center;
+    width: 3rem;
+}
+
+.content-list-tile__body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.content-list-tile__title {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.content-list-tile__meta {
+    color: var(--md-on-surface-variant);
+    column-gap: .75rem;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .8125rem;
+}
+
+/* 清單頁與「喜歡的內容」：依順序列出作品，編號由 CSS counter 產生，和 DOM 順序一致 */
+.content-list {
+    counter-reset: content-list;
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    list-style: none;
+    margin: 0 0 1.5rem;
+    padding: 0;
+}
+
+.content-list__item {
+    align-items: center;
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    counter-increment: content-list;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem .75rem;
+    padding: .75rem 1rem;
+}
+
+    .content-list__item::before {
+        color: var(--md-on-surface-variant);
+        content: counter(content-list);
+        flex-shrink: 0;
+        font-variant-numeric: tabular-nums;
+        min-width: 1.5rem;
+        text-align: end;
+    }
+
+.content-list__info {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.content-list__title {
+    color: var(--md-on-surface);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
+
+    .content-list__title:hover {
+        color: var(--primary-accent);
+    }
+
+.content-list__meta {
+    color: var(--md-on-surface-variant);
+    column-gap: .75rem;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .8125rem;
+}
+
+.content-list__controls {
+    display: flex;
+    gap: .5rem;
+    margin-left: auto;
+}
+
+/* 觸控目標至少 40 px；html 的字級是 14 px，用 rem 會只有 35 px */
+.content-list__control {
+    align-items: center;
+    display: inline-flex;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+    width: 40px;
+}
+
+.content-list-button {
+    align-items: center;
+    display: inline-flex;
+    justify-content: center;
+    min-height: 40px;
+}
+
+.content-list__description {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+}
+
 /* ==============================================
     9. 通用類別 (Utility Classes)
 ==============================================
@@ -3372,10 +3911,17 @@ h6:hover .anchor-link {
 }
 
 /* Gradient Backgrounds：獎牌色固定，不隨主題變化 */
+.platinum,
 .gold,
 .silver,
 .bronze {
+    --medal-on: #2b2118;
     background-image: linear-gradient(195deg, var(--medal-highlight), var(--medal-base));
+}
+
+.platinum {
+    --medal-base: #a7b4c9;
+    --medal-highlight: #f1f4f9;
 }
 
 .gold {

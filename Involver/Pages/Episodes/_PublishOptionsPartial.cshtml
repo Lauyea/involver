@@ -1,0 +1,26 @@
+@model Involver.Models.ViewModels.EpisodePublishForm
+@*
+    Issue #270：章節的發布方式。用 <partial for="PublishForm"> 引用，欄位名稱會帶上 PublishForm. 前綴。
+    時間欄位不加 min：選「立即發布」時欄位只是隱藏，送出前的 checkValidity() 仍會檢查它，不符合 min 會讓表單送不出去。
+    時間是否晚於現在由伺服器驗證（EpisodePublishForm.TryGetPublishAt）。
+*@
+
+<fieldset class="episode-publish mb-3">
+    <legend class="form-label fs-6">發布方式</legend>
+    <div class="episode-publish__options">
+        <label class="episode-publish__option form-check-label">
+            <input type="radio" asp-for="Schedule" id="publish-now" value="false" class="form-check-input episode-publish__now" />
+            立即發布
+        </label>
+        <label class="episode-publish__option form-check-label">
+            <input type="radio" asp-for="Schedule" id="publish-scheduled" value="true" class="form-check-input" />
+            排定時間
+        </label>
+    </div>
+    <div class="episode-publish__time mt-2">
+        <label asp-for="ScheduledAt" class="form-label"></label>
+        <input asp-for="ScheduledAt" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" class="form-control" aria-describedby="scheduled-at-help" />
+        <div id="scheduled-at-help" class="form-text">到了這個時間才會出現在小說目錄、首頁與推薦；在那之前只有你看得到。</div>
+        <span asp-validation-for="ScheduledAt" class="text-danger"></span>
+    </div>
+</fieldset>

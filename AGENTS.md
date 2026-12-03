@@ -287,6 +287,11 @@
   * Modern Web Guidance（Google Chrome 團隊）：前端寫法查詢，規則見第 7 節「瀏覽器支援與 Modern Web Guidance」。
   * Microsoft Learn MCP（`https://learn.microsoft.com/api/mcp`）：查 .NET 10、ASP.NET Core、EF Core 的官方文件。比訓練資料新的 API 一律先查再寫。
 
+本機需要的命令列工具：
+
+  * GitHub CLI（`gh`）：issue、PR 與 GitHub API（`issue-to-pr` skill、`Tools/OpsReport`）。
+  * Azure CLI（`az`）：查詢正式環境的 Azure 資源與設定。`docs/*.ps1` 用的是 Az PowerShell 模組（`Connect-AzAccount`），安裝方式見各腳本開頭。
+
 ### 開發工具
 
 工具都在 `Tools/`（用法見 `Tools/README.md`），skill 會在對應步驟提到：
@@ -300,5 +305,6 @@
   * 瀏覽器 UI 檢查：`Tools/UiAudit`
   * 只跑受影響的測試：`Tools/AffectedTests`
   * 開發維運報告：`Tools/OpsReport`（`.github/workflows/ops-*.yml` 每週執行，issue「開發維運排程報告」的內文是最新結果，有要處理的事才留言）
+  * 推薦演算法模擬：`Tools/RecommendationSimulator`（在本機資料庫灌入模擬的作品與讀者行為，比較推薦權重、測試防灌設定）
 
 Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可）；回合結束時若 launch.json 啟動的 dev server 還在執行，會提醒停掉。

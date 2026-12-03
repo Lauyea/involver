@@ -1,0 +1,123 @@
+@page
+@model Involver.Areas.Admin.Pages.Achievements.RevampModel
+@using Involver.Models.ViewModels
+@{
+    ViewData["Title"] = "補發與改版工具";
+    var previewView = Model.Preview is null ? null : new AchievementBatchView("Preview", Model.Preview, false, false, true);
+    var backfillView = Model.Backfill is null ? null : new AchievementBatchView("Backfill", Model.Backfill, true, false, false);
+    var resetTotal = Model.ResetRows.Sum(r => r.Count);
+}
+
+<p class="mb-3">
+    <a asp-page="./Index"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>成就列表</a>
+</p>
+
+<div class="dashboard__card p-3 mb-3">
+    <h2 class="h6">改版上線的順序</h2>
+    <ol class="small mb-0">
+        <li>到「匯入 JSON」匯入新的成就（先不勾選刪除）。</li>
+        <li>在下方「試算」看每個人會解鎖幾個、總共發多少幣。</li>
+        <li>「清除改版前的取得紀錄」。</li>
+        <li>再匯入一次同一個檔案，勾選「刪除這些成就」，刪掉已經沒有人擁有的舊成就。</li>
+        <li>「全員重新評估並發幣」。</li>
+        <li>「建立大放送通知」，使用者下次開頁面時會看到成就大放送。</li>
+    </ol>
+    <p class="small text-body-secondary mb-0 mt-2">每個步驟都可以重複執行：已經取得的成就不會再發一次幣，已經收到的大放送通知不會重複建立。</p>
+</div>
+
+<section class="dashboard__card p-3 mb-3" aria-labelledby="preview-heading">
+    <h2 id="preview-heading" class="h6">試算</h2>
+    <p class="small text-body-secondary">
+        假設改版前的取得紀錄已經清除，計算全員重新評估時會解鎖的成就與發放的虛擬 In 幣。不寫入資料庫。
+        只在登入當下評估的成就（例如 beta 期間登入）不會重新評估。
+    </p>
+    @if (previewView is not null)
+    {
+        <partial name="_BatchProgressPartial" model="previewView" />
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Preview">
+            <button type="submit" class="btn btn-outline-primary">開始試算</button>
+        </form>
+    }
+</section>
+
+<section class="dashboard__card p-3 mb-3" aria-labelledby="reset-heading">
+    <h2 id="reset-heading" class="h6">清除改版前的取得紀錄</h2>
+    <p class="small text-body-secondary">
+        清除 @(Model.Cutoff?.ToString("yyyy/MM/dd HH:mm:ss") ?? "—")（最早建立的成就的建立時間，也就是改版 migration 執行的時間）之前取得的紀錄。
+        已發放的虛擬 In 幣不收回。勾選的成就保留原本的取得紀錄與日期；只在登入當下評估的成就清除後無法補回，預設保留。
+        保留的紀錄仍在分界時間之前，再次執行時會再列出來，要保留的成就請重新勾選。
+    </p>
+    @if (Model.ResetRows.Count == 0)
+    {
+        <p class="mb-0"><i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>沒有改版前的取得紀錄。</p>
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Reset"
+              data-confirm="確定要清除改版前的取得紀錄？沒有勾選保留的成就會被清除，無法復原。">
+            <div class="dashboard__card table-responsive mb-3">
+                <table class="table table-sm align-middle mb-0 dashboard__table">
+                    <thead>
+                        <tr>
+                            <th scope="col">保留</th>
+                            <th scope="col">成就</th>
+                            <th scope="col">代碼</th>
+                            <th scope="col" class="text-end">紀錄數</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.ResetRows)
+                        {
+                            var inputId = $"keep-{row.AchievementId}";
+                            <tr>
+                                <td>
+                                    <input class="form-check-input" type="checkbox" id="@inputId" name="keep" value="@row.AchievementId" checked="@Model.DefaultKeep.Contains(row.AchievementId)" />
+                                </td>
+                                <td><label for="@inputId">@row.Title</label></td>
+                                <td><code>@row.Code</code></td>
+                                <td class="text-end">@row.Count.ToString("N0")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <button type="submit" class="btn btn-danger">清除沒有勾選保留的紀錄</button>
+            <span class="small text-body-secondary ms-2">全部共 @resetTotal.ToString("N0") 筆</span>
+        </form>
+    }
+</section>
+
+<section class="dashboard__card p-3 mb-3" aria-labelledby="backfill-heading">
+    <h2 id="backfill-heading" class="h6">全員重新評估並發幣</h2>
+    <p class="small text-body-secondary">
+        分批檢查所有使用者，解鎖已經符合條件、還沒取得的成就並發放虛擬 In 幣。不逐一通知，改用大放送對話框。
+    </p>
+    @if (backfillView is not null)
+    {
+        <partial name="_BatchProgressPartial" model="backfillView" />
+    }
+    else
+    {
+        <form method="post" asp-page-handler="Backfill" data-confirm="確定要全員重新評估並發放虛擬 In 幣？">
+            <button type="submit" class="btn btn-primary">開始重新評估</button>
+        </form>
+    }
+</section>
+
+<section class="dashboard__card p-3 mb-3" aria-labelledby="giveaway-heading">
+    <h2 id="giveaway-heading" class="h6">建立大放送通知</h2>
+    <p class="small text-body-secondary">
+        替擁有成就、還沒收到大放送通知的使用者建立通知。使用者下次開頁面時會看到「成就大放送」對話框，看過一次就不再出現。
+    </p>
+    <p class="small">擁有成就的使用者 @Model.OwnerCount.ToString("N0") 人，已建立的大放送通知 @Model.GiveawayCount.ToString("N0") 則。</p>
+    <form method="post" asp-page-handler="Giveaway" data-confirm="確定要建立大放送通知？">
+        <button type="submit" class="btn btn-outline-primary">建立大放送通知</button>
+    </form>
+</section>
+
+@section Scripts {
+    <script type="module" src="~/js/admin/auto-continue.js" asp-append-version="true"></script>
+}

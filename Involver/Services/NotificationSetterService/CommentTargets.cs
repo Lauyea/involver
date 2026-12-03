@@ -70,12 +70,7 @@ public static class CommentTargets
                 return null;
             }
 
-            var (section, label) = article.Type switch
-            {
-                ArticleType.Announcement => (Parameters.Announcements, "公告"),
-                ArticleType.Feedback => (Parameters.Feedbacks, "意見回饋"),
-                _ => (Parameters.Articles, "文章"),
-            };
+            var (section, label) = DescribeArticle(article.Type);
 
             return new CommentTarget(section, articleId, label, article.Title, article.ProfileID);
         }
@@ -134,4 +129,92 @@ public static class CommentTargets
 
         return comment == null ? null : await ResolveAsync(context, comment, cancellationToken);
     }
+
+    /// <summary>
+    /// 一次找出多則評論所在的頁面，給列表頁使用（每種作品各查一次，避免 N+1 查詢）
+    /// </summary>
+    /// <param name="context">資料庫</param>
+    /// <param name="comments">評論（只用到 CommentID、ArticleID、NovelID、EpisodeID）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>評論 ID 對應的頁面；作品已不存在的評論不會出現在結果裡</returns>
+    public static async Task<Dictionary<int, CommentTarget>> ResolveManyAsync(ApplicationDbContext context, IEnumerable<Comment> comments, CancellationToken cancellationToken = default)
+    {
+        var list = comments
+            .Where(c => c != null)
+            .DistinctBy(c => c.CommentID)
+            .ToList();
+
+        var articleIds = list.Where(c => c.ArticleID != null).Select(c => c.ArticleID.Value).Distinct().ToList();
+        var novelIds = list.Where(c => c.ArticleID == null && c.NovelID != null).Select(c => c.NovelID.Value).Distinct().ToList();
+        var episodeIds = list.Where(c => c.ArticleID == null && c.NovelID == null && c.EpisodeID != null).Select(c => c.EpisodeID.Value).Distinct().ToList();
+
+        var articles = articleIds.Count == 0
+            ? []
+            : await context.Articles
+                .Where(a => articleIds.Contains(a.ArticleID))
+                .Select(a => new { a.ArticleID, a.Title, a.ProfileID, a.Type })
+                .AsNoTracking()
+                .ToDictionaryAsync(a => a.ArticleID, cancellationToken);
+
+        var novels = novelIds.Count == 0
+            ? []
+            : await context.Novels
+                .Where(n => novelIds.Contains(n.NovelID))
+                .Select(n => new { n.NovelID, n.Title, n.ProfileID })
+                .AsNoTracking()
+                .ToDictionaryAsync(n => n.NovelID, cancellationToken);
+
+        var episodes = episodeIds.Count == 0
+            ? []
+            : await context.Episodes
+                .Where(e => episodeIds.Contains(e.EpisodeID))
+                .Select(e => new { e.EpisodeID, e.Title, e.OwnerID })
+                .AsNoTracking()
+                .ToDictionaryAsync(e => e.EpisodeID, cancellationToken);
+
+        var targets = new Dictionary<int, CommentTarget>();
+
+        foreach (var comment in list)
+        {
+            CommentTarget target = null;
+
+            if (comment.ArticleID is int articleId)
+            {
+                if (articles.TryGetValue(articleId, out var article))
+                {
+                    var (section, label) = DescribeArticle(article.Type);
+                    target = new CommentTarget(section, articleId, label, article.Title, article.ProfileID);
+                }
+            }
+            else if (comment.NovelID is int novelId)
+            {
+                if (novels.TryGetValue(novelId, out var novel))
+                {
+                    target = new CommentTarget(Parameters.Novels, novelId, "創作", novel.Title, novel.ProfileID);
+                }
+            }
+            else if (comment.EpisodeID is int episodeId && episodes.TryGetValue(episodeId, out var episode))
+            {
+                target = new CommentTarget(Parameters.Episodes, episodeId, "章節", episode.Title, episode.OwnerID);
+            }
+
+            if (target != null)
+            {
+                targets[comment.CommentID] = target;
+            }
+        }
+
+        return targets;
+    }
+
+    /// <summary>
+    /// 文章種類對應的頁面資料夾與種類名稱（公告與意見回饋也是 Article）
+    /// </summary>
+    /// <param name="type">文章種類</param>
+    private static (string Section, string Label) DescribeArticle(ArticleType type) => type switch
+    {
+        ArticleType.Announcement => (Parameters.Announcements, "公告"),
+        ArticleType.Feedback => (Parameters.Feedbacks, "意見回饋"),
+        _ => (Parameters.Articles, "文章"),
+    };
 }

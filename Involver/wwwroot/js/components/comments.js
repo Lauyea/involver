@@ -13,7 +13,12 @@ const createClassicEditorAsync = async (element, options) => {
     return createEditorAsync(element, options);
 };
 
-const app = createApp({
+/**
+ * 建立一個評論區的 Vue app。同一頁可以有多個評論區，所以 DOM 一律從 el 或 template ref 找，不用固定的 id。
+ * @param {HTMLElement} el - 評論區的掛載點（帶 data-comment-section 的元素）
+ * @returns {Object} 尚未掛載的 Vue app
+ */
+const createCommentSectionApp = (el) => createApp({
     data() {
         return {
             comments: [],
@@ -71,7 +76,6 @@ const app = createApp({
         }
     },
     mounted() {
-        const el = document.getElementById('comment-app');
         this.from = el.dataset.from;
         this.fromID = parseInt(el.dataset.fromId, 10);
         this.ownerId = el.dataset.ownerId;
@@ -99,7 +103,8 @@ const app = createApp({
                         return;
                     }
 
-                    const element = document.getElementById(`comment-${focusId}`);
+                    // 同一頁有多個評論區時，只由包含這則評論的評論區處理
+                    const element = el.querySelector(`#comment-${focusId}`);
                     if (!element) return;
 
                     element.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -114,13 +119,7 @@ const app = createApp({
                     }
                 };
 
-                const commentApp = document.getElementById('comment-app');
-                if (!commentApp) {
-                    scrollToHash(); // Fallback
-                    return;
-                }
-                
-                const images = commentApp.querySelectorAll('img');
+                const images = el.querySelectorAll('img');
                 const loadingImages = Array.from(images).filter(img => !img.complete);
 
                 if (loadingImages.length === 0) {
@@ -142,7 +141,7 @@ const app = createApp({
             });
         });
 
-        const commentModalEl = document.getElementById('commentModal');
+        const commentModalEl = this.$refs.commentModal;
         if (commentModalEl) {
             commentModalEl.addEventListener('shown.bs.modal', () => {
                 if (this.mainEditor) {
@@ -150,7 +149,7 @@ const app = createApp({
                 } else if (!this.isMainEditorLoading) {
                     // CKEditor 為延遲載入，下載期間再次開啟 modal 不應重複建立編輯器
                     this.isMainEditorLoading = true;
-                    createClassicEditorAsync(document.querySelector('#comment-editor'), this.getEditorOptions('comment-word-count'))
+                    createClassicEditorAsync(this.$refs.commentEditor, this.getEditorOptions(this.$refs.commentWordCount))
                         .then(editor => {
                             this.mainEditor = markRaw(editor);
                         })
@@ -167,16 +166,16 @@ const app = createApp({
     methods: {
         /**
          * Builds the options passed to the shared CKEditor factory (ckeditor-setup.js).
-         * @param {string} wordCountContainerId - The id of the element that hosts the word count.
+         * @param {HTMLElement|null} wordCountContainer - The element that hosts the word count.
          * @returns {Object} Options for createClassicEditorAsync.
          */
-        getEditorOptions(wordCountContainerId) {
+        getEditorOptions(wordCountContainer) {
             return {
                 maxLength: this.maxLength,
                 onLimitExceeded: characters => {
                     console.warn(`Character limit exceeded: ${characters}/${this.maxLength}`);
                 },
-                wordCountContainer: document.getElementById(wordCountContainerId)
+                wordCountContainer: wordCountContainer
             };
         },
         /**
@@ -214,8 +213,7 @@ const app = createApp({
         showNewCommentModal() {
             this.newCommentDice = { rollTimes: 0, diceSides: 0 };
 
-            const modalEl = document.getElementById('commentModal');
-            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            const modal = bootstrap.Modal.getOrCreateInstance(this.$refs.commentModal);
             modal.show();
         },
         /**
@@ -231,8 +229,7 @@ const app = createApp({
 
             await this.createCommentAsync(content);
 
-            const modalEl = document.getElementById('commentModal');
-            const modal = bootstrap.Modal.getInstance(modalEl); // 這裡可以用 getInstance 因為已經打開了
+            const modal = bootstrap.Modal.getInstance(this.$refs.commentModal); // 這裡可以用 getInstance 因為已經打開了
             if (modal) {
                 modal.hide();
             }
@@ -274,7 +271,7 @@ const app = createApp({
                 this.$nextTick(() => {
                     const newCommentId = data.comment.commentID;
                     // The comment container must have an id like 'comment-123'
-                    const newCommentElement = document.getElementById(`comment-${newCommentId}`);
+                    const newCommentElement = el.querySelector(`#comment-${newCommentId}`);
 
                     if (newCommentElement) {
                         // Scroll to the element
@@ -302,8 +299,7 @@ const app = createApp({
             this.isLoadingMessages = true;
             this.messages = [];
 
-            const modalEl = document.getElementById('messageModal');
-            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            const modal = bootstrap.Modal.getOrCreateInstance(this.$refs.messageModal);
             modal.show();
 
             try {
@@ -563,8 +559,8 @@ const app = createApp({
                 // Entering edit mode
                 this.$nextTick(() => {
                     createClassicEditorAsync(
-                        document.querySelector(`#editor-${comment.commentID}`),
-                        this.getEditorOptions(`word-count-${comment.commentID}`))
+                        el.querySelector(`#editor-${comment.commentID}`),
+                        this.getEditorOptions(el.querySelector(`#word-count-${comment.commentID}`)))
                         .then(editor => {
                             this.inlineEditors[comment.commentID] = markRaw(editor);
                             editor.setData(comment.content);
@@ -641,9 +637,7 @@ const app = createApp({
             await this.getCommentsAsync(page);
 
             this.$nextTick(() => {
-                const el = document.getElementById('CommentHead');
-                if (!el) return;
-                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                this.$refs.head?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             });
         },
 
@@ -663,4 +657,7 @@ const app = createApp({
     }
 });
 
-app.mount('#comment-app');
+// 掛載頁面上所有評論區，每個評論區是獨立的 Vue app
+document.querySelectorAll('[data-comment-section]:not([data-v-app])').forEach((el) => {
+    createCommentSectionApp(el).mount(el);
+});

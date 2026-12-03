@@ -4,6 +4,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
 using Involver.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -169,6 +170,40 @@ namespace InvolverTest.Services
                 Assert.That(await context.Articles.AnyAsync(a => a.ProfileID == UserId), Is.True);
                 // 別人不受影響
                 Assert.That((await context.Profiles.AsNoTracking().SingleAsync(p => p.ProfileID == OtherId)).UserName, Is.EqualTo("bob"));
+            }
+        }
+
+        [Test]
+        public async Task AnonymizeAsync_WithListsAndLikes_RemovesOnlyThatUsersListsAndLikes()
+        {
+            using (var context = CreateContext())
+            {
+                var mine = new ContentList { ProfileId = UserId, Kind = ContentListKind.WatchLater, Title = "稍後觀看" };
+                var others = new ContentList { ProfileId = OtherId, Kind = ContentListKind.Custom, Title = "bob 的清單" };
+                mine.Items = [new ContentListItem { ArticleId = 1 }];
+                others.Items = [new ContentListItem { ArticleId = 1 }];
+                context.ContentLists.AddRange(mine, others);
+                context.ContentLikes.Add(new ContentLike { ProfileId = UserId, ArticleId = 1 });
+                context.ContentLikes.Add(new ContentLike { ProfileId = OtherId, ArticleId = 1 });
+                await context.SaveChangesAsync();
+            }
+
+            using (var context = CreateContext())
+            {
+                var userManager = CreateUserManager(context);
+                await new UserAccountService(context, userManager).AnonymizeAsync((await userManager.FindByIdAsync(UserId))!);
+            }
+
+            using (var context = CreateContext())
+            {
+                Assert.Multiple(async () =>
+                {
+                    Assert.That(await context.ContentLists.AnyAsync(l => l.ProfileId == UserId), Is.False);
+                    Assert.That(await context.ContentLikes.AnyAsync(l => l.ProfileId == UserId), Is.False);
+                    Assert.That(await context.ContentLists.CountAsync(l => l.ProfileId == OtherId), Is.EqualTo(1));
+                    Assert.That(await context.ContentListItems.CountAsync(), Is.EqualTo(1));
+                    Assert.That(await context.ContentLikes.CountAsync(l => l.ProfileId == OtherId), Is.EqualTo(1));
+                });
             }
         }
 

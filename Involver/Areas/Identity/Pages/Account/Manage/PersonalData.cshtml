@@ -18,3 +18,7 @@
     <p>刪除後帳號會永久停用，而且不能恢復。下一步會說明哪些資料會被清除、哪些會保留。</p>
     <a id="delete" asp-page="DeletePersonalData" class="btn btn-outline-danger">刪除帳號…</a>
 </section>
+
+@section Scripts {
+    <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
+}

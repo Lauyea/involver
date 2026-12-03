@@ -1,4 +1,4 @@
-@page "{id}"
+﻿@page "{id}"
 @model Involver.Pages.Novels.EditModel
 
 @{
@@ -7,7 +7,7 @@
 }
 
 @section Styles {
-    <link href="https://cdn.jsdelivr.net/npm/@@yaireo/tagify/dist/tagify.css" rel="stylesheet" type="text/css" />
+    <link rel="stylesheet" href="~/lib/tagify/dist/tagify.css" asp-append-version="true" />
 }
 
 <div class="row justify-content-center">
@@ -31,8 +31,9 @@
                     <input type="hidden" asp-for="Novel.Title" />
 
                     <div class="mb-3">
-                        <label asp-for="Novel.Introduction" class="form-label"></label>
-                        <textarea asp-for="Novel.Introduction" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
+                        <label asp-for="Novel.Introduction" for="editor" class="form-label"></label>
+                        <textarea asp-for="Novel.Introduction" id="editor" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
+                        <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Novel.Introduction" class="text-danger"></span>
                     </div>
                     <div class="mb-3">
@@ -69,9 +70,14 @@
 </div>
 
 @section Scripts {
-    <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@@yaireo/tagify/dist/tagify.polyfills.min.js"></script>
+    <script src="~/lib/tagify/dist/tagify.js" asp-append-version="true"></script>
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
     <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
+    @{
+        ViewData["EditorId"] = "editor";
+        ViewData["WordCountDivId"] = "word-count";
+        ViewData["MaxLength"] = Parameters.NovelIntroLength;
+        await Html.RenderPartialAsync("_ClassicEditorPartial");
+    }
 }

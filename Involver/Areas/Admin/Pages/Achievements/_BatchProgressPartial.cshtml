@@ -1,0 +1,44 @@
+@model Involver.Models.ViewModels.AchievementBatchView
+@*
+    分批處理的進度。還沒處理完時，表單帶著累計結果與下一批的起點，由 auto-continue.js 自動送出；
+    使用者可以按「暫停」停下，之後再按「繼續」。
+*@
+@{
+    var progress = Model.Progress;
+}
+
+<div class="achievement-batch @(progress.IsDone ? "achievement-batch--done" : null)" role="status">
+    <p class="mb-2">
+        @if (progress.IsDone)
+        {
+            <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>
+            <strong>@(Model.IsPreview ? "試算完成" : "處理完成")</strong>
+        }
+        else
+        {
+            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+            <strong>處理中…</strong>
+        }
+    </p>
+    <dl class="achievement-batch__stats">
+        <div><dt>已處理</dt><dd>@progress.Profiles.ToString("N0") 人</dd></div>
+        <div><dt>@(Model.IsPreview ? "會解鎖的人" : "有解鎖的人")</dt><dd>@progress.ProfilesWithUnlocks.ToString("N0") 人</dd></div>
+        <div><dt>@(Model.IsPreview ? "會解鎖的成就" : "解鎖的成就")</dt><dd>@progress.Unlocks.ToString("N0") 個</dd></div>
+        <div><dt>@(Model.IsPreview ? "會發放" : "發放")</dt><dd>@((Model.IsPreview || Model.WithReward) ? progress.Coins.ToString("N0") : "0") 虛擬 In 幣</dd></div>
+    </dl>
+
+    @if (!progress.IsDone)
+    {
+        <form method="post" asp-page-handler="@Model.Handler" asp-route-id="@Model.AchievementId" data-auto-continue class="d-flex flex-wrap gap-2 mt-2">
+            <input type="hidden" name="progress.Profiles" value="@progress.Profiles" />
+            <input type="hidden" name="progress.ProfilesWithUnlocks" value="@progress.ProfilesWithUnlocks" />
+            <input type="hidden" name="progress.Unlocks" value="@progress.Unlocks" />
+            <input type="hidden" name="progress.Coins" value="@progress.Coins.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+            <input type="hidden" name="progress.NextCursor" value="@progress.NextCursor" />
+            <input type="hidden" name="withReward" value="@(Model.WithReward ? "true" : "false")" />
+            <input type="hidden" name="notify" value="@(Model.Notify ? "true" : "false")" />
+            <button type="submit" class="btn btn-sm btn-primary">繼續下一批</button>
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-auto-continue-pause>暫停</button>
+        </form>
+    }
+</div>

@@ -37,6 +37,7 @@ public class AdminSidebarViewComponent(IAuthorizationService authorizationServic
         new("用戶與人員", "用戶管理", "/Users/Index", "fa-users", AdminPolicies.Users),
         new("用戶與人員", "任命管理", "/People/Index", "fa-user-shield", AdminPolicies.Users),
         new("用戶與人員", "活動紀錄", "/People/AuditLog", "fa-clock-rotate-left", AdminPolicies.Administrators),
+        new("用戶與人員", "成就", "/Achievements/Index", "fa-trophy", AdminPolicies.Achievements),
         new("金流", "金流總覽", "/Finance/Index", "fa-sack-dollar", AdminPolicies.Payments),
         new("金流", "訂單", "/Payments/Index", "fa-receipt", AdminPolicies.Payments),
         new("金流", "分潤清單", "/Payouts/Index", "fa-hand-holding-dollar", AdminPolicies.Payouts),

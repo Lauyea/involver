@@ -27,7 +27,7 @@
                         <span asp-validation-for="Feedback.Title" class="text-danger"></span>
                     </div>
                     <div class="mb-3">
-                        <label asp-for="Feedback.Content" class="form-label"></label>
+                        <label asp-for="Feedback.Content" for="editor" class="form-label"></label>
                         <textarea asp-for="Feedback.Content" id="editor" class="form-control" rows="12" placeholder="請詳細描述您遇到的問題或建議..."></textarea>
                         <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Feedback.Content" class="text-danger"></span>
