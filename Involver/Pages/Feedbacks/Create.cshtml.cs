@@ -2,6 +2,7 @@ using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 
@@ -33,7 +34,11 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
     // To protect from overposting attacks, please enable the specific properties you want to bind to, for
     // more details see https://aka.ms/RazorPagesCRUD.
-    public async Task<IActionResult> OnPostAsync()
+    /// <summary>
+    /// 發表意見回饋
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         if (Feedback.Content?.Length > Parameters.ArticleLength)
         {
@@ -92,7 +97,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
                 Context.Articles.Add(emptyFeedback);
                 await Context.SaveChangesAsync();
 
-                var toasts = await AchievementService.FeedbackCountAsync(Feedback.ProfileID);
+                var toasts = await AchievementService.EvaluateAsync(Feedback.ProfileID, [AchievementMetric.FeedbacksPosted], cancellationToken);
 
                 if (toasts.Count > 0)
                 {

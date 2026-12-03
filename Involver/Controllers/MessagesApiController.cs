@@ -1,4 +1,5 @@
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 
 using Involver.Authorization.Message;
@@ -148,9 +149,14 @@ public class MessagesApiController(
     }
 
     // POST: api/MessagesApi/5/agree
+    /// <summary>
+    /// 贊同或取消贊同回覆，第一次贊同時替回覆者與贊同者檢查成就
+    /// </summary>
+    /// <param name="id">回覆 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpPost("{id}/agree")]
     [Authorize]
-    public async Task<IActionResult> Agree(int id)
+    public async Task<IActionResult> AgreeAsync(int id, CancellationToken cancellationToken)
     {
         var userId = userManager.GetUserId(User);
         if (userId == null)
@@ -201,11 +207,11 @@ public class MessagesApiController(
         }
 
         // Check missions only when a new agree is added
-        await CheckMissionsAsync(message, userId);
+        await CheckMissionsAsync(message, userId, cancellationToken);
         // The second SaveChanges is inside CheckMissionsAsync
 
         // Check achievements for user
-        List<Toast> userToasts = await achievementService.AgreeCountAsync(userId);
+        List<Toast> userToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.AgreesGiven], cancellationToken);
 
         return Ok(new { agreesCount = await CountAgreesAsync(id), Toasts = userToasts });
     }
@@ -219,7 +225,13 @@ public class MessagesApiController(
         return context.Agrees.CountAsync(a => a.MessageID == messageId);
     }
 
-    private async Task CheckMissionsAsync(Message message, string agreerId)
+    /// <summary>
+    /// 贊同回覆後完成任務、檢查成就並通知回覆者
+    /// </summary>
+    /// <param name="message">被贊同的回覆</param>
+    /// <param name="agreerId">贊同者的 ProfileID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task CheckMissionsAsync(Message message, string agreerId, CancellationToken cancellationToken)
     {
         string authorId = message.ProfileID;
         // Do not check missions if the user agrees their own message
@@ -237,7 +249,7 @@ public class MessagesApiController(
         // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
         await missionService.CompleteAsync(authorProfile.ProfileID, MissionType.BeAgreed);
 
-        var toasts = await achievementService.GetAgreeCountAsync(authorProfile.ProfileID);
+        var toasts = await achievementService.EvaluateAsync(authorProfile.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 
         // 通知留言者
         await notificationSetter.ForReplyAgreedAsync(message, agreerId, toasts);

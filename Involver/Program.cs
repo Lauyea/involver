@@ -23,6 +23,7 @@ using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Rewrite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using OpenTelemetry.Instrumentation.AspNetCore;
 
@@ -146,6 +147,8 @@ services.AddControllers(config =>
 
 ServiceExtension.AddAuthorizationHandlers(services);
 
+services.TryAddSingleton(TimeProvider.System);
+services.AddScoped<IAchievementMetricCalculator, AchievementMetricCalculator>();
 services.AddScoped<IAchievementService, AchievementService>();
 services.AddScoped<ICoinService, CoinService>();
 services.AddScoped<IMissionService, MissionService>();

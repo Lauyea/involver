@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
@@ -71,7 +72,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
     }
 
-    public async Task<IActionResult> OnPostSingleInvolveAsync(int id)
+    /// <summary>
+    /// 單次贊助作品
+    /// </summary>
+    /// <param name="id">NovelID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostSingleInvolveAsync(int id, CancellationToken cancellationToken)
     {
         NovelID = id;
         await LoadAsync(NovelID);
@@ -139,7 +145,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await ReloadAfterCoinsChangedAsync();
         StatusMessage = $"Involve成功，總共{Involving.Value:0.##} In幣，感謝以實體行動鼓勵創作";
 
-        var toasts = await AchievementService.UseCoinsCountAsync(Involver.ProfileID, Involver.UsedCoins);
+        var toasts = await AchievementService.EvaluateAsync(
+            Involver.ProfileID,
+            [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
+
+        // 收到贊助的作者也有成就；通知不顯示給贊助者
+        await AchievementService.EvaluateAsync(Novel.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], cancellationToken);
 
         if (toasts.Count > 0)
         {
@@ -149,7 +160,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         return Page();
     }
 
-    public async Task<IActionResult> OnPostMonthlyInvolveAsync(int id)
+    /// <summary>
+    /// 每月贊助作品
+    /// </summary>
+    /// <param name="id">NovelID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostMonthlyInvolveAsync(int id, CancellationToken cancellationToken)
     {
         NovelID = id;
         int InvolveValue = 150;
@@ -244,7 +260,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 
         StatusMessage = "每月Involve成功，感謝以實體行動鼓勵創作";
 
-        var toasts = await AchievementService.UseCoinsCountAsync(Involver.ProfileID, Involver.UsedCoins);
+        var toasts = await AchievementService.EvaluateAsync(
+            Involver.ProfileID,
+            [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
+
+        // 收到贊助的作者也有成就；通知不顯示給贊助者
+        await AchievementService.EvaluateAsync(Novel.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], cancellationToken);
 
         if (toasts.Count > 0)
         {

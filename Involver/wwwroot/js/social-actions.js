@@ -26,10 +26,13 @@ const updateFollowAsync = async (btn, url, followLabel) => {
       throw new Error(`HTTP 錯誤! 狀態碼: ${response.status}`);
     }
 
-    const { followed } = await response.json();
+    const { followed, toasts } = await response.json();
     btn.classList.toggle('btn-secondary', followed);
     btn.classList.toggle('btn-primary', !followed);
     btn.textContent = followed ? '取消追蹤' : followLabel;
+    if (toasts && toasts.length > 0) {
+      showGlobalToasts(toasts);
+    }
   } catch (error) {
     alert(error.message);
     console.error('追蹤發生錯誤:', error);

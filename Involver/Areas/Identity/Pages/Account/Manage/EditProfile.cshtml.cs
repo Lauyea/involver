@@ -3,6 +3,7 @@ using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 
 using Involver.Common;
 using Involver.Services;
@@ -120,7 +121,7 @@ public class EditProfileModel(
         // 自傳作者成就要有寫自我介紹才給，只改頭像或橫幅不算
         if (profile.Introduction != null)
         {
-            var toasts = await achievementService.BeAutobiographerAsync(profile.ProfileID);
+            var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.ProfileIntroduction], cancellationToken);
             if (toasts.Count > 0)
             {
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);

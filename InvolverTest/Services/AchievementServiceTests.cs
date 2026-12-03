@@ -1,223 +1,334 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
+
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.StatisticalData;
-using Involver.Common;
+
 using Involver.Services;
-using Microsoft.Data.Sqlite;
+
+using InvolverTest.Infrastructure;
+
 using Microsoft.EntityFrameworkCore;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Services
 {
+    /// <summary>
+    /// 成就評估與發放。成就名稱一律用假名稱，不放真正的成就內容
+    /// </summary>
     [TestFixture]
     public class AchievementServiceTests
     {
         private const string UserId = "user";
+        private const decimal InitialCoins = 10;
 
-        private SqliteConnection _connection = null!;
-        private DbContextOptions<ApplicationDbContext> _options = null!;
+        private SqliteTestDatabase _database = null!;
 
         [SetUp]
         public void SetUp()
         {
-            _connection = new SqliteConnection("DataSource=:memory:");
-            _connection.Open();
+            _database = new SqliteTestDatabase();
 
-            _options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseSqlite(_connection)
-                .Options;
-
-            using var context = CreateContext();
-            context.Database.EnsureCreated();
-
+            using var context = _database.CreateContext();
             context.Users.Add(new InvolverUser { Id = UserId, UserName = UserId });
-            context.Profiles.Add(new Profile { ProfileID = UserId, UserName = UserId, SeqNo = 1, VirtualCoins = 10 });
-            context.Achievements.Add(new Achievement { AchievementID = 1, Code = AchievementNames.BetaInvolver, Title = "Beta 用戶", Rank = 1 });
-            context.Achievements.Add(new Achievement { AchievementID = 2, Code = AchievementNames.Professional, Title = "專業創作者", Rank = 2 });
-            context.Achievements.Add(new Achievement { AchievementID = 3, Code = AchievementNames.Editor, Title = "編輯", Rank = 3 });
+            context.Profiles.Add(new Profile { ProfileID = UserId, UserName = UserId, SeqNo = 1, VirtualCoins = InitialCoins });
             context.SaveChanges();
         }
 
         [TearDown]
         public void TearDown()
         {
-            _connection?.Dispose();
+            _database.Dispose();
         }
 
-        private ApplicationDbContext CreateContext() => new TestDbContext(_options);
+        private static AchievementService CreateService(ApplicationDbContext context)
+        {
+            var timeProvider = new FixedTimeProvider(new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero));
+            return new AchievementService(context, new CoinService(context), new AchievementMetricCalculator(context, timeProvider));
+        }
+
+        private int _nextId = 1;
 
         /// <summary>
-        /// 調整只有 SQL Server 支援的設定，讓模型可以在 SQLite 建立
+        /// 新增一個測試成就
         /// </summary>
-        private class TestDbContext(DbContextOptions<ApplicationDbContext> options) : ApplicationDbContext(options)
+        private Achievement AddAchievement(
+            AchievementMetric metric,
+            int threshold = 1,
+            AchievementTier tier = AchievementTier.Bronze,
+            AchievementCategory category = AchievementCategory.Special,
+            decimal? reward = null,
+            bool isActive = true)
         {
-            protected override void OnModelCreating(ModelBuilder modelBuilder)
+            var id = _nextId++;
+            var achievement = new Achievement
             {
-                base.OnModelCreating(modelBuilder);
-                // SeqNo 在 SQL Server 由資料庫產生，測試中改由程式指定
-                modelBuilder.Entity<Profile>().Property(p => p.SeqNo).ValueGeneratedNever();
-                modelBuilder.Entity<ProfileAchievement>().Property(p => p.SeqNo).ValueGeneratedNever();
-                modelBuilder.Entity<ProfileAchievement>().HasIndex(p => p.SeqNo).IsUnique(false);
-                // SQLite 沒有 getdate()
-                modelBuilder.Entity<Article>().Property(a => a.CreateTime).HasDefaultValueSql("CURRENT_TIMESTAMP");
-            }
+                Code = $"Test{id}",
+                Title = $"測試成就{id}",
+                Content = $"測試說明{id}",
+                Metric = metric,
+                Threshold = threshold,
+                Tier = tier,
+                Category = category,
+                Reward = reward,
+                IsActive = isActive,
+                Icon = "fa-star",
+            };
+
+            using var context = _database.CreateContext();
+            context.Achievements.Add(achievement);
+            context.SaveChanges();
+            return achievement;
         }
 
-        private static AchievementService CreateService(ApplicationDbContext context) => new(context, new CoinService(context));
-
-        private async Task<Profile> GetProfileAsync()
+        /// <summary>
+        /// 新增使用者的留言
+        /// </summary>
+        private void AddComments(int count)
         {
-            using var context = CreateContext();
-            return await context.Profiles
-                .Include(p => p.Achievements)
-                .AsNoTracking()
-                .SingleAsync(p => p.ProfileID == UserId);
+            using var context = _database.CreateContext();
+            context.Articles.Add(new Article { Title = "文章", Content = "內容", ProfileID = UserId });
+            context.SaveChanges();
+            var articleId = context.Articles.Select(a => a.ArticleID).Single();
+            for (var i = 0; i < count; i++)
+            {
+                context.Comments.Add(new Comment { Content = $"留言{i}", ArticleID = articleId, ProfileID = UserId });
+            }
+            context.SaveChanges();
         }
 
+        /// <summary>
+        /// 使用者已解鎖的成就 ID
+        /// </summary>
+        private async Task<int[]> GetUnlockedIdsAsync()
+        {
+            using var context = _database.CreateContext();
+            return await context.Set<ProfileAchievement>()
+                .Where(pa => pa.ProfileID == UserId)
+                .Select(pa => pa.AchievementID)
+                .OrderBy(id => id)
+                .ToArrayAsync();
+        }
+
+        /// <summary>
+        /// 使用者的虛擬 In 幣餘額
+        /// </summary>
+        private async Task<decimal> GetCoinsAsync()
+        {
+            using var context = _database.CreateContext();
+            return await context.Profiles.Where(p => p.ProfileID == UserId).Select(p => p.VirtualCoins).SingleAsync();
+        }
+
+        /// <summary>
+        /// 所有 In 幣交易紀錄
+        /// </summary>
         private async Task<CoinTransaction[]> GetTransactionsAsync()
         {
-            using var context = CreateContext();
+            using var context = _database.CreateContext();
             return await context.CoinTransactions.AsNoTracking().OrderBy(t => t.Id).ToArrayAsync();
         }
 
-        // 測試資料中成就的 Rank 與 AchievementID 相同：1 銅、2 銀、3 金
-        [TestCase(1, nameof(AchievementService.BeBetaInvolverAsync))]
-        [TestCase(2, nameof(AchievementService.BeProfessionalAsync))]
-        [TestCase(3, nameof(AchievementService.FirstTimeEditAsync))]
-        public async Task GetToasts_WhenAchievementUnlocked_AwardsCoinsByRank(int achievementId, string method)
+        [TestCase(AchievementTier.Bronze, 10)]
+        [TestCase(AchievementTier.Silver, 30)]
+        [TestCase(AchievementTier.Gold, 100)]
+        [TestCase(AchievementTier.Platinum, 300)]
+        public async Task EvaluateAsync_WhenThresholdReached_UnlocksAndAwardsByTier(AchievementTier tier, int expectedAward)
         {
-            decimal expectedAward = achievementId switch
-            {
-                1 => Parameters.BronzeBadgeAward,
-                2 => Parameters.SilverBadgeAward,
-                _ => Parameters.GoldBadgeAward,
-            };
+            var achievement = AddAchievement(AchievementMetric.BetaLogin, tier: tier);
 
-            using var context = CreateContext();
-            var service = CreateService(context);
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
 
-            var toasts = method switch
-            {
-                nameof(AchievementService.BeBetaInvolverAsync) => await service.BeBetaInvolverAsync(UserId),
-                nameof(AchievementService.BeProfessionalAsync) => await service.BeProfessionalAsync(UserId),
-                _ => await service.FirstTimeEditAsync(UserId),
-            };
+            var toast = toasts.Single();
+            Assert.That(toast.Header, Is.EqualTo(achievement.Title));
+            Assert.That(toast.Body, Is.EqualTo(achievement.Content));
+            Assert.That(toast.Award, Is.EqualTo(expectedAward));
+            Assert.That(toast.Tier, Is.EqualTo(tier.ToString().ToLowerInvariant()));
+            Assert.That(toast.Icon, Is.EqualTo("fa-star"));
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { achievement.AchievementID }));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + expectedAward));
 
-            var profile = await GetProfileAsync();
             var transaction = (await GetTransactionsAsync()).Single();
-            Assert.That(toasts.Single().Award, Is.EqualTo(expectedAward));
-            Assert.That(profile.VirtualCoins, Is.EqualTo(10 + expectedAward));
-            Assert.That(profile.Achievements!.Select(a => a.AchievementID), Is.EqualTo(new[] { achievementId }));
             Assert.That(transaction.TransactionType, Is.EqualTo(CoinTransactionType.AchievementReward));
             Assert.That(transaction.CoinType, Is.EqualTo(CoinType.Virtual));
             Assert.That(transaction.Amount, Is.EqualTo(expectedAward));
             Assert.That(transaction.ReferenceType, Is.EqualTo(CoinReferenceType.Achievement));
-            Assert.That(transaction.ReferenceId, Is.EqualTo(achievementId.ToString()));
+            Assert.That(transaction.ReferenceId, Is.EqualTo(achievement.AchievementID.ToString()));
+
+            using var verify = _database.CreateContext();
+            var unlocked = await verify.Set<ProfileAchievement>().SingleAsync();
+            Assert.That(unlocked.RewardedCoins, Is.EqualTo(expectedAward));
         }
 
         [Test]
-        public async Task GetToasts_WhenAchievementAlreadyUnlocked_DoesNotAwardAgain()
+        public async Task EvaluateAsync_WhenRewardOverridden_AwardsOverride()
         {
-            using (var context = CreateContext())
+            AddAchievement(AchievementMetric.BetaLogin, tier: AchievementTier.Gold, reward: 7);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
+
+            Assert.That(toasts.Single().Award, Is.EqualTo(7));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + 7));
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenBelowThreshold_DoesNotUnlock()
+        {
+            AddAchievement(AchievementMetric.CommentsPosted, threshold: 3);
+            AddComments(2);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+
+            Assert.That(toasts, Is.Empty);
+            Assert.That(await GetUnlockedIdsAsync(), Is.Empty);
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenSeveralThresholdsReached_UnlocksInThresholdOrder()
+        {
+            var high = AddAchievement(AchievementMetric.CommentsPosted, threshold: 3);
+            var low = AddAchievement(AchievementMetric.CommentsPosted, threshold: 1);
+            var tooHigh = AddAchievement(AchievementMetric.CommentsPosted, threshold: 4);
+            AddComments(3);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+
+            Assert.That(toasts.Select(t => t.Header), Is.EqualTo(new[] { low.Title, high.Title }));
+            Assert.That(await GetUnlockedIdsAsync(), Does.Not.Contain(tooHigh.AchievementID));
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenThresholdIsZero_TreatsThresholdAsOne()
+        {
+            AddAchievement(AchievementMetric.CommentsPosted, threshold: 0);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+
+            Assert.That(toasts, Is.Empty);
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenAlreadyUnlocked_DoesNotAwardAgain()
+        {
+            AddAchievement(AchievementMetric.BetaLogin);
+
+            using (var context = _database.CreateContext())
             {
-                await CreateService(context).BeBetaInvolverAsync(UserId);
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
             }
 
-            using (var context = CreateContext())
+            using (var context = _database.CreateContext())
             {
-                var toasts = await CreateService(context).BeBetaInvolverAsync(UserId);
+                var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
                 Assert.That(toasts, Is.Empty);
             }
 
-            var profile = await GetProfileAsync();
-            Assert.That(profile.VirtualCoins, Is.EqualTo(10 + Parameters.BronzeBadgeAward));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + Parameters.BronzeBadgeAward));
             Assert.That(await GetTransactionsAsync(), Has.Length.EqualTo(1));
         }
 
         [Test]
-        public async Task GetToasts_WhenCallerTransactionRolledBack_RollsBackAchievementAndAward()
+        public async Task EvaluateAsync_WhenAchievementInactive_DoesNotUnlock()
         {
-            using (var context = CreateContext())
+            AddAchievement(AchievementMetric.BetaLogin, isActive: false);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
+
+            Assert.That(toasts, Is.Empty);
+            Assert.That(await GetUnlockedIdsAsync(), Is.Empty);
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenManualRequested_DoesNotUnlock()
+        {
+            AddAchievement(AchievementMetric.Manual);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.Manual]);
+
+            Assert.That(toasts, Is.Empty);
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenOtherMetricRequested_DoesNotUnlock()
+        {
+            AddAchievement(AchievementMetric.BetaLogin);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+
+            Assert.That(toasts, Is.Empty);
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenLastStarterUnlocked_UnlocksStarterSet()
+        {
+            AddAchievement(AchievementMetric.BetaLogin, category: AchievementCategory.Starter);
+            AddAchievement(AchievementMetric.CommentsPosted, category: AchievementCategory.Starter);
+            var starterSet = AddAchievement(AchievementMetric.StarterSet, threshold: 2, category: AchievementCategory.Starter, tier: AchievementTier.Silver);
+            AddComments(1);
+
+            using (var context = _database.CreateContext())
+            {
+                var first = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
+                Assert.That(first, Has.Count.EqualTo(1), "只拿到一個新手成就，還不能解鎖全收集");
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var second = await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+                Assert.That(second.Select(t => t.Header).Last(), Is.EqualTo(starterSet.Title));
+            }
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenCallerTransactionRolledBack_RollsBackAchievementAndAward()
+        {
+            AddAchievement(AchievementMetric.BetaLogin);
+
+            using (var context = _database.CreateContext())
             {
                 await using var transaction = await context.Database.BeginTransactionAsync();
-                await CreateService(context).BeBetaInvolverAsync(UserId);
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.BetaLogin]);
             }
 
-            var profile = await GetProfileAsync();
-            Assert.That(profile.VirtualCoins, Is.EqualTo(10));
-            Assert.That(profile.Achievements, Is.Empty);
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins));
+            Assert.That(await GetUnlockedIdsAsync(), Is.Empty);
             Assert.That(await GetTransactionsAsync(), Is.Empty);
         }
 
-        /// <summary>
-        /// 建立一篇本人的文章、一則本人的留言與一則本人的回覆，並由 agreerIds 依序按讚
-        /// </summary>
-        private void SeedAgrees(ApplicationDbContext context, string[] commentAgreerIds, string[] messageAgreerIds)
-        {
-            const string OtherId = "other";
-            context.Users.Add(new InvolverUser { Id = OtherId, UserName = OtherId });
-            context.Profiles.Add(new Profile { ProfileID = OtherId, UserName = OtherId, SeqNo = 2 });
-            context.Achievements.Add(new Achievement { AchievementID = 4, Code = AchievementNames.GetAgree1, Title = "被按讚", Rank = 1 });
-            context.Articles.Add(new Article { ArticleID = 1, Title = "測試文章", Content = "內容", ProfileID = UserId });
-            context.Comments.Add(new Comment { CommentID = 1, Content = "留言", ArticleID = 1, ProfileID = UserId });
-            // 別人的留言：被按讚不算在本人頭上
-            context.Comments.Add(new Comment { CommentID = 2, Content = "別人的留言", ArticleID = 1, ProfileID = OtherId });
-            context.Messages.Add(new Message { MessageID = 1, Content = "回覆", CommentID = 2, ProfileID = UserId });
-
-            foreach (var agreerId in commentAgreerIds)
-            {
-                context.Agrees.Add(new Agree { CommentID = 1, ProfileID = agreerId });
-            }
-            foreach (var agreerId in messageAgreerIds)
-            {
-                context.Agrees.Add(new Agree { MessageID = 1, ProfileID = agreerId });
-            }
-            context.Agrees.Add(new Agree { CommentID = 2, ProfileID = UserId });
-            context.SaveChanges();
-        }
-
         [Test]
-        public async Task GetAgreeCountAsync_WhenOnlySelfAgreed_ReturnsNoToast()
+        public async Task EvaluateAsync_WhenProfileDoesNotExist_ReturnsEmpty()
         {
-            using var context = CreateContext();
-            SeedAgrees(context, [UserId], [UserId]);
+            AddAchievement(AchievementMetric.BetaLogin);
 
-            var toasts = await CreateService(context).GetAgreeCountAsync(UserId);
-
-            Assert.That(toasts, Is.Empty);
-        }
-
-        [TestCase(true, false)]
-        [TestCase(false, true)]
-        public async Task GetAgreeCountAsync_WhenOtherAgreedCommentOrMessage_UnlocksGetAgree1(bool onComment, bool onMessage)
-        {
-            using (var context = CreateContext())
-            {
-                SeedAgrees(context, onComment ? ["other"] : [], onMessage ? ["other"] : []);
-
-                var toasts = await CreateService(context).GetAgreeCountAsync(UserId);
-
-                Assert.That(toasts.Select(t => t.Header), Is.EqualTo(new[] { "被按讚" }));
-            }
-
-            var profile = await GetProfileAsync();
-            Assert.That(profile.Achievements!.Select(a => a.AchievementID), Is.EqualTo(new[] { 4 }));
-        }
-
-        [Test]
-        public async Task GetToasts_WhenProfileDoesNotExist_ReturnsEmpty()
-        {
-            using var context = CreateContext();
-
-            var toasts = await CreateService(context).BeBetaInvolverAsync("missing");
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync("missing", [AchievementMetric.BetaLogin]);
 
             Assert.That(toasts, Is.Empty);
             Assert.That(await GetTransactionsAsync(), Is.Empty);
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenProfileIdIsNull_ReturnsEmpty()
+        {
+            AddAchievement(AchievementMetric.BetaLogin);
+
+            using var context = _database.CreateContext();
+            var toasts = await CreateService(context).EvaluateAsync(null, [AchievementMetric.BetaLogin]);
+
+            Assert.That(toasts, Is.Empty);
         }
     }
 }

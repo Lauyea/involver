@@ -195,10 +195,11 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
                 StatusMessage = "每日登入 已完成，獲得5 虛擬In幣。";
             }
 
-            List<Toast> toasts = await achievementService.CheckGradeAsync(userProfile.ProfileID, userProfile.EnrollmentDate);
+            // 年資、Beta、節日，以及排程章節到時間後才發表的創作成就
+            List<Toast> toasts = await achievementService.EvaluateAsync(userProfile.ProfileID, AchievementTriggers.Login);
 
-            // TODO: Beta時間登入即可解鎖成就，之後這個要刪掉
-            toasts.AddRange(await achievementService.BeBetaInvolverAsync(userProfile.ProfileID));
+            // 沒有解鎖成就時不會順便存檔，登入時間要自己存
+            await context.SaveChangesAsync();
 
             if (toasts.Count > 0)
             {

@@ -1,6 +1,7 @@
 using System.Text.Json;
 
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 
@@ -70,7 +71,12 @@ public class BecomeProfessionalModel(
         }
     }
 
-    public async Task<IActionResult> OnPostAsync(string id)
+    /// <summary>
+    /// 成為專業作家
+    /// </summary>
+    /// <param name="id">ProfileID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostAsync(string id, CancellationToken cancellationToken)
     {
         // 只能為自己申請成為特約作家
         if (id == null || id != UserManager.GetUserId(User))
@@ -87,7 +93,7 @@ public class BecomeProfessionalModel(
             // 明確存檔；成就服務在成就已取得時不會呼叫 SaveChanges
             await Context.SaveChangesAsync();
 
-            List<Toast> toasts = await AchievementService.BeProfessionalAsync(ProfileID);
+            List<Toast> toasts = await AchievementService.EvaluateAsync(ProfileID, [AchievementMetric.Professional], cancellationToken);
 
             if (toasts.Count > 0)
             {

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 
 using Involver.Common;
@@ -60,7 +61,7 @@ namespace InvolverTest.Pages.Episodes
             _userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns((string?)null);
 
             _achievementService = Substitute.For<IAchievementService>();
-            _achievementService.ReadEpisodeAsync(Arg.Any<string>()).Returns(_ => new List<Toast>());
+            _achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
         }
 
         [TearDown]

@@ -49,15 +49,6 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
         // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數；公告不計每日觀看數，與原本行為一致
         await viewCountService.AddArticleViewAsync(Announcement, countDaily: false);
 
-        var profileId = UserManager.GetUserId(User);
-
-        var toasts = await AchievementService.ReadAnnouncementAsync(profileId);
-
-        if (toasts.Count > 0)
-        {
-            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-        }
-
         return Page();
     }
 }

@@ -1,5 +1,6 @@
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 
@@ -352,12 +353,9 @@ public class CommentsApiController(
         await notificationSetter.ForCommentAsync(comment);
 
         // Achievement check and get achievement toasts
-        var toasts = await achievementService.CommentCountAsync(user.Id);
-        if (hasDices)
-        {
-            var diceToasts = await achievementService.RollDicesAsync(user.Id);
-            toasts.AddRange(diceToasts);
-        }
+        var toasts = await achievementService.EvaluateAsync(
+            user.Id,
+            hasDices ? [.. AchievementTriggers.CommentPosted, .. AchievementTriggers.DiceRolled] : AchievementTriggers.CommentPosted, cancellationToken);
 
         // Calculate the new total pages
         IQueryable<Comment> commentsQuery = context.Comments;
@@ -409,8 +407,14 @@ public class CommentsApiController(
         return CreatedAtAction(nameof(GetCommentsAsync), new { from = createDto.From, fromID = createDto.FromID }, response);
     }
 
+    /// <summary>
+    /// 編輯留言
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="updateDto">新的留言內容</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpPut("{id}")]
-    public async Task<IActionResult> UpdateCommentAsync(int id, [FromBody] UpdateCommentDto updateDto)
+    public async Task<IActionResult> UpdateCommentAsync(int id, [FromBody] UpdateCommentDto updateDto, CancellationToken cancellationToken)
     {
         var comment = await context.Comments.FindAsync(id);
 
@@ -446,9 +450,7 @@ public class CommentsApiController(
             }
         }
 
-        var toasts = await achievementService.FirstTimeEditAsync(comment.ProfileID);
-
-        return Ok(new { Toasts = toasts });
+        return Ok(new { Toasts = Array.Empty<Toast>() });
     }
 
     [HttpDelete("{id}")]
@@ -481,8 +483,13 @@ public class CommentsApiController(
         return NoContent();
     }
 
+    /// <summary>
+    /// 贊同或取消贊同留言，第一次贊同時替留言者與贊同者檢查成就
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpPost("{id}/agree")]
-    public async Task<IActionResult> ToggleAgreeAsync(int id)
+    public async Task<IActionResult> ToggleAgreeAsync(int id, CancellationToken cancellationToken)
     {
         var currentUserID = userManager.GetUserId(User);
         if (currentUserID == null)
@@ -542,7 +549,7 @@ public class CommentsApiController(
                 // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
                 await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed);
 
-                var toasts = await achievementService.GetAgreeCountAsync(comment.ProfileID);
+                var toasts = await achievementService.EvaluateAsync(comment.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 
                 // 通知評論者
                 await notificationSetter.ForCommentAgreedAsync(comment, currentUserID, toasts);
@@ -550,7 +557,7 @@ public class CommentsApiController(
         }
 
         // Check achievements for user
-        List<Toast> userToasts = await achievementService.AgreeCountAsync(currentUserID);
+        List<Toast> userToasts = await achievementService.EvaluateAsync(currentUserID, [AchievementMetric.AgreesGiven], cancellationToken);
 
         await context.SaveChangesAsync();
 

@@ -1,5 +1,8 @@
 ﻿using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
+
+using Involver.Services;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -13,7 +16,10 @@ namespace Involver.Controllers;
 [Route("api/v1/follows")]
 [ApiController]
 [AutoValidateAntiforgeryToken]
-public class FollowsApiController(ApplicationDbContext context, UserManager<InvolverUser> userManager) : ControllerBase
+public class FollowsApiController(
+    ApplicationDbContext context,
+    UserManager<InvolverUser> userManager,
+    IAchievementService achievementService) : ControllerBase
 {
     /// <summary>
     /// 追蹤作者
@@ -126,28 +132,41 @@ public class FollowsApiController(ApplicationDbContext context, UserManager<Invo
     }
 
     /// <summary>
-    /// 尚未追蹤時新增追蹤紀錄
+    /// 尚未追蹤時新增追蹤紀錄，並評估追蹤者與被追蹤作者的成就
     /// </summary>
     /// <param name="alreadyFollowed">是否已經追蹤</param>
     /// <param name="follow">要新增的追蹤紀錄</param>
     /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>追蹤後的狀態與追蹤者這次解鎖的成就通知</returns>
     private async Task<IActionResult> AddFollowAsync(bool alreadyFollowed, Follow follow, CancellationToken cancellationToken)
     {
-        if (!alreadyFollowed)
+        if (alreadyFollowed)
         {
-            context.Follows.Add(follow);
-
-            try
-            {
-                await context.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException)
-            {
-                // 連點時另一個請求已經先建立追蹤，Unique 索引擋下重複的那筆，結果仍是「已追蹤」
-            }
+            return Ok(new { followed = true, toasts = Array.Empty<Common.Toast>() });
         }
 
-        return Ok(new { followed = true });
+        context.Follows.Add(follow);
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // 連點時另一個請求已經先建立追蹤，Unique 索引擋下重複的那筆，結果仍是「已追蹤」
+            return Ok(new { followed = true, toasts = Array.Empty<Common.Toast>() });
+        }
+
+        var metric = follow.ProfileID != null ? AchievementMetric.CreatorsFollowed : AchievementMetric.NovelsFollowed;
+        var toasts = await achievementService.EvaluateAsync(follow.FollowerID, [metric], cancellationToken);
+
+        // 被追蹤的作者多了一位追隨者；通知不顯示給追蹤者
+        if (follow.ProfileID != null)
+        {
+            await achievementService.EvaluateAsync(follow.ProfileID, [AchievementMetric.Followers], cancellationToken);
+        }
+
+        return Ok(new { followed = true, toasts });
     }
 
     /// <summary>

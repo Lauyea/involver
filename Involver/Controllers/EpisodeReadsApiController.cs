@@ -1,6 +1,10 @@
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 
+using Involver.Services;
 using Involver.Services.Recommendations;
+
+using Microsoft.EntityFrameworkCore;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -12,12 +16,16 @@ namespace Involver.Controllers;
 /// </summary>
 /// <param name="episodeReadService">章節閱讀紀錄</param>
 /// <param name="userManager">帳號管理</param>
+/// <param name="achievementService">成就服務</param>
+/// <param name="context">資料庫</param>
 [Route("api/v1/episodes/{episodeId:int}/read")]
 [ApiController]
 [ValidateAntiForgeryToken]
 public class EpisodeReadsApiController(
     IEpisodeReadService episodeReadService,
-    UserManager<InvolverUser> userManager) : ControllerBase
+    UserManager<InvolverUser> userManager,
+    IAchievementService achievementService,
+    ApplicationDbContext context) : ControllerBase
 {
     /// <summary>
     /// 更新閱讀進度
@@ -34,7 +42,7 @@ public class EpisodeReadsApiController(
     /// <param name="episodeId">章節 ID</param>
     /// <param name="request">進度</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>204；章節不存在或還沒開啟過時 404</returns>
+    /// <returns>有解鎖成就時 200 並回傳通知，否則 204；章節不存在或還沒開啟過時 404</returns>
     [HttpPut]
     public async Task<IActionResult> UpdateReadAsync(int episodeId, [FromBody] ReadProgressRequest request, CancellationToken cancellationToken)
     {
@@ -50,6 +58,23 @@ public class EpisodeReadsApiController(
         }
 
         var found = await episodeReadService.MarkReachedEndAsync(userId, episodeId, cancellationToken);
-        return found ? NoContent() : NotFound();
+        if (!found)
+        {
+            return NotFound();
+        }
+
+        var toasts = await achievementService.EvaluateAsync(userId, AchievementTriggers.EpisodeReadToEnd, cancellationToken);
+
+        // 作者多了一位讀者；通知不顯示給讀者
+        var authorId = await context.Episodes
+            .Where(e => e.EpisodeID == episodeId)
+            .Select(e => e.OwnerID)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (authorId is not null && authorId != userId)
+        {
+            await achievementService.EvaluateAsync(authorId, [AchievementMetric.UniqueReaders], cancellationToken);
+        }
+
+        return toasts.Count > 0 ? Ok(new { toasts }) : NoContent();
     }
 }

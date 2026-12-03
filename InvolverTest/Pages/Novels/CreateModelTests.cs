@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 
@@ -76,8 +77,7 @@ namespace InvolverTest.Pages.Novels
                 .Returns(AuthorizationResult.Success());
 
             _achievementService = Substitute.For<IAchievementService>();
-            _achievementService.NovelCountAsync(Arg.Any<string>()).Returns(_ => new List<Toast>());
-            _achievementService.FirstTimeUseTagsAsync(Arg.Any<string>()).Returns(_ => new List<Toast>());
+            _achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
 
             _tagService = Substitute.For<ITagService>();
             _tagService
@@ -121,8 +121,8 @@ namespace InvolverTest.Pages.Novels
             var novel = await verifyContext.Novels.SingleAsync();
             Assert.That(novel.ProfileID, Is.EqualTo(AuthorId));
             Assert.That(novel.Title, Is.EqualTo("新小說"));
-            await _achievementService.Received(1).NovelCountAsync(AuthorId);
-            await _achievementService.DidNotReceive().NovelCountAsync(VictimId);
+            await _achievementService.Received(1).EvaluateAsync(AuthorId, Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>());
+            await _achievementService.DidNotReceive().EvaluateAsync(VictimId, Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>());
         }
 
         [Test]

@@ -1,0 +1,343 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+
+using DataAccess.Data;
+using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
+using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
+
+using Involver.Services;
+
+using InvolverTest.Infrastructure;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Services
+{
+    /// <summary>
+    /// 成就指標的計算
+    /// </summary>
+    [TestFixture]
+    public class AchievementMetricCalculatorTests
+    {
+        private const string UserId = "user";
+        private const string OtherId = "other";
+
+        /// <summary>
+        /// 預設的現在時間：2026/6/1 08:00（台灣時間）
+        /// </summary>
+        private static readonly DateTimeOffset DefaultNow = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);
+
+        private SqliteTestDatabase _database = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _database = new SqliteTestDatabase();
+
+            using var context = _database.CreateContext();
+            var seqNo = 1;
+            foreach (var id in new[] { UserId, OtherId })
+            {
+                context.Users.Add(new InvolverUser { Id = id, UserName = id });
+                context.Profiles.Add(new Profile { ProfileID = id, UserName = id, SeqNo = seqNo++ });
+            }
+            context.SaveChanges();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _database.Dispose();
+        }
+
+        /// <summary>
+        /// 用指定的現在時間與伺服器時區計算使用者的指標
+        /// </summary>
+        private async Task<long> GetValueAsync(AchievementMetric metric, DateTimeOffset? utcNow = null, TimeZoneInfo? serverTimeZone = null)
+        {
+            using var context = _database.CreateContext();
+            var calculator = new AchievementMetricCalculator(context, new FixedTimeProvider(utcNow ?? DefaultNow, serverTimeZone));
+            return await calculator.GetValueAsync(UserId, metric);
+        }
+
+        /// <summary>
+        /// 新增一部作品
+        /// </summary>
+        private Novel AddNovel(ApplicationDbContext context, bool end = false, string ownerId = OtherId)
+        {
+            var novel = new Novel { Title = "測試作品", Introduction = "測試作品的介紹內容", ProfileID = ownerId, End = end };
+            context.Novels.Add(novel);
+            context.SaveChanges();
+            return novel;
+        }
+
+        /// <summary>
+        /// 新增一個章節，作者與作品相同
+        /// </summary>
+        private static Episode AddEpisode(ApplicationDbContext context, Novel novel, DateTime? publishAtUtc = null, bool isDeleted = false)
+        {
+            var episode = new Episode
+            {
+                Title = "章節",
+                Content = "<p>內容</p>",
+                NovelID = novel.NovelID,
+                OwnerID = novel.ProfileID,
+                PublishAt = publishAtUtc,
+                IsDeleted = isDeleted,
+                UpdateTime = new DateTime(2026, 1, 1, 12, 0, 0),
+            };
+            context.Episodes.Add(episode);
+            context.SaveChanges();
+            return episode;
+        }
+
+        /// <summary>
+        /// 新增使用者的章節閱讀紀錄
+        /// </summary>
+        private static void AddRead(ApplicationDbContext context, Episode episode, DateTime? reachedEndAt, bool reachedEnd = true)
+        {
+            var readAt = reachedEndAt ?? new DateTime(2026, 1, 1, 12, 0, 0);
+            context.EpisodeReads.Add(new EpisodeRead
+            {
+                ProfileId = UserId,
+                EpisodeId = episode.EpisodeID,
+                FirstReadAt = readAt,
+                LastReadAt = readAt,
+                ReachedEnd = reachedEnd,
+                ReachedEndAt = reachedEnd ? reachedEndAt : null,
+            });
+            context.SaveChanges();
+        }
+
+        [Test]
+        public void GetLunarNewYearEves_ForKnownYears_ReturnsDayBeforeLunarNewYear()
+        {
+            var eves = AchievementMetricCalculator.GetLunarNewYearEves(2024, 2026).ToArray();
+
+            Assert.That(eves, Is.EqualTo(new[]
+            {
+                new DateOnly(2024, 2, 9),
+                new DateOnly(2025, 1, 28),
+                new DateOnly(2026, 2, 16),
+            }));
+        }
+
+        [Test]
+        public void GetLongestWeeklyStreak_WithGap_ReturnsLongestConsecutiveWeeks()
+        {
+            var times = new[]
+            {
+                new DateTime(2026, 1, 5, 10, 0, 0),  // 週一
+                new DateTime(2026, 1, 11, 23, 0, 0), // 同一週的週日
+                new DateTime(2026, 1, 12, 9, 0, 0),
+                new DateTime(2026, 1, 19, 9, 0, 0),
+                new DateTime(2026, 2, 9, 9, 0, 0),   // 中斷兩週
+                new DateTime(2026, 2, 16, 9, 0, 0),
+            };
+
+            Assert.That(AchievementMetricCalculator.GetLongestWeeklyStreak(times), Is.EqualTo(3));
+        }
+
+        [Test]
+        public void GetLongestWeeklyStreak_WhenEmpty_ReturnsZero()
+        {
+            Assert.That(AchievementMetricCalculator.GetLongestWeeklyStreak([]), Is.Zero);
+        }
+
+        [TestCase(null, 0)]
+        [TestCase("", 0)]
+        [TestCase("<p>你好 world&amp;</p>", 8)]
+        [TestCase("<p>第一段</p>\n<p>&nbsp;第二段</p>", 6)]
+        public void CountCharacters_WithHtml_CountsVisibleCharacters(string? html, long expected)
+        {
+            Assert.That(AchievementMetricCalculator.CountCharacters(html), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task GetValueAsync_AgreesReceived_ExcludesOwnAgrees()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var episode = AddEpisode(context, AddNovel(context));
+                var comment = new Comment { Content = "留言", ProfileID = UserId, EpisodeID = episode.EpisodeID };
+                context.Comments.Add(comment);
+                context.SaveChanges();
+                context.Agrees.Add(new Agree { CommentID = comment.CommentID, ProfileID = OtherId });
+                context.Agrees.Add(new Agree { CommentID = comment.CommentID, ProfileID = UserId });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.AgreesReceived), Is.EqualTo(1));
+            Assert.That(await GetValueAsync(AchievementMetric.MaxAgreesOnComment), Is.EqualTo(1));
+        }
+
+        [TestCase(2023, 6, 1, 3)]
+        [TestCase(2023, 6, 2, 2)]
+        public async Task GetValueAsync_MembershipYears_CountsFullYears(int year, int month, int day, long expected)
+        {
+            using (var context = _database.CreateContext())
+            {
+                var profile = context.Profiles.Single(p => p.ProfileID == UserId);
+                profile.EnrollmentDate = new DateTime(year, month, day);
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.MembershipYears), Is.EqualTo(expected));
+        }
+
+        [TestCase(16, 0, 1)]
+        [TestCase(15, 59, 0)]
+        public async Task GetValueAsync_AprilFools_UsesTaiwanDate(int utcHour, int utcMinute, long expected)
+        {
+            var utcNow = new DateTimeOffset(2026, 3, 31, utcHour, utcMinute, 0, TimeSpan.Zero);
+
+            Assert.That(await GetValueAsync(AchievementMetric.AprilFools, utcNow), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task GetValueAsync_EpisodeReadLateNight_CountsTaiwanLateNightHours()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var novel = AddNovel(context);
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 2, 0, 0));
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 4, 59, 0));
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 5, 0, 0));
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 1, 59, 0));
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 3, 0, 0), reachedEnd: false);
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodeReadLateNight), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task GetValueAsync_EpisodeReadLateNight_WhenServerUsesUtc_ConvertsToTaiwanTime()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var novel = AddNovel(context);
+                // 伺服器在 UTC：19:00 是台灣時間 03:00
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 19, 0, 0));
+                // 伺服器在 UTC：03:00 是台灣時間 11:00
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 3, 0, 0));
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodeReadLateNight, serverTimeZone: TimeZoneInfo.Utc), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task GetValueAsync_FirstCommentOnEpisode_CountsOnlyEpisodesCommentedFirst()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var novel = AddNovel(context);
+                var commentedLate = AddEpisode(context, novel);
+                var commentedFirst = AddEpisode(context, novel);
+
+                context.Comments.Add(new Comment { Content = "搶先", ProfileID = OtherId, EpisodeID = commentedLate.EpisodeID });
+                context.SaveChanges();
+                context.Comments.Add(new Comment { Content = "第二", ProfileID = UserId, EpisodeID = commentedLate.EpisodeID });
+                context.SaveChanges();
+                context.Comments.Add(new Comment { Content = "第一", ProfileID = UserId, EpisodeID = commentedFirst.EpisodeID });
+                context.SaveChanges();
+                context.Comments.Add(new Comment { Content = "又一則", ProfileID = UserId, EpisodeID = commentedFirst.EpisodeID });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.FirstCommentOnEpisode), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task GetValueAsync_EpisodesPublished_ExcludesScheduledAndDeleted()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var novel = AddNovel(context, ownerId: UserId);
+                AddEpisode(context, novel);
+                AddEpisode(context, novel, publishAtUtc: DefaultNow.UtcDateTime.AddMinutes(-1));
+                AddEpisode(context, novel, publishAtUtc: DefaultNow.UtcDateTime.AddMinutes(1));
+                AddEpisode(context, novel, isDeleted: true);
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodesPublished), Is.EqualTo(2));
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodesScheduled), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task GetValueAsync_CompletedNovelsRead_RequiresEveryPublishedEpisodeRead()
+        {
+            using (var context = _database.CreateContext())
+            {
+                // 讀完全部已發布章節；尚未發布的排程章節不影響
+                var finished = AddNovel(context, end: true);
+                AddRead(context, AddEpisode(context, finished), new DateTime(2026, 1, 1, 12, 0, 0));
+                AddRead(context, AddEpisode(context, finished), new DateTime(2026, 1, 2, 12, 0, 0));
+                AddEpisode(context, finished, publishAtUtc: DefaultNow.UtcDateTime.AddDays(1));
+
+                // 還有一章沒讀到結尾
+                var unfinished = AddNovel(context, end: true);
+                AddRead(context, AddEpisode(context, unfinished), new DateTime(2026, 1, 1, 12, 0, 0));
+                AddRead(context, AddEpisode(context, unfinished), null, reachedEnd: false);
+
+                // 讀完但作品還沒完結
+                var ongoing = AddNovel(context);
+                AddRead(context, AddEpisode(context, ongoing), new DateTime(2026, 1, 1, 12, 0, 0));
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.CompletedNovelsRead), Is.EqualTo(1));
+            Assert.That(await GetValueAsync(AchievementMetric.NovelsOpened), Is.EqualTo(3));
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodesReadToEnd), Is.EqualTo(4));
+        }
+
+        [Test]
+        public async Task GetValueAsync_CategoriesRead_CountsDistinctCategoriesOfReadNovels()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var fantasy = new Tag { Name = "分類甲", NormalizedName = "分類甲", IsCategory = true };
+                var history = new Tag { Name = "分類乙", NormalizedName = "分類乙", IsCategory = true };
+                var unread = new Tag { Name = "分類丙", NormalizedName = "分類丙", IsCategory = true };
+                var freeTag = new Tag { Name = "一般標籤", NormalizedName = "一般標籤" };
+
+                var first = AddNovel(context);
+                first.Tags = [fantasy, history, freeTag];
+                var second = AddNovel(context);
+                second.Tags = [fantasy];
+                var notRead = AddNovel(context);
+                notRead.Tags = [unread];
+                context.SaveChanges();
+
+                AddRead(context, AddEpisode(context, first), null, reachedEnd: false);
+                AddRead(context, AddEpisode(context, second), new DateTime(2026, 1, 1, 12, 0, 0));
+                AddEpisode(context, notRead);
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.CategoriesRead), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task GetValueAsync_StarterSet_CountsOwnedStarterAchievementsExceptItself()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var starter = new Achievement { Code = "A", Title = "甲", Content = "甲", Category = AchievementCategory.Starter, Metric = AchievementMetric.BetaLogin };
+                var set = new Achievement { Code = "B", Title = "乙", Content = "乙", Category = AchievementCategory.Starter, Metric = AchievementMetric.StarterSet };
+                var other = new Achievement { Code = "C", Title = "丙", Content = "丙", Category = AchievementCategory.Reader, Metric = AchievementMetric.BetaLogin };
+                context.Achievements.AddRange(starter, set, other);
+                context.SaveChanges();
+
+                var seqNo = 1;
+                foreach (var achievement in new[] { starter, set, other })
+                {
+                    context.Set<ProfileAchievement>().Add(new ProfileAchievement { ProfileID = UserId, AchievementID = achievement.AchievementID, SeqNo = seqNo++ });
+                }
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.StarterSet), Is.EqualTo(1));
+        }
+    }
+}

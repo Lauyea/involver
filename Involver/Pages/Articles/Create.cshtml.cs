@@ -3,6 +3,7 @@ using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.Recommendation;
 
@@ -187,12 +188,10 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
             await tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), cancellationToken);
 
-            var toasts = await AchievementService.ArticleCountAsync(Article.ProfileID);
-
-            if (tagResult.Tags.Count > 0)
-            {
-                toasts.AddRange(await AchievementService.FirstTimeUseTagsAsync(Article.ProfileID));
-            }
+            var toasts = await AchievementService.EvaluateAsync(
+                Article.ProfileID,
+                [AchievementMetric.ArticlesPublished, AchievementMetric.TagsUsed, AchievementMetric.SeriesCreated],
+                cancellationToken);
 
             if (toasts.Count > 0)
             {

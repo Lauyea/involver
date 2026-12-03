@@ -8,7 +8,8 @@
  * @param {Array<Object>} toasts - 一個包含 toast 物件的陣列
  * @param {string} toast.header - Toast 的標題
  * @param {string} toast.body - Toast 的內容
- * @param {number} toast.award - 獎勵值 (10: bronze, 30: silver, other: gold)
+ * @param {number} toast.award - 獎勵值
+ * @param {string} [toast.tier] - 等級（bronze、silver、gold、platinum），決定圓點顏色
  */
 function showGlobalToasts(toasts) {
     const toastContainer = document.getElementById('toast-container');
@@ -18,24 +19,18 @@ function showGlobalToasts(toasts) {
     }
 
     toasts.forEach(toast => {
-        let badgeClass = '';
-        switch (toast.award) {
-            case 10: badgeClass = 'bronze'; break; // 設定於 DataAccess\Common\Parameters.cs 的 `BronzeBadgeAward`
-            case 30: badgeClass = 'silver'; break;
-            default: badgeClass = 'gold'; break;
-        }
+        const TIERS = ['bronze', 'silver', 'gold', 'platinum'];
+        const badgeClass = TIERS.includes(toast.tier) ? toast.tier : 'gold';
 
         const toastId = `toast-${Date.now()}-${Math.random()}`;
         const toastHtml = `
             <div id="${toastId}" class="toast mb-3" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="false">
                 <div class="toast-header">
-                    ${badgeClass ? `<span class="dot me-2 ${badgeClass}"></span>` : ''}
-                    <strong class="me-auto">${toast.header}</strong>
+                    <span class="dot me-2 ${badgeClass}"></span>
+                    <strong class="me-auto"></strong>
                     <button type="button" class="ms-2 mb-1 btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
                 </div>
-                <div class="toast-body">
-                    ${toast.body}
-                </div>
+                <div class="toast-body"></div>
             </div>
         `;
         toastContainer.insertAdjacentHTML('beforeend', toastHtml);
@@ -45,6 +40,10 @@ function showGlobalToasts(toasts) {
             console.error(`Failed to find newly created toast with ID: ${toastId}`);
             return;
         }
+
+        // 標題與內容來自資料庫，用 textContent 放入，不當成 HTML
+        toastElement.querySelector('.toast-header strong').textContent = toast.header ?? '';
+        toastElement.querySelector('.toast-body').textContent = toast.body ?? '';
 
         // 檢查 Bootstrap JS 是否已載入
         if (typeof bootstrap === 'undefined' || typeof bootstrap.Toast === 'undefined') {

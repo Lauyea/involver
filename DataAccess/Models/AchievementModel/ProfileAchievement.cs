@@ -19,6 +19,12 @@ namespace DataAccess.Models.AchievementModel
         public DateTime AchieveDate { get; set; }
 
         /// <summary>
+        /// 解鎖時實際發放的虛擬 In 幣；補發但不發幣時為 0
+        /// </summary>
+        [Column(TypeName = "money")]
+        public decimal RewardedCoins { get; set; }
+
+        /// <summary>
         /// FK to Profile
         /// </summary>
         public string? ProfileID { get; set; }
