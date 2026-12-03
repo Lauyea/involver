@@ -20,5 +20,26 @@ namespace Involver.Services
         /// <param name="cancellationToken">取消權杖</param>
         /// <returns>這次新解鎖的成就通知。替別人評估時（例如被按讚的作者），呼叫端不要把通知顯示給目前的使用者</returns>
         Task<List<Toast>> EvaluateAsync(string? profileId, IReadOnlyCollection<AchievementMetric> metrics, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 管理員手動頒發成就（不看條件，停發的成就也可以頒發）
+        /// </summary>
+        /// <param name="profileId">使用者 ID</param>
+        /// <param name="achievementId">成就 ID</param>
+        /// <param name="withReward">是否發放虛擬 In 幣</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>解鎖通知；使用者或成就不存在、已經取得時為 null</returns>
+        Task<Toast?> GrantAsync(string profileId, int achievementId, bool withReward, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 補發：評估所有可以補發的指標（不含管理員頒發與登入當下的指標），解鎖已經符合條件、還沒取得的成就。
+        /// 新增成就、調整門檻或改版重新評估時使用
+        /// </summary>
+        /// <param name="profileId">使用者 ID</param>
+        /// <param name="achievementIds">只補發這些成就；null 時補發全部</param>
+        /// <param name="withReward">是否發放虛擬 In 幣</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次新解鎖的成就通知</returns>
+        Task<List<Toast>> BackfillAsync(string profileId, IReadOnlyCollection<int>? achievementIds, bool withReward, CancellationToken cancellationToken = default);
     }
 }

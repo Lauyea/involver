@@ -1,0 +1,138 @@
+@page
+@model Involver.Areas.Admin.Pages.Achievements.ImportModel
+@{
+    ViewData["Title"] = "匯入成就";
+    var preview = Model.Preview;
+}
+
+<p class="mb-3">
+    <a asp-page="./Index"><i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>成就列表</a>
+</p>
+
+<form method="post" asp-page-handler="Preview" enctype="multipart/form-data" class="dashboard__card p-3 mb-3">
+    <h2 class="h6">上傳 JSON</h2>
+    <p class="small text-body-secondary">
+        格式與「匯出 JSON」相同。以代碼比對：代碼已存在就修改，不存在就新增。上傳後會先預覽，確認後才寫入。
+    </p>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-8">
+            <label asp-for="Upload" class="form-label small">JSON 檔</label>
+            <input asp-for="Upload" type="file" accept=".json,application/json" class="form-control" required />
+        </div>
+        <div class="col-md-4">
+            <button type="submit" class="btn btn-primary w-100"><i class="fa-solid fa-magnifying-glass me-1" aria-hidden="true"></i>預覽</button>
+        </div>
+    </div>
+</form>
+
+@if (preview is not null)
+{
+    @if (preview.FileError is not null)
+    {
+        <div class="alert alert-danger" role="alert">@preview.FileError</div>
+    }
+    else
+    {
+        <div class="row row-cols-2 row-cols-md-4 g-3 mb-3">
+            <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "新增", Value = preview.Created.Count, Icon = "fa-plus" } })</div>
+            <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "修改", Value = preview.Updated.Count, Icon = "fa-pen" } })</div>
+            <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "不變", Value = preview.UnchangedCount, Icon = "fa-equals" } })</div>
+            <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "錯誤", Value = preview.Errors.Count, Icon = "fa-triangle-exclamation" } })</div>
+        </div>
+
+        @if (preview.Errors.Count > 0)
+        {
+            <section class="mb-3" aria-labelledby="errors-heading">
+                <h2 id="errors-heading" class="h6 text-danger">錯誤（修正後重新上傳）</h2>
+                <div class="dashboard__card table-responsive">
+                    <table class="table table-sm align-middle mb-0 dashboard__table">
+                        <thead><tr><th scope="col">第幾筆</th><th scope="col">代碼</th><th scope="col">問題</th></tr></thead>
+                        <tbody>
+                            @foreach (var error in preview.Errors)
+                            {
+                                <tr>
+                                    <td>@error.Position</td>
+                                    <td><code>@error.Code</code></td>
+                                    <td><ul class="mb-0 ps-3">@foreach (var message in error.Errors)
+                                    {
+                                        <li>@message</li>
+                                    }</ul></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+
+        @if (preview.Created.Count > 0)
+        {
+            <section class="mb-3" aria-labelledby="created-heading">
+                <h2 id="created-heading" class="h6">新增</h2>
+                <div class="dashboard__card table-responsive">
+                    <table class="table table-sm align-middle mb-0 dashboard__table">
+                        <thead><tr><th scope="col">代碼</th><th scope="col">名稱</th><th scope="col">等級</th><th scope="col">條件</th><th scope="col">狀態</th></tr></thead>
+                        <tbody>
+                            @foreach (var values in preview.Created)
+                            {
+                                <tr>
+                                    <td><code>@values.Code</code></td>
+                                    <td>@values.Title</td>
+                                    <td>@values.Tier.GetDisplayName()</td>
+                                    <td class="small">@AchievementCatalogService.DescribeCondition(values.Metric, values.Threshold)</td>
+                                    <td>@(values.IsActive ? "發放中" : "停發")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+
+        @if (preview.Updated.Count > 0)
+        {
+            <section class="mb-3" aria-labelledby="updated-heading">
+                <h2 id="updated-heading" class="h6">修改</h2>
+                <div class="dashboard__card table-responsive">
+                    <table class="table table-sm align-middle mb-0 dashboard__table">
+                        <thead><tr><th scope="col">代碼</th><th scope="col">名稱</th><th scope="col">變更</th></tr></thead>
+                        <tbody>
+                            @foreach (var change in preview.Updated)
+                            {
+                                <tr>
+                                    <td><code>@change.Code</code></td>
+                                    <td>@change.Title</td>
+                                    <td class="small"><ul class="mb-0 ps-3">@foreach (var item in change.Changes)
+                                    {
+                                        <li>@item</li>
+                                    }</ul></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+
+        @if (preview.CanImport)
+        {
+            <form method="post" asp-page-handler="Import" class="dashboard__card p-3 mb-3"
+                  data-confirm="確定要匯入？新增 @preview.Created.Count、修改 @preview.Updated.Count。">
+                <input type="hidden" asp-for="Json" />
+                @if (preview.MissingCodes.Count > 0)
+                {
+                    <p class="small mb-2">
+                        資料庫裡有 @preview.MissingCodes.Count 個成就不在檔案裡：
+                        <code>@string.Join("、", preview.MissingCodes)</code>
+                    </p>
+                    <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" asp-for="RemoveMissing" aria-describedby="remove-missing-help" />
+                        <label class="form-check-label" asp-for="RemoveMissing">刪除這些成就</label>
+                        <div id="remove-missing-help" class="form-text">只刪除沒有人擁有的；有人擁有的改為停發。不勾選時保持不變。</div>
+                    </div>
+                }
+                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-file-import me-1" aria-hidden="true"></i>確認匯入</button>
+            </form>
+        }
+    }
+}

@@ -37,18 +37,48 @@ public class AchievementService(
         var unlockedStarter = false;
         if (requested.Count > 0)
         {
-            var unlocked = await UnlockEligibleAsync(profileId, requested, cancellationToken);
+            var unlocked = await UnlockEligibleAsync(profileId, requested, withReward: true, achievementIds: null, cancellationToken);
             toasts.AddRange(unlocked.Select(u => u.Toast));
             unlockedStarter = unlocked.Any(u => u.Achievement.Category == AchievementCategory.Starter);
         }
 
         if (unlockedStarter || metrics.Contains(AchievementMetric.StarterSet))
         {
-            var unlocked = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], cancellationToken);
+            var unlocked = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward: true, achievementIds: null, cancellationToken);
             toasts.AddRange(unlocked.Select(u => u.Toast));
         }
 
         return toasts;
+    }
+
+    /// <inheritdoc />
+    public async Task<Toast?> GrantAsync(string profileId, int achievementId, bool withReward, CancellationToken cancellationToken = default)
+    {
+        var achievement = await context.Achievements
+            .Where(a => a.AchievementID == achievementId)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (achievement is null
+            || !await context.Profiles.AnyAsync(p => p.ProfileID == profileId, cancellationToken)
+            || await context.Set<ProfileAchievement>().AnyAsync(pa => pa.ProfileID == profileId && pa.AchievementID == achievementId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await UnlockAsync(profileId, achievement, withReward, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<List<Toast>> BackfillAsync(string profileId, IReadOnlyCollection<int>? achievementIds, bool withReward, CancellationToken cancellationToken = default)
+    {
+        // 全收集成就要等其他新手成就都處理完才判斷
+        var metrics = AchievementTriggers.Backfill.Where(m => m != AchievementMetric.StarterSet).ToList();
+        var unlocked = await UnlockEligibleAsync(profileId, metrics, withReward, achievementIds, cancellationToken);
+        // 只補發特定成就時，若解鎖了新手成就，全收集成就也要一起檢查
+        var starterSetIds = unlocked.Any(u => u.Achievement.Category == AchievementCategory.Starter) ? null : achievementIds;
+        var starterSet = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward, starterSetIds, cancellationToken);
+
+        return [.. unlocked.Select(u => u.Toast), .. starterSet.Select(u => u.Toast)];
     }
 
     /// <summary>
@@ -56,19 +86,29 @@ public class AchievementService(
     /// </summary>
     /// <param name="profileId">使用者 ID</param>
     /// <param name="metrics">要評估的指標（依呼叫端的順序發放）</param>
+    /// <param name="withReward">是否發放虛擬 In 幣</param>
+    /// <param name="achievementIds">只評估這些成就；null 時評估指標下的所有成就</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>這次新解鎖的成就與通知</returns>
     private async Task<List<(Achievement Achievement, Toast Toast)>> UnlockEligibleAsync(
         string profileId,
         List<AchievementMetric> metrics,
+        bool withReward,
+        IReadOnlyCollection<int>? achievementIds,
         CancellationToken cancellationToken)
     {
         List<(Achievement, Toast)> unlocked = [];
 
         // 大部分呼叫時成就都已經取得過，先只查還沒取得的，沒有就不必計算指標
-        var candidates = await context.Achievements
+        var query = context.Achievements
             .Where(a => a.IsActive && metrics.Contains(a.Metric))
-            .Where(a => !a.ProfileAchievements!.Any(pa => pa.ProfileID == profileId))
+            .Where(a => !a.ProfileAchievements!.Any(pa => pa.ProfileID == profileId));
+        if (achievementIds is not null)
+        {
+            query = query.Where(a => achievementIds.Contains(a.AchievementID));
+        }
+
+        var candidates = await query
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         if (candidates.Count == 0)
@@ -96,7 +136,7 @@ public class AchievementService(
 
         foreach (var achievement in eligible)
         {
-            var toast = await UnlockAsync(profileId, achievement, withReward: true, cancellationToken);
+            var toast = await UnlockAsync(profileId, achievement, withReward, cancellationToken);
             if (toast is not null)
             {
                 unlocked.Add((achievement, toast));

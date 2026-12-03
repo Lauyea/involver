@@ -61,6 +61,11 @@ public static class AdminPolicies
     public const string Administrators = "Admin.Administrators";
 
     /// <summary>
+    /// 成就管理（新增、匯入、頒發、改版工具）：會發放虛擬 In 幣，只限用戶管理員
+    /// </summary>
+    public const string Achievements = "Admin.Achievements";
+
+    /// <summary>
     /// 所有管理角色。新增角色時要加在這裡，任命管理才列得出來
     /// </summary>
     public static readonly string[] AllRoles =
@@ -116,5 +121,6 @@ public static class AdminPolicies
             Comments.CommentAdministratorsRole,
             Comments.CommentManagersRole));
         options.AddPolicy(Administrators, p => p.RequireRole(AdministratorRoles));
+        options.AddPolicy(Achievements, p => p.RequireRole(Profiles.ProfileAdministratorsRole));
     }
 }

@@ -1,0 +1,102 @@
+@page
+@model Involver.Areas.Admin.Pages.Achievements.IndexModel
+@using DataAccess.Models.AchievementModel
+@using Involver.Models.ViewModels
+@{
+    ViewData["Title"] = "成就";
+}
+
+<div class="row row-cols-1 row-cols-md-3 g-3 mb-3">
+    <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "成就數", Value = Model.TotalCount, Icon = "fa-trophy" } })</div>
+    <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "發放中", Value = Model.ActiveCount, Icon = "fa-circle-check" } })</div>
+    <div class="col">@await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "使用者數", Value = Model.UserCount, Icon = "fa-users", Hint = "擁有比例的分母" } })</div>
+</div>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+    <a asp-page="./Edit" class="btn btn-primary"><i class="fa-solid fa-plus me-1" aria-hidden="true"></i>新增成就</a>
+    <a asp-page="./Import" class="btn btn-outline-secondary"><i class="fa-solid fa-file-import me-1" aria-hidden="true"></i>匯入 JSON</a>
+    <a asp-page="./Index" asp-page-handler="Export" class="btn btn-outline-secondary"><i class="fa-solid fa-file-export me-1" aria-hidden="true"></i>匯出 JSON</a>
+    <a asp-page="./Revamp" class="btn btn-outline-secondary"><i class="fa-solid fa-wand-magic-sparkles me-1" aria-hidden="true"></i>補發與改版工具</a>
+</div>
+
+<form method="get" class="dashboard__card p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-4">
+            <label asp-for="Search" class="form-label small">搜尋</label>
+            <input asp-for="Search" class="form-control" placeholder="名稱、代碼或說明" />
+        </div>
+        <div class="col-md-3">
+            <label asp-for="Category" class="form-label small">分類</label>
+            <select asp-for="Category" asp-items="Html.GetEnumSelectList<AchievementCategory>()" class="form-select">
+                <option value="">全部</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label asp-for="Status" class="form-label small">狀態</label>
+            <select asp-for="Status" class="form-select">
+                <option value="@AchievementStatusFilter.All">全部</option>
+                <option value="@AchievementStatusFilter.Active">發放中</option>
+                <option value="@AchievementStatusFilter.Inactive">停發</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex gap-2">
+            <button type="submit" class="btn btn-primary flex-grow-1"><i class="fa-solid fa-magnifying-glass me-1" aria-hidden="true"></i>搜尋</button>
+            <a asp-page="./Index" class="btn btn-outline-secondary" aria-label="清除條件" title="清除條件"><i class="fa-solid fa-xmark" aria-hidden="true"></i></a>
+        </div>
+    </div>
+</form>
+
+<div class="dashboard__card table-responsive">
+    <table class="table table-hover align-middle mb-0 dashboard__table">
+        <thead>
+            <tr>
+                <th scope="col">成就</th>
+                <th scope="col">代碼</th>
+                <th scope="col">條件</th>
+                <th scope="col" class="text-end">獎勵</th>
+                <th scope="col" class="text-end">擁有</th>
+                <th scope="col">狀態</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var row in Model.Rows)
+            {
+                var achievement = row.Achievement;
+                var tierClass = achievement.Tier.ToString().ToLowerInvariant();
+                <tr>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="achievement-icon achievement-icon--small @tierClass">
+                                <i class="fa-solid @UnlockedAchievementItem.NormalizeIcon(achievement.Icon)" aria-hidden="true"></i>
+                            </span>
+                            <a asp-page="./Details" asp-route-id="@achievement.AchievementID">@achievement.Title</a>
+                            <span class="achievement-tier @tierClass">@achievement.Tier.GetDisplayName()</span>
+                            @if (achievement.IsHidden)
+                            {
+                                <span class="badge text-bg-secondary">隱藏</span>
+                            }
+                        </div>
+                    </td>
+                    <td><code>@achievement.Code</code></td>
+                    <td class="small">@AchievementCatalogService.DescribeCondition(achievement.Metric, achievement.Threshold)</td>
+                    <td class="text-end">@Parameters.GetAchievementAward(achievement.Tier, achievement.Reward).ToString("0")</td>
+                    <td class="text-end text-nowrap">@row.OwnerCount.ToString("N0") <span class="small text-body-secondary">（@Model.OwnerPercent(row.OwnerCount)）</span></td>
+                    <td>
+                        @if (achievement.IsActive)
+                        {
+                            <span class="badge text-bg-success">發放中</span>
+                        }
+                        else
+                        {
+                            <span class="badge text-bg-secondary">停發</span>
+                        }
+                    </td>
+                </tr>
+            }
+            @if (Model.Rows.Count == 0)
+            {
+                <tr><td colspan="6" class="text-center text-body-secondary py-3">沒有符合條件的成就</td></tr>
+            }
+        </tbody>
+    </table>
+</div>

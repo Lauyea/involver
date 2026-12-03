@@ -95,6 +95,8 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Targets", "KPI 目標" },
         { "Recommendations", "推薦設定" },
         { "Events", "重要事件" },
+        { "Import", "匯入" },
+        { "Revamp", "補發與改版工具" },
         // 創作者中心
         { "Creator", "創作者中心" },
         { "Writing", "寫作" },
