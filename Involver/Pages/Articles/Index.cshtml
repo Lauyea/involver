@@ -37,7 +37,7 @@
                         }
                     </select>
                 }
-                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋文章..." />
+                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋文章..." aria-label="搜尋文章" />
                 <div class="input-group-append">
                     <input type="submit" value="搜尋" class="btn btn-primary" />
                     <a asp-page="./Index" class="btn btn-secondary">完整清單</a>
@@ -57,12 +57,12 @@
             {
                 <div class="col mb-4">
                     <div class="card h-100 hover-effect">
-                        <a asp-page="./Details" asp-route-id="@item.ArticleID">
-                            @if (!string.IsNullOrEmpty(item.ImageUrl))
-                            {
+                        @if (!string.IsNullOrEmpty(item.ImageUrl))
+                        {
+                            <a asp-page="./Details" asp-route-id="@item.ArticleID">
                                 <img src="@item.ImageUrl" asp-append-version="true" alt="@item.Title" title="@item.Title" class="card-img-top">
-                            }
-                        </a>
+                            </a>
+                        }
                         <div class="card-body d-flex flex-column">
                             <a asp-page="./Details" asp-route-id="@item.ArticleID">
                                 <h5 class="card-title">@Html.DisplayFor(modelItem => item.Title)</h5>
@@ -99,7 +99,7 @@
 
                                 <div class="d-flex align-items-center">
                                     <div class="me-2" style="width:100px; height:30px;" title="最近觀看趨勢">
-                                        <canvas id="article-chart-@item.ArticleID"></canvas>
+                                        <canvas data-sparkline="article" data-id="@item.ArticleID"></canvas>
                                     </div>
                                     <small class="text-body-secondary text-nowrap" title="@item.UpdateTime">@TimePeriodHelper.Get(item.UpdateTime)</small>
                                 </div>
@@ -125,10 +125,10 @@
                 <nav aria-label="Page navigation">
                     <ul class="pagination mb-0">
                         <li class="page-item @prevDisabled">
-                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="1" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link"><i class="fas fa-angle-double-left"></i></a>
+                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="1" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="第一頁"><i class="fas fa-angle-double-left" aria-hidden="true"></i></a>
                         </li>
                         <li class="page-item @prevDisabled">
-                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="@(Model.Articles.PageIndex - 1)" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link"><i class="fas fa-angle-left"></i></a>
+                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="@(Model.Articles.PageIndex - 1)" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="上一頁"><i class="fas fa-angle-left" aria-hidden="true"></i></a>
                         </li>
                         @for (int i = startPage; i <= endPage; i++)
                         {
@@ -137,10 +137,10 @@
                             </li>
                         }
                         <li class="page-item @nextDisabled">
-                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="@(Model.Articles.PageIndex + 1)" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link"><i class="fas fa-angle-right"></i></a>
+                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="@(Model.Articles.PageIndex + 1)" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="下一頁"><i class="fas fa-angle-right" aria-hidden="true"></i></a>
                         </li>
                         <li class="page-item @nextDisabled">
-                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="@Model.Articles.TotalPages" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link"><i class="fas fa-angle-double-right"></i></a>
+                            <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" asp-route-PageIndex="@Model.Articles.TotalPages" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="最後一頁"><i class="fas fa-angle-double-right" aria-hidden="true"></i></a>
                         </li>
                     </ul>
                 </nav>
@@ -150,7 +150,7 @@
                     <input type="hidden" name="currentType" value="@Model.CurrentType" />
                     <input type="hidden" name="currentFilter" value="@Model.CurrentFilter" />
                     <div class="input-group ms-2">
-                        <input type="number" name="pageIndex" value="@Model.Articles.PageIndex" class="form-control" style="max-width: 75px;" />
+                        <input type="number" name="pageIndex" value="@Model.Articles.PageIndex" class="form-control" style="max-width: 75px;" aria-label="頁碼" />
                         <input type="submit" value="跳轉" class="btn btn-outline-primary" />
                     </div>
                 </form>

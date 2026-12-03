@@ -76,7 +76,7 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
    eval(sessionStorage.getItem('uiAudit'))
    ```
    - 回傳 `error`（viewport 是 0×0）代表瀏覽器面板被隱藏，量到的數字都不能用。先顯示面板或用 `resize_window` 設定大小，再重跑。
-   - 正常時回傳水平捲動、缺 aria-label、觸控目標過小、缺 alt、對比不足的清單。新出現的問題要修掉；既有的問題依「修改範圍」處理。
+   - 正常時回傳水平捲動、缺 aria-label、觸控目標過小、缺 alt、表單欄位缺 label、label for 對不到、重複 id、對比不足的清單。新出現的問題要修掉；既有的問題依「修改範圍」處理。
 6. **截圖**：修改後的畫面，和第 3 步的修改前一起給使用者看。
 7. **前端規範檢查**（顏色寫死、屬性排序、單引號、`var`、import map）：
    ```

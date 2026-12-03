@@ -22,7 +22,7 @@
                         <span asp-validation-for="Announcement.Title" class="text-danger"></span>
                     </div>
                     <div class="mb-3">
-                        <label asp-for="Announcement.Content" class="form-label"></label>
+                        <label asp-for="Announcement.Content" for="editor" class="form-label"></label>
                         <textarea asp-for="Announcement.Content" id="editor" class="form-control" rows="12" placeholder="在這裡寫些東西..."></textarea>
                         <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Announcement.Content" class="text-danger"></span>

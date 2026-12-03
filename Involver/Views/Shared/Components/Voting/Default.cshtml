@@ -162,28 +162,28 @@
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">新增投票</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
                 <div class="modal-body">
                     <form @@submit.prevent="createVotingAsync">
 
                         <div class="mb-3">
-                            <label class="form-label">標題</label>
-                            <textarea v-model="newVoting.title" class="form-control" rows="1" placeholder="在這裡寫些東西..."></textarea>
+                            <label class="form-label" for="new-voting-title">標題</label>
+                            <textarea id="new-voting-title" v-model="newVoting.title" class="form-control" rows="1" placeholder="在這裡寫些東西..."></textarea>
                         </div>
 
                         <div class="row">
                             <div class="col-md-6" v-show="isProfessional">
-                                <label class="form-label">策略</label>
-                                <select v-model.number="newVoting.policy" class="form-select">
+                                <label class="form-label" for="new-voting-policy">策略</label>
+                                <select id="new-voting-policy" v-model.number="newVoting.policy" class="form-select">
                                     <option value="0">平等</option>
                                     <option value="1">自由</option>
                                 </select>
                             </div>
 
                             <div class="col-md-6">
-                                <label class="form-label">限制</label>
-                                <select v-model.number="newVoting.limit" class="form-select">
+                                <label class="form-label" for="new-voting-limit">限制</label>
+                                <select id="new-voting-limit" v-model.number="newVoting.limit" class="form-select">
                                     <option value="0">限時</option>
                                     <option value="1">限量</option>
                                     <option value="2" :disabled="newVoting.threshold === 0">限值（票價需大於 0）</option>
@@ -192,8 +192,8 @@
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label">票價</label>
-                            <input v-model.number="newVoting.threshold" type="number" min="0" class="form-control" />
+                            <label class="form-label" for="new-voting-threshold">票價</label>
+                            <input id="new-voting-threshold" v-model.number="newVoting.threshold" type="number" min="0" class="form-control" />
                         </div>
 
                         <div class="alert alert-warning mt-3" role="alert">
@@ -201,24 +201,24 @@
                         </div>
 
                         <div v-if="newVoting.limit === 0" class="mb-3">
-                            <label class="form-label">期限</label>
-                            <input v-model="newVoting.deadLine" type="datetime-local" class="form-control" />
+                            <label class="form-label" for="new-voting-deadline">期限</label>
+                            <input id="new-voting-deadline" v-model="newVoting.deadLine" type="datetime-local" class="form-control" />
                         </div>
                         <div v-if="newVoting.limit === 1" class="mb-3">
-                            <label class="form-label">人數上限</label>
-                            <input v-model.number="newVoting.numberLimit" type="number" class="form-control" />
+                            <label class="form-label" for="new-voting-number-limit">人數上限</label>
+                            <input id="new-voting-number-limit" v-model.number="newVoting.numberLimit" type="number" class="form-control" />
                         </div>
                         <div v-if="newVoting.limit === 2" class="mb-3">
-                            <label class="form-label">總InCoins上限</label>
-                            <input v-model.number="newVoting.coinLimit" type="number" class="form-control" />
+                            <label class="form-label" for="new-voting-coin-limit">總InCoins上限</label>
+                            <input id="new-voting-coin-limit" v-model.number="newVoting.coinLimit" type="number" class="form-control" />
                         </div>
 
                         <hr />
 
                         <h6>選項</h6>
                         <div v-for="(option, index) in newVoting.options" :key="index" class="mb-3">
-                            <label class="form-label">選項 {{ index + 1 }}</label>
-                            <input v-model="option.content" class="form-control" placeholder="選項內容..." />
+                            <label class="form-label" :for="'new-voting-option-' + index">選項 {{ index + 1 }}</label>
+                            <input :id="'new-voting-option-' + index" v-model="option.content" class="form-control" placeholder="選項內容..." />
                         </div>
 
                         <div class="d-flex justify-content-start">
