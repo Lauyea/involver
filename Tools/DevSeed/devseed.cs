@@ -259,6 +259,10 @@ async Task CleanAsync()
             OR EpisodeID IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
             OR ArticleID IN (SELECT Id FROM @articles);
         DELETE FROM Follows WHERE NovelID IN (SELECT Id FROM @novels);
+        -- 清單項目參照清單與作品（外鍵都是 NoAction），要在刪清單、作品之前刪；清單與喜歡本身由下面依外鍵刪除
+        DELETE FROM ContentListItems WHERE NovelId IN (SELECT Id FROM @novels) OR ArticleId IN (SELECT Id FROM @articles)
+            OR ContentListId IN (SELECT ContentListId FROM ContentLists WHERE ProfileId LIKE {0});
+        DELETE FROM ContentLikes WHERE NovelId IN (SELECT Id FROM @novels) OR ArticleId IN (SELECT Id FROM @articles);
         DELETE FROM Involvings WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM NovelViewer WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM ArticleViewer WHERE ArticleID IN (SELECT Id FROM @articles);

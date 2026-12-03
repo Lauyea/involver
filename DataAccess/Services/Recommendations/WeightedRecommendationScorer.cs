@@ -130,6 +130,8 @@ namespace DataAccess.Services.Recommendations
                 }
             }
 
+            // 已經在稍後觀看裡的作品不再推薦（Issue #286）
+            result.ExceptWith(user.WatchLater);
             return result;
         }
 

@@ -111,28 +111,35 @@
                                 </div>
                             </div>
 
-                            <div class="d-flex justify-content-end align-items-center">
-                                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Block)).Succeeded)
+                            @* 喜歡與加入清單在左下角，追蹤、Involve 等原有按鈕在右邊；手機寬度放不下時右邊那組換到下一行 *@
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                                @if (!Model.Novel.Block)
                                 {
-                                    <form style="display:inline;" method="post">
-                                        <input type="hidden" name="id" value="@Model.Novel.NovelID" />
-                                        <input type="hidden" name="block" value="@(Model.Novel.Block ? "false" : "true")" />
-                                        <button type="submit" class="btn btn-sm @(Model.Novel.Block ? "btn-success" : "btn-danger") me-2">@(Model.Novel.Block ? "Unblock" : "Block")</button>
-                                    </form>
+                                    @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, contentId = Model.Novel.NovelID, title = Model.Novel.Title })
                                 }
-                                @if (Model.UserId != null)
-                                {
-                                    <button type="button" onclick="FollowNovel(this, @Model.Novel.NovelID)" class="btn btn-sm @(Model.Followed ? "btn-secondary" : "btn-primary") me-2">
-                                        @(Model.Followed ? "取消追蹤" : "追蹤創作")
-                                    </button>
-                                }
-                                <a class="btn btn-sm btn-danger me-2" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins"></i> Involve</a>
-                                <div class="dropdown">
-                                    <button type="button" class="btn btn-sm btn-outline-info dropdown-toggle" data-bs-toggle="dropdown">Involvers</button>
-                                    <div class="dropdown-menu dropdown-menu-end">
-                                        <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID">最近</a>
-                                        <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="Monthly">每月</a>
-                                        <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="TotalTime">總共</a>
+                                <div class="d-flex justify-content-end align-items-center ms-auto">
+                                    @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Block)).Succeeded)
+                                    {
+                                        <form style="display:inline;" method="post">
+                                            <input type="hidden" name="id" value="@Model.Novel.NovelID" />
+                                            <input type="hidden" name="block" value="@(Model.Novel.Block ? "false" : "true")" />
+                                            <button type="submit" class="btn btn-sm @(Model.Novel.Block ? "btn-success" : "btn-danger") me-2">@(Model.Novel.Block ? "Unblock" : "Block")</button>
+                                        </form>
+                                    }
+                                    @if (Model.UserId != null)
+                                    {
+                                        <button type="button" onclick="FollowNovel(this, @Model.Novel.NovelID)" class="btn btn-sm @(Model.Followed ? "btn-secondary" : "btn-primary") me-2">
+                                            @(Model.Followed ? "取消追蹤" : "追蹤創作")
+                                        </button>
+                                    }
+                                    <a class="btn btn-sm btn-danger me-2" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins"></i> Involve</a>
+                                    <div class="dropdown">
+                                        <button type="button" class="btn btn-sm btn-outline-info dropdown-toggle" data-bs-toggle="dropdown">Involvers</button>
+                                        <div class="dropdown-menu dropdown-menu-end">
+                                            <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID">最近</a>
+                                            <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="Monthly">每月</a>
+                                            <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="TotalTime">總共</a>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

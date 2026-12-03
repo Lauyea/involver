@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Models.StatisticalData;
@@ -253,6 +254,26 @@ namespace DataAccess.Services.Recommendations
                 InteractionKind.Involve,
                 i.LastTime)));
 
+            // 喜歡（Issue #286）
+            var likes = await context.ContentLikes
+                .Select(l => new { l.ProfileId, l.NovelId, l.ArticleId, l.CreateTime })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            interactions.AddRange(likes.Select(l => new Interaction(
+                l.ProfileId,
+                l.NovelId is { } novelId ? ContentKey.Novel(novelId) : ContentKey.Article(l.ArticleId!.Value),
+                InteractionKind.Like,
+                l.CreateTime)));
+
+            // 稍後觀看（Issue #286）：不再推薦
+            var watchLater = (await context.ContentListItems
+                    .Where(i => i.ContentList!.Kind == ContentListKind.WatchLater)
+                    .Select(i => new { i.ContentList!.ProfileId, i.NovelId, i.ArticleId })
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .Select(i => (i.ProfileId, i.NovelId is { } novelId ? ContentKey.Novel(novelId) : ContentKey.Article(i.ArticleId!.Value)))
+                .ToList();
+
             var readings = await context.EpisodeReads
                 .Where(r => !r.Episode!.IsDeleted)
                 .Select(r => new ReadingRecord(r.ProfileId, r.Episode!.NovelID, r.ReachedEnd))
@@ -288,6 +309,7 @@ namespace DataAccess.Services.Recommendations
                     .Select(f => (f.FollowerID, f.ProfileID!))
                     .ToList(),
                 NotInterested = notInterested,
+                WatchLater = watchLater,
                 PreferredCategories = preferredCategories,
                 SequelChains = sequelChains,
             };

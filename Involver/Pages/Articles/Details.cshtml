@@ -124,11 +124,15 @@
                         </div>
                     </div>
 
-                    <div class="d-flex align-items-center">
+                    <div class="d-flex align-items-center flex-wrap gap-2">
+                        @if (Model.Article.Type == DataAccess.Common.ArticleType.General && !Model.Article.Block)
+                        {
+                            @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Article, contentId = Model.Article.ArticleID, title = Model.Article.Title })
+                        }
                         @{
                             string shareUrl = $"https://involver.tw/Articles/Details?id={Model.Article.ArticleID}";
                         }
-                        <button class="btn btn-sm btn-outline-secondary btn-copy-link me-2"
+                        <button class="btn btn-sm btn-outline-secondary btn-copy-link"
                                 data-type="Article"
                                 data-id="@Model.Article.ArticleID"
                                 type="button"

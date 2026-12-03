@@ -102,8 +102,18 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Work", "作品趨勢" },
         { "Readers", "讀者與互動" },
         { "Series", "系列" },
-        { "SeriesEdit", "編輯系列" }
+        { "SeriesEdit", "編輯系列" },
+        // 清單（Issue #286）
+        { "Lists", "我的清單" },
+        { "WatchLater", "稍後觀看" },
+        { "Liked", "喜歡的內容" },
+        { "ContentLists", "清單" }
     };
+
+    /// <summary>
+    /// 清單頁（/Lists/{id}）：擁有者看到「我的清單 / 清單名稱」，其他人只看到清單名稱
+    /// </summary>
+    private const string ListsSegment = "Lists";
 
     /// <summary>
     /// 系列頁（/Series/{id}）沒有索引頁
@@ -145,6 +155,30 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
             if (seriesTitle != null)
             {
                 breadcrumbs.Add(new BreadcrumbItemViewModel { Text = $"〈{seriesTitle}〉系列", Url = null, IsActive = true });
+                return View(breadcrumbs);
+            }
+        }
+
+        // 清單頁：私人清單只有擁有者看得到，別人看到的是 404 頁，不顯示名稱
+        if (path.Length == 2
+            && path[0].Equals(ListsSegment, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(path[1], out var listId))
+        {
+            var viewerId = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
+            var list = await context.ContentLists
+                .Where(l => l.ContentListId == listId && !l.IsDeleted)
+                .Where(l => l.Visibility == DataAccess.Models.ContentListModel.ContentListVisibility.Public || l.ProfileId == viewerId)
+                .Select(l => new { l.Title, l.ProfileId })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(token);
+            if (list != null)
+            {
+                if (list.ProfileId == viewerId)
+                {
+                    breadcrumbs.Add(new BreadcrumbItemViewModel { Text = _pathTranslations[ListsSegment], Url = "/Lists" });
+                }
+
+                breadcrumbs.Add(new BreadcrumbItemViewModel { Text = list.Title, Url = null, IsActive = true });
                 return View(breadcrumbs);
             }
         }

@@ -265,6 +265,7 @@ namespace DataAccess.Services.Recommendations
         {
             InteractionKind.Follow => Settings.FollowSignalWeight,
             InteractionKind.Involve => Settings.InvolveSignalWeight,
+            InteractionKind.Like => Settings.LikeSignalWeight,
             _ => Settings.ViewSignalWeight,
         };
 
@@ -307,6 +308,11 @@ namespace DataAccess.Services.Recommendations
                 {
                     state.DislikedAuthors.Add(item.AuthorId);
                 }
+            }
+
+            foreach (var (profileId, content) in Input.WatchLater)
+            {
+                GetOrAddUser(profileId).WatchLater.Add(content);
             }
 
             foreach (var (profileId, tagId) in Input.PreferredCategories)
@@ -573,12 +579,17 @@ namespace DataAccess.Services.Recommendations
             public string ProfileId { get; } = profileId;
 
             /// <summary>
-            /// 看過、追蹤或 Involve 過的內容（含自己的作品）；這些不會再被推薦
+            /// 看過、追蹤、Involve 或喜歡過的內容（含自己的作品）；這些不會再被推薦
             /// </summary>
             public HashSet<ContentKey> Seen { get; } = [];
 
             /// <summary>
-            /// 對別人作品的互動強度（看過 + 追蹤 + Involve 的權重加總）
+            /// 稍後觀看裡的內容（Issue #286）；已經打算讀，不會再被推薦
+            /// </summary>
+            public HashSet<ContentKey> WatchLater { get; } = [];
+
+            /// <summary>
+            /// 對別人作品的互動強度（看過 + 追蹤 + Involve + 喜歡的權重加總）
             /// </summary>
             public Dictionary<ContentKey, double> Engagement { get; } = new();
 

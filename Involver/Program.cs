@@ -155,6 +155,8 @@ services.AddScoped<IProfileSetupService, ProfileSetupService>();
 services.AddScoped<ITagService, TagService>();
 services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<ISeriesService, SeriesService>();
+services.AddScoped<Involver.Services.ContentLists.IContentListService, Involver.Services.ContentLists.ContentListService>();
+services.AddScoped<Involver.Services.ContentLists.WatchLaterLookup>();
 services.AddScoped<IAdminAuditService, AdminAuditService>();
 services.AddScoped<IPayoutService, PayoutService>();
 services.AddMemoryCache();

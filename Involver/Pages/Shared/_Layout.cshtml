@@ -143,6 +143,12 @@
                 crossorigin="anonymous"></script>
     </environment>
     <script type="module" src="~/js/notifications.js" asp-append-version="true"></script>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        @* 作品卡片的「稍後觀看」與全站共用的「加入清單」對話框（Issue #286）；未登入時按鈕是登入連結，不需要這些 *@
+        <script type="module" src="~/js/watch-later.js" asp-append-version="true"></script>
+        <partial name="_ContentListDialogPartial" />
+    }
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/form-validation.js" asp-append-version="true"></script>
 

@@ -18,6 +18,11 @@ public static class ManageNavPages
     public static string Creations => "Creations";
 
     /// <summary>
+    /// 公開的清單（Issue #286）
+    /// </summary>
+    public static string ContentLists => "ContentLists";
+
+    /// <summary>
     /// 追蹤（作品、文章、創作者、追蹤者）
     /// </summary>
     public static string Follow => "Follow";
@@ -67,6 +72,7 @@ public static class ManageNavPages
     [
         new(Index, "/Profile/Index", "總覽", "fa-user"),
         new(Creations, "/Profile/Creations", "作品", "fa-pen-nib"),
+        new(ContentLists, "/Profile/ContentLists", "清單", "fa-list-ul"),
         new(Follow, "/Profile/Follow", "追蹤", "fa-user-check"),
         new(Interaction, "/Profile/Interaction", "互動", "fa-comments"),
         new(Involving, "/Profile/Involving", "Involving", "fa-hand-holding-heart"),

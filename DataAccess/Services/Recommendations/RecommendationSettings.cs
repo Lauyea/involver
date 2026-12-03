@@ -115,6 +115,13 @@ namespace DataAccess.Services.Recommendations
         public double InvolveSignalWeight { get; set; } = 3.0;
 
         /// <summary>
+        /// 喜歡一部作品對偏好的貢獻（Issue #286）：明確的正面訊號，比追蹤強、比 Involve 弱
+        /// </summary>
+        [Display(Name = "喜歡的權重", GroupName = "使用者偏好")]
+        [Range(0, 100)]
+        public double LikeSignalWeight { get; set; } = 2.5;
+
+        /// <summary>
         /// 冷啟動時選擇的分類對偏好的貢獻
         /// </summary>
         [Display(Name = "自選分類的權重", GroupName = "使用者偏好")]

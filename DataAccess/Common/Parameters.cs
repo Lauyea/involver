@@ -57,6 +57,11 @@ namespace DataAccess.Common
         /// </summary>
         public const int SeriesDescriptionLength = 1000;
 
+        /// <summary>
+        /// 清單說明最多的字數（Issue #286）
+        /// </summary>
+        public const int ContentListDescriptionLength = 1000;
+
         public const int ArticleLength = 65536;
 
         public const int CommentLength = 16384;

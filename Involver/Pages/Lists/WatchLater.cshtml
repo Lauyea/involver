@@ -1,0 +1,18 @@
+@page
+@model Involver.Pages.Lists.WatchLaterModel
+@{
+    ViewData["Title"] = "稍後觀看";
+}
+
+<h1 class="h3 mb-3">稍後觀看</h1>
+<div class="feed-empty">
+    <div class="feed-empty__icon"><i class="fas fa-clock" aria-hidden="true"></i></div>
+    <p class="feed-empty__title">稍後觀看還沒有作品</p>
+    <p class="feed-empty__text">看到有興趣但現在沒空讀的作品，在作品卡片上按時鐘圖示，或在作品頁按「加入清單」。</p>
+    <a class="btn btn-primary" asp-page="/Novels/Index">去找作品</a>
+</div>
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}

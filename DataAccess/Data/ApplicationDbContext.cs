@@ -5,6 +5,7 @@ using System.Text;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
 using DataAccess.Models.Dashboard;
 using DataAccess.Models.Monitoring;
 using DataAccess.Models.NovelModel;
@@ -144,6 +145,21 @@ namespace DataAccess.Data
         /// 系列（Issue #241）
         /// </summary>
         public DbSet<Series> Series { get; set; }
+
+        /// <summary>
+        /// 清單：稍後觀看與自訂清單（Issue #286）
+        /// </summary>
+        public DbSet<ContentList> ContentLists { get; set; }
+
+        /// <summary>
+        /// 清單裡的作品（Issue #286）
+        /// </summary>
+        public DbSet<ContentListItem> ContentListItems { get; set; }
+
+        /// <summary>
+        /// 喜歡（Issue #286）
+        /// </summary>
+        public DbSet<ContentLike> ContentLikes { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -334,6 +350,7 @@ namespace DataAccess.Data
             ConfigureDashboard(modelBuilder);
             ConfigureRecommendation(modelBuilder);
             ConfigureSeries(modelBuilder);
+            ConfigureContentLists(modelBuilder);
 
             base.OnModelCreating(modelBuilder);
             // Customize the ASP.NET Identity model and override the defaults if needed.
@@ -551,6 +568,90 @@ namespace DataAccess.Data
                     .WithMany()
                     .HasForeignKey(e => e.TagId)
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+        }
+
+        /// <summary>
+        /// Issue #286：清單（稍後觀看、自訂清單）與喜歡。
+        /// 外鍵一律 NoAction（避免 SQL Server 的多重串聯路徑），刪除由程式處理
+        /// </summary>
+        /// <param name="modelBuilder">Model builder</param>
+        private static void ConfigureContentLists(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<ContentList>(l =>
+            {
+                // 我的清單、個人頁的公開清單
+                l.HasIndex(e => e.ProfileId);
+                // 稍後觀看每人一個；和上面的索引同一個欄位，要用具名索引才不會被合併
+                l.HasIndex(e => e.ProfileId, "IX_ContentLists_ProfileId_WatchLater")
+                    .IsUnique()
+                    .HasFilter($"[Kind] = {(int)ContentListKind.WatchLater}");
+                l.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<ContentListItem>(i =>
+            {
+                i.ToTable(t => t.HasCheckConstraint(
+                    "CK_ContentListItems_ExactlyOneTarget",
+                    ExactlyOneNotNull(nameof(ContentListItem.ArticleId), nameof(ContentListItem.NovelId))));
+                // 依順序列出清單裡的作品
+                i.HasIndex(e => new { e.ContentListId, e.SortOrder });
+                // 同一部作品在同一個清單只能有一筆
+                i.HasIndex(e => new { e.ContentListId, e.ArticleId })
+                    .IsUnique()
+                    .HasFilter("[ArticleId] IS NOT NULL");
+                i.HasIndex(e => new { e.ContentListId, e.NovelId })
+                    .IsUnique()
+                    .HasFilter("[NovelId] IS NOT NULL");
+                // 創作者中心統計作品被加入清單的次數
+                i.HasIndex(e => e.ArticleId);
+                i.HasIndex(e => e.NovelId);
+                i.HasOne(e => e.ContentList)
+                    .WithMany(e => e.Items)
+                    .HasForeignKey(e => e.ContentListId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                i.HasOne(e => e.Article)
+                    .WithMany()
+                    .HasForeignKey(e => e.ArticleId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                i.HasOne(e => e.Novel)
+                    .WithMany()
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<ContentLike>(l =>
+            {
+                l.ToTable(t => t.HasCheckConstraint(
+                    "CK_ContentLikes_ExactlyOneTarget",
+                    ExactlyOneNotNull(nameof(ContentLike.ArticleId), nameof(ContentLike.NovelId))));
+                // 是否已喜歡；同一人對同一部作品只能有一筆
+                l.HasIndex(e => new { e.ProfileId, e.ArticleId })
+                    .IsUnique()
+                    .HasFilter("[ArticleId] IS NOT NULL");
+                l.HasIndex(e => new { e.ProfileId, e.NovelId })
+                    .IsUnique()
+                    .HasFilter("[NovelId] IS NOT NULL");
+                // 「喜歡的內容」依時間排序
+                l.HasIndex(e => new { e.ProfileId, e.CreateTime });
+                // 創作者中心統計喜歡數
+                l.HasIndex(e => e.ArticleId);
+                l.HasIndex(e => e.NovelId);
+                l.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                l.HasOne(e => e.Article)
+                    .WithMany()
+                    .HasForeignKey(e => e.ArticleId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                l.HasOne(e => e.Novel)
+                    .WithMany()
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.NoAction);
             });
         }
 

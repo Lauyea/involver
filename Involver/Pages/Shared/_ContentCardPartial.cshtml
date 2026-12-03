@@ -1,9 +1,13 @@
 @model Involver.Models.ViewModels.Feed.ContentCardViewModel
 @using DataAccess.Models.Recommendation
+@using System.Security.Claims
+@inject Involver.Services.ContentLists.WatchLaterLookup WatchLaterLookup
 
 @*
     作品卡片：首頁 Feed 的各區塊與熱門創作列表共用。
     Section 有值時（Feed）卡片帶 data-* 屬性，home-feed.js 依此記錄曝光、點擊與「不感興趣」。
+    封面右上角的「稍後觀看」與「加入清單」（Issue #286）由 _Layout 載入的 watch-later.js 與共用對話框
+    （_ContentListDialogPartial）處理；未登入時兩個都是登入連結。
 *@
 @{
     var isNovel = Model.ContentType == RecommendationContentType.Novel;
@@ -14,6 +18,9 @@
     var coverUrl = string.IsNullOrEmpty(Model.ImageUrl)
         ? $"https://picsum.photos/seed/involver-{(isNovel ? "n" : "a")}{Model.ContentId}/600/400?grayscale"
         : Model.ImageUrl;
+    // 已在稍後觀看的作品，按鈕一開始就是按下的狀態；同一頁的卡片共用一次查詢
+    var watchLater = await WatchLaterLookup.FindAsync(
+        User.FindFirstValue(ClaimTypes.NameIdentifier), Model.ContentType, Model.ContentId, Context.RequestAborted);
 }
 
 <article class="@cardClass"
@@ -64,10 +71,36 @@
             </p>
         }
     </div>
-    @if (Model.Dismissible)
-    {
-        <button type="button" class="content-card__dismiss" data-dismiss-recommendation title="不感興趣" aria-label="不感興趣：@Model.Title">
-            <i class="fas fa-eye-slash" aria-hidden="true"></i>
-        </button>
-    }
+    <div class="content-card__actions">
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <button type="button" class="content-card__action" data-watch-later
+                    data-list-id="@watchLater?.ListId" data-item-id="@watchLater?.ItemId"
+                    aria-pressed="@(watchLater != null ? "true" : "false")"
+                    title="@(watchLater != null ? "已加入稍後觀看，再按一次移除" : "稍後觀看")" aria-label="稍後觀看：@Model.Title">
+                <i class="fas @(watchLater != null ? "fa-check" : "fa-clock")" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="content-card__action" data-add-to-list
+                    data-content-type="@((byte)Model.ContentType)" data-content-id="@Model.ContentId" data-content-title="@Model.Title"
+                    title="加入清單" aria-label="加入清單：@Model.Title" aria-haspopup="dialog">
+                <i class="fas fa-list-check" aria-hidden="true"></i>
+            </button>
+        }
+        else
+        {
+            var loginUrl = Url.Page("/Account/Login", new { area = "Identity", returnUrl = $"{Context.Request.Path}{Context.Request.QueryString}" });
+            <a class="content-card__action" href="@loginUrl" title="稍後觀看" aria-label="登入後加入稍後觀看：@Model.Title">
+                <i class="fas fa-clock" aria-hidden="true"></i>
+            </a>
+            <a class="content-card__action" href="@loginUrl" title="加入清單" aria-label="登入後加入清單：@Model.Title">
+                <i class="fas fa-list-check" aria-hidden="true"></i>
+            </a>
+        }
+        @if (Model.Dismissible)
+        {
+            <button type="button" class="content-card__action" data-dismiss-recommendation title="不感興趣" aria-label="不感興趣：@Model.Title">
+                <i class="fas fa-eye-slash" aria-hidden="true"></i>
+            </button>
+        }
+    </div>
 </article>

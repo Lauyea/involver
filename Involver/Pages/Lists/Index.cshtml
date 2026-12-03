@@ -1,0 +1,83 @@
+@page
+@model Involver.Pages.Lists.IndexModel
+@{
+    ViewData["Title"] = "我的清單";
+}
+
+<div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">我的清單</h1>
+    <button type="button" class="btn btn-primary content-list-button" data-bs-toggle="modal" data-bs-target="#create-list-modal">
+        <i class="fas fa-plus me-1" aria-hidden="true"></i>新增清單
+    </button>
+</div>
+
+<div class="content-list-grid mb-4">
+    <a class="content-list-tile" asp-page="./WatchLater">
+        <span class="content-list-tile__icon" aria-hidden="true"><i class="fas fa-clock"></i></span>
+        <span class="content-list-tile__body">
+            <span class="content-list-tile__title">稍後觀看</span>
+            <span class="content-list-tile__meta">
+                <span><i class="fas fa-lock me-1" aria-hidden="true"></i>私人</span>
+                <span>@Model.Overview.WatchLaterCount 部作品</span>
+            </span>
+        </span>
+    </a>
+    <a class="content-list-tile" asp-page="./Liked">
+        <span class="content-list-tile__icon" aria-hidden="true"><i class="fas fa-heart"></i></span>
+        <span class="content-list-tile__body">
+            <span class="content-list-tile__title">喜歡的內容</span>
+            <span class="content-list-tile__meta">
+                <span><i class="fas fa-lock me-1" aria-hidden="true"></i>私人</span>
+                <span>@Model.Overview.LikedCount 部作品</span>
+            </span>
+        </span>
+    </a>
+</div>
+
+<h2 class="h5 mb-3">自訂清單</h2>
+@if (Model.Overview.Lists.Count == 0)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-list-ul" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">還沒有自訂清單</p>
+        <p class="feed-empty__text">把不同作者的作品整理在一起，例如「入坑推薦」，也可以公開給其他人看。</p>
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#create-list-modal">新增清單</button>
+    </div>
+}
+else
+{
+    <div class="content-list-grid">
+        @foreach (var list in Model.Overview.Lists)
+        {
+            <partial name="_ContentListTilePartial" model="list" />
+        }
+    </div>
+}
+
+<div class="modal fade" id="create-list-modal" tabindex="-1" aria-labelledby="create-list-title" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content" data-list-form data-js-submit data-method="POST" data-url="/api/v1/lists">
+            @Html.AntiForgeryToken()
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="create-list-title">新增清單</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body">
+                <partial name="_ContentListFieldsPartial" model="new Involver.Services.ContentLists.ContentListInput()" />
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary content-list-button" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-primary content-list-button">建立</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script type="module" src="~/js/content-lists.js" asp-append-version="true"></script>
+}
