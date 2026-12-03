@@ -121,6 +121,7 @@
         <div id="toast-container" style="position: absolute; bottom: 0; right: 0;">
         </div>
     </div>
+    @await Component.InvokeAsync("AchievementGiveaway")
     @* 管理員後台、創作者中心需要較寬的版面，以 ViewData["ContainerClass"] 指定 *@
     <div class="@(ViewData["ContainerClass"] as string ?? "container") mb-4">
         <main role="main" id="main-content" class="pb-3" tabindex="-1">

@@ -3,68 +3,224 @@
 
 // Write your Javascript code.
 
+const ACHIEVEMENT_TIERS = ['bronze', 'silver', 'gold', 'platinum'];
+const ACHIEVEMENT_ICON_PATTERN = /^fa-[a-z0-9-]+$/;
+// 一次解鎖這麼多個以上時，改用彙總對話框，不疊一整排 toast
+const ACHIEVEMENT_DIALOG_THRESHOLD = 4;
+const ACHIEVEMENT_DIALOG_BADGE_LIMIT = 6;
+const ACHIEVEMENTS_URL = '/Identity/Profile/Achievements';
+
+// 對話框開著時先不顯示 toast（背景的 toast 會被對話框遮住、也不會被讀出），關閉後再補上
+let isAchievementDialogOpen = false;
+const queuedToasts = [];
+
 /**
- * 顯示全域 Toast 通知
+ * 建立依等級著色的成就圖示
+ * @param {string} tier - 等級（bronze、silver、gold、platinum）
+ * @param {string} icon - Font Awesome 圖示名稱，例如 fa-feather
+ * @param {string} [sizeClass] - 尺寸修飾類別，例如 achievement-icon--small
+ * @returns {HTMLSpanElement} 圖示元素
+ */
+function createAchievementIcon(tier, icon, sizeClass = '') {
+    const badge = document.createElement('span');
+    const tierClass = ACHIEVEMENT_TIERS.includes(tier) ? tier : 'gold';
+    badge.className = `achievement-icon ${sizeClass} ${tierClass}`;
+
+    const glyph = document.createElement('i');
+    glyph.className = `fa-solid ${ACHIEVEMENT_ICON_PATTERN.test(icon ?? '') ? icon : 'fa-trophy'}`;
+    glyph.setAttribute('aria-hidden', 'true');
+    badge.append(glyph);
+    return badge;
+}
+
+/**
+ * 顯示成就的彙總對話框（一次解鎖多個成就、成就大放送）
+ * @param {Object} summary - 對話框內容
+ * @param {string} summary.title - 標題
+ * @param {string} [summary.text] - 補充說明
+ * @param {number} summary.count - 解鎖的成就數
+ * @param {number} summary.total - 獲得的虛擬 In 幣
+ * @param {Array<{title: string, tier: string, icon: string}>} summary.badges - 要顯示的成就（等級高的在前）
+ */
+function showAchievementDialog(summary) {
+    if (typeof bootstrap === 'undefined' || typeof bootstrap.Modal === 'undefined') {
+        console.error('Bootstrap JS (bootstrap.Modal) is not loaded. Cannot show achievement dialog.');
+        return;
+    }
+
+    let dialog = document.getElementById('achievement-dialog');
+    if (!dialog) {
+        document.body.insertAdjacentHTML('beforeend', `
+            <div class="modal fade" id="achievement-dialog" tabindex="-1" aria-labelledby="achievement-dialog-title" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h1 class="modal-title fs-5" id="achievement-dialog-title"></h1>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                        </div>
+                        <div class="modal-body text-center">
+                            <p class="achievement-dialog__count"></p>
+                            <p class="achievement-dialog__text"></p>
+                            <ul class="achievement-dialog__badges"></ul>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">稍後再看</button>
+                            <a class="btn btn-primary" href="${ACHIEVEMENTS_URL}" data-achievement-dialog-primary>查看成就</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `);
+        dialog = document.getElementById('achievement-dialog');
+        dialog.addEventListener('shown.bs.modal', () => {
+            dialog.querySelector('[data-achievement-dialog-primary]').focus();
+        });
+        dialog.addEventListener('hidden.bs.modal', () => {
+            isAchievementDialogOpen = false;
+            if (queuedToasts.length > 0) {
+                showGlobalToasts(queuedToasts.splice(0));
+            }
+        });
+    }
+
+    dialog.querySelector('#achievement-dialog-title').textContent = summary.title;
+    dialog.querySelector('.achievement-dialog__count').textContent = `解鎖 ${summary.count} 個成就`;
+    const total = Number(summary.total) || 0;
+    const text = [summary.text, total > 0 ? `共獲得 ${total} 虛擬 In 幣` : ''].filter(Boolean).join('，');
+    dialog.querySelector('.achievement-dialog__text').textContent = text;
+
+    const list = dialog.querySelector('.achievement-dialog__badges');
+    list.replaceChildren();
+    const badges = summary.badges ?? [];
+    badges.slice(0, ACHIEVEMENT_DIALOG_BADGE_LIMIT).forEach(item => {
+        const li = document.createElement('li');
+        const badge = createAchievementIcon(item.tier, item.icon, 'achievement-icon--large');
+        badge.setAttribute('role', 'img');
+        badge.setAttribute('aria-label', item.title ?? '');
+        badge.title = item.title ?? '';
+        li.append(badge);
+        list.append(li);
+    });
+    if (badges.length > ACHIEVEMENT_DIALOG_BADGE_LIMIT) {
+        const more = document.createElement('li');
+        more.className = 'achievement-dialog__more';
+        more.textContent = `+${badges.length - ACHIEVEMENT_DIALOG_BADGE_LIMIT}`;
+        list.append(more);
+    }
+
+    isAchievementDialogOpen = true;
+    bootstrap.Modal.getOrCreateInstance(dialog).show();
+}
+
+/**
+ * 顯示成就解鎖通知；一次解鎖 4 個以上時改顯示彙總對話框
  * @param {Array<Object>} toasts - 一個包含 toast 物件的陣列
- * @param {string} toast.header - Toast 的標題
- * @param {string} toast.body - Toast 的內容
- * @param {number} toast.award - 獎勵值
- * @param {string} [toast.tier] - 等級（bronze、silver、gold、platinum），決定圓點顏色
+ * @param {string} toast.header - 成就名稱
+ * @param {string} toast.body - 成就說明
+ * @param {number} toast.award - 發放的虛擬 In 幣
+ * @param {string} [toast.tier] - 等級（bronze、silver、gold、platinum），決定圖示顏色
+ * @param {string} [toast.icon] - Font Awesome 圖示名稱
  */
 function showGlobalToasts(toasts) {
+    if (!Array.isArray(toasts) || toasts.length === 0) {
+        return;
+    }
+
+    if (isAchievementDialogOpen) {
+        queuedToasts.push(...toasts);
+        return;
+    }
+
+    // 其他對話框開著時不疊第二個 modal（Bootstrap 不支援），改用 toast
+    const hasOtherModal = document.querySelector('.modal.show:not(#achievement-dialog)') !== null;
+    if (toasts.length >= ACHIEVEMENT_DIALOG_THRESHOLD && !hasOtherModal) {
+        showAchievementDialog({
+            title: '一次解鎖了好幾個成就',
+            count: toasts.length,
+            total: toasts.reduce((sum, toast) => sum + (Number(toast.award) || 0), 0),
+            badges: toasts.map(toast => ({ title: toast.header, tier: toast.tier, icon: toast.icon })),
+        });
+        return;
+    }
+
     const toastContainer = document.getElementById('toast-container');
     if (!toastContainer) {
         console.error('Toast container not found');
         return;
     }
 
-    toasts.forEach(toast => {
-        const TIERS = ['bronze', 'silver', 'gold', 'platinum'];
-        const badgeClass = TIERS.includes(toast.tier) ? toast.tier : 'gold';
+    // 檢查 Bootstrap JS 是否已載入
+    if (typeof bootstrap === 'undefined' || typeof bootstrap.Toast === 'undefined') {
+        console.error('Bootstrap JS (bootstrap.Toast) is not loaded. Cannot show toast.');
+        return;
+    }
 
-        const toastId = `toast-${Date.now()}-${Math.random()}`;
-        const toastHtml = `
-            <div id="${toastId}" class="toast mb-3" role="alert" aria-live="assertive" aria-atomic="true" data-bs-autohide="false">
-                <div class="toast-header">
-                    <span class="dot me-2 ${badgeClass}"></span>
-                    <strong class="me-auto"></strong>
-                    <button type="button" class="ms-2 mb-1 btn-close" data-bs-dismiss="toast" aria-label="Close"></button>
-                </div>
-                <div class="toast-body"></div>
+    toasts.forEach(toast => {
+        const toastElement = document.createElement('div');
+        toastElement.className = 'toast mb-3';
+        toastElement.setAttribute('role', 'alert');
+        toastElement.setAttribute('aria-live', 'assertive');
+        toastElement.setAttribute('aria-atomic', 'true');
+        toastElement.dataset.bsAutohide = 'false';
+        toastElement.innerHTML = `
+            <div class="toast-header gap-2">
+                <strong class="me-auto"></strong>
+                <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="關閉"></button>
+            </div>
+            <div class="toast-body">
+                <p class="mb-0 achievement-toast__body"></p>
             </div>
         `;
-        toastContainer.insertAdjacentHTML('beforeend', toastHtml);
-        const toastElement = document.getElementById(toastId);
-
-        if (!toastElement) {
-            console.error(`Failed to find newly created toast with ID: ${toastId}`);
-            return;
-        }
 
         // 標題與內容來自資料庫，用 textContent 放入，不當成 HTML
-        toastElement.querySelector('.toast-header strong').textContent = toast.header ?? '';
-        toastElement.querySelector('.toast-body').textContent = toast.body ?? '';
+        const header = toastElement.querySelector('.toast-header');
+        header.prepend(createAchievementIcon(toast.tier, toast.icon, 'achievement-icon--small'));
+        header.querySelector('strong').textContent = toast.header ?? '';
+        toastElement.querySelector('.achievement-toast__body').textContent = toast.body ?? '';
 
-        // 檢查 Bootstrap JS 是否已載入
-        if (typeof bootstrap === 'undefined' || typeof bootstrap.Toast === 'undefined') {
-            console.error('Bootstrap JS (bootstrap.Toast) is not loaded. Cannot show toast.');
-            return;
+        const award = Number(toast.award) || 0;
+        if (award > 0) {
+            const awardLine = document.createElement('p');
+            awardLine.className = 'achievement-toast__award';
+            awardLine.textContent = `獲得 ${award} 虛擬 In 幣`;
+            toastElement.querySelector('.toast-body').append(awardLine);
         }
 
-        // 使用 Vanilla JS 建立 Bootstrap Toast 實例
-        // (Bootstrap 會自動從 data-bs-autohide="false" 讀取設定)
-        const bsToast = new bootstrap.Toast(toastElement);
+        toastContainer.append(toastElement);
 
+        // Bootstrap 會從 data-bs-autohide="false" 讀取設定，不會自動消失
+        const bsToast = new bootstrap.Toast(toastElement);
         bsToast.show();
 
-        // 監聽 'hidden.bs.toast' 事件 (這是 Bootstrap 提供的標準 DOM 事件)
-        toastElement.addEventListener('hidden.bs.toast', function () {
-            // 當 Toast 隱藏後，從 DOM 中移除它
-            // 在 'function' 回呼中, 'this' 會正確指向 toastElement
-            this.remove();
-        });
+        // Toast 隱藏後從 DOM 中移除
+        toastElement.addEventListener('hidden.bs.toast', () => toastElement.remove());
     });
 }
+
+/**
+ * 成就大放送：AchievementGiveaway 元件把彙總放在 data-giveaway，頁面載入後顯示一次
+ */
+const initAchievementGiveaway = () => {
+    const source = document.getElementById('achievement-giveaway');
+    if (!source) {
+        return;
+    }
+
+    try {
+        const giveaway = JSON.parse(source.dataset.giveaway);
+        showAchievementDialog({
+            title: '成就大放送',
+            text: '成就系統改版了，依照你在 Involver 的紀錄重新頒發',
+            count: giveaway.count,
+            total: giveaway.total,
+            badges: giveaway.badges,
+        });
+    } catch (error) {
+        console.error('Failed to show achievement giveaway:', error);
+    }
+};
+
+document.addEventListener('DOMContentLoaded', initAchievementGiveaway);
 
 /*FB's share function*/
 (function (d, s, id) {

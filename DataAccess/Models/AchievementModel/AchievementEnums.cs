@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace DataAccess.Models.AchievementModel
 {
     /// <summary>
@@ -6,27 +8,35 @@ namespace DataAccess.Models.AchievementModel
     public enum AchievementCategory
     {
         /// <summary>新手</summary>
+        [Display(Name = "新手")]
         Starter,
 
         /// <summary>讀者</summary>
+        [Display(Name = "讀者")]
         Reader,
 
         /// <summary>創作者</summary>
+        [Display(Name = "創作者")]
         Creator,
 
         /// <summary>人氣</summary>
+        [Display(Name = "人氣")]
         Popularity,
 
         /// <summary>社群</summary>
+        [Display(Name = "社群")]
         Community,
 
         /// <summary>支持者</summary>
+        [Display(Name = "支持者")]
         Supporter,
 
         /// <summary>年資</summary>
+        [Display(Name = "年資")]
         Seniority,
 
         /// <summary>特殊與活動</summary>
+        [Display(Name = "特殊與活動")]
         Special,
     }
 
@@ -36,15 +46,19 @@ namespace DataAccess.Models.AchievementModel
     public enum AchievementTier
     {
         /// <summary>銅</summary>
+        [Display(Name = "銅")]
         Bronze,
 
         /// <summary>銀</summary>
+        [Display(Name = "銀")]
         Silver,
 
         /// <summary>金</summary>
+        [Display(Name = "金")]
         Gold,
 
         /// <summary>白金</summary>
+        [Display(Name = "白金")]
         Platinum,
     }
 
