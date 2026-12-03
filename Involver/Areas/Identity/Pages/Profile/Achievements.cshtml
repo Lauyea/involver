@@ -1,66 +1,147 @@
 @page
 @model Involver.Areas.Identity.Pages.Profile.AchievementsModel
+@using DataAccess.Models.AchievementModel
+@using Involver.Extensions
+@using Involver.Models.ViewModels
 @{
     ViewData["Title"] = "成就";
     ViewData["ActivePage"] = ManageNavPages.Achievements;
     ViewData["ProfileID"] = Model.Profile.ProfileID;
+    var vm = Model.Achievements;
+    var sorts = new (AchievementSort Sort, string Label)[]
+    {
+        (AchievementSort.Recent, "最近解鎖"),
+        (AchievementSort.Rarest, "最稀有"),
+        (AchievementSort.Tier, "等級"),
+    };
 }
 
-<div class="row">
-    @foreach (var item in Model.Achievements.OrderByDescending(a => a.ProfileAchievements.FirstOrDefault().AchieveDate))
-    {
-        string borderColorClass = "";
-        string titleColorClass = "";
-        switch (item.Tier)
+@*
+    只列出已解鎖的成就（參考 Steam 的列表）。未解鎖的成就、總數與進度都不輸出，保留探索的樂趣。
+    稀有度 = 擁有人數 ÷ 使用者數，見 AchievementProfileService。
+*@
+@if (vm.UnlockedCount == 0)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fa-solid fa-trophy" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">還沒有解鎖任何成就</p>
+        @if (Model.ProfileOwner)
         {
-            case DataAccess.Models.AchievementModel.AchievementTier.Bronze:
-                borderColorClass = "border-bronze";
-                titleColorClass = "bronze";
-                break;
-            case DataAccess.Models.AchievementModel.AchievementTier.Silver:
-                borderColorClass = "border-silver";
-                titleColorClass = "silver";
-                break;
-            case DataAccess.Models.AchievementModel.AchievementTier.Gold:
-                borderColorClass = "border-gold";
-                titleColorClass = "gold";
-                break;
-            default:
-                borderColorClass = "border-platinum";
-                titleColorClass = "platinum";
-                break;
+            <p class="feed-empty__text">閱讀、留言、創作，都可能在不經意間解鎖成就。</p>
+            <a class="btn btn-primary" asp-area="" asp-page="/Novels/Index">去探索作品</a>
         }
-
-        <div class="col-md-4 mb-4">
-            <div class="card h-100 @borderColorClass shadow-sm">
-                <div class="card-body">
-                    <h5 class="card-title badge rounded-pill @titleColorClass text-dark">@item.Title</h5>
-                    <p class="card-text">@item.Content</p>
-                </div>
-                <div class="card-footer bg-transparent border-top-0">
-                    <small class="text-body-secondary">達成於: @item.ProfileAchievements.FirstOrDefault()?.AchieveDate.ToString("yyyy-MM-dd")</small>
-                </div>
+        else
+        {
+            <p class="feed-empty__text">@Model.Profile.UserName 還沒有解鎖成就。</p>
+        }
+    </div>
+}
+else
+{
+    <section class="achievement-summary" aria-label="成就統計">
+        <dl class="achievement-summary__stats">
+            <div class="achievement-summary__stat">
+                <dt class="achievement-summary__label">已解鎖</dt>
+                <dd class="achievement-summary__value">@vm.UnlockedCount</dd>
             </div>
+            <div class="achievement-summary__stat">
+                <dt class="achievement-summary__label">累計獲得 In 幣</dt>
+                <dd class="achievement-summary__value">@vm.TotalRewarded.ToString("0")</dd>
+            </div>
+        </dl>
+        <div class="achievement-summary__rarest">
+            <p class="achievement-summary__label" id="achievement-rarest-label">最稀有</p>
+            <ul class="achievement-summary__badges" aria-labelledby="achievement-rarest-label">
+                @foreach (var item in vm.Rarest)
+                {
+                    <li>
+                        <span class="achievement-icon achievement-icon--large @item.TierClass" role="img"
+                              aria-label="@item.Title（@item.RarityText 的使用者擁有）" title="@item.Title（@item.RarityText）">
+                            <i class="fa-solid @item.Icon" aria-hidden="true"></i>
+                        </span>
+                    </li>
+                }
+            </ul>
         </div>
-    }
-</div>
+    </section>
 
-@section Styles {
-    <style>
-        .border-gold {
-            border: 2px solid #ffd700;
-        }
+    <div class="achievement-toolbar">
+        <nav class="achievement-toolbar__group" aria-label="成就分類">
+            <a class="category-chip @(vm.SelectedCategory is null ? "category-chip--selected" : null)"
+               asp-route-id="@Model.Profile.ProfileID" asp-route-sort="@(vm.Sort == AchievementSort.Recent ? null : vm.Sort.ToString())"
+               aria-current="@(vm.SelectedCategory is null ? "page" : null)">
+                @if (vm.SelectedCategory is null)
+                {
+                    <i class="fa-solid fa-check category-chip__check" aria-hidden="true"></i>
+                }
+                全部 @vm.UnlockedCount
+            </a>
+            @foreach (var filter in vm.Categories)
+            {
+                var isSelected = vm.SelectedCategory == filter.Category;
+                <a class="category-chip @(isSelected ? "category-chip--selected" : null)"
+                   asp-route-id="@Model.Profile.ProfileID" asp-route-category="@filter.Category"
+                   asp-route-sort="@(vm.Sort == AchievementSort.Recent ? null : vm.Sort.ToString())"
+                   aria-current="@(isSelected ? "page" : null)">
+                    @if (isSelected)
+                    {
+                        <i class="fa-solid fa-check category-chip__check" aria-hidden="true"></i>
+                    }
+                    @filter.Category.GetDisplayName() @filter.Count
+                </a>
+            }
+        </nav>
+        <nav class="achievement-toolbar__group" aria-label="排序">
+            @foreach (var (sort, label) in sorts)
+            {
+                var isSelected = vm.Sort == sort;
+                <a class="category-chip @(isSelected ? "category-chip--selected" : null)"
+                   asp-route-id="@Model.Profile.ProfileID" asp-route-category="@vm.SelectedCategory"
+                   asp-route-sort="@(sort == AchievementSort.Recent ? null : sort.ToString())"
+                   aria-current="@(isSelected ? "true" : null)">
+                    @if (isSelected)
+                    {
+                        <i class="fa-solid fa-check category-chip__check" aria-hidden="true"></i>
+                    }
+                    @label
+                </a>
+            }
+        </nav>
+    </div>
 
-        .border-silver {
-            border: 2px solid #c0c0c0;
+    <h2 class="visually-hidden">已解鎖的成就</h2>
+    <ol class="achievement-list">
+        @foreach (var item in vm.Items)
+        {
+            <li class="achievement-row">
+                <span class="achievement-icon @item.TierClass achievement-row__icon">
+                    <i class="fa-solid @item.Icon" aria-hidden="true"></i>
+                </span>
+                <div class="achievement-row__body">
+                    <h3 class="achievement-row__title">
+                        @item.Title
+                        <span class="achievement-tier @item.TierClass">@item.Tier.GetDisplayName()</span>
+                        @if (item.IsHidden)
+                        {
+                            <span class="achievement-row__hidden">
+                                <i class="fa-solid fa-eye-slash" aria-hidden="true"></i>隱藏成就
+                            </span>
+                        }
+                    </h3>
+                    @if (!string.IsNullOrEmpty(item.Description))
+                    {
+                        <p class="achievement-row__description">@item.Description</p>
+                    }
+                </div>
+                <div class="achievement-row__meta">
+                    <time datetime="@item.UnlockedAt.ToString("yyyy-MM-dd")">@item.UnlockedAt.ToString("yyyy/MM/dd") 解鎖</time>
+                    <span class="achievement-row__rarity">@item.RarityText 的使用者擁有</span>
+                </div>
+            </li>
         }
+    </ol>
 
-        .border-bronze {
-            border: 2px solid #cd7f32; /* Bronze color */
-        }
-
-        .border-platinum {
-            border: 2px solid #a7b4c9;
-        }
-    </style>
+    <p class="achievement-more">
+        <i class="fa-solid fa-compass" aria-hidden="true"></i>還有更多成就等你在 Involver 裡發現
+    </p>
 }

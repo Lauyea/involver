@@ -224,7 +224,7 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
         NotificationType.Reply => ("fa-reply", "comment"),
         NotificationType.CommentAgreed or NotificationType.ReplyAgreed => ("fa-thumbs-up", "agree"),
         NotificationType.FeedbackAccepted => ("fa-circle-check", "success"),
-        NotificationType.Achievement => ("fa-trophy", "achievement"),
+        NotificationType.Achievement or NotificationType.AchievementGiveaway => ("fa-trophy", "achievement"),
         _ => ("fa-bell", "general"),
     };
 

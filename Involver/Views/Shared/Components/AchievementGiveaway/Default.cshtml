@@ -1,0 +1,7 @@
+@model string
+
+@*
+    成就大放送的彙總（JSON）。site.js 的 initAchievementGiveaway 讀取後顯示對話框；
+    放在 data-* 屬性裡，Razor 會做屬性編碼，成就名稱不會被當成 HTML。
+*@
+<div id="achievement-giveaway" hidden data-giveaway="@Model"></div>

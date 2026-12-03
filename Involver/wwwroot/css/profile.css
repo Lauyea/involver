@@ -303,3 +303,160 @@ nav.profile-subnav {
         width: 100%;
     }
 }
+
+/* 成就頁（Steam 風格的列表，只列出已解鎖的成就）；圖示與等級的樣式在 site.css 的 .achievement-icon */
+.achievement-summary {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border-radius: 1rem;
+    color: var(--md-on-surface);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+    padding: 1rem 1.25rem;
+}
+
+.achievement-summary__stats {
+    display: flex;
+    gap: 2rem;
+    margin: 0;
+}
+
+.achievement-summary__stat {
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.achievement-summary__label {
+    color: var(--md-on-surface-variant);
+    font-size: .8125rem;
+    margin: 0;
+}
+
+.achievement-summary__value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 0;
+}
+
+.achievement-summary__rarest {
+    align-items: center;
+    display: flex;
+    gap: .75rem;
+}
+
+.achievement-summary__badges {
+    display: flex;
+    gap: .5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.achievement-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    margin-bottom: 1rem;
+}
+
+/* site.css 會給 .container 裡的 <nav> 加圓角與底色，這裡的 nav 只是一排 chip */
+.achievement-toolbar__group {
+    background: none;
+    border-radius: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    padding: 0;
+}
+
+    .achievement-toolbar__group .category-chip {
+        min-height: max(2.5rem, 40px);
+    }
+
+.achievement-list {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 1rem;
+    list-style: none;
+    margin: 0 0 1rem;
+    overflow: hidden;
+    padding: 0;
+}
+
+.achievement-row {
+    align-items: center;
+    background-color: var(--card-bg-color);
+    display: grid;
+    gap: .5rem 1rem;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: .875rem 1rem;
+}
+
+    .achievement-row + .achievement-row {
+        border-top: 1px solid var(--md-outline-variant);
+    }
+
+.achievement-row__title {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 1rem;
+    font-weight: 600;
+    gap: .25rem .5rem;
+    margin: 0;
+}
+
+.achievement-row__hidden {
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+    font-weight: 500;
+}
+
+    .achievement-row__hidden i {
+        margin-right: .25rem;
+    }
+
+.achievement-row__description {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    margin: .25rem 0 0;
+}
+
+.achievement-row__meta {
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-direction: column;
+    font-size: .8125rem;
+    gap: .125rem;
+    text-align: end;
+    white-space: nowrap;
+}
+
+.achievement-more {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    text-align: center;
+}
+
+    .achievement-more i {
+        margin-right: .5rem;
+    }
+
+@media (max-width: 575.98px) {
+    .achievement-row {
+        align-items: start;
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .achievement-row__meta {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: .25rem 1rem;
+        grid-column: 2;
+        text-align: start;
+        white-space: normal;
+    }
+}

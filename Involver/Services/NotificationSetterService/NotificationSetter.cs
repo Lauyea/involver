@@ -195,10 +195,12 @@ namespace Involver.Services.NotificationSetterService
         {
             foreach (var toast in toasts ?? [])
             {
-                var tier = toast.Award switch
+                // 獎勵可以個別設定，等級要看成就本身，不能從金額推回去
+                var tier = toast.Tier switch
                 {
-                    Parameters.BronzeBadgeAward => "銅牌",
-                    Parameters.SilverBadgeAward => "銀牌",
+                    "bronze" => "銅牌",
+                    "silver" => "銀牌",
+                    "platinum" => "白金",
                     _ => "金牌",
                 };
 

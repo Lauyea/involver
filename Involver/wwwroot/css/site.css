@@ -1821,6 +1821,82 @@ a.tag-badge {
     width: 100%;
 }
 
+/* 成就（個人成就頁、解鎖通知、大放送對話框共用）：底色是固定的獎牌色（見通用類別的 .bronze 等），前景用 --medal-on */
+.achievement-icon {
+    align-items: center;
+    border-radius: 50%;
+    color: var(--medal-on);
+    display: inline-flex;
+    flex: none;
+    font-size: 1.125rem;
+    height: 2.75rem;
+    justify-content: center;
+    width: 2.75rem;
+}
+
+.achievement-icon--large {
+    font-size: 1.375rem;
+    height: 3.25rem;
+    width: 3.25rem;
+}
+
+.achievement-icon--small {
+    font-size: .875rem;
+    height: 2rem;
+    width: 2rem;
+}
+
+.achievement-tier {
+    border-radius: 999px;
+    color: var(--medal-on);
+    display: inline-block;
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.5;
+    padding: 0 .5rem;
+    vertical-align: middle;
+}
+
+.achievement-toast__award {
+    color: var(--md-on-surface-variant);
+    font-size: .8125rem;
+    margin: .25rem 0 0;
+}
+
+.achievement-dialog__count {
+    font-size: 2.5rem;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 0;
+}
+
+.achievement-dialog__text {
+    color: var(--md-on-surface-variant);
+    margin: 0 0 1rem;
+}
+
+.achievement-dialog__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: center;
+    list-style: none;
+    margin: 0 0 1rem;
+    padding: 0;
+}
+
+.achievement-dialog__more {
+    align-items: center;
+    background-color: var(--md-surface-container-highest);
+    border-radius: 50%;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    font-weight: 600;
+    height: 3.25rem;
+    justify-content: center;
+    width: 3.25rem;
+}
+
 /* Dice Roll Info */
 .dice-roll-info {
     background: var(--md-surface-container);
@@ -3552,6 +3628,7 @@ h6:hover .anchor-link {
 .gold,
 .silver,
 .bronze {
+    --medal-on: #2b2118;
     background-image: linear-gradient(195deg, var(--medal-highlight), var(--medal-base));
 }
 
