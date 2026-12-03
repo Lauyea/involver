@@ -1,0 +1,516 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
+
+using DataAccess.Common;
+using DataAccess.Data;
+using DataAccess.Models;
+using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
+using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
+
+using Involver.Services.ContentLists;
+
+using InvolverTest.Infrastructure;
+
+using Microsoft.EntityFrameworkCore;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Services
+{
+    /// <summary>
+    /// 清單與喜歡（Issue #286）：權限、重複加入與重複喜歡、稍後觀看只有一個、跳過已刪除與封鎖的作品
+    /// </summary>
+    [TestFixture]
+    public class ContentListServiceTests
+    {
+        private const string OwnerId = "owner";
+        private const string OtherId = "other";
+        private const string AuthorId = "author";
+
+        private const int NovelId = 1;
+        private const int DeletedNovelId = 2;
+        private const int BlockedNovelId = 3;
+        private const int ArticleId = 11;
+        private const int AnnouncementId = 12;
+        private const int FeedbackId = 13;
+
+        private SqliteTestDatabase _database = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _database = new SqliteTestDatabase();
+            using var context = _database.CreateContext();
+            AddProfile(context, OwnerId, 1);
+            AddProfile(context, OtherId, 2);
+            AddProfile(context, AuthorId, 3);
+            AddNovel(context, NovelId);
+            AddNovel(context, DeletedNovelId, isDeleted: true);
+            AddNovel(context, BlockedNovelId, block: true);
+            AddArticle(context, ArticleId, ArticleType.General);
+            AddArticle(context, AnnouncementId, ArticleType.Announcement);
+            AddArticle(context, FeedbackId, ArticleType.Feedback);
+            context.SaveChanges();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _database.Dispose();
+        }
+
+        [Test]
+        public async Task GetOrCreateWatchLaterIdAsync_WhenCalledTwice_CreatesSingleList()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var first = await new ContentListService(context).GetOrCreateWatchLaterIdAsync(OwnerId);
+                var second = await new ContentListService(context).GetOrCreateWatchLaterIdAsync(OwnerId);
+                Assert.That(second, Is.EqualTo(first));
+            }
+
+            using var check = _database.CreateContext();
+            var lists = await check.ContentLists.Where(l => l.ProfileId == OwnerId).ToListAsync();
+            Assert.That(lists, Has.Count.EqualTo(1));
+            Assert.That(lists[0].Kind, Is.EqualTo(ContentListKind.WatchLater));
+            Assert.That(lists[0].Visibility, Is.EqualTo(ContentListVisibility.Private));
+        }
+
+        [Test]
+        public void SaveChanges_WithSecondWatchLater_ThrowsDbUpdateException()
+        {
+            using var context = _database.CreateContext();
+            context.ContentLists.Add(NewList(OwnerId, ContentListKind.WatchLater));
+            context.ContentLists.Add(NewList(OwnerId, ContentListKind.WatchLater));
+
+            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        }
+
+        [Test]
+        public async Task UpdateAsync_OnWatchLater_ReturnsInvalid()
+        {
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+            var listId = await service.GetOrCreateWatchLaterIdAsync(OwnerId);
+
+            var update = await service.UpdateAsync(OwnerId, listId, new ContentListInput { Title = "改名" });
+            var delete = await service.DeleteAsync(OwnerId, listId);
+
+            Assert.That(update.Status, Is.EqualTo(ContentListCommandStatus.Invalid));
+            Assert.That(delete.Status, Is.EqualTo(ContentListCommandStatus.Invalid));
+        }
+
+        [Test]
+        public async Task CreateAsync_WithBlankTitle_ReturnsInvalid()
+        {
+            using var context = _database.CreateContext();
+
+            var result = await new ContentListService(context).CreateAsync(OwnerId, new ContentListInput { Title = "  " });
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.Invalid));
+        }
+
+        [Test]
+        public async Task CreateAsync_WithoutVisibility_CreatesPrivateList()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = " 入坑推薦 ", Description = "  " });
+
+            using var context = _database.CreateContext();
+            var list = await context.ContentLists.SingleAsync(l => l.ContentListId == listId);
+            Assert.That(list.Title, Is.EqualTo("入坑推薦"));
+            Assert.That(list.Description, Is.Null);
+            Assert.That(list.Kind, Is.EqualTo(ContentListKind.Custom));
+            Assert.That(list.Visibility, Is.EqualTo(ContentListVisibility.Private));
+        }
+
+        [Test]
+        public async Task GetListPageAsync_WhenPrivateListOfOtherUser_ReturnsNull()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "私人" });
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+
+            Assert.That(await service.GetListPageAsync(listId, OtherId), Is.Null);
+            Assert.That(await service.GetListPageAsync(listId, null), Is.Null);
+            Assert.That((await service.GetListPageAsync(listId, OwnerId))!.IsOwner, Is.True);
+        }
+
+        [Test]
+        public async Task GetListPageAsync_WhenPublicListOfOtherUser_ReturnsPage()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "公開", Visibility = ContentListVisibility.Public });
+            using var context = _database.CreateContext();
+
+            var page = await new ContentListService(context).GetListPageAsync(listId, null);
+
+            Assert.That(page, Is.Not.Null);
+            Assert.That(page!.IsOwner, Is.False);
+        }
+
+        [Test]
+        public async Task AddItemAsync_ToPrivateListOfOtherUser_ReturnsNotFound()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "私人" });
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+
+            var add = await service.AddItemAsync(OtherId, listId, RecommendationContentType.Novel, NovelId);
+            var update = await service.UpdateAsync(OtherId, listId, new ContentListInput { Title = "搶走" });
+            var delete = await service.DeleteAsync(OtherId, listId);
+
+            Assert.That(add.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+            Assert.That(update.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+            Assert.That(delete.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+            Assert.That(await context.ContentListItems.CountAsync(), Is.Zero);
+        }
+
+        [Test]
+        public async Task AddItemAsync_ToPublicListOfOtherUser_ReturnsForbidden()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "公開", Visibility = ContentListVisibility.Public });
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+
+            var add = await service.AddItemAsync(OtherId, listId, RecommendationContentType.Novel, NovelId);
+            var delete = await service.DeleteAsync(OtherId, listId);
+
+            Assert.That(add.Status, Is.EqualTo(ContentListCommandStatus.Forbidden));
+            Assert.That(delete.Status, Is.EqualTo(ContentListCommandStatus.Forbidden));
+            Assert.That(await context.ContentLists.AnyAsync(l => l.ContentListId == listId && !l.IsDeleted), Is.True);
+        }
+
+        [Test]
+        public async Task AddItemAsync_WhenAlreadyInList_KeepsSingleItem()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            int? firstId;
+            using (var context = _database.CreateContext())
+            {
+                firstId = (await new ContentListService(context).AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId)).Id;
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var second = await new ContentListService(context).AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+                Assert.That(second.Succeeded, Is.True);
+                Assert.That(second.Id, Is.EqualTo(firstId));
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That(await check.ContentListItems.CountAsync(i => i.ContentListId == listId), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SaveChanges_WithDuplicateItem_ThrowsDbUpdateException()
+        {
+            using var context = _database.CreateContext();
+            var list = NewList(OwnerId, ContentListKind.Custom);
+            context.ContentLists.Add(list);
+            context.SaveChanges();
+            context.ContentListItems.Add(new ContentListItem { ContentListId = list.ContentListId, ArticleId = ArticleId });
+            context.ContentListItems.Add(new ContentListItem { ContentListId = list.ContentListId, ArticleId = ArticleId, SortOrder = 1 });
+
+            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        }
+
+        [TestCase(RecommendationContentType.Article, AnnouncementId)]
+        [TestCase(RecommendationContentType.Article, FeedbackId)]
+        [TestCase(RecommendationContentType.Novel, DeletedNovelId)]
+        [TestCase(RecommendationContentType.Novel, BlockedNovelId)]
+        [TestCase(RecommendationContentType.Novel, 999)]
+        public async Task AddItemAsync_WithUnavailableWork_ReturnsNotFound(RecommendationContentType type, int workId)
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            using var context = _database.CreateContext();
+
+            var result = await new ContentListService(context).AddItemAsync(OwnerId, listId, type, workId);
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+        }
+
+        [TestCase(RecommendationContentType.Article, AnnouncementId)]
+        [TestCase(RecommendationContentType.Article, FeedbackId)]
+        [TestCase(RecommendationContentType.Novel, DeletedNovelId)]
+        public async Task LikeAsync_WithUnavailableWork_ReturnsNotFound(RecommendationContentType type, int workId)
+        {
+            using var context = _database.CreateContext();
+
+            var result = await new ContentListService(context).LikeAsync(OwnerId, type, workId);
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.NotFound));
+            Assert.That(await context.ContentLikes.CountAsync(), Is.Zero);
+        }
+
+        [Test]
+        public async Task LikeAsync_WhenAlreadyLiked_KeepsSingleLike()
+        {
+            using (var context = _database.CreateContext())
+            {
+                await new ContentListService(context).LikeAsync(OwnerId, RecommendationContentType.Article, ArticleId);
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                var result = await service.LikeAsync(OwnerId, RecommendationContentType.Article, ArticleId);
+                Assert.That(result.Succeeded, Is.True);
+                Assert.That(await service.IsLikedAsync(OwnerId, RecommendationContentType.Article, ArticleId), Is.True);
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That(await check.ContentLikes.CountAsync(l => l.ProfileId == OwnerId), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void SaveChanges_WithDuplicateLike_ThrowsDbUpdateException()
+        {
+            using var context = _database.CreateContext();
+            context.ContentLikes.Add(new ContentLike { ProfileId = OwnerId, NovelId = NovelId });
+            context.ContentLikes.Add(new ContentLike { ProfileId = OwnerId, NovelId = NovelId });
+
+            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+        }
+
+        [Test]
+        public async Task UnlikeAsync_WhenNotLiked_Succeeds()
+        {
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+            await service.LikeAsync(OwnerId, RecommendationContentType.Novel, NovelId);
+
+            var first = await service.UnlikeAsync(OwnerId, RecommendationContentType.Novel, NovelId);
+            var second = await service.UnlikeAsync(OwnerId, RecommendationContentType.Novel, NovelId);
+
+            Assert.That(first.Succeeded && second.Succeeded, Is.True);
+            Assert.That(await service.IsLikedAsync(OwnerId, RecommendationContentType.Novel, NovelId), Is.False);
+        }
+
+        [Test]
+        public async Task GetListPageAsync_WithDeletedAndBlockedWorks_SkipsThemAndCountsUnavailable()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Article, ArticleId);
+            }
+
+            // 加入之後作品才被刪除、封鎖
+            using (var context = _database.CreateContext())
+            {
+                await context.Novels.Where(n => n.NovelID == NovelId).ExecuteUpdateAsync(s => s.SetProperty(n => n.Block, true));
+                await context.Articles.Where(a => a.ArticleID == ArticleId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+            }
+
+            using var check = _database.CreateContext();
+            var checkService = new ContentListService(check);
+            var page = await checkService.GetListPageAsync(listId, OwnerId);
+            var overview = await checkService.GetOverviewAsync(OwnerId);
+
+            Assert.That(page!.Works, Is.Empty);
+            Assert.That(page.UnavailableCount, Is.EqualTo(2));
+            Assert.That(overview.Lists.Single().WorkCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task GetLikedAsync_WithDeletedWork_SkipsItAndCountsUnavailable()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                await service.LikeAsync(OwnerId, RecommendationContentType.Novel, NovelId);
+                await service.LikeAsync(OwnerId, RecommendationContentType.Article, ArticleId);
+                await context.Articles.Where(a => a.ArticleID == ArticleId).ExecuteUpdateAsync(s => s.SetProperty(a => a.IsDeleted, true));
+            }
+
+            using var check = _database.CreateContext();
+            var checkService = new ContentListService(check);
+            var liked = await checkService.GetLikedAsync(OwnerId);
+            var overview = await checkService.GetOverviewAsync(OwnerId);
+
+            Assert.That(liked.Works.Select(w => (w.Type, w.Id)), Is.EqualTo(new[] { (RecommendationContentType.Novel, NovelId) }));
+            Assert.That(liked.UnavailableCount, Is.EqualTo(1));
+            Assert.That(overview.LikedCount, Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ReorderAsync_WithPartialOrder_PutsGivenItemsFirst()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            int novelItem, articleItem;
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                novelItem = (await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId)).Id!.Value;
+                articleItem = (await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Article, ArticleId)).Id!.Value;
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var result = await new ContentListService(context).ReorderAsync(OwnerId, listId, [articleItem, 12345]);
+                Assert.That(result.Succeeded, Is.True);
+            }
+
+            using var check = _database.CreateContext();
+            var page = await new ContentListService(check).GetListPageAsync(listId, OwnerId);
+            Assert.That(page!.Works.Select(w => w.ItemId), Is.EqualTo(new int?[] { articleItem, novelItem }));
+        }
+
+        [Test]
+        public async Task RemoveWatchedAsync_RemovesOnlyWorksViewedAfterAdding()
+        {
+            int listId;
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                listId = await service.GetOrCreateWatchLaterIdAsync(OwnerId);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Article, ArticleId);
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var addedAt = await context.ContentListItems.Where(i => i.ContentListId == listId).MaxAsync(i => i.AddedTime);
+                // 小說在加入之後看過；文章只在加入之前看過
+                context.Set<NovelViewer>().Add(new NovelViewer { ProfileID = OwnerId, NovelID = NovelId, ViewDate = addedAt.AddMinutes(5), SeqNo = 1 });
+                context.Set<ArticleViewer>().Add(new ArticleViewer { ProfileID = OwnerId, ArticleID = ArticleId, ViewDate = addedAt.AddDays(-1), SeqNo = 1 });
+                await context.SaveChangesAsync();
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var result = await new ContentListService(context).RemoveWatchedAsync(OwnerId, listId);
+                Assert.That(result.Count, Is.EqualTo(1));
+            }
+
+            using var check = _database.CreateContext();
+            var remaining = await check.ContentListItems.Where(i => i.ContentListId == listId).ToListAsync();
+            Assert.That(remaining.Select(i => i.ArticleId), Is.EqualTo(new int?[] { ArticleId }));
+        }
+
+        [Test]
+        public async Task RemoveWatchedAsync_OnCustomList_ReturnsInvalid()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            using var context = _database.CreateContext();
+
+            var result = await new ContentListService(context).RemoveWatchedAsync(OwnerId, listId);
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.Invalid));
+        }
+
+        [Test]
+        public async Task DeleteAsync_ByOwner_HidesListAndRemovesItems()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單", Visibility = ContentListVisibility.Public });
+            using (var context = _database.CreateContext())
+            {
+                var service = new ContentListService(context);
+                await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+                Assert.That((await service.DeleteAsync(OwnerId, listId)).Succeeded, Is.True);
+            }
+
+            using var check = _database.CreateContext();
+            var checkService = new ContentListService(check);
+            Assert.That(await checkService.GetListPageAsync(listId, OwnerId), Is.Null);
+            Assert.That(await checkService.GetPublicListsAsync(OwnerId), Is.Empty);
+            Assert.That(await check.ContentListItems.CountAsync(), Is.Zero);
+        }
+
+        [Test]
+        public async Task GetPublicListsAsync_ListsOnlyPublicCustomLists()
+        {
+            await CreateListAsync(OwnerId, new ContentListInput { Title = "公開", Visibility = ContentListVisibility.Public });
+            await CreateListAsync(OwnerId, new ContentListInput { Title = "私人" });
+            using var context = _database.CreateContext();
+            await new ContentListService(context).GetOrCreateWatchLaterIdAsync(OwnerId);
+
+            var lists = await new ContentListService(context).GetPublicListsAsync(OwnerId);
+
+            Assert.That(lists.Select(l => l.Title), Is.EqualTo(new[] { "公開" }));
+        }
+
+        [Test]
+        public async Task GetMembershipsAsync_WithoutWatchLater_ListsItFirst()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "清單" });
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+            var itemId = (await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId)).Id;
+
+            var memberships = await service.GetMembershipsAsync(OwnerId, RecommendationContentType.Novel, NovelId);
+
+            Assert.That(memberships, Has.Count.EqualTo(2));
+            Assert.That(memberships[0].Kind, Is.EqualTo(ContentListKind.WatchLater));
+            Assert.That(memberships[0].ListId, Is.Null);
+            Assert.That(memberships[1].ItemId, Is.EqualTo(itemId));
+        }
+
+        /// <summary>
+        /// 透過服務建立自訂清單，回傳清單 ID
+        /// </summary>
+        private async Task<int> CreateListAsync(string ownerId, ContentListInput input)
+        {
+            using var context = _database.CreateContext();
+            var result = await new ContentListService(context).CreateAsync(ownerId, input);
+            Assert.That(result.Succeeded, Is.True, result.Error);
+            return result.Id!.Value;
+        }
+
+        /// <summary>
+        /// 建立還沒存檔的清單（直接寫進資料庫，略過服務的檢查）
+        /// </summary>
+        private static ContentList NewList(string ownerId, ContentListKind kind) => new()
+        {
+            ProfileId = ownerId,
+            Kind = kind,
+            Title = kind == ContentListKind.WatchLater ? ContentListService.WatchLaterTitle : "清單",
+            CreateTime = DateTime.Now,
+            UpdateTime = DateTime.Now,
+        };
+
+        /// <summary>
+        /// 新增會員與個人檔案
+        /// </summary>
+        private static void AddProfile(ApplicationDbContext context, string id, int seqNo)
+        {
+            context.Users.Add(new InvolverUser { Id = id, UserName = id });
+            context.Profiles.Add(new Profile { ProfileID = id, UserName = id, SeqNo = seqNo });
+        }
+
+        /// <summary>
+        /// 新增作者的小說
+        /// </summary>
+        private static void AddNovel(ApplicationDbContext context, int id, bool isDeleted = false, bool block = false)
+        {
+            context.Novels.Add(new Novel
+            {
+                NovelID = id,
+                Title = $"小說 {id}",
+                Introduction = "介紹",
+                ProfileID = AuthorId,
+                IsDeleted = isDeleted,
+                Block = block,
+            });
+        }
+
+        /// <summary>
+        /// 新增作者的文章
+        /// </summary>
+        private static void AddArticle(ApplicationDbContext context, int id, ArticleType type)
+        {
+            context.Articles.Add(new Article
+            {
+                ArticleID = id,
+                Title = $"文章 {id}",
+                Content = "內容",
+                ProfileID = AuthorId,
+                Type = type,
+            });
+        }
+    }
+}

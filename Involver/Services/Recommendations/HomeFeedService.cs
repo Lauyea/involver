@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Services;
@@ -518,6 +519,15 @@ public class HomeFeedService(
                 .ToListAsync(cancellationToken))
             .Select(f => (f.ContentType, f.ContentId))
             .ToHashSet();
+
+        // 排程算完之後才加入稍後觀看的作品也不再推薦（Issue #286）
+        var watchLater = await context.ContentListItems
+            .Where(i => i.ContentList!.ProfileId == profileId && i.ContentList.Kind == ContentListKind.WatchLater)
+            .Select(i => new { i.NovelId, i.ArticleId })
+            .ToListAsync(cancellationToken);
+        dismissed.UnionWith(watchLater.Select(i => i.NovelId is { } novelId
+            ? (RecommendationContentType.Novel, novelId)
+            : (RecommendationContentType.Article, i.ArticleId!.Value)));
 
         var novelIds = rows.Where(r => r.ContentType == RecommendationContentType.Novel).Select(r => r.ContentId).ToList();
         var articleIds = rows.Where(r => r.ContentType == RecommendationContentType.Article).Select(r => r.ContentId).ToList();

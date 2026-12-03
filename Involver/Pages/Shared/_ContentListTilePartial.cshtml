@@ -1,0 +1,19 @@
+@model Involver.Services.ContentLists.ContentListSummary
+@using DataAccess.Models.ContentListModel
+
+@* 清單卡片：「我的清單」與個人頁的「清單」分頁共用（Issue #286） *@
+@{
+    var isPublic = Model.Visibility == ContentListVisibility.Public;
+}
+
+<a class="content-list-tile" asp-area="" asp-page="/Lists/Details" asp-route-id="@Model.Id">
+    <span class="content-list-tile__icon" aria-hidden="true"><i class="fas fa-list-ul"></i></span>
+    <span class="content-list-tile__body">
+        <span class="content-list-tile__title">@Model.Title</span>
+        <span class="content-list-tile__meta">
+            <span><i class="fas @(isPublic ? "fa-globe" : "fa-lock") me-1" aria-hidden="true"></i>@(isPublic ? "公開" : "私人")</span>
+            <span>@Model.WorkCount 部作品</span>
+            <span title="@Model.UpdateTime">更新於 @TimePeriodHelper.Get(Model.UpdateTime)</span>
+        </span>
+    </span>
+</a>

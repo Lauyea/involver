@@ -1,0 +1,31 @@
+@model Involver.Services.ContentLists.ContentListInput
+@using DataAccess.Common
+@using DataAccess.Models.ContentListModel
+
+@* 新增與編輯清單共用的欄位；送出由 /js/content-lists.js 呼叫 API *@
+<div class="mb-3">
+    <label class="form-label" for="list-title">清單名稱</label>
+    <input class="form-control" id="list-title" name="title" value="@Model.Title"
+           maxlength="@Parameters.ArticleTitleLength" required autocomplete="off" />
+</div>
+<div class="mb-3">
+    <label class="form-label" for="list-description">說明（選填）</label>
+    <textarea class="form-control" id="list-description" name="description" rows="3"
+              maxlength="@Parameters.ContentListDescriptionLength">@Model.Description</textarea>
+</div>
+<div class="mb-3">
+    <label class="form-label" for="list-visibility">公開設定</label>
+    <select class="form-select" id="list-visibility" name="visibility">
+        @if (Model.Visibility == ContentListVisibility.Public)
+        {
+            <option value="0">私人：只有自己看得到</option>
+            <option value="1" selected>公開：列在個人頁的「清單」</option>
+        }
+        else
+        {
+            <option value="0" selected>私人：只有自己看得到</option>
+            <option value="1">公開：列在個人頁的「清單」</option>
+        }
+    </select>
+</div>
+<p class="text-danger small mb-0" role="alert" data-form-error></p>

@@ -1,0 +1,132 @@
+@page "/Lists/{id:int}"
+@model Involver.Pages.Lists.DetailsModel
+@using DataAccess.Models.ContentListModel
+@using Involver.Models.ViewModels.ContentLists
+@{
+    var list = Model.List;
+    ViewData["Title"] = list.Title;
+    var isWatchLater = list.Kind == ContentListKind.WatchLater;
+    var isPublic = list.Visibility == ContentListVisibility.Public;
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <p class="small text-body-secondary mb-1">
+            <i class="fas @(isWatchLater ? "fa-clock" : "fa-list-ul") me-1" aria-hidden="true"></i>@(isWatchLater ? "稍後觀看" : "清單")
+            <span class="ms-2"><i class="fas @(isPublic ? "fa-globe" : "fa-lock") me-1" aria-hidden="true"></i>@(isPublic ? "公開" : "私人")</span>
+        </p>
+        <h1 class="h3 text-break">@list.Title</h1>
+        <p class="text-body-secondary mb-2">
+            擁有者：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@list.OwnerId">@list.OwnerName</a>
+            <span class="ms-2">@list.Works.Count 部作品</span>
+            <span class="ms-2" title="@list.UpdateTime">更新於 @TimePeriodHelper.Get(list.UpdateTime)</span>
+        </p>
+        @if (!string.IsNullOrWhiteSpace(list.Description))
+        {
+            <p class="content-list__description mb-2">@list.Description</p>
+        }
+        @if (list.IsOwner)
+        {
+            @Html.AntiForgeryToken()
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                @if (isWatchLater)
+                {
+                    <button type="button" class="btn btn-outline-primary content-list-button" data-remove-watched="@list.Id">
+                        <i class="fas fa-broom me-1" aria-hidden="true"></i>移除已觀看
+                    </button>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-outline-primary content-list-button" data-bs-toggle="modal" data-bs-target="#edit-list-modal">
+                        <i class="fas fa-pen me-1" aria-hidden="true"></i>編輯清單
+                    </button>
+                    <button type="button" class="btn btn-outline-danger content-list-button" data-bs-toggle="modal" data-bs-target="#delete-list-modal">
+                        <i class="fas fa-trash-alt me-1" aria-hidden="true"></i>刪除清單
+                    </button>
+                }
+            </div>
+            <p class="small text-body-secondary mt-2 mb-0" role="status" data-list-status></p>
+        }
+    </div>
+</div>
+
+@if (list.UnavailableCount > 0)
+{
+    <p class="alert alert-secondary">
+        <i class="fas fa-circle-info me-1" aria-hidden="true"></i>有 @list.UnavailableCount 部作品已無法閱讀（已刪除或被封鎖），不會顯示在清單裡。
+    </p>
+}
+
+@if (list.Works.Count == 0)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas @(isWatchLater ? "fa-clock" : "fa-list-ul")" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">這個清單還沒有作品</p>
+        @if (list.IsOwner)
+        {
+            <p class="feed-empty__text">在作品頁按「加入清單」@(isWatchLater ? "，或在作品卡片上按時鐘圖示" : null)，作品就會出現在這裡。</p>
+            <a class="btn btn-primary" asp-page="/Novels/Index">去找作品</a>
+        }
+    </div>
+}
+else
+{
+    <ol class="content-list" data-content-list="@(list.IsOwner ? (int?)list.Id : null)">
+        @foreach (var work in list.Works)
+        {
+            <partial name="_ContentListWorkItemPartial" model="new ContentListWorkItemViewModel { Work = work, CanEdit = list.IsOwner }" />
+        }
+    </ol>
+}
+
+@if (list.IsOwner && !isWatchLater)
+{
+    <div class="modal fade" id="edit-list-modal" tabindex="-1" aria-labelledby="edit-list-title" aria-hidden="true">
+        <div class="modal-dialog">
+            <form class="modal-content" data-list-form data-js-submit data-method="PUT" data-url="/api/v1/lists/@list.Id">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="edit-list-title">編輯清單</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body">
+                    <partial name="_ContentListFieldsPartial" model="new Involver.Services.ContentLists.ContentListInput { Title = list.Title, Description = list.Description, Visibility = list.Visibility }" />
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary content-list-button" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary content-list-button">儲存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal fade" id="delete-list-modal" tabindex="-1" aria-labelledby="delete-list-title" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="delete-list-title">刪除清單</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-0">確定要刪除「@list.Title」嗎？清單裡的作品不受影響，但清單無法復原。</p>
+                    <p class="text-danger small mt-2 mb-0" role="alert" data-form-error></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary content-list-button" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-danger content-list-button" data-delete-list="@list.Id">刪除</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    @if (list.IsOwner)
+    {
+        <script type="module" src="~/js/content-lists.js" asp-append-version="true"></script>
+    }
+}

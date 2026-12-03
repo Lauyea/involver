@@ -1,0 +1,51 @@
+@page
+@model Involver.Pages.Lists.LikedModel
+@using Involver.Models.ViewModels.ContentLists
+@{
+    ViewData["Title"] = "喜歡的內容";
+}
+
+<div class="card mb-3">
+    <div class="card-body">
+        <p class="small text-body-secondary mb-1"><i class="fas fa-lock me-1" aria-hidden="true"></i>私人：只有你看得到</p>
+        <h1 class="h3">喜歡的內容</h1>
+        <p class="text-body-secondary mb-0">@Model.Liked.Works.Count 部作品，最近喜歡的在前。</p>
+        <p class="small text-body-secondary mt-2 mb-0" role="status" data-list-status></p>
+    </div>
+</div>
+
+@if (Model.Liked.UnavailableCount > 0)
+{
+    <p class="alert alert-secondary">
+        <i class="fas fa-circle-info me-1" aria-hidden="true"></i>有 @Model.Liked.UnavailableCount 部作品已無法閱讀（已刪除或被封鎖），不會顯示在這裡。
+    </p>
+}
+
+@if (Model.Liked.Works.Count == 0)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-heart" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">還沒有喜歡的作品</p>
+        <p class="feed-empty__text">在作品頁按「喜歡」，作品就會出現在這裡。</p>
+        <a class="btn btn-primary" asp-page="/Novels/Index">去找作品</a>
+    </div>
+}
+else
+{
+    @Html.AntiForgeryToken()
+    <ol class="content-list">
+        @foreach (var work in Model.Liked.Works)
+        {
+            <partial name="_ContentListWorkItemPartial" model="new ContentListWorkItemViewModel { Work = work, CanUnlike = true }" />
+        }
+    </ol>
+}
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script type="module" src="~/js/content-lists.js" asp-append-version="true"></script>
+}

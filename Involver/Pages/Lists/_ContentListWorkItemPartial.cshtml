@@ -1,0 +1,46 @@
+@model Involver.Models.ViewModels.ContentLists.ContentListWorkItemViewModel
+@using DataAccess.Models.Recommendation
+
+@*
+    清單頁與「喜歡的內容」的一列：類型、標題、作者、觀看數。
+    擁有者的上移、下移、移出與取消喜歡由 /js/content-lists.js 處理。
+*@
+@{
+    var work = Model.Work;
+    var isNovel = work.Type == RecommendationContentType.Novel;
+    var likeUrl = $"/api/v1/{(isNovel ? "novels" : "articles")}/{work.Id}/like";
+}
+
+<li class="content-list__item" data-item-id="@work.ItemId" data-title="@work.Title">
+    <div class="content-list__info">
+        <a class="content-list__title" asp-page="@work.Page" asp-route-id="@work.Id">
+            <span class="badge @(isNovel ? "text-bg-primary" : "text-bg-info") me-1">@(isNovel ? "小說" : "文章")</span>@work.Title
+        </a>
+        <div class="content-list__meta">
+            <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@work.AuthorId">@work.AuthorName</a>
+            <span><i class="fas fa-eye me-1" aria-hidden="true"></i><span class="visually-hidden">觀看數</span>@work.TotalViews.ToString("N0")</span>
+        </div>
+    </div>
+    @if (Model.CanEdit)
+    {
+        <div class="content-list__controls">
+            <button type="button" class="btn btn-outline-secondary content-list__control" data-move="up" title="上移" aria-label="上移：@work.Title">
+                <i class="fas fa-arrow-up" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="btn btn-outline-secondary content-list__control" data-move="down" title="下移" aria-label="下移：@work.Title">
+                <i class="fas fa-arrow-down" aria-hidden="true"></i>
+            </button>
+            <button type="button" class="btn btn-outline-danger content-list__control" data-remove-item title="移出清單" aria-label="移出清單：@work.Title">
+                <i class="fas fa-xmark" aria-hidden="true"></i>
+            </button>
+        </div>
+    }
+    else if (Model.CanUnlike)
+    {
+        <div class="content-list__controls">
+            <button type="button" class="btn btn-outline-secondary content-list__control" data-unlike="@likeUrl" title="取消喜歡" aria-label="取消喜歡：@work.Title">
+                <i class="fas fa-heart-crack" aria-hidden="true"></i>
+            </button>
+        </div>
+    }
+</li>

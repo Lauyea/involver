@@ -18,7 +18,7 @@ public class WorksModel(ApplicationDbContext context, UserManager<InvolverUser> 
     /// <summary>
     /// 可排序的欄位
     /// </summary>
-    public static readonly string[] SortKeys = ["views", "periodViews", "readers", "follows", "comments", "coins", "periodCoins", "updated"];
+    public static readonly string[] SortKeys = ["views", "periodViews", "readers", "follows", "likes", "lists", "comments", "coins", "periodCoins", "updated"];
 
     /// <summary>
     /// 作品表現的一列
@@ -48,6 +48,12 @@ public class WorksModel(ApplicationDbContext context, UserManager<InvolverUser> 
 
         /// <summary>追蹤數（只有作品）</summary>
         public int? Follows { get; init; }
+
+        /// <summary>喜歡數（Issue #286）；只有作者在這裡看得到，作品頁不公開</summary>
+        public int Likes { get; init; }
+
+        /// <summary>被加入清單的次數（含稍後觀看，不含已刪除的清單）</summary>
+        public int Listed { get; init; }
 
         /// <summary>留言數（作品含章節留言）</summary>
         public int Comments { get; init; }
@@ -93,6 +99,8 @@ public class WorksModel(ApplicationDbContext context, UserManager<InvolverUser> 
                 TotalViews = n.TotalViews,
                 Readers = n.NovelViewers!.Count,
                 Follows = n.Follows!.Count,
+                Likes = context.ContentLikes.Count(l => l.NovelId == n.NovelID),
+                Listed = context.ContentListItems.Count(i => i.NovelId == n.NovelID && !i.ContentList!.IsDeleted),
                 Comments = n.Comments!.Count + n.Episodes!.SelectMany(e => e.Comments!).Count(),
                 Coins = n.TotalCoins,
             })
@@ -110,6 +118,8 @@ public class WorksModel(ApplicationDbContext context, UserManager<InvolverUser> 
                 TotalViews = a.TotalViews,
                 Readers = a.ArticleViewers!.Count,
                 Follows = null,
+                Likes = context.ContentLikes.Count(l => l.ArticleId == a.ArticleID),
+                Listed = context.ContentListItems.Count(i => i.ArticleId == a.ArticleID && !i.ContentList!.IsDeleted),
                 Comments = a.Comments!.Count,
                 Coins = a.TotalCoins,
             })
@@ -143,6 +153,8 @@ public class WorksModel(ApplicationDbContext context, UserManager<InvolverUser> 
             "periodViews" => Works.OrderByDescending(w => w.PeriodViews).ToList(),
             "readers" => Works.OrderByDescending(w => w.Readers).ToList(),
             "follows" => Works.OrderByDescending(w => w.Follows ?? -1).ToList(),
+            "likes" => Works.OrderByDescending(w => w.Likes).ToList(),
+            "lists" => Works.OrderByDescending(w => w.Listed).ToList(),
             "comments" => Works.OrderByDescending(w => w.Comments).ToList(),
             "coins" => Works.OrderByDescending(w => w.Coins).ToList(),
             "periodCoins" => Works.OrderByDescending(w => w.PeriodCoins).ToList(),

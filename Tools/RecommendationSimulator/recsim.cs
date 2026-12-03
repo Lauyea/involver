@@ -39,6 +39,17 @@ Console.OutputEncoding = Encoding.UTF8;
 const string DefaultConnectionString = @"Server=.\SQLEXPRESS;Database=Involver;Trusted_Connection=True;TrustServerCertificate=True";
 const string Prefix = "00000000-0238-";
 
+// 測試人物的清單項目，以及別人清單裡、喜歡裡的測試作品（Issue #286）。外鍵都是 NoAction，要在刪清單、作品、會員之前刪
+const string DeleteContentListRowsSql = """
+    DELETE FROM ContentListItems
+    WHERE ContentListId IN (SELECT ContentListId FROM ContentLists WHERE ProfileId LIKE '00000000-0238-%')
+        OR NovelId IN (SELECT NovelID FROM Novels WHERE ProfileID LIKE '00000000-0238-%')
+        OR ArticleId IN (SELECT ArticleID FROM Articles WHERE ProfileID LIKE '00000000-0238-%');
+    DELETE FROM ContentLikes
+    WHERE NovelId IN (SELECT NovelID FROM Novels WHERE ProfileID LIKE '00000000-0238-%')
+        OR ArticleId IN (SELECT ArticleID FROM Articles WHERE ProfileID LIKE '00000000-0238-%');
+    """;
+
 var connectionString = Environment.GetEnvironmentVariable("INVOLVER_SIM_CONNECTION") ?? DefaultConnectionString;
 var server = new SqlConnectionStringBuilder(connectionString).DataSource.Trim().ToLowerInvariant();
 var isLocal = server.StartsWith('.') || server.StartsWith("(local") || server.StartsWith("localhost") || server.StartsWith("127.0.0.1")
@@ -494,6 +505,9 @@ async Task CleanAsync()
     await context.Follows.Where(f => f.FollowerID.StartsWith(Prefix) || (f.NovelID != null && novelIds.Contains(f.NovelID.Value)) || (f.ProfileID != null && f.ProfileID.StartsWith(Prefix))).ExecuteDeleteAsync();
     await context.Involvings.Where(i => i.InvolverID.StartsWith(Prefix) || (i.NovelID != null && novelIds.Contains(i.NovelID.Value))).ExecuteDeleteAsync();
 
+    // 清單與喜歡（外鍵都是 NoAction）：清單項目要在刪清單、作品之前刪；清單與喜歡本身由下面依外鍵刪除
+    await context.Database.ExecuteSqlRawAsync(DeleteContentListRowsSql);
+
     // 其他表（例如用測試人物登入時產生的通知、任務、成就、金幣紀錄）：依外鍵逐一刪除
     await context.Database.ExecuteSqlRawAsync("""
         DECLARE @sql nvarchar(max) = N'';
@@ -572,6 +586,7 @@ async Task SpamAsync()
 async Task SeedArticlesAsync()
 {
     await using var context = new ApplicationDbContext(options);
+    await context.Database.ExecuteSqlRawAsync(DeleteContentListRowsSql);
     await context.Database.ExecuteSqlRawAsync("DELETE FROM Comments WHERE ArticleID IN (SELECT ArticleID FROM Articles WHERE ProfileID LIKE '00000000-0238-%')");
     await context.Database.ExecuteSqlRawAsync("DELETE FROM ArticleTaggings WHERE ArticleID IN (SELECT ArticleID FROM Articles WHERE ProfileID LIKE '00000000-0238-%')");
     await context.Database.ExecuteSqlRawAsync("DELETE FROM Articles WHERE ProfileID LIKE '00000000-0238-%'");

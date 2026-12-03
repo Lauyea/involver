@@ -76,16 +76,22 @@
                             </td>
                             <td style="vertical-align:middle;">
                                 <div class="d-flex align-items-center">
-                                    <a asp-page="./Details" asp-route-id="@item.NovelID">
-                                        @if (!string.IsNullOrEmpty(item.ImageUrl))
+                                    <div class="position-relative flex-shrink-0 me-2">
+                                        <a asp-page="./Details" asp-route-id="@item.NovelID">
+                                            @if (!string.IsNullOrEmpty(item.ImageUrl))
+                                            {
+                                                <img src="@item.ImageUrl" asp-append-version="true" alt="讀取失敗" title="@item.Title" style="height:80px;object-fit:cover;border-radius:6px;">
+                                            }
+                                            else
+                                            {
+                                                <img src="https://picsum.photos/600/300?grayscale&random=@item.NovelID" alt="讀取失敗" title="主題圖片" style="height:80px;object-fit:cover;border-radius:6px;" />
+                                            }
+                                        </a>
+                                        @if (!item.Block)
                                         {
-                                            <img src="@item.ImageUrl" asp-append-version="true" alt="讀取失敗" title="@item.Title" style="height:80px;object-fit:cover;border-radius:6px;margin-right:10px;">
+                                            <partial name="_ContentCoverActionsPartial" model="new Involver.Models.ViewModels.ContentLists.ContentCoverActionsViewModel { ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, ContentId = item.NovelID, Title = item.Title, Tight = true }" />
                                         }
-                                        else
-                                        {
-                                            <img src="https://picsum.photos/600/300?grayscale&random=@item.NovelID" alt="讀取失敗" title="主題圖片" style="height:80px;object-fit:cover;border-radius:6px;margin-right:10px;" />
-                                        }
-                                    </a>
+                                    </div>
                                     <div>
                                         <a asp-page="./Details" asp-route-id="@item.NovelID" class="fw-bold">@Html.DisplayFor(modelItem => item.Title)</a>
                                         @if (Model.SequelPositions.TryGetValue(item.NovelID, out var tableSequelPosition))
@@ -125,16 +131,22 @@
                 {
                     <div class="col mb-4">
                         <div class="card h-100 hover-effect">
-                            <a asp-page="./Details" asp-route-id="@item.NovelID">
-                                @if (!string.IsNullOrEmpty(item.ImageUrl))
+                            <div class="position-relative">
+                                <a asp-page="./Details" asp-route-id="@item.NovelID">
+                                    @if (!string.IsNullOrEmpty(item.ImageUrl))
+                                    {
+                                        <img src="@item.ImageUrl" asp-append-version="true" alt="讀取失敗" title="@item.Title" class="card-img-top" style="max-height:180px;object-fit:cover;">
+                                    }
+                                    else
+                                    {
+                                        <img src="https://picsum.photos/600/300?grayscale&random=@item.NovelID" alt="讀取失敗" title="主題圖片" class="card-img-top" style="max-height:180px;object-fit:cover;" />
+                                    }
+                                </a>
+                                @if (!item.Block)
                                 {
-                                    <img src="@item.ImageUrl" asp-append-version="true" alt="讀取失敗" title="@item.Title" class="card-img-top" style="max-height:180px;object-fit:cover;">
+                                    <partial name="_ContentCoverActionsPartial" model="new Involver.Models.ViewModels.ContentLists.ContentCoverActionsViewModel { ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, ContentId = item.NovelID, Title = item.Title }" />
                                 }
-                                else
-                                {
-                                    <img src="https://picsum.photos/600/300?grayscale&random=@item.NovelID" alt="讀取失敗" title="主題圖片" class="card-img-top" style="max-height:180px;object-fit:cover;" />
-                                }
-                            </a>
+                            </div>
                             <div class="card-body d-flex flex-column">
                                 <h5 class="card-title mb-1">
                                     <a asp-page="./Details" asp-route-id="@item.NovelID">@Html.DisplayFor(modelItem => item.Title)</a>
