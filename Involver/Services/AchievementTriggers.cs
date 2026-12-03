@@ -1,4 +1,4 @@
-using DataAccess.Models.AchievementModel;
+﻿using DataAccess.Models.AchievementModel;
 
 namespace Involver.Services;
 
@@ -83,12 +83,14 @@ public static class AchievementTriggers
     ];
 
     /// <summary>
-    /// 贊助作者（評估的是贊助者；收到贊助的作者另外評估 <see cref="AchievementMetric.SponsorshipsReceived"/>）
+    /// 贊助作者或用 In 幣投票（評估的是花費 In 幣的人；收到贊助的作者另外評估 <see cref="AchievementMetric.SponsorshipsReceived"/>）。
+    /// 所有呼叫 <c>CoinService.TrySpendAsync</c> 的地方都要評估這一組，<see cref="AchievementMetric.CoinsSpent"/> 才不會漏算
     /// </summary>
     public static readonly AchievementMetric[] Sponsored =
     [
         AchievementMetric.CreatorsSponsored,
         AchievementMetric.MonthlySponsor,
+        AchievementMetric.CoinsSpent,
     ];
 
     /// <summary>

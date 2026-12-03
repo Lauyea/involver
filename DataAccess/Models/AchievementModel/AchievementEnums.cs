@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace DataAccess.Models.AchievementModel
 {
@@ -111,6 +111,10 @@ namespace DataAccess.Models.AchievementModel
         /// <summary>用 In 幣投票的累計金額</summary>
         [Display(Name = "投票花費的 In 幣")]
         CoinsSpentOnVotes,
+
+        /// <summary>累計使用的 In 幣（投票與贊助，虛擬＋實體），即 <c>Profile.UsedCoins</c></summary>
+        [Display(Name = "累計使用的 In 幣")]
+        CoinsSpent,
 
         /// <summary>留言數</summary>
         [Display(Name = "留言數")]

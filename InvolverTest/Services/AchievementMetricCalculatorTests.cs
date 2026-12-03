@@ -174,6 +174,45 @@ namespace InvolverTest.Services
             Assert.That(await GetValueAsync(AchievementMetric.MaxAgreesOnComment), Is.EqualTo(1));
         }
 
+        [Test]
+        public async Task GetValueAsync_AgreesGiven_ExcludesOwnCommentsAndMessages()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var episode = AddEpisode(context, AddNovel(context));
+                var ownComment = new Comment { Content = "自己的留言", ProfileID = UserId, EpisodeID = episode.EpisodeID };
+                var otherComment = new Comment { Content = "別人的留言", ProfileID = OtherId, EpisodeID = episode.EpisodeID };
+                context.Comments.AddRange(ownComment, otherComment);
+                context.SaveChanges();
+                var ownMessage = new Message { Content = "自己的回覆", ProfileID = UserId, CommentID = otherComment.CommentID };
+                var otherMessage = new Message { Content = "別人的回覆", ProfileID = OtherId, CommentID = ownComment.CommentID };
+                context.Messages.AddRange(ownMessage, otherMessage);
+                context.SaveChanges();
+                context.Agrees.AddRange(
+                    new Agree { CommentID = ownComment.CommentID, ProfileID = UserId },
+                    new Agree { CommentID = otherComment.CommentID, ProfileID = UserId },
+                    new Agree { MessageID = ownMessage.MessageID, ProfileID = UserId },
+                    new Agree { MessageID = otherMessage.MessageID, ProfileID = UserId },
+                    new Agree { CommentID = otherComment.CommentID, ProfileID = OtherId });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.AgreesGiven), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task GetValueAsync_CoinsSpent_ReturnsUsedCoins()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var profile = context.Profiles.Single(p => p.ProfileID == UserId);
+                profile.UsedCoins = 77777.9m;
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.CoinsSpent), Is.EqualTo(77777));
+        }
+
         [TestCase(2023, 6, 1, 3)]
         [TestCase(2023, 6, 2, 2)]
         public async Task GetValueAsync_MembershipYears_CountsFullYears(int year, int month, int day, long expected)

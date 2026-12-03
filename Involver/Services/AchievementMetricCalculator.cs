@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 
 using System.Globalization;
 using System.Net;
@@ -74,10 +74,18 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             AchievementMetric.CoinsSpentOnVotes => (long)await context.Votes
                 .Where(v => v.OwnerID == profileId)
                 .SumAsync(v => v.Value, cancellationToken),
+            // 投票與贊助都經過 CoinService.TrySpendAsync 累加，虛擬與實體 In 幣都算
+            AchievementMetric.CoinsSpent => (long)await context.Profiles
+                .Where(p => p.ProfileID == profileId)
+                .Select(p => p.UsedCoins)
+                .FirstOrDefaultAsync(cancellationToken),
             AchievementMetric.CommentsPosted => await context.Comments
                 .CountAsync(c => c.ProfileID == profileId, cancellationToken),
+            // 只算讚別人的留言與回覆，讚自己的不算（與 AgreesReceived 排除自己對稱）
             AchievementMetric.AgreesGiven => await context.Agrees
-                .CountAsync(a => a.ProfileID == profileId, cancellationToken),
+                .Where(a => a.ProfileID == profileId)
+                .CountAsync(a => (a.Comment != null && a.Comment.ProfileID != profileId)
+                    || (a.Message != null && a.Message.ProfileID != profileId), cancellationToken),
             AchievementMetric.AgreesReceived => await CountAgreesReceivedAsync(profileId, cancellationToken),
             AchievementMetric.MaxAgreesOnComment => await GetMaxAgreesOnCommentAsync(profileId, cancellationToken),
             AchievementMetric.FirstCommentOnEpisode => await context.Comments
