@@ -31,7 +31,7 @@
                     <input type="hidden" asp-for="Novel.Title" />
 
                     <div class="mb-3">
-                        <label asp-for="Novel.Introduction" class="form-label"></label>
+                        <label asp-for="Novel.Introduction" for="editor" class="form-label"></label>
                         <textarea asp-for="Novel.Introduction" id="editor" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
                         <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Novel.Introduction" class="text-danger"></span>

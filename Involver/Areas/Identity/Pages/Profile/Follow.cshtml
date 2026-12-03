@@ -10,7 +10,7 @@
     <div id="follow-container">
         <partial name="_FollowListPartial" model="Model.Follows" />
     </div>
-    <div id="loading" style="display: none;" class="text-center">
+    <div id="infinite-scroll-loading" style="display: none;" class="text-center">
         <p>正在加載更多...</p>
     </div>
 </div>
@@ -20,7 +20,7 @@
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             var profileId = "@Model.Profile.ProfileID";
-            setupInfiniteScroll('#follow-container', '#loading', 'LoadMore', { id: profileId });
+            setupInfiniteScroll('#follow-container', '#infinite-scroll-loading', 'LoadMore', { id: profileId });
         });
     </script>
 }

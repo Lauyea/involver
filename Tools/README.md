@@ -12,7 +12,7 @@
 | `FormatCheck` | 只檢查改到的 C# 行：空白格式、命名規則（.editorconfig）、沒傳下去的 CancellationToken（CA2016），以及新增成員缺 XML 註解（XMLDOC）、新增或修改的 `…Async` 方法缺 CancellationToken 參數（ASYNCTOKEN）。CI 也會對 PR 執行；`--all` 檢查全部（不含 XMLDOC、ASYNCTOKEN） | `dotnet run fmtcheck.cs` |
 | `FrontendLint` | 前端規範檢查：寫死的顏色、CSS 屬性排序、`var`、雙引號、`==`、全域 Vue、import map | `dotnet run felint.cs` |
 | `AffectedTests` | 從變更找出相關的測試類別，只跑那些測試 | `dotnet run affected.cs -- --run` |
-| `UiAudit` | 在瀏覽器執行的 UI 檢查（水平捲動、aria-label、觸控目標、alt、對比），不是 .NET 程式 | 把 `ui-audit.js` 的內容貼到 DevTools Console |
+| `UiAudit` | 在瀏覽器執行的 UI 檢查（水平捲動、aria-label、觸控目標、alt、表單 label、重複 id、對比），不是 .NET 程式 | 把 `ui-audit.js` 的內容貼到 DevTools Console |
 | `OpsReport` | 開發維運報告：套件與弱點、master 健康檢查、待部署的 migration、分支清理。`.github/workflows/ops-*.yml` 每週執行，更新 issue「開發維運排程報告」的內文，有要處理的事才留言；只讀取，不修改任何東西 | `dotnet run opsreport.cs -- packages` |
 | `RecommendationSimulator` | 推薦演算法模擬器：在本機資料庫灌入模擬的作品與讀者行為，比較不同權重的推薦結果、測試防灌設定 | `dotnet run recsim.cs -- seed` |
 

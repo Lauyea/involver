@@ -1,11 +1,23 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+using System.Security.Claims;
+
 using DataAccess.Data;
+
 using Involver.Models.ViewModels;
+
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Patterns;
+using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Views.Shared.Components.Breadcrumb;
 
-public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewComponent
+/// <summary>
+/// 依目前網址產生麵包屑
+/// </summary>
+/// <param name="context">資料庫</param>
+/// <param name="endpointDataSource">端點清單，用來判斷中間層的網址是不是真的有頁面</param>
+public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataSource endpointDataSource) : ViewComponent
 {
     private const string FeedSegment = "Feed";
 
@@ -149,6 +161,12 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         if (path.Length > 1 && path[0].Equals("Identity", StringComparison.OrdinalIgnoreCase) && path[1].Equals("Profile", StringComparison.OrdinalIgnoreCase))
         {
             string userId = HttpContext.Request.Query["id"];
+            // 沒有 id 時（例如導覽列的「我的書架」）頁面顯示的是自己的資料
+            if (string.IsNullOrEmpty(userId))
+            {
+                userId = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
+            }
+
             if (!string.IsNullOrEmpty(userId))
             {
                 // Add "個人資料" breadcrumb linking to the user's profile page
@@ -213,8 +231,8 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
             }
 
             // Special handling for Episode pages to show Novel path
-            if (segment.Equals("Episodes", StringComparison.OrdinalIgnoreCase) 
-                && i + 1 < path.Length && path[i+1].Equals("Details", StringComparison.OrdinalIgnoreCase))
+            if (segment.Equals("Episodes", StringComparison.OrdinalIgnoreCase)
+                && i + 1 < path.Length && path[i + 1].Equals("Details", StringComparison.OrdinalIgnoreCase))
             {
                 string idFromQuery = HttpContext.Request.Query["id"];
                 if (int.TryParse(idFromQuery, out int episodeId))
@@ -285,7 +303,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                             .FirstOrDefaultAsync(token);
                         title = article?.Title;
                         seriesCrumb = SeriesCrumb(article?.SeriesId, article?.SeriesTitle);
-                        if(title != null) i += 1; // Skip action
+                        if (title != null) i += 1; // Skip action
                     }
                 }
 
@@ -301,7 +319,8 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
                 }
             }
 
-            breadcrumbs.Add(new BreadcrumbItemViewModel { Text = text, Url = url });
+            // 中間層（例如 /Novels/Edit/、/Episodes/）不一定有頁面，沒有頁面時只顯示文字，避免連到 404
+            breadcrumbs.Add(new BreadcrumbItemViewModel { Text = text, Url = HasPage(url) ? url : null });
             currentUrl = url;
         }
 
@@ -312,6 +331,46 @@ public class BreadcrumbViewComponent(ApplicationDbContext context) : ViewCompone
         }
 
         return View(breadcrumbs);
+    }
+
+    /// <summary>
+    /// 網址是否對應到不需要路由參數的 Razor Page（例如 /Novels/ 有，/Novels/Edit/ 沒有）
+    /// </summary>
+    /// <param name="url">以 / 開頭與結尾的網址</param>
+    /// <returns>有頁面時為 true</returns>
+    private bool HasPage(string url)
+    {
+        var path = url.Trim('/');
+        return endpointDataSource.Endpoints
+            .OfType<RouteEndpoint>()
+            .Where(e => e.Metadata.GetMetadata<PageActionDescriptor>() != null)
+            .Select(e => LiteralPath(e.RoutePattern))
+            .Any(p => p != null && p.Equals(path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 路由樣板不帶參數時的網址
+    /// </summary>
+    /// <param name="pattern">路由樣板</param>
+    /// <returns>例如 Novels/Index；有必填參數時為 null</returns>
+    private static string LiteralPath(RoutePattern pattern)
+    {
+        var segments = new List<string>();
+        foreach (var segment in pattern.PathSegments)
+        {
+            if (segment.Parts.All(p => p is RoutePatternLiteralPart))
+            {
+                segments.Add(string.Concat(segment.Parts.Cast<RoutePatternLiteralPart>().Select(p => p.Content)));
+                continue;
+            }
+
+            // 選填參數之後就結束；必填參數代表少了參數連不到
+            return segment.Parts.OfType<RoutePatternParameterPart>().All(p => p.IsOptional || p.Default != null)
+                ? string.Join('/', segments)
+                : null;
+        }
+
+        return string.Join('/', segments);
     }
 
     /// <summary>

@@ -23,7 +23,7 @@
     <div class="card-body">
         <form asp-page="./Index" method="get" class="mb-4">
             <div class="input-group">
-                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋公告..." />
+                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋公告..." aria-label="搜尋公告" />
                 <div class="input-group-append">
                     <input type="submit" value="搜尋" class="btn btn-primary" />
                     <a asp-page="./Index" class="btn btn-secondary">完整清單</a>
@@ -81,16 +81,16 @@
                             <a asp-page="./Index"
                                asp-route-PageIndex="1"
                                asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link">
-                                <i class="fas fa-angle-double-left"></i>
+                               class="page-link" aria-label="第一頁">
+                                <i class="fas fa-angle-double-left" aria-hidden="true"></i>
                             </a>
                         </li>
                         <li class="page-item @prevDisabled">
                             <a asp-page="./Index"
                                asp-route-PageIndex="@(Model.Announcements.PageIndex - 1)"
                                asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link">
-                                <i class="fas fa-angle-left"></i>
+                               class="page-link" aria-label="上一頁">
+                                <i class="fas fa-angle-left" aria-hidden="true"></i>
                             </a>
                         </li>
                         @for (int i = startPage; i <= endPage; i++)
@@ -108,16 +108,16 @@
                             <a asp-page="./Index"
                                asp-route-PageIndex="@(Model.Announcements.PageIndex + 1)"
                                asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link">
-                                <i class="fas fa-angle-right"></i>
+                               class="page-link" aria-label="下一頁">
+                                <i class="fas fa-angle-right" aria-hidden="true"></i>
                             </a>
                         </li>
                         <li class="page-item @nextDisabled">
                             <a asp-page="./Index"
                                asp-route-PageIndex="@Model.Announcements.TotalPages"
                                asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link">
-                                <i class="fas fa-angle-double-right"></i>
+                               class="page-link" aria-label="最後一頁">
+                                <i class="fas fa-angle-double-right" aria-hidden="true"></i>
                             </a>
                         </li>
                     </ul>
@@ -126,7 +126,7 @@
                 <form class="d-flex" asp-page="./Index" method="get">
                     <input type="hidden" name="currentFilter" value="@Model.CurrentFilter" />
                     <div class="input-group ms-2">
-                        <input type="number" name="pageIndex" value="@Model.Announcements.PageIndex" class="form-control" style="max-width: 75px;" />
+                        <input type="number" name="pageIndex" value="@Model.Announcements.PageIndex" class="form-control" style="max-width: 75px;" aria-label="頁碼" />
                         <input type="submit" value="跳轉" class="btn btn-outline-primary" />
                     </div>
                 </form>
