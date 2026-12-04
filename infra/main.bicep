@@ -16,7 +16,6 @@ type resourceNames = {
   mediaStorage: string
   registry: string
   sqlServer: string
-  userAssignedIdentity: string
   webApp: string
   webPlan: string
 }
@@ -35,9 +34,6 @@ param deployPrincipalId string
 
 @description('網站系統指派受控識別的 principal ID')
 param webAppPrincipalId string
-
-@description('使用者指派受控識別的 principal ID')
-param userAssignedIdentityPrincipalId string
 
 @description('Application Insights 的 instrumentation key')
 param appInsightsInstrumentationKey string
@@ -99,8 +95,6 @@ module security 'modules/security.bicep' = {
     location: location
     registryName: names.registry
     sqlServerName: names.sqlServer
-    userAssignedIdentityName: names.userAssignedIdentity
-    userAssignedIdentityPrincipalId: userAssignedIdentityPrincipalId
     webAppName: names.webApp
     webAppPrincipalId: webAppPrincipalId
   }

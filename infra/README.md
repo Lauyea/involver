@@ -11,7 +11,7 @@
 | `modules/monitoring.bicep` | Application Insights、可用性測試、Action Group、警示規則（#1～#12） |
 | `modules/web.bicep` | 網站（Linux 容器）與排程 Function App、方案、自訂網域 |
 | `modules/data.bicep` | Azure SQL、Storage（媒體與 Functions 用） |
-| `modules/security.bicep` | Key Vault、Data Protection 金鑰、Container Registry、受控識別、角色指派 |
+| `modules/security.bicep` | Key Vault、Data Protection 金鑰、Container Registry、角色指派 |
 | `whatif.ps1` | 查出參數後執行 what-if，列出差異 |
 
 ## 檢查 Azure 有沒有被改過
@@ -47,7 +47,7 @@ Connect-AzAccount
 | SQL 管理員帳號、開發者的連線 IP 防火牆規則 | 個人資料，而且常常變動 |
 | Functions 的函式、部署紀錄、自動建立的診斷資料表 | 由程式碼或平台產生 |
 | 每日資料量上限、每月預算 | 不在這個資源群組（workspace 在 `DefaultResourceGroup-SEA`，預算在訂閱層級），仍由 `docs/azure-alerts.ps1` 設定 |
-| 舊的 `Failure Anomalies - involver_insights`、空的 `Involver-SoutheastAsiawebspace-*` 憑證、Portal 儀表板 | 已經沒在用，待清理 |
+| `www.involver.tw` 的網域綁定與受控憑證 | 設定中（#304 的轉址），綁定好 SSL 後再加進 `modules/web.bicep` |
 
 ## 之後的步驟
 

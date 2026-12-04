@@ -1,4 +1,4 @@
-// 安全：Key Vault、Data Protection 金鑰、Container Registry、受控識別與角色指派。
+// 安全：Key Vault、Data Protection 金鑰、Container Registry 與角色指派。
 // 不管理的項目：Key Vault 裡的秘密值、使用者本人的角色指派。
 // Data Protection 的設定流程見 docs/azure-dataprotection.md。
 
@@ -14,9 +14,6 @@ param dataProtectionKeyName string
 @description('Container Registry 名稱')
 param registryName string
 
-@description('使用者指派受控識別名稱')
-param userAssignedIdentityName string
-
 @description('網站名稱')
 param webAppName string
 
@@ -30,15 +27,11 @@ param sqlServerName string
 @description('網站系統指派受控識別的 principal ID（從環境變數帶入）')
 param webAppPrincipalId string
 
-@description('使用者指派受控識別的 principal ID（從環境變數帶入）')
-param userAssignedIdentityPrincipalId string
-
 @description('GitHub Actions 部署用服務主體的 object ID（從環境變數帶入）')
 param deployPrincipalId string
 
 // 內建角色的定義 ID
 var roles = {
-  acrPull: '7f951dda-4ed3-4680-a7ca-43fe172d538d'
   acrPush: '8311e382-0749-4cb8-b61a-304f252e45ec'
   keyVaultCertificateUser: 'db79e9a7-68ee-4b58-9aeb-b90e7c24fcba'
   keyVaultCryptoServiceEncryptionUser: 'e147488a-f6f5-4113-8e2d-b22465e65bf6'
@@ -122,11 +115,6 @@ resource registry 'Microsoft.ContainerRegistry/registries@2025-04-01' = {
   }
 }
 
-resource userAssignedIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: userAssignedIdentityName
-  location: location
-}
-
 resource webApp 'Microsoft.Web/sites@2024-11-01' existing = {
   name: webAppName
 }
@@ -171,16 +159,6 @@ resource webCryptoUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
     principalId: webAppPrincipalId
     principalType: 'ServicePrincipal'
     roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.keyVaultCryptoServiceEncryptionUser)
-  }
-}
-
-resource identityAcrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  scope: registry
-  name: '4a0b9aa9-f65f-5692-90da-e0dbb190b888'
-  properties: {
-    principalId: userAssignedIdentityPrincipalId
-    principalType: 'ServicePrincipal'
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', roles.acrPull)
   }
 }
 

@@ -10,8 +10,6 @@ param deployPrincipalId = readEnvironmentVariable('INVOLVER_DEPLOY_PRINCIPAL_ID'
 
 param webAppPrincipalId = readEnvironmentVariable('INVOLVER_WEB_PRINCIPAL_ID')
 
-param userAssignedIdentityPrincipalId = readEnvironmentVariable('INVOLVER_UAI_PRINCIPAL_ID')
-
 param appInsightsInstrumentationKey = readEnvironmentVariable('INVOLVER_APPINSIGHTS_KEY')
 
 param logAnalyticsWorkspaceId = readEnvironmentVariable('INVOLVER_LOG_WORKSPACE_ID')
@@ -29,7 +27,6 @@ param names = {
   mediaStorage: 'involverblob'
   registry: 'involver'
   sqlServer: 'involversqlserver'
-  userAssignedIdentity: 'ua-id-a52c'
   webApp: 'involver-docker'
   webPlan: 'ASP-Involver-ac39'
 }

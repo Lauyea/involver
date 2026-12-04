@@ -13,7 +13,6 @@
       INVOLVER_LOG_WORKSPACE_ID     Application Insights 連結的 Log Analytics workspace
       INVOLVER_APPINSIGHTS_KEY      Application Insights 的 instrumentation key（Function App 的連結標籤）
       INVOLVER_WEB_PRINCIPAL_ID     網站系統指派受控識別的 principal ID
-      INVOLVER_UAI_PRINCIPAL_ID     使用者指派受控識別 ua-id-a52c 的 principal ID
 
     需要：
       Install-Module Az.Accounts, Az.Resources -Scope CurrentUser
@@ -76,15 +75,12 @@ try {
     $webApp = Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.Web/sites' -Name 'involver-docker'
     $env:INVOLVER_WEB_PRINCIPAL_ID = $webApp.Identity.PrincipalId
 
-    $identity = Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.ManagedIdentity/userAssignedIdentities' -Name 'ua-id-a52c' -ExpandProperties
-    $env:INVOLVER_UAI_PRINCIPAL_ID = $identity.Properties.principalId
-
     Write-Host '== 執行 what-if（只讀取，不會部署）'
     $result = Get-AzResourceGroupDeploymentWhatIfResult @whatIfParams
 }
 finally {
     Remove-Item Env:INVOLVER_ALERT_EMAIL, Env:INVOLVER_DEPLOY_PRINCIPAL_ID, Env:INVOLVER_LOG_WORKSPACE_ID, `
-        Env:INVOLVER_APPINSIGHTS_KEY, Env:INVOLVER_WEB_PRINCIPAL_ID, Env:INVOLVER_UAI_PRINCIPAL_ID -ErrorAction SilentlyContinue
+        Env:INVOLVER_APPINSIGHTS_KEY, Env:INVOLVER_WEB_PRINCIPAL_ID -ErrorAction SilentlyContinue
 }
 
 # what-if 已知的雜訊（不是真的差異），比對時略過這些屬性：

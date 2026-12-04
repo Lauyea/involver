@@ -175,11 +175,12 @@ resource functionAppConfig 'Microsoft.Web/sites/config@2024-11-01' = {
   }
 }
 
+// 和網站一樣關閉基本驗證，Functions 也由 GitHub Actions 用 OIDC 部署
 resource functionAppFtpPolicy 'Microsoft.Web/sites/basicPublishingCredentialsPolicies@2024-11-01' = {
   parent: functionApp
   name: 'ftp'
   properties: {
-    allow: true
+    allow: false
   }
 }
 
@@ -187,6 +188,6 @@ resource functionAppScmPolicy 'Microsoft.Web/sites/basicPublishingCredentialsPol
   parent: functionApp
   name: 'scm'
   properties: {
-    allow: true
+    allow: false
   }
 }
