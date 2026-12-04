@@ -148,6 +148,7 @@ ServiceExtension.AddAuthorizationHandlers(services);
 
 services.TryAddSingleton(TimeProvider.System);
 services.AddScoped<IAchievementMetricCalculator, AchievementMetricCalculator>();
+services.AddScoped<IUserTimeZoneResolver, UserTimeZoneResolver>();
 services.AddScoped<IAchievementService, AchievementService>();
 services.AddScoped<IAchievementProfileService, AchievementProfileService>();
 services.AddScoped<IAchievementCatalogService, AchievementCatalogService>();

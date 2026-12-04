@@ -4,92 +4,60 @@
 @Html.AntiForgeryToken()
 
 <div id="voting-app" data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()">
-    <div class="card mb-4">
-        <div class="card-header">
-            <div class="d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">投票</h5>
-                <div>
-                    <a href="/Descriptions/Voting" target="_blank" class="btn btn-sm btn-outline-info"><i class="fas fa-info-circle"></i> 投票說明</a>
-                    @if (Model.CanCreateVoting)
-                    {
-                        <button @@click="showCreateVotingModal" class="btn btn-sm btn-primary ms-2"><i class="fas fa-plus"></i> 新增投票</button>
-                    }
-                </div>
+    <section class="content-sheet" aria-labelledby="voting-title">
+        <div class="content-section-head">
+            <h2 id="voting-title" class="content-section-title">投票</h2>
+            <div class="voting-head__actions">
+                <a href="/Descriptions/Voting" target="_blank" class="btn btn-sm btn-outline-primary content-section-head__action"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>投票說明</a>
+                @if (Model.CanCreateVoting)
+                {
+                    <button type="button" @@click="showCreateVotingModal" class="btn btn-sm btn-primary content-section-head__action"><i class="fas fa-plus me-1" aria-hidden="true"></i>新增投票</button>
+                }
             </div>
         </div>
-        <div class="card-body">
+        <div>
             <div v-if="isLoading" class="text-center">
                 <div class="spinner-border" role="status">
-                    <span class="sr-only">Loading...</span>
+                    <span class="visually-hidden">載入中</span>
                 </div>
             </div>
             <div v-else-if="error">
                 <div class="alert alert-danger">{{ error }}</div>
             </div>
-            <div v-else-if="votings.length === 0" class="text-center text-body-secondary">
-                <p>目前沒有進行中的投票。</p>
+            <div v-else-if="votings.length === 0" class="voting-empty">
+                <p class="mb-0">目前沒有進行中的投票。</p>
             </div>
             <div v-else>
-                <div v-for="voting in votings" :key="voting.votingID" class="card mb-4 shadow-sm">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0 text-truncate" :title="voting.title">{{ voting.title }}</h5>
-                        <span v-if="voting.policy === 0" class="badge rounded-pill bg-success" title="這個投票的每張票價值有限">平等</span>
-                        <span v-else-if="voting.policy === 1" class="badge rounded-pill bg-warning" title="這個投票的每張票價值無限">自由</span>
+                <div v-for="voting in votings" :key="voting.votingID" class="card voting-card">
+                    <div class="card-header voting-card__head">
+                        <h3 class="voting-card__title">{{ voting.title }}</h3>
+                        <span v-if="voting.policy === 0" class="work-flag work-flag--success" title="這個投票的每張票價值有限">平等</span>
+                        <span v-else-if="voting.policy === 1" class="work-flag work-flag--tertiary" title="這個投票的每張票價值無限">自由</span>
                     </div>
                     <div class="card-body">
                         <form v-if="!voting.voted && !voting.end" @@submit.prevent="castVoteAsync(voting.votingID)">
-                            <div v-for="option in voting.options" :key="option.normalOptionID" class="mb-3 position-relative">
-                                <div class="d-flex justify-content-between mb-1">
-                                    <span class="text-truncate" :title="option.content">{{ option.content }}</span>
-                                </div>
-
-                                <div class="progress" style="height: 32px; position: relative;">
-                                    <div class="progress-bar bg-secondary"
-                                         role="progressbar"
-                                         style="width: 100%; opacity: 0.2;"></div>
-
+                            <fieldset class="vote-options">
+                                <legend class="visually-hidden">{{ voting.title }}：選擇一個選項</legend>
+                                <label v-for="option in voting.options" :key="option.normalOptionID" class="vote-option" :for="'option-' + option.normalOptionID">
                                     <input type="radio"
                                            :name="'voting-' + voting.votingID"
                                            :id="'option-' + option.normalOptionID"
                                            :value="option.normalOptionID"
                                            v-model.number="selectedOptions[voting.votingID]"
-                                           class="form-check-input"
-                                           style="
-                                        position: absolute;
-                                        right: 8px;
-                                        top: 40%;
-                                        transform: translateY(-60%);
-                                    " />
-
-                                    <label :for="'option-' + option.normalOptionID"
-                                           class="form-check-label mb-0 ps-4"
-                                           style="
-                                        position: absolute;
-                                        left: 40px;
-                                        top: 50%;
-                                        transform: translateY(-50%);
-                                        width: calc(100% - 40px);
-                                        cursor: pointer;
-                                    ">
-                                        {{ option.content }}
-                                    </label>
-                                </div>
-                            </div>
+                                           class="form-check-input vote-option__radio" />
+                                    <span class="vote-option__text">{{ option.content }}</span>
+                                </label>
+                            </fieldset>
                         </form>
 
                         <div v-else>
-                            <div v-for="option in voting.options" :key="option.normalOptionID" class="mb-3">
-                                <div class="d-flex justify-content-between mb-1">
-                                    <span class="text-truncate" :title="option.content">{{ option.content }}</span>
-                                    <span class="fw-bold">
-                                        {{ getDisplayText(voting, option) }} ({{ getPercent(voting, option) }}%)
-                                    </span>
+                            <div v-for="option in voting.options" :key="option.normalOptionID" class="vote-result">
+                                <div class="vote-result__row">
+                                    <span class="vote-result__text">{{ option.content }}</span>
+                                    <span class="vote-result__value">{{ getDisplayText(voting, option) }}（{{ getPercent(voting, option) }}%）</span>
                                 </div>
-                                <div class="progress" style="height: 32px;">
-                                    <div class="progress-bar"
-                                         role="progressbar"
-                                         style="background-color: #e66532;"
-                                         :style="{ width: getPercent(voting, option) + '%' }"></div>
+                                <div class="vote-result__track" aria-hidden="true">
+                                    <div class="vote-result__bar" :style="{ width: getPercent(voting, option) + '%' }"></div>
                                 </div>
                             </div>
                         </div>
@@ -145,8 +113,8 @@
                                     </span>
                                 </div>
                             </div>
-                            <button v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="!selectedOptions[voting.votingID] || castingVotings[voting.votingID]" class="btn btn-sm btn-primary">
-                                <i class="fas fa-vote-yea"></i> 投票
+                            <button type="button" v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="!selectedOptions[voting.votingID] || castingVotings[voting.votingID]" class="btn btn-primary voting-card__submit">
+                                <i class="fas fa-check-to-slot me-1" aria-hidden="true"></i>投票
                             </button>
                             <span v-else class="badge bg-secondary">{{ voting.end ? '投票已結束' : '您已投票' }}</span>
                         </div>
@@ -154,7 +122,7 @@
                 </div>
             </div>
         </div>
-    </div>
+    </section>
 
     <!-- Create Voting Modal -->
     <div class="modal fade" id="createVotingModal" tabindex="-1">
@@ -223,7 +191,7 @@
 
                         <div class="d-flex justify-content-start">
                             <button type="button" @@click="addOption" v-show="newVoting.options.length < 5" class="btn btn-sm btn-outline-secondary me-2">增加選項</button>
-                            <button type="button" type-button @@click="removeOption" v-show="newVoting.options.length > 2" class="btn btn-sm btn-outline-danger">減少選項</button>
+                            <button type="button" @@click="removeOption" v-show="newVoting.options.length > 2" class="btn btn-sm btn-outline-danger">減少選項</button>
                         </div>
 
                         <div class="alert alert-warning mt-3" role="alert">

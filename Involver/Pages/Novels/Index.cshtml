@@ -1,287 +1,97 @@
 @page
 @model Involver.Pages.Novels.IndexModel
-@using Involver.Helpers
-@using Involver.Models.NovelModel
 
 @{
     ViewData["Title"] = "創作";
     Layout = "~/Pages/Shared/_Layout.cshtml";
-
-    // Arrow logic for sorting
-    string arrowIncoin = Model.CurrentSort?.StartsWith("Incoin") ?? false ? (Model.CurrentSort.EndsWith("desc") ? "<i class='fas fa-chevron-down'></i>" : "<i class='fas fa-chevron-up'></i>") : "";
-    string arrowDate = Model.CurrentSort?.StartsWith("Date") ?? false ? (Model.CurrentSort.EndsWith("desc") ? "<i class='fas fa-chevron-down'></i>" : "<i class='fas fa-chevron-up'></i>") : "";
-    string arrowView = Model.CurrentSort?.StartsWith("View") ?? false ? (Model.CurrentSort.EndsWith("desc") ? "<i class='fas fa-chevron-down'></i>" : "<i class='fas fa-chevron-up'></i>") : "";
 }
 
-<div class="card">
-    <div class="card-header">
-        <div class="d-flex justify-content-between align-items-center mb-2">
-            <h1 class="mb-0">創作</h1>
-            <div>
-                <a asp-page="./Tags" class="btn btn-info" title="標籤雲"><i class="fas fa-tags"></i> 標籤雲</a>
-                <a asp-page="Create" class="btn btn-primary">新創作</a>
-            </div>
-        </div>
-        <form asp-page="./Index" method="get">
-            <div class="input-group">
-                <div class="input-group-prepend">
-                    <select name="searchType" class="form-select" aria-label="分類">
-                        <option value="">所有分類</option>
-                        @foreach (var category in Model.Categories)
-                        {
-                            <option value="@category.TagId" selected="@(Model.CurrentType == category.TagId.ToString())">@category.Name</option>
-                        }
-                    </select>
-                </div>
-                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋小說或作者..." aria-label="搜尋小說或作者" />
-                <div class="input-group-append">
-                    <input type="submit" value="搜尋" class="btn btn-primary" />
-                    <a asp-page="./Index" class="btn btn-secondary">完整清單</a>
-                </div>
-            </div>
-        </form>
+@section Styles {
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+<header class="list-header">
+    <div>
+        <h1 class="list-header__title">創作</h1>
+        <p class="list-header__caption">共 @Model.Novels.TotalCount.ToString("N0") 部作品</p>
     </div>
-    <div class="card-body">
-        <div class="d-flex justify-content-between align-items-center mb-3">
-            <div class="btn-group btn-group-sm">
-                <a asp-page="./Index" asp-route-sortOrder="@Model.IncoinSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="btn btn-outline-primary @(Model.CurrentSort == Model.IncoinSort ? "active" : "")">InCoin @Html.Raw(arrowIncoin)</a>
-                <a asp-page="./Index" asp-route-sortOrder="@Model.DateSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="btn btn-outline-primary @(Model.CurrentSort == Model.DateSort ? "active" : "")">時間 @Html.Raw(arrowDate)</a>
-                <a asp-page="./Index" asp-route-sortOrder="@Model.ViewSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="btn btn-outline-primary @(Model.CurrentSort == Model.ViewSort ? "active" : "")">觀看數 @Html.Raw(arrowView)</a>
-            </div>
-            <button id="toggleViewBtn" class="btn btn-sm btn-outline-secondary">
-                <i class="fas fa-th-list"></i> 切換卡片/列表
-            </button>
-        </div>
+    <div class="list-header__actions">
+        <a asp-page="./Tags" class="btn btn-outline-primary"><i class="fas fa-tags" aria-hidden="true"></i> 標籤雲</a>
+        <a asp-page="Create" class="btn btn-primary"><i class="fas fa-plus" aria-hidden="true"></i> 新創作</a>
+    </div>
+</header>
 
-        <!-- List/Table View -->
-        <div id="listView" class="table-responsive">
-            <table class="table table-hover align-middle">
-                <thead class="table">
-                    <tr>
-                        <th style="width:12%;text-align:center;">分類/標籤</th>
-                        <th style="width:38%;"></th>
-                        <th style="width:20%;text-align:center;">In幣</th>
-                        <th style="width:15%;text-align:center;">時間</th>
-                        <th style="width:15%;text-align:center;">觀看數</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in Model.Novels)
-                    {
-                        <tr>
-                            <td class="text-center">
-                                <div>
-                                    <partial name="_TagBadgesPartial" model='new Involver.Models.ViewModels.TagBadgesViewModel { Tags = item.Tags, Target = DataAccess.Common.TagTarget.Novel, CssClass = "badge" }' />
-                                </div>
-                            </td>
-                            <td style="vertical-align:middle;">
-                                <div class="d-flex align-items-center">
-                                    <div class="position-relative flex-shrink-0 me-2">
-                                        <a asp-page="./Details" asp-route-id="@item.NovelID">
-                                            @if (!string.IsNullOrEmpty(item.ImageUrl))
-                                            {
-                                                <img src="@item.ImageUrl" asp-append-version="true" alt="讀取失敗" title="@item.Title" style="height:80px;object-fit:cover;border-radius:6px;">
-                                            }
-                                            else
-                                            {
-                                                <img src="https://picsum.photos/600/300?grayscale&random=@item.NovelID" alt="讀取失敗" title="主題圖片" style="height:80px;object-fit:cover;border-radius:6px;" />
-                                            }
-                                        </a>
-                                        @if (!item.Block)
-                                        {
-                                            <partial name="_ContentCoverActionsPartial" model="new Involver.Models.ViewModels.ContentLists.ContentCoverActionsViewModel { ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, ContentId = item.NovelID, Title = item.Title, Tight = true }" />
-                                        }
-                                    </div>
-                                    <div>
-                                        <a asp-page="./Details" asp-route-id="@item.NovelID" class="fw-bold">@Html.DisplayFor(modelItem => item.Title)</a>
-                                        @if (Model.SequelPositions.TryGetValue(item.NovelID, out var tableSequelPosition))
-                                        {
-                                            <span class="badge text-bg-secondary ms-1">第 @tableSequelPosition 部</span>
-                                        }
-                                        @if (item.Block == true)
-                                        {
-                                            <small class="bg-danger rounded-pill ms-1">Block</small>
-                                        }
-                                        <div>
-                                            <small><a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@item.ProfileID">@Html.DisplayFor(modelItem => item.Profile.UserName)</a></small>
-                                        </div>
-                                    </div>
-                                </div>
-                            </td>
-                            <td class="text-center">
-                                <div><small>總計 @Html.DisplayFor(modelItem => item.TotalCoins)</small></div>
-                                <div><small>月計 @Html.DisplayFor(modelItem => item.MonthlyCoins)</small></div>
-                            </td>
-                            <td class="text-center">
-                                <small title="@item.UpdateTime">@TimePeriodHelper.Get(item.UpdateTime)</small>
-                            </td>
-                            <td class="text-center">
-                                <a href="#" class="view-chart-trigger" data-type="novel" data-id="@item.NovelID">@Html.DisplayFor(modelItem => item.TotalViews)</a>
-                                <div style="width:100px; height:30px; margin:auto;"><canvas data-sparkline="novel" data-id="@item.NovelID"></canvas></div>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-        <!-- Card View -->
-        <div id="cardView" style="display:none;">
-            <div class="row row-cols-1 row-cols-md-3 g-4">
-                @foreach (var item in Model.Novels)
-                {
-                    <div class="col mb-4">
-                        <div class="card h-100 hover-effect">
-                            <div class="position-relative">
-                                <a asp-page="./Details" asp-route-id="@item.NovelID">
-                                    @if (!string.IsNullOrEmpty(item.ImageUrl))
-                                    {
-                                        <img src="@item.ImageUrl" asp-append-version="true" alt="讀取失敗" title="@item.Title" class="card-img-top" style="max-height:180px;object-fit:cover;">
-                                    }
-                                    else
-                                    {
-                                        <img src="https://picsum.photos/600/300?grayscale&random=@item.NovelID" alt="讀取失敗" title="主題圖片" class="card-img-top" style="max-height:180px;object-fit:cover;" />
-                                    }
-                                </a>
-                                @if (!item.Block)
-                                {
-                                    <partial name="_ContentCoverActionsPartial" model="new Involver.Models.ViewModels.ContentLists.ContentCoverActionsViewModel { ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, ContentId = item.NovelID, Title = item.Title }" />
-                                }
-                            </div>
-                            <div class="card-body d-flex flex-column">
-                                <h5 class="card-title mb-1">
-                                    <a asp-page="./Details" asp-route-id="@item.NovelID">@Html.DisplayFor(modelItem => item.Title)</a>
-                                    @if (Model.SequelPositions.TryGetValue(item.NovelID, out var cardSequelPosition))
-                                    {
-                                        <span class="badge text-bg-secondary ms-1">第 @cardSequelPosition 部</span>
-                                    }
-                                    @if (item.Block == true)
-                                    {
-                                        <small class="bg-danger rounded-pill ms-1">Block</small>
-                                    }
-                                </h5>
-                                <p class="card-text flex-grow-1"></p>
-                                <div class="d-flex justify-content-between align-items-center mt-2">
-                                    <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@item.ProfileID">
-                                        <small>@Html.DisplayFor(modelItem => item.Profile.UserName)</small>
-                                    </a>
-                                    <div>
-                                        <small class="me-2">
-                                            <i class="far fa-eye"></i>
-                                            <a href="#" class="view-chart-trigger" data-type="novel" data-id="@item.NovelID">
-                                                @Html.DisplayFor(modelItem => item.TotalViews)
-                                            </a>
-                                        </small>
-                                        <small>In幣：@Html.DisplayFor(modelItem => item.TotalCoins)（月 @Html.DisplayFor(modelItem => item.MonthlyCoins)）</small>
-                                    </div>
-                                </div>
+<form asp-page="./Index" method="get" class="list-search" role="search">
+    @if (!string.IsNullOrEmpty(Model.CurrentType))
+    {
+        <input type="hidden" name="searchType" value="@Model.CurrentType" />
+    }
+    <input type="hidden" name="sortOrder" value="@Model.CurrentSort" />
+    <i class="fas fa-search list-search__icon" aria-hidden="true"></i>
+    <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control list-search__input"
+           placeholder="搜尋作品名稱、作者或標籤" aria-label="搜尋作品名稱、作者或標籤" />
+    <button type="submit" class="btn btn-primary list-search__submit">搜尋</button>
+</form>
 
-                            </div>
-                            <div class="card-footer">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div class="d-flex align-items-center flex-wrap">
-                                        <partial name="_TagBadgesPartial" model='new Involver.Models.ViewModels.TagBadgesViewModel { Tags = item.Tags, Target = DataAccess.Common.TagTarget.Novel, CssClass = "badge me-1 mb-1" }' />
-                                    </div>
-                                    <div class="d-flex align-items-center">
-                                        <div class="me-2" style="width:100px; height:30px;" title="最近觀看趨勢">
-                                            <canvas data-sparkline="novel" data-id="@item.NovelID"></canvas>
-                                        </div>
-                                        <small class="text-body-secondary text-nowrap" title="@item.UpdateTime">@TimePeriodHelper.Get(item.UpdateTime)</small>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                }
-            </div>
-        </div>
+@if (Model.Categories.Count > 0)
+{
+    <partial name="_FilterChipsPartial" model="Model.CategoryChips" />
+}
 
-    <div class="card-footer">
-        @if (Model.Novels.TotalPages > 1)
+<div class="list-controls">
+    <partial name="_FilterChipsPartial" model="Model.SortChips" />
+    <partial name="_WorkListViewTogglePartial" model='("novel-list", Involver.Pages.Novels.IndexModel.ViewCookie, Model.ViewMode)' />
+</div>
+
+@if (Model.HasFilter)
+{
+    <p class="list-result" role="status">
+        @if (!string.IsNullOrEmpty(Model.CurrentFilter))
         {
-            var prevDisabled = !Model.Novels.HasPreviousPage ? "disabled" : "";
-            var nextDisabled = !Model.Novels.HasNextPage ? "disabled" : "";
-            int startPage = 1, endPage = 1;
-            PageSizeHelper.Get(Model.Novels.PageIndex, Model.Novels.TotalPages, ref startPage, ref endPage);
+            <span>搜尋「<strong>@Model.CurrentFilter</strong>」</span>
+        }
+        @if (Model.CurrentCategoryName != null)
+        {
+            <span>分類「<strong>@Model.CurrentCategoryName</strong>」</span>
+        }
+        <span>找到 @Model.Novels.TotalCount.ToString("N0") 部</span>
+        <a asp-page="./Index" asp-route-sortOrder="@Model.CurrentSort" class="list-result__clear">清除篩選</a>
+    </p>
+}
 
-            <div class="d-flex justify-content-between align-items-center">
-                <nav aria-label="Page navigation">
-                    <ul class="pagination mb-0">
-                        <li class="page-item @prevDisabled"><a asp-page="./Index" asp-route-PageIndex="1" asp-route-sortOrder="@Model.CurrentSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="第一頁"><i class="fas fa-angle-double-left" aria-hidden="true"></i></a></li>
-                        <li class="page-item @prevDisabled"><a asp-page="./Index" asp-route-PageIndex="@(Model.Novels.PageIndex - 1)" asp-route-sortOrder="@Model.CurrentSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="上一頁"><i class="fas fa-angle-left" aria-hidden="true"></i></a></li>
-                        @for (int i = startPage; i <= endPage; i++)
-                        {
-                            <li class="page-item @(i == Model.Novels.PageIndex ? "active" : "")"><a asp-page="./Index" asp-route-PageIndex="@i" asp-route-sortOrder="@Model.CurrentSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link">@i</a></li>
-                        }
-                        <li class="page-item @nextDisabled"><a asp-page="./Index" asp-route-PageIndex="@(Model.Novels.PageIndex + 1)" asp-route-sortOrder="@Model.CurrentSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="下一頁"><i class="fas fa-angle-right" aria-hidden="true"></i></a></li>
-                        <li class="page-item @nextDisabled"><a asp-page="./Index" asp-route-PageIndex="@Model.Novels.TotalPages" asp-route-sortOrder="@Model.CurrentSort" asp-route-currentType="@Model.CurrentType" asp-route-currentFilter="@Model.CurrentFilter" class="page-link" aria-label="最後一頁"><i class="fas fa-angle-double-right" aria-hidden="true"></i></a></li>
-                    </ul>
-                </nav>
-                    <form class="d-flex" asp-page="./Index" method="get">
-                    <input type="hidden" name="sortOrder" value="@Model.CurrentSort" />
-                    <input type="hidden" name="currentType" value="@Model.CurrentType" />
-                    <input type="hidden" name="currentFilter" value="@Model.CurrentFilter" />
-                        <div class="input-group ms-2">
-                            <input type="number" name="pageIndex" value="@Model.Novels.PageIndex" class="form-control" style="max-width: 75px;" aria-label="頁碼" />
-                            <input type="submit" value="跳轉" class="btn btn-outline-primary" />
-                    </div>
-                </form>
-            </div>
+@if (Model.Items.Count > 0)
+{
+    <div id="novel-list" class="work-list" data-view="@Model.ViewMode">
+        @foreach (var item in Model.Items)
+        {
+            <partial name="_WorkListItemPartial" model="item" />
         }
     </div>
-</div>
-</div>
-@section Scripts{
-    <script src="~/js/utils.js" asp-append-version="true"></script>
+
+    <partial name="_PaginationPartial" model="Model.Pagination" />
+}
+else if (Model.HasFilter)
+{
+    <div class="feed-empty">
+        <i class="fas fa-magnifying-glass feed-empty__icon" aria-hidden="true"></i>
+        <p class="feed-empty__title">找不到符合條件的作品</p>
+        <p class="feed-empty__text">換個關鍵字，或清除篩選看看所有作品。</p>
+        <a asp-page="./Index" class="btn btn-primary rounded-pill px-4">清除篩選</a>
+    </div>
+}
+else
+{
+    <div class="feed-empty">
+        <i class="fas fa-book-open feed-empty__icon" aria-hidden="true"></i>
+        <p class="feed-empty__title">還沒有作品</p>
+        <p class="feed-empty__text">成為第一個在這裡發表創作的人吧。</p>
+        <a asp-page="Create" class="btn btn-primary rounded-pill px-4">新創作</a>
+    </div>
+}
+
+@section Scripts {
+    <script type="module" src="~/js/work-list.js" asp-append-version="true"></script>
     <script type="module" src="~/js/charts/view-sparklines.js" asp-append-version="true"></script>
     <script type="module" src="~/js/charts/view-record-modal.js" asp-append-version="true"></script>
-    <script>
-            // Toggle List/Card View
-            document.addEventListener('DOMContentLoaded', function () {
-                // 獲取儲存的檢視模式，如果沒有則預設為 'list'
-                let viewMode = localStorage.getItem('novelViewMode') || 'list';
-
-                // 獲取 DOM 元素
-                const listView = document.getElementById('listView');
-                const cardView = document.getElementById('cardView');
-                const toggleViewBtn = document.getElementById('toggleViewBtn');
-
-                function setView(mode) {
-                    // 確保元素存在
-                    if (!listView || !cardView) {
-                        console.error("找不到 listView 或 cardView 元素。");
-                        return;
-                    }
-
-                    if (mode === 'card') {
-                        // 隱藏列表檢視，顯示卡片檢視
-                        listView.style.display = 'none';
-                        cardView.style.display = 'block';
-                    } else {
-                        // 顯示列表檢視，隱藏卡片檢視
-                        listView.style.display = 'block';
-                        cardView.style.display = 'none';
-                    }
-
-                    // 將新的檢視模式儲存到 localStorage
-                    localStorage.setItem('novelViewMode', mode);
-
-                    // 更新當前 viewMode 變數
-                    viewMode = mode;
-                }
-
-                // 1. 頁面載入時，設定初始檢視模式
-                setView(viewMode);
-
-                // 2. 為切換按鈕綁定點擊事件
-                if (toggleViewBtn) {
-                    toggleViewBtn.addEventListener('click', function () {
-                        // 切換 viewMode：如果是 'list' 則變為 'card'，否則變為 'list'
-                        const newViewMode = (viewMode === 'list') ? 'card' : 'list';
-                        setView(newViewMode);
-                    });
-                } else {
-                     console.error("找不到 toggleViewBtn 元素。");
-                }
-            });
-    </script>
 }

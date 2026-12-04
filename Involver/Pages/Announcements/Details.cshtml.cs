@@ -9,7 +9,9 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 
+using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -30,7 +32,12 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
 {
     public Article Announcement { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex)
+    /// <summary>
+    /// 標題下方的圖示按鈕列
+    /// </summary>
+    public ContentToolbarViewModel Toolbar { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         if (id == null)
         {
@@ -48,6 +55,26 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
 
         // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數；公告不計每日觀看數，與原本行為一致
         await viewCountService.AddArticleViewAsync(Announcement, countDaily: false);
+
+        var menu = new List<ContentMenuItem>();
+        if ((await AuthorizationService.AuthorizeAsync(User, Announcement, ArticleOperations.Update)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Announcement.ArticleID })));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Announcement, ArticleOperations.Delete)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Announcement.ArticleID })));
+        }
+
+        Toolbar = new ContentToolbarViewModel
+        {
+            CommentCount = await Context.Comments.CountAsync(c => c.ArticleID == Announcement.ArticleID, cancellationToken),
+            ShareType = "Article",
+            ShareId = Announcement.ArticleID,
+            ShareUrl = Url.Page("./Details", new { id = Announcement.ArticleID }),
+            MenuItems = menu,
+        };
 
         return Page();
     }

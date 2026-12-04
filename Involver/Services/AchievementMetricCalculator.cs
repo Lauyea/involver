@@ -20,9 +20,12 @@ namespace Involver.Services;
 /// </summary>
 /// <remarks>
 /// 時間欄位分兩種：<c>Episode.PublishAt</c> 是 UTC，其餘（<c>UpdateTime</c>、<c>ReachedEndAt</c> 等）是伺服器本地時間。
-/// 「凌晨」「除夕」都以台灣時間判斷，所以先換算成台灣時間再比較。
+/// 「除夕」「發布章節的凌晨」以台灣時間判斷；「讀完章節的凌晨」看讀者自己的時鐘（<see cref="IUserTimeZoneResolver"/>），取不到時也用台灣時間。
 /// </remarks>
-public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvider timeProvider) : IAchievementMetricCalculator
+/// <param name="context">資料庫</param>
+/// <param name="timeProvider">現在時間與伺服器時區</param>
+/// <param name="userTimeZone">使用者的時區；沒有提供時一律用台灣時間</param>
+public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvider timeProvider, IUserTimeZoneResolver? userTimeZone = null) : IAchievementMetricCalculator
 {
     /// <summary>
     /// 章節發布後多久內讀完算「首映」
@@ -177,6 +180,17 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     }
 
     /// <summary>
+    /// 伺服器本地時間要加上多少分鐘才是使用者所在時區的時間
+    /// </summary>
+    /// <param name="profileId">使用者</param>
+    private double ServerLocalToUserMinutes(string profileId)
+    {
+        var now = timeProvider.GetUtcNow();
+        var userOffset = userTimeZone?.GetUtcOffset(profileId, now) ?? EpisodePublishing.TaiwanOffset;
+        return (userOffset - timeProvider.LocalTimeZone.GetUtcOffset(now)).TotalMinutes;
+    }
+
+    /// <summary>
     /// UTC 時間要加上多少分鐘才是伺服器本地時間
     /// </summary>
     private double UtcToServerLocalMinutes() =>
@@ -258,15 +272,16 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     }
 
     /// <summary>
-    /// 在台灣時間凌晨讀到結尾的次數
+    /// 在讀者自己時區的凌晨讀到結尾的次數（取不到時區時用台灣時間）。
+    /// 以現在的時差換算所有紀錄，日光節約時間切換前後的紀錄可能差一小時
     /// </summary>
     private async Task<long> CountReadsLateNightAsync(string profileId, CancellationToken cancellationToken)
     {
-        var toTaiwan = ServerLocalToTaiwanMinutes();
+        var toUser = ServerLocalToUserMinutes(profileId);
 
         return await context.EpisodeReads
             .Where(r => r.ProfileId == profileId && r.ReachedEnd && r.ReachedEndAt != null)
-            .Select(r => r.ReachedEndAt!.Value.AddMinutes(toTaiwan).Hour)
+            .Select(r => r.ReachedEndAt!.Value.AddMinutes(toUser).Hour)
             .CountAsync(hour => hour >= LateNightStartHour && hour < LateNightEndHour, cancellationToken);
     }
 

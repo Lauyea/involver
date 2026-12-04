@@ -1,0 +1,80 @@
+﻿@model Involver.Models.ViewModels.Lists.ContentToolbarViewModel
+
+@*
+    內容頁（創作、章節、討論、公告、回報）標題下方的圖示按鈕：前往評論、複製分享連結、「更多」選單。
+    編輯、刪除、封鎖等管理動作收進「更多」選單（Material Design 3 的 overflow menu），標題旁不再排一整列小按鈕。
+    分享按鈕由 site.js 的 .btn-copy-link 處理：複製 data-share-url，並顯示「已複製連結」提示。
+*@
+@{
+    var normalItems = Model.MenuItems.Where(i => !i.Danger).ToList();
+    var dangerItems = Model.MenuItems.Where(i => i.Danger).ToList();
+
+    async Task RenderItem(Involver.Models.ViewModels.Lists.ContentMenuItem item)
+    {
+        var itemClass = item.Danger ? "dropdown-item content-menu__item content-menu__item--danger" : "dropdown-item content-menu__item";
+        if (item.ButtonId != null)
+        {
+            <li><button type="button" id="@item.ButtonId" class="@itemClass"><i class="fas @item.Icon fa-fw" aria-hidden="true"></i>@item.Label</button></li>
+        }
+        else if (item.PostUrl != null)
+        {
+            <li>
+                <form method="post" action="@item.PostUrl" asp-antiforgery="true">
+                    @foreach (var (name, value) in item.PostFields)
+                    {
+                        <input type="hidden" name="@name" value="@value" />
+                    }
+                    <button type="submit" class="@itemClass"><i class="fas @item.Icon fa-fw" aria-hidden="true"></i>@item.Label</button>
+                </form>
+            </li>
+        }
+        else
+        {
+            <li><a class="@itemClass" href="@item.Url"><i class="fas @item.Icon fa-fw" aria-hidden="true"></i>@item.Label</a></li>
+        }
+    }
+}
+
+<div class="content-toolbar">
+    @if (Model.CommentAnchor != null)
+    {
+        var commentLabel = Model.CommentCount is { } count ? $"前往評論（{count} 則）" : "前往評論";
+        <a class="icon-btn" href="@Model.CommentAnchor" aria-label="@commentLabel" title="@commentLabel">
+            <i class="far fa-comment" aria-hidden="true"></i>
+            @if (Model.CommentCount is { } commentCount)
+            {
+                <span class="icon-btn__count" aria-hidden="true">@commentCount</span>
+            }
+        </a>
+    }
+    @if (Model.ShareType != null)
+    {
+        <button type="button" class="icon-btn btn-copy-link"
+                data-type="@Model.ShareType" data-id="@Model.ShareId" data-share-url="@Model.ShareUrl"
+                data-bs-title="已複製連結" aria-label="複製分享連結" title="複製分享連結">
+            <i class="fas fa-share-nodes" aria-hidden="true"></i>
+        </button>
+    }
+    @if (Model.MenuItems.Count > 0)
+    {
+        <div class="dropdown">
+            <button type="button" class="icon-btn" data-bs-toggle="dropdown" aria-expanded="false" aria-label="更多動作" title="更多動作">
+                <i class="fas fa-ellipsis-vertical" aria-hidden="true"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end content-menu">
+                @foreach (var item in normalItems)
+                {
+                    await RenderItem(item);
+                }
+                @if (normalItems.Count > 0 && dangerItems.Count > 0)
+                {
+                    <li><hr class="dropdown-divider" /></li>
+                }
+                @foreach (var item in dangerItems)
+                {
+                    await RenderItem(item);
+                }
+            </ul>
+        </div>
+    }
+</div>

@@ -1,136 +1,90 @@
 @page
 @model Involver.Pages.Announcements.IndexModel
-@using Involver.Helpers
 
 @{
     ViewData["Title"] = "公告";
     Layout = "~/Pages/Shared/_Layout.cshtml";
 }
 
+@section Styles {
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
 <partial name="_StatusMessage" model="Model.StatusMessage" />
 
-<div class="card">
-    <div class="card-header">
-        <div class="d-flex justify-content-between align-items-center">
-            <h1 class="mb-0">公告</h1>
-            @if (User.IsInRole(Authorization.Article.Articles.ArticleManagersRole) ||
-             User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole))
-            {
-                <a asp-page="Create" class="btn btn-primary">建立新公告</a>
-            }
-        </div>
+<header class="list-header">
+    <div>
+        <h1 class="list-header__title">公告</h1>
+        <p class="list-header__caption">網站的更新、活動與重要通知</p>
     </div>
-    <div class="card-body">
-        <form asp-page="./Index" method="get" class="mb-4">
-            <div class="input-group">
-                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋公告..." aria-label="搜尋公告" />
-                <div class="input-group-append">
-                    <input type="submit" value="搜尋" class="btn btn-primary" />
-                    <a asp-page="./Index" class="btn btn-secondary">完整清單</a>
-                </div>
-            </div>
-        </form>
+    @if (Model.CanCreate)
+    {
+        <div class="list-header__actions">
+            <a asp-page="Create" class="btn btn-primary"><i class="fas fa-plus" aria-hidden="true"></i> 建立公告</a>
+        </div>
+    }
+</header>
 
-        <div class="table-responsive">
-            <table class="table table-striped table-hover">
-                <thead class="thead">
-                    <tr>
-                        <th>標題</th>
-                        <th>作者</th>
-                        <th class="text-center">觀看數</th>
-                        <th class="text-end">發布時間</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in Model.Announcements)
-                    {
-                        <tr>
-                            <td>
-                                <a asp-page="./Details" asp-route-id="@item.ArticleID">@Html.DisplayFor(modelItem => item.Title)</a>
-                            </td>
-                            <td>
-                                @Html.DisplayFor(modelItem => item.Profile.UserName)
-                            </td>
-                            <td class="text-center">
-                                @Html.DisplayFor(modelItem => item.TotalViews)
-                            </td>
-                            <td class="text-end">
-                                <small title="@item.UpdateTime">@TimePeriodHelper.Get(item.UpdateTime)</small>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-    </div>
-    <div class="card-footer">
-        @if (Model.Announcements.TotalPages > 1)
+<form asp-page="./Index" method="get" class="list-search" role="search">
+    <i class="fas fa-search list-search__icon" aria-hidden="true"></i>
+    <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control list-search__input"
+           placeholder="搜尋公告標題" aria-label="搜尋公告標題" />
+    <button type="submit" class="btn btn-primary list-search__submit">搜尋</button>
+</form>
+
+@if (!string.IsNullOrEmpty(Model.CurrentFilter))
+{
+    <p class="list-result" role="status">
+        <span>搜尋「<strong>@Model.CurrentFilter</strong>」</span>
+        <span>找到 @Model.Announcements.TotalCount.ToString("N0") 則</span>
+        <a asp-page="./Index" class="list-result__clear">清除搜尋</a>
+    </p>
+}
+
+@if (Model.Announcements.Count > 0)
+{
+    <ul class="post-list">
+        @foreach (var item in Model.Announcements)
         {
-            var prevDisabled = !Model.Announcements.HasPreviousPage ? "disabled" : "";
-            var nextDisabled = !Model.Announcements.HasNextPage ? "disabled" : "";
-
-            int startPage = 1;
-            int endPage = 1;
-
-            PageSizeHelper.Get(Model.Announcements.PageIndex, Model.Announcements.TotalPages, ref startPage, ref endPage);
-
-            <div class="d-flex justify-content-between align-items-center">
-                <nav aria-label="Page navigation">
-                    <ul class="pagination mb-0">
-                        <li class="page-item @prevDisabled">
-                            <a asp-page="./Index"
-                               asp-route-PageIndex="1"
-                               asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link" aria-label="第一頁">
-                                <i class="fas fa-angle-double-left" aria-hidden="true"></i>
-                            </a>
-                        </li>
-                        <li class="page-item @prevDisabled">
-                            <a asp-page="./Index"
-                               asp-route-PageIndex="@(Model.Announcements.PageIndex - 1)"
-                               asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link" aria-label="上一頁">
-                                <i class="fas fa-angle-left" aria-hidden="true"></i>
-                            </a>
-                        </li>
-                        @for (int i = startPage; i <= endPage; i++)
+            var isNew = Involver.Pages.Announcements.IndexModel.IsNew(item);
+            <li class="post-list__item">
+                <span class="post-list__icon" aria-hidden="true"><i class="fas fa-bullhorn"></i></span>
+                <div class="post-list__text">
+                    <h2 class="post-list__title">
+                        <a class="post-list__link stretched-link" asp-page="./Details" asp-route-id="@item.ArticleID">@item.Title</a>
+                        @if (isNew)
                         {
-                            <li class="page-item @(i == Model.Announcements.PageIndex ? "active" : "")">
-                                <a asp-page="./Index"
-                                   asp-route-PageIndex="@i"
-                                   asp-route-currentFilter="@Model.CurrentFilter"
-                                   class="page-link">
-                                    @i
-                                </a>
-                            </li>
+                            <span class="work-flag work-flag--tertiary ms-1">新</span>
                         }
-                        <li class="page-item @nextDisabled">
-                            <a asp-page="./Index"
-                               asp-route-PageIndex="@(Model.Announcements.PageIndex + 1)"
-                               asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link" aria-label="下一頁">
-                                <i class="fas fa-angle-right" aria-hidden="true"></i>
-                            </a>
-                        </li>
-                        <li class="page-item @nextDisabled">
-                            <a asp-page="./Index"
-                               asp-route-PageIndex="@Model.Announcements.TotalPages"
-                               asp-route-currentFilter="@Model.CurrentFilter"
-                               class="page-link" aria-label="最後一頁">
-                                <i class="fas fa-angle-double-right" aria-hidden="true"></i>
-                            </a>
-                        </li>
-                    </ul>
-                </nav>
-
-                <form class="d-flex" asp-page="./Index" method="get">
-                    <input type="hidden" name="currentFilter" value="@Model.CurrentFilter" />
-                    <div class="input-group ms-2">
-                        <input type="number" name="pageIndex" value="@Model.Announcements.PageIndex" class="form-control" style="max-width: 75px;" aria-label="頁碼" />
-                        <input type="submit" value="跳轉" class="btn btn-outline-primary" />
-                    </div>
-                </form>
-            </div>
+                    </h2>
+                    <p class="post-list__meta">
+                        <span title="@item.UpdateTime.ToString("yyyy/MM/dd HH:mm")"><i class="far fa-calendar" aria-hidden="true"></i>@item.UpdateTime.ToString("yyyy/MM/dd")</span>
+                        <span><i class="far fa-eye" aria-hidden="true"></i>@item.TotalViews.ToString("N0") 次觀看</span>
+                        <span><i class="far fa-comment" aria-hidden="true"></i>@Model.CommentCounts.GetValueOrDefault(item.ArticleID) 則評論</span>
+                    </p>
+                </div>
+                <i class="fas fa-chevron-right post-list__trailing" aria-hidden="true"></i>
+            </li>
         }
+    </ul>
+
+    <partial name="_PaginationPartial" model="Model.Pagination" />
+}
+else if (!string.IsNullOrEmpty(Model.CurrentFilter))
+{
+    <div class="feed-empty">
+        <i class="fas fa-magnifying-glass feed-empty__icon" aria-hidden="true"></i>
+        <p class="feed-empty__title">找不到符合的公告</p>
+        <p class="feed-empty__text">換個關鍵字試試看。</p>
+        <a asp-page="./Index" class="btn btn-primary rounded-pill px-4">看所有公告</a>
     </div>
-</div>
+}
+else
+{
+    <div class="feed-empty">
+        <i class="fas fa-bullhorn feed-empty__icon" aria-hidden="true"></i>
+        <p class="feed-empty__title">目前沒有公告</p>
+        <p class="feed-empty__text">有新的消息會在這裡通知大家。</p>
+    </div>
+}

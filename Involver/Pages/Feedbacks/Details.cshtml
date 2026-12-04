@@ -1,89 +1,54 @@
 @page
 @model Involver.Pages.Feedbacks.DetailsModel
-@using Involver.Authorization
-@using Involver.Common
-@using Involver.Helpers
-@using Microsoft.AspNetCore.Authorization
-@inject IAuthorizationService AuthorizationService
 
-@{ 
+@{
     ViewData["Title"] = Model.Feedback.Title;
     ViewData["From"] = Parameters.Feedbacks;
     ViewData["FromId"] = Model.Feedback.ArticleID;
     Layout = "~/Pages/Shared/_Layout.cshtml";
 }
 
-<div class="card mb-4">
-    <div class="card-header">
-        <div class="d-flex justify-content-between align-items-center">
-            <h1 class="mb-0 text-break">@Html.DisplayFor(model => model.Feedback.Title)</h1>
-            <div class="d-flex justify-content-end flex-wrap">
-                <a asp-page="./Index" class="btn btn-sm btn-outline-secondary m-1" title="回到清單"><i class="fas fa-list"></i></a>
-                <a href="#CommentHead" class="btn btn-sm btn-outline-info m-1" title="評論"><i class="fas fa-comment"></i></a>
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Feedback, ArticleOperations.Update)).Succeeded)
-                {
-                    <a asp-page="./Edit" asp-route-id="@Model.Feedback.ArticleID" class="btn btn-sm btn-outline-primary m-1" title="編輯"><i class="fas fa-edit"></i></a>
-                }
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Feedback, ArticleOperations.Delete)).Succeeded)
-                {
-                    <a asp-page="./Delete" asp-route-id="@Model.Feedback.ArticleID" class="btn btn-sm btn-outline-danger m-1" title="刪除"><i class="fas fa-trash-alt"></i></a>
-                }
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Feedback, ArticleOperations.Block)).Succeeded)
-                {
-                    if (!(Model.Feedback.Accept ?? false))
-                    {
-                        <form method="post" class="d-inline">
-                            <button type="submit" asp-page-handler="accept" asp-route-id="@Model.Feedback.ArticleID" class="btn btn-sm btn-success m-1" title="Accept">
-                                <i class="fas fa-check"></i>
-                            </button>
-                        </form>
-                    }
-                    <form method="post" class="d-inline">
-                        <input type="hidden" name="id" value="@Model.Feedback.ArticleID" />
-                        @if (Model.Feedback.Block)
-                        {
-                            <input type="hidden" name="block" value="false" />
-                            <button type="submit" class="btn btn-sm btn-success m-1" title="Unblock"><i class="fas fa-check-circle"></i></button>
-                        }
-                        else
-                        {
-                            <input type="hidden" name="block" value="true" />
-                            <button type="submit" class="btn btn-sm btn-warning m-1" title="Block"><i class="fas fa-ban"></i></button>
-                        }
-                    </form>
-                }
-            </div>
-        </div>
-    </div>
-    <div class="card-body">
-        <div class="d-flex justify-content-between text-body-secondary mb-3">
-            <div>
-                <small>
-                    作者：
-                    <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Feedback.ProfileID">
-                        @Model.Feedback.Profile.UserName
-                    </a>
-                </small>
-                <small class="ms-3">
-                    發布於：<span title="@Model.Feedback.UpdateTime">@TimePeriodHelper.Get(Model.Feedback.UpdateTime)</span>
-                </small>
-            </div>
-            <div>
-                @if (Model.Feedback.Block == true)
-                {
-                    <span class="badge bg-danger">Blocked</span>
-                }
-                @if (Model.Feedback.Accept == true)
-                {
-                    <span class="badge bg-success">Accepted</span>
-                }
-            </div>
-        </div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
 
-        <article class="ck-content">
-            @Html.AntiXssRaw(Model.Feedback.Content.Replace("\r\n", "<br />"))
-        </article>
-    </div>
-</div>
+<article class="content-sheet">
+    <header class="content-head">
+        <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-comment-dots" aria-hidden="true"></i>回報與意見</a>
+        <h1 class="content-head__title">@Model.Feedback.Title</h1>
+        <div class="content-head__flags">
+            @if (Model.Feedback.Accept == true)
+            {
+                <span class="work-flag work-flag--success"><i class="fas fa-circle-check" aria-hidden="true"></i>已採納</span>
+            }
+            else
+            {
+                <span class="work-flag"><i class="fas fa-hourglass-half" aria-hidden="true"></i>待處理</span>
+            }
+            @if (Model.Feedback.Block)
+            {
+                <span class="work-flag work-flag--error" title="被封鎖的回報只有作者與管理者看得到"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
+            }
+        </div>
+        <div class="content-head__row">
+            <p class="content-head__meta">
+                <span>
+                    <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Feedback.ProfileID">@Model.Feedback.Profile.UserName</a>
+                </span>
+                <span title="@Model.Feedback.UpdateTime.ToString("yyyy/MM/dd HH:mm")">
+                    <i class="far fa-clock" aria-hidden="true"></i>@TimePeriodHelper.Get(Model.Feedback.UpdateTime)
+                </span>
+            </p>
+            <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
+        </div>
+    </header>
 
-@await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Feedback.ArticleID })
+    <div class="content-body ck-content">
+        @Html.AntiXssRaw(Model.Feedback.Content.Replace("\r\n", "<br />"))
+    </div>
+</article>
+
+<section class="content-sheet" aria-labelledby="feedback-comments-title">
+    <h2 id="feedback-comments-title" class="content-section-title">評論</h2>
+    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Feedback.ArticleID })
+</section>

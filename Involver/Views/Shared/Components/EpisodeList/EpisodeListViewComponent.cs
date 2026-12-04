@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using DataAccess.Data;
 using DataAccess.Services;
 
@@ -54,7 +56,39 @@ namespace Involver.Views.Shared.Components.EpisodeList
 
             var paginatedEpisodes = await PaginatedList<EpisodeListItemViewModel>.CreateAsync(episodes, pageIndex, pageSize);
 
+            await MarkReadAsync(paginatedEpisodes, token);
+
             return View(paginatedEpisodes);
+        }
+
+        /// <summary>
+        /// 標記目前使用者讀過、讀完的章節（只查這一頁的章節）
+        /// </summary>
+        /// <param name="episodes">這一頁的章節</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task MarkReadAsync(List<EpisodeListItemViewModel> episodes, CancellationToken cancellationToken)
+        {
+            var userId = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (userId == null || episodes.Count == 0)
+            {
+                return;
+            }
+
+            var episodeIds = episodes.Select(e => e.EpisodeID).ToList();
+            var reads = await _context.EpisodeReads
+                .Where(r => r.ProfileId == userId && episodeIds.Contains(r.EpisodeId))
+                .Select(r => new { r.EpisodeId, r.ReachedEnd })
+                .AsNoTracking()
+                .ToDictionaryAsync(r => r.EpisodeId, r => r.ReachedEnd, cancellationToken);
+
+            foreach (var episode in episodes)
+            {
+                if (reads.TryGetValue(episode.EpisodeID, out var reachedEnd))
+                {
+                    episode.Read = true;
+                    episode.ReachedEnd = reachedEnd;
+                }
+            }
         }
 
         /// <summary>

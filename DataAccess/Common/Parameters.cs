@@ -10,7 +10,11 @@ namespace DataAccess.Common
 
         public const int MessagePageSize = 5;
 
-        public const int ArticlePageSize = 9;
+        /// <summary>
+        /// 列表頁（/Novels、/Articles、/Announcements、/Feedbacks）一頁的數量。
+        /// 12 可以被 2、3、4 整除：卡片版面不論幾欄最後一列都是滿的，列表版面也不會太長
+        /// </summary>
+        public const int ArticlePageSize = 12;
 
         public const int VotingOptionContentLength = 15;
 

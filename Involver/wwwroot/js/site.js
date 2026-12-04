@@ -242,8 +242,10 @@ async function copyShareLinkAndTrackAsync(btn) {
     const contentType = btn.dataset.type;
     const contentId = btn.dataset.id;
     const baseUrl = `${window.location.protocol}//${window.location.host}`;
-    // 根據內容類型建構 URL
-    const shareUrl = `${baseUrl}/${contentType}s/Details/${contentId}`;
+    // 按鈕有 data-share-url 時用它（討論、章節頁的網址是 ?id=，/Details/{id} 會 404）；沒有時依內容類型組出網址
+    const shareUrl = btn.dataset.shareUrl
+        ? new URL(btn.dataset.shareUrl, baseUrl).href
+        : `${baseUrl}/${contentType}s/Details/${contentId}`;
 
     try {
         // 複製到剪貼簿
@@ -454,3 +456,26 @@ function initCheckedLimits(root) {
         update();
     });
 }
+/**
+ * 把瀏覽器的時區（IANA 名稱，例如 Asia/Taipei）存進 tz cookie，
+ * 伺服器判斷「凌晨讀完章節」這類成就時看使用者自己的時鐘（UserTimeZoneResolver）。
+ * 時區沒變時不重寫 cookie
+ * @returns {void}
+ */
+function saveTimeZoneCookie() {
+  const MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!timeZone) {
+    return;
+  }
+
+  const value = encodeURIComponent(timeZone);
+  if (document.cookie.split('; ').includes(`tz=${value}`)) {
+    return;
+  }
+
+  const secure = location.protocol === 'https:' ? '; secure' : '';
+  document.cookie = `tz=${value}; path=/; max-age=${MAX_AGE_SECONDS}; samesite=lax${secure}`;
+}
+
+saveTimeZoneCookie();

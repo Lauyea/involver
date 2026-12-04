@@ -145,6 +145,11 @@ namespace InvolverTest.Pages.Episodes
             var httpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
 
+            // 標題下方的按鈕列用 Url.Page 產生連結，相對路徑（./Edit）要知道目前的頁面
+            actionContext.RouteData.Values["page"] = "/Episodes/Details";
+            var urlHelper = Substitute.For<IUrlHelper>();
+            urlHelper.ActionContext.Returns(actionContext);
+
             // 訪客不能編輯小說，所以看不到排定中的章節（Issue #270）
             var authorizationService = Substitute.For<IAuthorizationService>();
             authorizationService
@@ -162,6 +167,7 @@ namespace InvolverTest.Pages.Episodes
                 Substitute.For<ISeriesService>())
             {
                 PageContext = new PageContext(actionContext),
+                Url = urlHelper,
             };
         }
     }

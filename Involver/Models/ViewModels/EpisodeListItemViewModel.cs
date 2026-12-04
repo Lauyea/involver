@@ -29,4 +29,14 @@ public class EpisodeListItemViewModel
     /// 排定的發布時間（UTC）；只有排定中、尚未發布的章節才有值（Issue #270）
     /// </summary>
     public DateTime? ScheduledAtUtc { get; set; }
+
+    /// <summary>
+    /// 目前使用者是否讀過這一章（開過就算，未登入時為 false）
+    /// </summary>
+    public bool Read { get; set; }
+
+    /// <summary>
+    /// 目前使用者是否讀到這一章的結尾
+    /// </summary>
+    public bool ReachedEnd { get; set; }
 }

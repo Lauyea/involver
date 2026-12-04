@@ -2,20 +2,38 @@
 @using Involver.Common
 @model PaginatedList<Involver.Models.ViewModels.EpisodeListItemViewModel>
 
-@foreach (var item in Model)
-{
-    <a href="/Episodes/Details?id=@item.EpisodeID" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
-        <div>
-            <h6 class="mb-1">@Html.DisplayFor(modelItem => item.Title)</h6>
-            @if (item.ScheduledAtUtc is { } scheduledAt)
-            {
-                <span class="episode-scheduled-badge"><i class="far fa-clock" aria-hidden="true"></i>排定於 @EpisodePublishing.UtcToTaiwan(scheduledAt).ToString("yyyy-MM-dd HH:mm") 發布</span>
-            }
-            else
-            {
-                <small class="text-body-secondary">更新時間：@item.UpdateTime.ToString("yyyy-MM-dd HH:mm")</small>
-            }
-        </div>
-        <small class="text-secondary"><i class="far fa-eye"></i> @item.Views</small>
-    </a>
-}
+<ol class="episode-list__items">
+    @foreach (var item in Model)
+    {
+        <li>
+            <a href="/Episodes/Details?id=@item.EpisodeID" class="episode-list__item@(item.ReachedEnd ? " episode-list__item--read" : "")">
+                <span class="episode-list__mark" aria-hidden="true">
+                    @if (item.ReachedEnd)
+                    {
+                        <i class="fas fa-circle-check"></i>
+                    }
+                    else if (item.Read)
+                    {
+                        <i class="fas fa-circle-half-stroke"></i>
+                    }
+                    else
+                    {
+                        <i class="far fa-circle"></i>
+                    }
+                </span>
+                <span class="episode-list__text">
+                    <span class="episode-list__title">@item.Title</span>
+                    @if (item.ScheduledAtUtc is { } scheduledAt)
+                    {
+                        <span class="episode-scheduled-badge"><i class="far fa-clock" aria-hidden="true"></i>排定於 @EpisodePublishing.UtcToTaiwan(scheduledAt).ToString("yyyy-MM-dd HH:mm") 發布</span>
+                    }
+                    else
+                    {
+                        <span class="episode-list__meta">@item.UpdateTime.ToString("yyyy-MM-dd")@(item.ReachedEnd ? " · 已讀" : item.Read ? " · 讀到一半" : "")</span>
+                    }
+                </span>
+                <span class="episode-list__views" title="觀看數"><i class="far fa-eye" aria-hidden="true"></i><span class="visually-hidden">觀看</span>@item.Views.ToString("N0")</span>
+            </a>
+        </li>
+    }
+</ol>

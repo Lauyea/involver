@@ -1,0 +1,1405 @@
+/* ==============================================
+    作品與文章頁：創作、討論、公告、回報與意見的列表與內容頁
+    參考 Material Design 3（list、filter chip、segmented button、top app bar），顏色只用 site.css 的 --md-* 角色。
+    空狀態（.feed-empty）在 feed.css，頁面要一起載入。
+==============================================
+*/
+
+/* ---------- 列表頁標題 ---------- */
+.list-header {
+    align-items: flex-end;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+
+.list-header__title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+.list-header__caption {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    margin: 4px 0 0;
+}
+
+.list-header__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+    .list-header__actions .btn {
+        align-items: center;
+        border-radius: 999px;
+        display: inline-flex;
+        gap: 8px;
+        min-height: 40px;
+        padding-inline: 16px 24px;
+    }
+
+/* ---------- 搜尋列（M3 search bar） ---------- */
+.list-search {
+    align-items: center;
+    background-color: var(--md-surface-container-high);
+    border-radius: 999px;
+    display: flex;
+    gap: 4px;
+    margin-bottom: 12px;
+    min-height: 56px;
+    padding: 4px 4px 4px 20px;
+}
+
+    .list-search:focus-within {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 0;
+    }
+
+.list-search__icon {
+    color: var(--md-on-surface-variant);
+}
+
+.list-search__input,
+.list-search__input:focus {
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+    color: var(--md-on-surface);
+    flex: 1;
+    min-height: 48px;
+    min-width: 0;
+}
+
+.list-search__submit {
+    border-radius: 999px;
+    min-height: 48px;
+    padding-inline: 20px;
+}
+
+.list-search__select {
+    background-color: transparent;
+    border: 0;
+    border-left: 1px solid var(--md-outline-variant);
+    border-radius: 0;
+    color: var(--md-on-surface);
+    flex: 0 0 auto;
+    min-height: 40px;
+    width: auto;
+}
+
+/* ---------- 篩選與排序 chip ---------- */
+.chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* 分類很多時：手機寬度改成單行橫向捲動 */
+@media (max-width: 575.98px) {
+    .chip-row--scroll {
+        flex-wrap: nowrap;
+        /* 延伸到 .container 的左右內距，捲到最後一個 chip 時貼齊畫面邊緣 */
+        margin-inline: calc(var(--bs-gutter-x, 1.5rem) * -.5);
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        padding: 0 calc(var(--bs-gutter-x, 1.5rem) * .5) 4px;
+        scroll-padding-inline: calc(var(--bs-gutter-x, 1.5rem) * .5);
+        scrollbar-width: thin;
+    }
+}
+
+/* M3 的 chip 高 32 px，觸控範圍 48 px；這裡直接做成 40 px 高，手機上比較好按 */
+.chip-row__chip {
+    flex: 0 0 auto;
+    min-height: 40px;
+    white-space: nowrap;
+}
+
+    .chip-row__chip:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+    .chip-row__chip:active {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+    }
+
+    .chip-row__chip.category-chip--selected .category-chip__icon {
+        display: none;
+    }
+
+.chip-row__direction {
+    color: var(--md-primary);
+    font-size: .75rem;
+}
+
+.list-controls {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+    margin: 12px 0 16px;
+}
+
+/* 搜尋結果摘要 */
+.list-result {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .875rem;
+    gap: 4px 12px;
+    margin: -4px 0 16px;
+}
+
+    .list-result strong {
+        color: var(--md-on-surface);
+    }
+
+.list-result__clear {
+    align-items: center;
+    display: inline-flex;
+    font-weight: 500;
+    min-height: 40px;
+}
+
+/* ---------- 版面切換（M3 segmented button） ---------- */
+.view-toggle {
+    border: 1px solid var(--md-outline);
+    border-radius: 999px;
+    display: inline-flex;
+    overflow: hidden;
+}
+
+.view-toggle__button {
+    align-items: center;
+    background-color: transparent;
+    border: 0;
+    color: var(--md-on-surface);
+    display: inline-flex;
+    height: 40px;
+    justify-content: center;
+    width: 48px;
+}
+
+    .view-toggle__button + .view-toggle__button {
+        border-left: 1px solid var(--md-outline);
+    }
+
+    .view-toggle__button:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .view-toggle__button:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: -3px;
+    }
+
+    .view-toggle__button[aria-pressed="true"] {
+        background-color: var(--md-secondary-container);
+        color: var(--md-on-secondary-container);
+    }
+
+/* ---------- 作品列表（_WorkListItemPartial） ---------- */
+.work-list {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.work-item {
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 16px;
+    color: var(--md-on-surface);
+    display: grid;
+    gap: 4px 16px;
+    grid-template-areas: "cover body stats";
+    grid-template-columns: 128px minmax(0, 1fr) auto;
+    padding: 12px;
+    position: relative;
+    transition: box-shadow .2s ease-out;
+}
+
+    .work-item:hover,
+    .work-item:focus-within {
+        box-shadow: var(--card-hover-shadow);
+    }
+
+.work-item__cover {
+    align-self: start;
+    aspect-ratio: 3 / 2;
+    background-color: var(--md-surface-container-highest);
+    border-radius: 12px;
+    grid-area: cover;
+    overflow: hidden;
+    position: relative;
+}
+
+    .work-item__cover img {
+        display: block;
+        height: 100%;
+        object-fit: cover;
+        width: 100%;
+    }
+
+.work-item__body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    grid-area: body;
+    min-width: 0;
+}
+
+.work-item__flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.work-flag {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: 8px;
+    color: var(--md-on-secondary-container);
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 500;
+    gap: 4px;
+    padding: 2px 8px;
+}
+
+.work-flag--success {
+    background-color: var(--md-success-container);
+    color: var(--md-on-success-container);
+}
+
+.work-flag--error {
+    background-color: var(--md-error-container);
+    color: var(--md-on-error-container);
+}
+
+.work-flag--tertiary {
+    background-color: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
+.work-item__title {
+    -webkit-box-orient: vertical;
+    display: -webkit-box;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    -webkit-line-clamp: 2;
+    line-height: 1.4;
+    margin: 0;
+    overflow: hidden;
+}
+
+    .work-item__title a {
+        color: inherit;
+        text-decoration: none;
+    }
+
+        /* 整張卡片可點（Bootstrap 的 .stretched-link）；卡片裡其他的連結與按鈕要疊在它上面 */
+        .work-item__title a:focus-visible {
+            outline: none;
+        }
+
+.work-item:has(.work-item__title a:focus-visible) {
+    outline: 2px solid var(--md-primary);
+    outline-offset: 2px;
+}
+
+.work-item__byline a,
+.work-item__tags a,
+.work-item__stat--action {
+    position: relative;
+    z-index: 2;
+}
+
+/* 稍後觀看、加入清單：列表版面排在數據區（不遮封面），用 tonal 按鈕；卡片版面在下方疊回封面右上角 */
+.work-item .content-card__actions {
+    gap: 8px;
+    grid-column: 1 / -1;
+    justify-self: end;
+    position: relative;
+    right: auto;
+    top: auto;
+    z-index: 2;
+}
+
+.work-list[data-view="list"] .content-card__action:not([aria-pressed="true"]) {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+    .work-list[data-view="list"] .content-card__action:not([aria-pressed="true"]):hover,
+    .work-list[data-view="list"] .content-card__action:not([aria-pressed="true"]):focus-visible {
+        background-color: color-mix(in oklab, var(--md-secondary-container), var(--md-on-secondary-container) 8%);
+    }
+
+        .work-item__title a:hover {
+            color: var(--md-primary);
+            text-decoration: underline;
+        }
+
+.work-item__byline {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .8125rem;
+    gap: 0 6px;
+    margin: 0;
+}
+
+.work-item__preview {
+    -webkit-box-orient: vertical;
+    color: var(--md-on-surface-variant);
+    display: -webkit-box;
+    font-size: .875rem;
+    -webkit-line-clamp: 2;
+    margin: 0;
+    overflow: hidden;
+}
+
+.work-item__tags {
+    display: flex;
+    flex-wrap: wrap;
+    margin-top: 4px;
+}
+
+.work-item__stats {
+    align-content: start;
+    align-items: center;
+    display: grid;
+    gap: 0 4px;
+    grid-area: stats;
+    grid-template-columns: repeat(3, auto);
+    justify-content: end;
+}
+
+.work-item__stat {
+    align-items: center;
+    background-color: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    font-size: .8125rem;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 8px;
+    white-space: nowrap;
+}
+
+.work-item__stat--action {
+    color: var(--md-primary);
+}
+
+    .work-item__stat--action:hover {
+        background-color: color-mix(in oklab, var(--md-primary) 8%, transparent);
+    }
+
+    .work-item__stat--action:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 0;
+    }
+
+.work-item__sparkline {
+    grid-column: 1 / -1;
+    height: 32px;
+    justify-self: end;
+    width: 120px;
+}
+
+/* 手機寬度：縮圖變小，數據換到內容下方 */
+@media (max-width: 575.98px) {
+    .work-item {
+        gap: 8px 12px;
+        grid-template-areas:
+            "cover body"
+            "stats stats";
+        grid-template-columns: 96px minmax(0, 1fr);
+    }
+
+    .work-item__stats {
+        border-top: 1px solid var(--md-outline-variant);
+        grid-template-columns: repeat(3, auto) 1fr;
+        justify-content: start;
+        padding-top: 4px;
+    }
+
+    .work-item__preview {
+        display: none;
+    }
+
+    /* 手機的數據列是橫的：迷你趨勢圖不顯示，按鈕放在同一列的最右邊 */
+    .work-list[data-view="list"] .work-item__sparkline {
+        display: none;
+    }
+
+    .work-list[data-view="list"] .content-card__actions {
+        grid-column: -2 / -1;
+    }
+}
+
+/* 電腦的列表版面：封面放大一點，右邊依序是數據、迷你趨勢圖、按鈕 */
+@media (min-width: 576px) {
+    .work-list[data-view="list"] .work-item {
+        grid-template-columns: 176px minmax(0, 1fr) auto;
+    }
+
+    .work-list[data-view="list"] .work-item__stats {
+        row-gap: 4px;
+    }
+
+    /* 和迷你趨勢圖隔開 16 px（row-gap 4 px＋12 px），不會看起來像是趨勢圖的按鈕 */
+    .work-list[data-view="list"] .content-card__actions {
+        margin-top: 12px;
+    }
+}
+
+/* 卡片版面：最多 4 欄（一頁 12 筆時最後一列一定是滿的），螢幕再寬就把卡片放大，不再加欄 */
+.work-list[data-view="grid"] {
+    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(max(240px, calc((100% - 3 * 16px) / 4)), 1fr));
+}
+
+    .work-list[data-view="grid"] .work-item {
+        gap: 8px;
+        grid-template-areas:
+            "cover"
+            "body"
+            "stats";
+        grid-template-columns: minmax(0, 1fr);
+        overflow: hidden;
+        padding: 0 0 8px;
+    }
+
+    .work-list[data-view="grid"] .work-item__cover {
+        border-radius: 0;
+    }
+
+    .work-list[data-view="grid"] .work-item__body {
+        padding: 4px 16px 0;
+    }
+
+    .work-list[data-view="grid"] .work-item__preview {
+        display: -webkit-box;
+    }
+
+    .work-list[data-view="grid"] .work-item__stats {
+        border-top: 1px solid var(--md-outline-variant);
+        grid-template-columns: repeat(3, auto) 1fr;
+        justify-content: start;
+        margin: auto 8px 0;
+        padding-top: 4px;
+    }
+
+    .work-list[data-view="grid"] .work-item__sparkline {
+        display: block;
+        grid-column: auto;
+        width: 96px;
+    }
+
+    /* 卡片的封面在最上面、沒有內距，按鈕以整張卡片為基準疊回封面右上角 */
+    .work-list[data-view="grid"] .content-card__actions {
+        position: absolute;
+        right: 8px;
+        top: 8px;
+    }
+
+/* ---------- 分頁（_PaginationPartial） ---------- */
+/* site.css 對 .container 裡的 nav 加了漸層與圓角，分頁不要 */
+nav.list-pager {
+    align-items: center;
+    background-image: none;
+    border-radius: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    justify-content: center;
+    margin: 8px 0 24px;
+}
+
+.list-pager__pages {
+    gap: 4px;
+    margin: 0;
+}
+
+    .list-pager__pages .page-link {
+        align-items: center;
+        border-radius: 999px !important;
+        display: flex;
+        justify-content: center;
+        min-height: 40px;
+        min-width: 40px;
+    }
+
+.list-pager__jump {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    font-size: .875rem;
+    gap: 8px;
+}
+
+.list-pager__jump-input {
+    min-height: 40px;
+    text-align: center;
+    width: 72px;
+}
+
+.list-pager__jump .btn {
+    border-radius: 999px;
+    min-height: 40px;
+}
+
+/* ---------- 文字列表（公告、回報與意見）：M3 list ---------- */
+.post-list {
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 16px;
+    list-style: none;
+    margin: 0 0 24px;
+    overflow: hidden;
+    padding: 0;
+}
+
+.post-list__item + .post-list__item {
+    border-top: 1px solid var(--md-outline-variant);
+}
+
+.post-list__item {
+    align-items: center;
+    display: flex;
+    gap: 16px;
+    min-height: 72px;
+    padding: 12px 16px;
+    position: relative;
+}
+
+    .post-list__item:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .post-list__item:has(.post-list__link:focus-visible) {
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.post-list__icon {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: 50%;
+    color: var(--md-on-secondary-container);
+    display: flex;
+    flex: 0 0 40px;
+    height: 40px;
+    justify-content: center;
+}
+
+.post-list__icon--success {
+    background-color: var(--md-success-container);
+    color: var(--md-on-success-container);
+}
+
+.post-list__icon--error {
+    background-color: var(--md-error-container);
+    color: var(--md-on-error-container);
+}
+
+.post-list__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.post-list__title {
+    font-size: 1rem;
+    font-weight: 500;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+/* 整列可點（Bootstrap 的 .stretched-link） */
+.post-list__link {
+    color: var(--md-on-surface);
+    text-decoration: none;
+}
+
+    .post-list__link:focus-visible {
+        outline: none;
+    }
+
+.post-list__item:hover .post-list__link {
+    color: var(--md-primary);
+}
+
+.post-list__meta {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .8125rem;
+    gap: 2px 12px;
+    margin: 0;
+}
+
+    .post-list__meta i {
+        margin-right: 4px;
+    }
+
+.post-list__trailing {
+    color: var(--md-on-surface-variant);
+}
+
+/* 空狀態的按鈕（feed.css 的 .feed-empty）至少 40 px 高 */
+.feed-empty .btn {
+    align-items: center;
+    display: inline-flex;
+    min-height: 40px;
+}
+
+/* 放在內容區塊裡的空狀態：不再加一層框 */
+.feed-empty--inline {
+    background-color: transparent;
+    border: 0;
+    padding: 24px 16px;
+}
+
+/* ---------- 內容頁（公告、討論、回報、創作、章節） ---------- */
+.content-sheet {
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 16px;
+    color: var(--md-on-surface);
+    margin-bottom: 16px;
+    padding: 24px;
+}
+
+.content-head {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 24px;
+}
+
+/* 標題上方的返回連結：觸控範圍 40 px，用負邊距抵掉多出來的高度 */
+.content-head__eyebrow {
+    align-items: center;
+    align-self: flex-start;
+    border-radius: 8px;
+    color: var(--md-primary);
+    display: inline-flex;
+    font-size: .875rem;
+    font-weight: 500;
+    gap: 6px;
+    margin-block: -8px -4px;
+    max-width: 100%;
+    min-height: 40px;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+}
+
+    .content-head__eyebrow:hover {
+        text-decoration: underline;
+    }
+
+    .content-head__eyebrow:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.content-head__title {
+    font-size: clamp(1.5rem, 1.25rem + 1vw, 2rem);
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.content-head__flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.content-head__row {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    justify-content: space-between;
+}
+
+.content-head__meta {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .875rem;
+    gap: 0 16px;
+    margin: 0;
+}
+
+    .content-head__meta i {
+        margin-right: 4px;
+    }
+
+    .content-head__meta a {
+        align-items: center;
+        display: inline-flex;
+        font-weight: 500;
+        min-height: 40px;
+    }
+
+.content-body {
+    font-size: 1.0625rem;
+    line-height: 1.85;
+    overflow-wrap: anywhere;
+}
+
+.content-tags {
+    border-top: 1px solid var(--md-outline-variant);
+    margin-top: 24px;
+    padding-top: 16px;
+}
+
+.content-section-title {
+    font-size: 1.25rem;
+    font-weight: 600;
+    margin: 0 0 16px;
+}
+
+.content-section-head {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+    .content-section-head .content-section-title {
+        margin: 0;
+    }
+
+.content-section-head__action {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    min-height: 40px;
+    padding-inline: 16px;
+}
+
+/* ---------- 內容頁的圖示按鈕列（_ContentToolbarPartial）：M3 icon button ---------- */
+.content-toolbar {
+    align-items: center;
+    display: flex;
+    gap: 4px;
+}
+
+.icon-btn {
+    align-items: center;
+    background-color: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    gap: 4px;
+    justify-content: center;
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 10px;
+    text-decoration: none;
+    transition: background-color .15s ease-out;
+}
+
+    .icon-btn:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    .icon-btn:active,
+    .icon-btn[aria-expanded="true"] {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    .icon-btn:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+    .icon-btn:disabled {
+        color: color-mix(in oklab, var(--md-on-surface) 38%, transparent);
+        pointer-events: none;
+    }
+
+.icon-btn__count {
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* site.css 的 .dropdown-menu 限高 280 px；這個選單最多 6 項，不要出現捲軸 */
+.content-menu {
+    max-height: none;
+    min-width: 12rem;
+}
+
+    .content-menu form {
+        margin: 0;
+    }
+
+.content-menu__item {
+    align-items: center;
+    display: flex;
+    gap: 12px;
+    min-height: 48px;
+}
+
+.content-menu__item--danger {
+    color: var(--md-error);
+}
+
+    .content-menu__item--danger:hover,
+    .content-menu__item--danger:focus {
+        background-color: color-mix(in oklab, var(--md-error) 8%, transparent);
+        color: var(--md-error);
+    }
+
+/* ---------- 內容頁底部的支持區（喜歡、加入清單、Involve） ---------- */
+.content-support {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border-radius: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    justify-content: space-between;
+    margin-top: 24px;
+    padding: 16px;
+}
+
+.content-support__text {
+    min-width: 0;
+}
+
+.content-support__title {
+    font-weight: 600;
+    margin: 0;
+}
+
+.content-support__caption {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    margin: 0;
+}
+
+.content-support__actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+    .content-support__actions > .btn,
+    .content-support__actions > .dropdown > .btn {
+        align-items: center;
+        border-radius: 999px;
+        display: inline-flex;
+        min-height: 40px;
+        padding-inline: 16px;
+    }
+
+/* ---------- 手機版的文章目錄（收合） ---------- */
+.content-toc-mobile {
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+    .content-toc-mobile nav {
+        background-color: transparent;
+        border-radius: 0;
+    }
+
+.content-toc-mobile__summary {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    display: flex;
+    font-weight: 600;
+    justify-content: space-between;
+    min-height: 48px;
+    padding: 0 16px;
+    width: 100%;
+}
+
+    .content-toc-mobile__summary span i {
+        margin-right: 8px;
+    }
+
+    .content-toc-mobile__summary:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .content-toc-mobile__summary:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.content-toc-mobile__chevron {
+    transition: transform .2s ease-out;
+}
+
+.content-toc-mobile__summary:not(.collapsed) .content-toc-mobile__chevron {
+    transform: rotate(180deg);
+}
+
+/* ---------- 創作頁：封面、資訊與主要動作 ---------- */
+/* 整欄寬的大封面，資訊卡往上疊在封面下緣 */
+.novel-banner {
+    aspect-ratio: 2 / 1;
+    background-color: var(--md-surface-container-highest);
+    border-radius: 16px;
+    max-height: 480px;
+    overflow: hidden;
+    width: 100%;
+}
+
+    .novel-banner img {
+        display: block;
+        height: 100%;
+        object-fit: cover;
+        width: 100%;
+    }
+
+.novel-hero {
+    display: grid;
+    gap: 16px;
+    margin-inline: auto;
+    margin-top: -64px;
+    position: relative;
+    width: calc(100% - 48px);
+}
+
+.novel-hero__head {
+    margin-bottom: 0;
+    min-width: 0;
+}
+
+/* 開始閱讀獨佔一列；追蹤、贊助者、Involve 三等分，剛好左、中、右 */
+.novel-hero__actions {
+    display: grid;
+    gap: 8px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: 8px;
+}
+
+.novel-hero__read {
+    align-items: center;
+    border-radius: 999px;
+    display: flex;
+    gap: 12px;
+    grid-column: 1 / -1;
+    justify-content: center;
+    max-width: 100%;
+    min-height: 48px;
+    padding: 6px 24px 6px 20px;
+    text-align: left;
+}
+
+.novel-hero__read-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+    min-width: 0;
+}
+
+.novel-hero__read-label {
+    font-weight: 600;
+}
+
+.novel-hero__read-title {
+    font-size: .75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.novel-hero__button {
+    align-items: center;
+    border-radius: 999px;
+    display: flex;
+    justify-content: center;
+    min-height: 48px;
+    padding-inline: 12px;
+    white-space: nowrap;
+}
+
+/* 追蹤按鈕（social-actions.js 切換 btn-primary／btn-secondary）用 tonal 樣式，讓「開始閱讀」是唯一的實心主按鈕 */
+.novel-hero__button.btn-primary {
+    --bs-btn-active-bg: color-mix(in oklab, var(--md-on-secondary-container) 12%, var(--md-secondary-container));
+    --bs-btn-active-border-color: transparent;
+    --bs-btn-active-color: var(--md-on-secondary-container);
+    --bs-btn-bg: var(--md-secondary-container);
+    --bs-btn-border-color: transparent;
+    --bs-btn-color: var(--md-on-secondary-container);
+    --bs-btn-hover-bg: color-mix(in oklab, var(--md-on-secondary-container) 8%, var(--md-secondary-container));
+    --bs-btn-hover-border-color: transparent;
+    --bs-btn-hover-color: var(--md-on-secondary-container);
+}
+
+.novel-hero__list-actions {
+    grid-column: 1 / -1;
+}
+
+.novel-stats {
+    border-block: 1px solid var(--md-outline-variant);
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 8px 0;
+    text-align: center;
+}
+
+.novel-stats__item {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+}
+
+    .novel-stats__item dt {
+        color: var(--md-on-surface-variant);
+        font-size: .75rem;
+        font-weight: 400;
+    }
+
+    .novel-stats__item dd {
+        align-items: center;
+        display: flex;
+        font-size: 1.125rem;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        justify-content: center;
+        margin: 0;
+        min-height: 40px;
+    }
+
+.novel-stats__action {
+    background: none;
+    border: 0;
+    border-radius: 8px;
+    color: var(--md-primary);
+    font: inherit;
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 8px;
+    text-decoration: none;
+}
+
+    .novel-stats__action:hover {
+        background-color: color-mix(in oklab, var(--md-primary) 8%, transparent);
+    }
+
+    .novel-stats__action:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+@media (max-width: 767.98px) {
+    .novel-hero {
+        margin-top: -32px;
+        width: calc(100% - 24px);
+    }
+}
+
+@media (max-width: 575.98px) {
+    .content-sheet {
+        border-radius: 12px;
+        padding: 16px;
+    }
+
+    /* 三等分後每顆約 94 px：「登入後追蹤」五個字也要放得下 */
+    .novel-hero__button {
+        font-size: .875rem;
+        padding-inline: 8px;
+    }
+
+    .novel-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        row-gap: 8px;
+    }
+}
+
+/* ---------- 章節列表（EpisodeList View Component） ---------- */
+.episode-list__items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+    .episode-list__items li + li {
+        border-top: 1px solid var(--md-outline-variant);
+    }
+
+.episode-list__item {
+    align-items: center;
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: 16px;
+    min-height: 56px;
+    padding: 8px 12px;
+    text-decoration: none;
+}
+
+    .episode-list__item:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    .episode-list__item:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.episode-list__mark {
+    color: var(--md-outline);
+    flex: none;
+    text-align: center;
+    width: 1.25rem;
+}
+
+    .episode-list__mark .fa-circle-half-stroke {
+        color: var(--md-primary);
+    }
+
+.episode-list__item--read .episode-list__mark {
+    color: var(--md-success);
+}
+
+.episode-list__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.episode-list__title {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.episode-list__item--read .episode-list__title {
+    color: var(--md-on-surface-variant);
+    font-weight: 400;
+}
+
+.episode-list__meta,
+.episode-list__views {
+    color: var(--md-on-surface-variant);
+    font-size: .8125rem;
+}
+
+.episode-list__views {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+}
+
+    .episode-list__views i {
+        margin-right: 4px;
+    }
+
+.episode-list + .list-pager {
+    margin-top: 16px;
+}
+
+/* ---------- 章節閱讀頁 ---------- */
+/* 閱讀進度條：支援 scroll-driven animation 時由 CSS 跟著捲動，否則 episode-reader.js 更新 --reading-progress */
+.reading-progress {
+    --reading-progress: 0;
+    background-color: var(--md-primary);
+    height: 3px;
+    inset: 0 0 auto;
+    pointer-events: none;
+    position: fixed;
+    transform: scaleX(var(--reading-progress));
+    transform-origin: left center;
+    z-index: 1031;
+}
+
+@supports (animation-timeline: scroll()) {
+    @media (prefers-reduced-motion: no-preference) {
+        .reading-progress {
+            animation: reading-progress linear both;
+            animation-timeline: scroll(root block);
+        }
+    }
+}
+
+/* 整頁（內文、投票、評論）限制在適合閱讀的寬度 */
+.reader-page {
+    margin-inline: auto;
+    max-width: 52rem;
+}
+
+/* 字級由 episode-reader.js 設定 --reader-font-scale（存在 localStorage） */
+.reader__body {
+    font-size: calc(1.125rem * var(--reader-font-scale, 1));
+    line-height: 1.9;
+}
+
+.reader__share {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 12px;
+}
+
+.reader-tools {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.reader-font {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 999px;
+    display: inline-flex;
+    margin-right: 4px;
+}
+
+.reader-font__value {
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+    min-width: 3em;
+    text-align: center;
+}
+
+.reader-font__glyph {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.reader-font__glyph--small {
+    font-size: .8125rem;
+}
+
+/* 上一章／目錄／下一章：site.css 對 .container 裡的 nav 加了圓角，這裡不要 */
+nav.reader-nav {
+    align-items: stretch;
+    border-radius: 0;
+    border-top: 1px solid var(--md-outline-variant);
+    display: grid;
+    gap: 8px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    margin-top: 32px;
+    padding-top: 16px;
+}
+
+.reader-nav__link,
+.reader-nav__toc {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    text-decoration: none;
+}
+
+    a.reader-nav__link:hover,
+    .reader-nav__toc:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    a.reader-nav__link:focus-visible,
+    .reader-nav__toc:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.reader-nav__link {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 56px;
+    min-width: 0;
+    padding: 8px 16px;
+}
+
+.reader-nav__link--next {
+    align-items: flex-end;
+    text-align: right;
+}
+
+.reader-nav__link--disabled {
+    border-style: dashed;
+    color: var(--md-on-surface-variant);
+}
+
+.reader-nav__label {
+    align-items: center;
+    color: var(--md-primary);
+    display: inline-flex;
+    font-size: .8125rem;
+    font-weight: 600;
+    gap: 4px;
+}
+
+.reader-nav__link--disabled .reader-nav__label {
+    color: inherit;
+}
+
+.reader-nav__title {
+    font-weight: 500;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.reader-nav__toc {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    justify-content: center;
+    min-width: 48px;
+}
+
+@media (max-width: 575.98px) {
+    .reader-nav__link {
+        padding: 8px 12px;
+    }
+
+    .reader-nav__title {
+        font-size: .875rem;
+    }
+}
+
+@keyframes reading-progress {
+    from {
+        transform: scaleX(0);
+    }
+
+    to {
+        transform: scaleX(1);
+    }
+}

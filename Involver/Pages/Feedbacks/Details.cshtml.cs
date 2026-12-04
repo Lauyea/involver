@@ -5,14 +5,15 @@ using System.Text.Json;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
-using DataAccess.Models.AchievementModel;
-using DataAccess.Models.StatisticalData;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.StatisticalData;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 using Involver.Services.NotificationSetterService;
 
@@ -36,7 +37,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public Article Feedback { get; set; }
     public string UserID { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex)
+    /// <summary>
+    /// 標題下方的圖示按鈕列
+    /// </summary>
+    public ContentToolbarViewModel Toolbar { get; private set; }
+
+    public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         if (id == null)
         {
@@ -65,6 +71,41 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         {
             return Forbid();
         }
+
+        var menu = new List<ContentMenuItem>();
+        if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Update)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Feedback.ArticleID })));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Block)).Succeeded)
+        {
+            if (Feedback.Accept != true)
+            {
+                menu.Add(new ContentMenuItem
+                {
+                    Label = "採納意見",
+                    Icon = "fa-circle-check",
+                    PostUrl = Url.Page("./Details", "accept", new { id = Feedback.ArticleID }),
+                });
+            }
+
+            menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Feedback.ArticleID }), Feedback.ArticleID, Feedback.Block));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Delete)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Feedback.ArticleID })));
+        }
+
+        Toolbar = new ContentToolbarViewModel
+        {
+            CommentCount = await Context.Comments.CountAsync(c => c.ArticleID == Feedback.ArticleID, cancellationToken),
+            ShareType = "Article",
+            ShareId = Feedback.ArticleID,
+            ShareUrl = Url.Page("./Details", new { id = Feedback.ArticleID }),
+            MenuItems = menu,
+        };
 
         return Page();
     }

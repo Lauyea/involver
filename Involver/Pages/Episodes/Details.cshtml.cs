@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Services;
@@ -18,6 +18,8 @@ using Involver.Authorization.Novel;
 using Involver.Authorization.Voting;
 using Involver.Common;
 using Involver.Extensions;
+using Involver.Helpers;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 using Involver.Services.Recommendations;
 
@@ -71,6 +73,26 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// </summary>
     public DateTime? ScheduledAtTaiwan { get; set; }
 
+    /// <summary>
+    /// 這一章是第幾章（以目前使用者看得到的章節計算）
+    /// </summary>
+    public int EpisodeNumber { get; private set; }
+
+    /// <summary>
+    /// 目前使用者看得到的章節總數
+    /// </summary>
+    public int EpisodeCount { get; private set; }
+
+    /// <summary>
+    /// 估計的閱讀時間（分鐘）；沒有內容時為 0
+    /// </summary>
+    public int ReadingMinutes { get; private set; }
+
+    /// <summary>
+    /// 標題下方的圖示按鈕列
+    /// </summary>
+    public ContentToolbarViewModel Toolbar { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
@@ -122,9 +144,15 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             .OrderBy(e => e.EpisodeID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var isLastEpisode = !await Context.Episodes
+        var visibleEpisodes = Context.Episodes
             .WhereVisible(nowUtc, canSeeScheduled)
-            .AnyAsync(e => e.NovelID == Novel.NovelID && e.EpisodeID > id && !e.IsDeleted, cancellationToken);
+            .Where(e => e.NovelID == Novel.NovelID && !e.IsDeleted);
+        EpisodeCount = await visibleEpisodes.CountAsync(cancellationToken);
+        EpisodeNumber = await visibleEpisodes.CountAsync(e => e.EpisodeID <= id, cancellationToken);
+        ReadingMinutes = ReadingTimeHelper.GetMinutes(Episode.Content);
+        await BuildToolbarAsync(canSeeScheduled, cancellationToken);
+
+        var isLastEpisode = NextEpisode == null;
         if (isLastEpisode)
         {
             SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
@@ -232,6 +260,44 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         return Page();
     }
 
+    /// <summary>
+    /// 建立標題下方的按鈕列：評論數、分享、章節目錄，以及依權限出現的複製 Markdown（只有作者本人）、編輯、刪除
+    /// </summary>
+    /// <param name="canUpdate">目前使用者是否可以編輯這部小說</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task BuildToolbarAsync(bool canUpdate, CancellationToken cancellationToken)
+    {
+        var menu = new List<ContentMenuItem>
+        {
+            new() { Label = "章節目錄", Icon = "fa-list-ol", Url = Url.Page("/Novels/Details", null, new { id = Novel.NovelID }, null, null, "EpisodesHead") },
+        };
+
+        // OnGetMarkdownAsync 只允許章節作者本人，管理者看不到這個項目
+        if (Episode.OwnerID == UserID)
+        {
+            menu.Add(new ContentMenuItem { Label = "複製 Markdown", Icon = "fa-clipboard", ButtonId = "copyMarkdownBtn" });
+        }
+
+        if (canUpdate)
+        {
+            menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Episode.EpisodeID })));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Episode.EpisodeID })));
+        }
+
+        Toolbar = new ContentToolbarViewModel
+        {
+            CommentCount = await Context.Comments.CountAsync(c => c.EpisodeID == Episode.EpisodeID, cancellationToken),
+            ShareType = "Episode",
+            ShareId = Episode.EpisodeID,
+            ShareUrl = Url.Page("./Details", new { id = Episode.EpisodeID }),
+            MenuItems = menu,
+        };
+    }
+
     private async Task CheckMissionWatchArticle()
     {
         //Check mission:WatchArticle
@@ -251,9 +317,15 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         return Context.Episodes.Any(e => e.EpisodeID == id);
     }
 
-    public async Task<IActionResult> OnGetMarkdownAsync(int id)
+    /// <summary>
+    /// 章節作者複製章節與自己的評論、底下的回覆成 Markdown
+    /// </summary>
+    /// <param name="id">章節 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>Markdown 純文字；不是作者本人時為 403</returns>
+    public async Task<IActionResult> OnGetMarkdownAsync(int id, CancellationToken cancellationToken)
     {
-        var episode = await Context.Episodes.FindAsync(id);
+        var episode = await Context.Episodes.FindAsync([id], cancellationToken);
         if (episode == null)
         {
             return NotFound();
@@ -269,14 +341,14 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // Fetch related data
         var fullEpisode = await Context.Episodes
             .AsNoTracking()
-            .FirstOrDefaultAsync(e => e.EpisodeID == id);
+            .FirstOrDefaultAsync(e => e.EpisodeID == id, cancellationToken);
 
         var comments = await Context.Comments
             .AsNoTracking()
             .Include(c => c.Profile)
             .Where(c => c.EpisodeID == id && c.ProfileID == episode.OwnerID)
             .OrderBy(c => c.CommentID)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var commentIds = comments.Select(c => c.CommentID).ToList();
 
@@ -285,25 +357,28 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             .Include(m => m.Profile)
             .Where(m => commentIds.Contains(m.CommentID))
             .OrderBy(m => m.UpdateTime)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         // Markdown builder
         var converter = new Converter();
         var sb = new StringBuilder();
 
         sb.AppendLine($"# {fullEpisode.Title}");
-        sb.AppendLine(converter.Convert(fullEpisode.Content));
-        sb.AppendLine("\n---\n");
+        sb.AppendLine();
+        sb.AppendLine(MarkdownExportHelper.FromStoredContent(converter, fullEpisode.Content));
+        sb.AppendLine();
+        sb.AppendLine("---");
+        sb.AppendLine();
 
         sb.AppendLine("## 評論與留言");
-
-        sb.AppendLine("");
+        sb.AppendLine();
 
         // 巢狀輸出
         foreach (var comment in comments)
         {
-            sb.AppendLine($"### 評論");
-            sb.AppendLine(converter.Convert(comment.Content));
+            sb.AppendLine("### 評論");
+            sb.AppendLine();
+            sb.AppendLine(MarkdownExportHelper.FromStoredContent(converter, comment.Content));
             sb.AppendLine();
 
             // 找出屬於此 comment 的 messages
@@ -315,13 +390,17 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             if (relatedMessages.Count != 0)
             {
                 sb.AppendLine("#### 回覆");
+                sb.AppendLine();
                 foreach (var message in relatedMessages)
                 {
-                    sb.AppendLine($"{message.Profile.UserName}：{converter.Convert(message.Content)}");
+                    sb.AppendLine($"- {message.Profile.UserName}：{MarkdownExportHelper.FromStoredContent(converter, message.Content)}");
                 }
+
+                sb.AppendLine();
             }
 
-            sb.AppendLine("\n---\n");
+            sb.AppendLine("---");
+            sb.AppendLine();
         }
 
         return Content(sb.ToString());

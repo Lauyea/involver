@@ -12,6 +12,8 @@ using Involver.Services;
 
 using InvolverTest.Infrastructure;
 
+using NSubstitute;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Services
@@ -56,10 +58,10 @@ namespace InvolverTest.Services
         /// <summary>
         /// 用指定的現在時間與伺服器時區計算使用者的指標
         /// </summary>
-        private async Task<long> GetValueAsync(AchievementMetric metric, DateTimeOffset? utcNow = null, TimeZoneInfo? serverTimeZone = null)
+        private async Task<long> GetValueAsync(AchievementMetric metric, DateTimeOffset? utcNow = null, TimeZoneInfo? serverTimeZone = null, IUserTimeZoneResolver? userTimeZone = null)
         {
             using var context = _database.CreateContext();
-            var calculator = new AchievementMetricCalculator(context, new FixedTimeProvider(utcNow ?? DefaultNow, serverTimeZone));
+            var calculator = new AchievementMetricCalculator(context, new FixedTimeProvider(utcNow ?? DefaultNow, serverTimeZone), userTimeZone);
             return await calculator.GetValueAsync(UserId, metric);
         }
 
@@ -250,6 +252,24 @@ namespace InvolverTest.Services
             }
 
             Assert.That(await GetValueAsync(AchievementMetric.EpisodeReadLateNight), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task GetValueAsync_EpisodeReadLateNight_WithUserTimeZone_UsesUserClock()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var novel = AddNovel(context);
+                // 伺服器在 UTC：08:00 是紐約（-5）03:00、台灣 16:00
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 8, 0, 0));
+                // 伺服器在 UTC：19:00 是紐約 14:00、台灣 03:00
+                AddRead(context, AddEpisode(context, novel), new DateTime(2026, 1, 1, 19, 0, 0));
+            }
+
+            var newYork = Substitute.For<IUserTimeZoneResolver>();
+            newYork.GetUtcOffset(UserId, Arg.Any<DateTimeOffset>()).Returns(TimeSpan.FromHours(-5));
+
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodeReadLateNight, serverTimeZone: TimeZoneInfo.Utc, userTimeZone: newYork), Is.EqualTo(1));
         }
 
         [Test]

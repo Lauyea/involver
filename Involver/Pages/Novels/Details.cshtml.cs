@@ -6,15 +6,16 @@ using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
-using DataAccess.Services;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
 using Involver.Helpers;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -57,6 +58,36 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
     public string UserId { get; set; }
 
+    /// <summary>
+    /// 看得到的章節數（排定中的章節只算給作者與管理者）
+    /// </summary>
+    public int EpisodeCount { get; private set; }
+
+    /// <summary>
+    /// 主要按鈕要前往的章節：讀過的讀者是下一個要讀的章節，沒讀過是第一章；沒有章節時為 null
+    /// </summary>
+    public int? ReadEpisodeId { get; private set; }
+
+    /// <summary>
+    /// 主要按鈕的文字，例如「開始閱讀」「繼續閱讀」
+    /// </summary>
+    public string ReadLabel { get; private set; }
+
+    /// <summary>
+    /// 主要按鈕要前往的章節標題
+    /// </summary>
+    public string ReadEpisodeTitle { get; private set; }
+
+    /// <summary>
+    /// 目前使用者是否可以編輯這部小說（新增章節、編輯）
+    /// </summary>
+    public bool CanUpdate { get; private set; }
+
+    /// <summary>
+    /// 標題下方的圖示按鈕列
+    /// </summary>
+    public ContentToolbarViewModel Toolbar { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, int? pageIndexEpisode, CancellationToken cancellationToken)
     {
         if (id == null)
@@ -90,12 +121,14 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Writer = Novel.Profile;
 
         // 只需要總頁數，不必載入章節全文。與章節列表的條件一致：不算已刪除的，排定中的章節只算給作者與管理者（Issue #270）
-        var episodeCount = await Context.Episodes
+        var visibleEpisodes = Context.Episodes
             .WhereVisible(DateTime.UtcNow, isAuthorized || UserId == Novel.ProfileID)
-            .Where(e => e.NovelID == id && !e.IsDeleted)
-            .CountAsync();
+            .Where(e => e.NovelID == id && !e.IsDeleted);
+        EpisodeCount = await visibleEpisodes.CountAsync(cancellationToken);
 
-        EpisodeTotalPages = (int)Math.Ceiling(episodeCount / (double)Parameters.EpisodePageSize);
+        EpisodeTotalPages = (int)Math.Ceiling(EpisodeCount / (double)Parameters.EpisodePageSize);
+
+        await SetReadButtonAsync(visibleEpisodes, cancellationToken);
 
         var tagIds = Novel.Tags.Select(t => t.TagId).ToList();
 
@@ -162,6 +195,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
+        await BuildToolbarAsync(cancellationToken);
 
         var toasts = await AchievementService.EvaluateAsync(UserId, [AchievementMetric.NovelsOpened], cancellationToken);
 
@@ -171,6 +205,91 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         return Page();
+    }
+
+    /// <summary>
+    /// 決定主要按鈕：沒讀過是「開始閱讀」第一章；讀過的話，最近讀的章節還沒讀完就回到那一章，
+    /// 讀完了就前往它的下一章；已經讀到最新一章時回到最後讀的那一章
+    /// </summary>
+    /// <param name="visibleEpisodes">目前使用者看得到的章節</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task SetReadButtonAsync(IQueryable<Episode> visibleEpisodes, CancellationToken cancellationToken)
+    {
+        if (EpisodeCount == 0)
+        {
+            return;
+        }
+
+        if (UserId != null)
+        {
+            // 只看目前還看得到的章節：讀過的章節之後被改成排定發布時，不要把讀者帶到 404
+            var visibleIds = visibleEpisodes.Select(e => e.EpisodeID);
+            var lastRead = await Context.EpisodeReads
+                .Where(r => r.ProfileId == UserId && visibleIds.Contains(r.EpisodeId))
+                .OrderByDescending(r => r.LastReadAt)
+                .Select(r => new { r.EpisodeId, r.ReachedEnd, r.Episode.Title })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (lastRead != null)
+            {
+                var next = lastRead.ReachedEnd
+                    ? await visibleEpisodes
+                        .Where(e => e.EpisodeID > lastRead.EpisodeId)
+                        .OrderBy(e => e.EpisodeID)
+                        .Select(e => new { e.EpisodeID, e.Title })
+                        .FirstOrDefaultAsync(cancellationToken)
+                    : null;
+
+                ReadEpisodeId = next?.EpisodeID ?? lastRead.EpisodeId;
+                ReadEpisodeTitle = next?.Title ?? lastRead.Title;
+                ReadLabel = lastRead.ReachedEnd && next == null ? "回到最後讀的章節" : "繼續閱讀";
+                return;
+            }
+        }
+
+        var first = await visibleEpisodes
+            .OrderBy(e => e.EpisodeID)
+            .Select(e => new { e.EpisodeID, e.Title })
+            .FirstAsync(cancellationToken);
+        ReadEpisodeId = first.EpisodeID;
+        ReadEpisodeTitle = first.Title;
+        ReadLabel = "開始閱讀";
+    }
+
+    /// <summary>
+    /// 建立標題下方的按鈕列：評論數、分享，以及依權限出現的新增章節、編輯、封鎖、刪除（贊助者和追蹤、Involve 一起放在主要動作）
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task BuildToolbarAsync(CancellationToken cancellationToken)
+    {
+        CanUpdate = (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Update)).Succeeded;
+
+        var menu = new List<ContentMenuItem>();
+        if (CanUpdate)
+        {
+            menu.Add(new ContentMenuItem { Label = "新增章節", Icon = "fa-plus", Url = Url.Page("/Episodes/Create", new { id = Novel.NovelID }) });
+            menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Novel.NovelID })));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Novel.NovelID }), Novel.NovelID, Novel.Block));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Novel.NovelID })));
+        }
+
+        Toolbar = new ContentToolbarViewModel
+        {
+            CommentCount = await Context.Comments.CountAsync(c => c.NovelID == Novel.NovelID, cancellationToken),
+            ShareType = "Novel",
+            ShareId = Novel.NovelID,
+            ShareUrl = Url.Page("./Details", new { id = Novel.NovelID }),
+            MenuItems = menu,
+        };
     }
 
     /// <summary>
