@@ -23,6 +23,12 @@ param customDomain string
 @description('自訂網域使用的 App Service 受控憑證名稱')
 param customDomainCertificateName string
 
+@description('轉址到自訂網域的網域（www），由網站的轉址規則導到 customDomain')
+param redirectDomain string
+
+@description('轉址網域使用的 App Service 受控憑證名稱')
+param redirectDomainCertificateName string
+
 @description('Application Insights 資源 ID，用於 Portal 的連結標籤')
 param appInsightsId string
 
@@ -129,6 +135,22 @@ resource customDomainBinding 'Microsoft.Web/sites/hostNameBindings@2024-11-01' =
     siteName: webApp.name
     sslState: 'SniEnabled'
     thumbprint: customDomainCertificate.properties.thumbprint
+  }
+}
+
+// www 也要 SSL 繫結：瀏覽器先完成 TLS 交握，網站才有機會回 301，沒有憑證會先出現憑證錯誤
+resource redirectDomainCertificate 'Microsoft.Web/certificates@2024-11-01' existing = {
+  name: redirectDomainCertificateName
+}
+
+resource redirectDomainBinding 'Microsoft.Web/sites/hostNameBindings@2024-11-01' = {
+  parent: webApp
+  name: redirectDomain
+  properties: {
+    hostNameType: 'Verified'
+    siteName: webApp.name
+    sslState: 'SniEnabled'
+    thumbprint: redirectDomainCertificate.properties.thumbprint
   }
 }
 

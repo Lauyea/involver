@@ -4,6 +4,8 @@ using 'main.bicep'
 
 param customDomain = 'involver.tw'
 
+param redirectDomain = 'www.involver.tw'
+
 param alertEmail = readEnvironmentVariable('INVOLVER_ALERT_EMAIL')
 
 param deployPrincipalId = readEnvironmentVariable('INVOLVER_DEPLOY_PRINCIPAL_ID')
@@ -25,6 +27,7 @@ param names = {
   functionStorage: 'storageaccountinvolb0e5'
   keyVault: 'InvolverKeys'
   mediaStorage: 'involverblob'
+  redirectDomainCertificate: 'www.involver.tw-involver-docker'
   registry: 'involver'
   sqlServer: 'involversqlserver'
   webApp: 'involver-docker'

@@ -6,6 +6,7 @@ targetScope = 'resourceGroup'
 type resourceNames = {
   appInsights: string
   customDomainCertificate: string
+  redirectDomainCertificate: string
   database: string
   dataProtectionKey: string
   functionApp: string
@@ -25,6 +26,9 @@ param location string = resourceGroup().location
 
 @description('網站的自訂網域')
 param customDomain string
+
+@description('轉址到自訂網域的網域')
+param redirectDomain string
 
 @description('收警示的 Email')
 param alertEmail string
@@ -65,6 +69,8 @@ module web 'modules/web.bicep' = {
     functionAppName: names.functionApp
     functionPlanName: names.functionPlan
     location: location
+    redirectDomain: redirectDomain
+    redirectDomainCertificateName: names.redirectDomainCertificate
     webAppName: names.webApp
     webPlanName: names.webPlan
   }

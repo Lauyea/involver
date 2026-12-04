@@ -126,6 +126,15 @@ foreach ($change in $changes) {
 }
 Write-Host ""
 
+if ($ShowNoise) {
+    $unchanged = @($result.Changes | Where-Object { $_.ChangeType -in 'Ignore', 'NoChange' })
+    Write-Host "== 沒有變更或被 what-if 忽略的資源（$($unchanged.Count) 個）"
+    foreach ($change in $unchanged) {
+        Write-Host "$($change.ChangeType)  $($change.FullyQualifiedResourceId -replace '^/subscriptions/[^/]+/resourceGroups/[^/]+/providers/', '')"
+    }
+    Write-Host ""
+}
+
 if ($changes.Count -eq 0) {
     Write-Host '== Azure 現況與 infra/main.bicep 一致' -ForegroundColor Green
     exit 0
