@@ -307,4 +307,4 @@
   * 開發維運報告：`Tools/OpsReport`（`.github/workflows/ops-*.yml` 每週執行，issue「開發維運排程報告」的內文是最新結果，有要處理的事才留言）
   * 推薦演算法模擬：`Tools/RecommendationSimulator`（在本機資料庫灌入模擬的作品與讀者行為，比較推薦權重、測試防灌設定）
 
-Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可）；回合結束時若 launch.json 啟動的 dev server 還在執行，會提醒停掉。
+Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可）；回合結束時若這個 session 所在 worktree 的 dev server 還在執行，會提醒停掉。dev server 一律用 `.claude/dev-server.mjs` 啟動（`preview_start` 的 `involver` 也是），port 被占用時自動換一個，多個 worktree 可以同時跑。

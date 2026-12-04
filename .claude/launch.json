@@ -2,14 +2,14 @@
   "version": "0.0.1",
   "configurations": [
     {
+      // port 被其他 worktree 或 session 占用時，autoPort 會改用空的 port，透過 PORT 環境變數傳給 dev-server.mjs
       "name": "involver",
-      "runtimeExecutable": "dotnet",
-      "runtimeArgs": ["watch", "--non-interactive", "--project", "Involver/Involver.csproj", "--launch-profile", "Involver"],
+      "program": ".claude/dev-server.mjs",
       "env": {
-        "DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER": "1",
         "ConnectionStrings__ConnectionStrings": "Server=.\\SQLEXPRESS;Database=Involver;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
       },
-      "port": 5000
+      "port": 5000,
+      "autoPort": true
     }
   ]
 }
