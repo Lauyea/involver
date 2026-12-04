@@ -40,6 +40,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Functions", "工具" },
         { "CreateCover", "製作小說封面" },
         { "BracketBuilder", "賽程表產生器" },
+        { "TextFormatter", "排版整理與字數統計" },
         { "Descriptions", "說明中心" },
         { "Privacy", "隱私權政策" },
         { "Terms", "服務條款" },

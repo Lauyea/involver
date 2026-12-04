@@ -26,6 +26,8 @@ public static class ImportMapHelper
         ["/js/api-client.js"] = "/js/api-client.js",
         // 賽程表產生器的核心邏輯（版本號讓更新後不會讀到舊快取）
         ["/js/tools/bracket-core.js"] = "/js/tools/bracket-core.js",
+        // 排版整理器的整理規則與字數統計
+        ["/js/tools/text-formatter-core.js"] = "/js/tools/text-formatter-core.js",
     };
 
     /// <summary>
