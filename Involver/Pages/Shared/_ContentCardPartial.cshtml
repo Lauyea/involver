@@ -15,9 +15,7 @@
     var detailsId = Model.EpisodeId ?? Model.ContentId;
     var tagPage = isNovel ? "/Novels/Index" : "/Articles/Index";
     var cardClass = Model.Compact ? "content-card content-card--compact" : "content-card";
-    var coverUrl = string.IsNullOrEmpty(Model.ImageUrl)
-        ? $"https://picsum.photos/seed/involver-{(isNovel ? "n" : "a")}{Model.ContentId}/600/400?grayscale"
-        : Model.ImageUrl;
+    var coverUrl = ImagePlaceholder.CoverOrDefault(Model.ImageUrl, isNovel, Model.ContentId);
     // 已在稍後觀看的作品，按鈕一開始就是按下的狀態；同一頁的卡片共用一次查詢
     var watchLater = await WatchLaterLookup.FindAsync(
         User.FindFirstValue(ClaimTypes.NameIdentifier), Model.ContentType, Model.ContentId, Context.RequestAborted);
@@ -30,7 +28,7 @@
          data-position="@Model.Position"
          data-setting-version="@Model.SettingVersion">
     <a class="content-card__cover" asp-area="" asp-page="@detailsPage" asp-route-id="@detailsId" data-feed-link tabindex="-1" aria-hidden="true">
-        <img src="@coverUrl" alt="" loading="lazy" />
+        <img src="@coverUrl" data-fallback-src="@ImagePlaceholder.Cover(isNovel, Model.ContentId)" alt="" loading="lazy" />
         @if (!string.IsNullOrEmpty(Model.Badge))
         {
             <span class="content-card__badge">@Model.Badge</span>

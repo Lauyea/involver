@@ -15,7 +15,7 @@
             <span class="notification-item__visual">
                 @if (item.ActorImageUrl != null)
                 {
-                    <img class="notification-item__avatar" src="@item.ActorImageUrl" alt="" width="40" height="40" loading="lazy" />
+                    <img class="notification-item__avatar" src="@item.ActorImageUrl" data-fallback-src="@ImagePlaceholder.Avatar" alt="" width="40" height="40" loading="lazy" />
                     <span class="notification-item__badge notification-item__badge--@item.Tone">
                         <i class="fa-solid @item.IconClass" aria-hidden="true"></i>
                     </span>

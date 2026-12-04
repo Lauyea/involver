@@ -6,7 +6,7 @@
         <div class="col-md-5">
             <a asp-page="./Index"
                asp-route-id="@creator.ProfileID">
-                <img src="@creator.ImageUrl"
+                <img src="@creator.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
                      alt="Profile Image"
                      title="@creator.UserName"
                      style="width: 25%; height: auto; display:inline; border-radius:10%">

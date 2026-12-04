@@ -479,3 +479,34 @@ function saveTimeZoneCookie() {
 }
 
 saveTimeZoneCookie();
+
+/**
+ * 圖片載入失敗（網址失效、圖床刪圖）時換成 data-fallback-src 指定的預設圖。
+ * error 事件不會冒泡，所以在 document 的捕獲階段監聽，之後才加進頁面的圖片（Vue、換頁、lazy loading）也接得到；
+ * 預設圖本身也失敗時不再替換，避免無限重試，只留下容器的底色
+ * @param {HTMLImageElement} img - 載入失敗的圖片
+ * @returns {void}
+ */
+function useFallbackImage(img) {
+  const fallback = img.dataset.fallbackSrc;
+  if (!fallback || img.dataset.fallbackApplied === 'true') {
+    return;
+  }
+
+  img.dataset.fallbackApplied = 'true';
+  img.removeAttribute('srcset');
+  img.src = fallback;
+}
+
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) {
+    useFallbackImage(event.target);
+  }
+}, true);
+
+// 這支腳本載入前就已經失敗的圖片：complete 但沒有尺寸。沒有固有尺寸的 SVG 也是 0，所以再用 decode() 確認真的壞了
+document.querySelectorAll('img[data-fallback-src]').forEach((img) => {
+  if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
+    img.decode().catch(() => useFallbackImage(img));
+  }
+});

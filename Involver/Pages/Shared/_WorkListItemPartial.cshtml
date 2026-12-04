@@ -12,7 +12,7 @@
 <article class="work-item">
     <div class="work-item__cover">
         <a asp-page="@Model.DetailsPage" asp-route-id="@Model.Id" tabindex="-1" aria-hidden="true">
-            <img src="@Model.CoverUrl" alt="" loading="lazy" />
+            <img src="@Model.CoverUrl" data-fallback-src="@Model.FallbackCoverUrl" alt="" loading="lazy" />
         </a>
     </div>
 

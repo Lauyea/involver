@@ -17,7 +17,7 @@
     <div class="col-lg-9">
         @* 封面用整欄寬的大圖，資訊卡往上疊一點（沿用改版前的版面） *@
         <div class="novel-banner">
-            <img src="@(string.IsNullOrEmpty(Model.Novel.ImageUrl) ? $"https://picsum.photos/seed/involver-n{Model.Novel.NovelID}/1200/600" : Model.Novel.ImageUrl)" alt="" />
+            <img src="@ImagePlaceholder.CoverOrDefault(Model.Novel.ImageUrl, true, Model.Novel.NovelID, 1200, 600)" data-fallback-src="@ImagePlaceholder.Cover(true, Model.Novel.NovelID, 1200, 600)" alt="" />
         </div>
         <article class="content-sheet novel-hero">
             <header class="content-head novel-hero__head">

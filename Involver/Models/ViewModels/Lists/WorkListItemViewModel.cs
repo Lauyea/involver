@@ -113,7 +113,10 @@ public class WorkListItemViewModel
     /// <summary>
     /// 實際顯示的封面：沒有封面時用和首頁作品卡片相同的固定預設圖
     /// </summary>
-    public string CoverUrl => string.IsNullOrEmpty(ImageUrl)
-        ? $"https://picsum.photos/seed/involver-{(IsNovel ? "n" : "a")}{Id}/600/400?grayscale"
-        : ImageUrl;
+    public string CoverUrl => Helpers.ImagePlaceholder.CoverOrDefault(ImageUrl, IsNovel, Id);
+
+    /// <summary>
+    /// 封面載入失敗時換上的預設圖（site.js 依 data-fallback-src 替換）
+    /// </summary>
+    public string FallbackCoverUrl => Helpers.ImagePlaceholder.Cover(IsNovel, Id);
 }

@@ -28,7 +28,7 @@
                        asp-route-id="@follow.FollowerID">
                         @if (!string.IsNullOrEmpty(follow.Follower.ImageUrl))
                         {
-                            <img src="@follow.Follower.ImageUrl"
+                            <img src="@follow.Follower.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
                                  asp-append-version="true"
                                  alt="讀取失敗"
                                  title="@follow.Follower.UserName"

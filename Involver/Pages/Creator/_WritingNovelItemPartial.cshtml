@@ -10,7 +10,7 @@
         }
         else
         {
-            <img src="@Model.ImageUrl" alt="" loading="lazy" />
+            <img src="@Model.ImageUrl" data-fallback-src="@ImagePlaceholder.Cover(true, Model.NovelId)" alt="" loading="lazy" />
         }
     </div>
 
