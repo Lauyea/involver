@@ -266,7 +266,7 @@
 |---|---|---|
 | 低 | 只改 `Tools/`、文件、測試、`.agents/`、`.claude/`，不影響正式環境的行為 | 看摘要與 CI 結果 |
 | 中 | 一般頁面、CSS、View Component、不涉及權限的 API 與查詢 | 看 PR 的驗收證據，不必逐行讀程式碼 |
-| 高 | migration 與 schema、登入／權限／`Areas/Identity`、金流與 In 幣、Data Protection 與秘密設定、HTML 消毒與安全性事件、`Program.cs` 的中介軟體、`.github/workflows` 與部署 | 使用者讀程式碼，必要時實際操作 |
+| 高 | migration 與 schema、登入／權限／`Areas/Identity`、金流與 In 幣、Data Protection 與秘密設定、HTML 消毒與安全性事件、`Program.cs` 的中介軟體、`.github/workflows` 與部署、`infra/` 的 Bicep | 使用者讀程式碼，必要時實際操作 |
 
 ### Skills
 
@@ -291,6 +291,7 @@
 
   * GitHub CLI（`gh`）：issue、PR 與 GitHub API（`issue-to-pr` skill、`Tools/OpsReport`）。
   * Azure CLI（`az`）：查詢正式環境的 Azure 資源與設定。`docs/*.ps1` 用的是 Az PowerShell 模組（`Connect-AzAccount`），安裝方式見各腳本開頭。
+  * Bicep CLI（`winget install -e --id Microsoft.Bicep`）：`infra/` 的 Azure 基礎設施宣告。Portal 改了設定要同步改 Bicep，並用 `infra/whatif.ps1` 確認沒有差異（見 `infra/README.md`）。
 
 ### 開發工具
 
