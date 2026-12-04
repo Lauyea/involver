@@ -17,22 +17,23 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
 
 ## 啟動
 
-- **Claude Code（桌面版）**：用 `preview_start`，名稱 `involver`（設定在 `.claude/launch.json`，以 `dotnet watch --non-interactive` 啟動，支援 Hot Reload）。
-- **其他 Agent 或終端機**（在儲存庫根目錄，背景執行）：
+兩種方式都透過 `.claude/dev-server.mjs` 啟動 `dotnet watch --non-interactive`（支援 Hot Reload）。它只開 HTTP，**port 不寫死**：5000 被占用時自動改用下一個空的 port，所以多個 worktree／session 可以同時跑，不必處理 port 衝突。
+
+- **Claude Code（桌面版）**：用 `preview_start`，名稱 `involver`（設定在 `.claude/launch.json`，`autoPort: true`）。回傳的 `port` 就是這次的網址，例如 `http://localhost:5001`，不一定是 5000。
+- **其他 Agent 或終端機**（在儲存庫或 worktree 的根目錄，背景執行）：
   ```
-  dotnet watch --non-interactive --project Involver/Involver.csproj --launch-profile Involver
+  node .claude/dev-server.mjs
   ```
-  - 不需要 Hot Reload 時，也可以把 `watch --non-interactive` 換成 `run`。
-  - 網址：https://localhost:5001。http://localhost:5000 會轉到 https，瀏覽器請直接開 https。
-- **port 已被占用**（使用者自己開著網站、其他 session 或 worktree 正在跑）：不要結束別人的行程，改用別的 port：`dotnet run --project Involver/Involver.csproj --launch-profile Involver --urls https://localhost:5101`，下面網址的 5001 都換成你的 port。`preview_start` 的 `involver` 固定用 5000，這時也改用這個方式，再用瀏覽器工具開網址。
-- **啟動後要等編譯完成才連得上**（第一次約一分鐘）。這段時間開頁面會顯示連線失敗，那不是權限問題。先輪詢到有回應再開頁面：
+  第一行會印出 `[dev-server] http://localhost:<port>`，用這個網址。要指定 port 就設 `PORT` 環境變數。
+- **port 被占用不是錯誤，也不要結束別人的行程**：其他 session 或 worktree 的 server 照常跑，你的會自動換 port。只有直接用 `dotnet run --launch-profile Involver`（Visual Studio 的設定，固定 5000／5001）才會衝突，Agent 不要用這個方式。
+- **啟動後要等編譯完成才連得上**（第一次約一分鐘）。這段時間開頁面會顯示連線失敗，那不是權限問題。先輪詢到有回應再開頁面（`<port>` 換成你的 port）：
   ```
-  curl -k -s -o /dev/null -w "%{http_code}" https://localhost:5001/
+  curl -s -o /dev/null -w "%{http_code}" http://localhost:<port>/
   ```
   回傳 `200` 或 `302` 就可以繼續；回傳 `000` 代表還沒好，等幾秒再試。
   - 環境是 `Development`，會啟用開發用登入。
   - 用 `dotnet watch` 啟動時，改 `.cshtml`、`.css` 與大部分 C# 會直接套用（Hot Reload），瀏覽器重新整理就看得到。Hot Reload 無法套用的修改（例如改 `Program.cs`、新增類別成員），`--non-interactive` 會自動重新編譯並重啟，期間連線會短暫失敗，照上面的方式輪詢到有回應即可。
-  - 用 `dotnet run` 啟動時，改任何檔案都要重新啟動（Razor 執行階段編譯在 .NET 10 已過時，專案已移除）。
+  - 用 `dotnet run` 啟動時（例如使用者在 Visual Studio 跑），改任何檔案都要重新啟動（Razor 執行階段編譯在 .NET 10 已過時，專案已移除）。
 
 ## 用不同身分登入
 
@@ -78,9 +79,9 @@ dotnet run pages.cs -- --filter <關鍵字>
 
 驗證完、回報之前就要做，不要等使用者提醒：
 
-1. 停掉 dev server。在 Claude Code 用 `preview_stop`；其他情況結束 `dotnet run` 的行程。
+1. 停掉**自己啟動的** dev server。在 Claude Code 用 `preview_stop`；其他情況結束 `node .claude/dev-server.mjs` 的行程（它會連同 dotnet watch 與網站一起結束）。其他 worktree 的 server 不要動。
 2. 關閉瀏覽器分頁。
 3. 執行 `dotnet build-server shutdown`。
 4. 不認得的 `dotnet`／`VBCSCompiler` 行程可能是使用者的 IDE 在用，不要自己 kill。
 
-在 Claude Code 裡，`.claude/hooks/check-dev-server.mjs` 會在回合結束時檢查 launch.json 啟動的 server 是否還在跑，還在跑的話會提醒一次。
+在 Claude Code 裡，`.claude/hooks/check-dev-server.mjs` 會在回合結束時檢查**這個 session 所在 worktree** 的 server 是否還在跑（用 dotnet watch 命令列裡的 csproj 完整路徑分辨），還在跑的話會提醒一次。

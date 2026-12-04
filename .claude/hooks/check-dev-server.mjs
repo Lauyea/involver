@@ -1,12 +1,11 @@
-// Stop hook：Claude 要結束這一輪時，如果用 .claude/launch.json 啟動的 dev server（dotnet run --launch-profile Involver）還在跑，
+// Stop hook：Claude 要結束這一輪時，如果這個 session 的 worktree 用 .claude/dev-server.mjs 啟動的 dev server 還在跑，
 // 就擋下一次，提醒先用 preview_stop 停掉、關閉瀏覽器分頁、執行 dotnet build-server shutdown（AGENTS.md「驗證完要釋放資源」）。
-// 只認 launch.json 的啟動參數，使用者自己在 Visual Studio 跑的網站不會被當成要關掉的對象。
+// dev-server.mjs 會把 worktree 的完整 csproj 路徑放進 dotnet watch 的命令列，這裡只認這個 session 所在 worktree 的路徑，
+// 所以其他 worktree／session 的 server 與使用者自己在 Visual Studio 跑的網站都不會被當成要關掉的對象。
 // stop_hook_active 為 true（已經被擋過一次）時一律放行，避免無限迴圈。
 
 import { execFileSync } from 'node:child_process';
-import net from 'node:net';
-
-const PORT = 5000;
+import path from 'node:path';
 
 /**
  * 讀取 stdin 的 hook 輸入
@@ -22,35 +21,33 @@ const readInputAsync = async () => {
 };
 
 /**
- * 檢查本機連接埠是否有程式在監聽
- * @param {number} port - 連接埠
- * @returns {Promise<boolean>} 有在監聽時為 true
+ * 找出 session 所在的 git 工作目錄根目錄（主儲存庫或 worktree）
+ * @param {string} cwd - session 的目前目錄
+ * @returns {string} 根目錄的完整路徑
  */
-const isListeningAsync = (port) => new Promise((resolve) => {
-  const socket = net.connect({ host: '127.0.0.1', port, timeout: 300 });
-  socket.once('connect', () => {
-    socket.destroy();
-    resolve(true);
-  });
-  socket.once('timeout', () => {
-    socket.destroy();
-    resolve(false);
-  });
-  socket.once('error', () => resolve(false));
-});
+const findWorktreeRoot = (cwd) => {
+  try {
+    const output = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', timeout: 5000 });
+    return path.resolve(output.trim());
+  } catch {
+    return path.resolve(cwd);
+  }
+};
 
 /**
- * 是否有 launch.json 啟動的 dotnet run 行程
+ * 是否有這個 worktree 的 dotnet watch 行程
+ * @param {string} projectPath - 這個 worktree 的 Involver.csproj 完整路徑
  * @returns {boolean} 找到時為 true
  */
-const hasPreviewServer = () => {
+const hasDevServer = (projectPath) => {
   try {
     const output = execFileSync('powershell', [
       '-NoProfile',
       '-Command',
-      "Get-CimInstance Win32_Process -Filter \"Name='dotnet.exe'\" | Where-Object { $_.CommandLine -like '*--launch-profile Involver*' } | Measure-Object | Select-Object -ExpandProperty Count",
+      "Get-CimInstance Win32_Process -Filter \"Name='dotnet.exe'\" | Select-Object -ExpandProperty CommandLine",
     ], { encoding: 'utf8', timeout: 5000 });
-    return Number.parseInt(output.trim(), 10) > 0;
+    const needle = projectPath.toLowerCase();
+    return output.split(/\r?\n/).some((line) => line.toLowerCase().includes(needle));
   } catch {
     return false;
   }
@@ -61,9 +58,10 @@ if (input?.stop_hook_active || process.platform !== 'win32') {
   process.exit(0);
 }
 
-if (await isListeningAsync(PORT) && hasPreviewServer()) {
+const root = findWorktreeRoot(input?.cwd || process.cwd());
+if (hasDevServer(path.join(root, 'Involver', 'Involver.csproj'))) {
   process.stdout.write(JSON.stringify({
     decision: 'block',
-    reason: 'launch.json 啟動的 dev server（port 5000）還在執行。驗證已完成的話，請用 preview_stop 停掉它、關閉 Browser pane 的分頁，並執行 dotnet build-server shutdown；如果使用者要求保留，就直接結束。',
+    reason: `這個 worktree（${root}）用 .claude/dev-server.mjs 啟動的 dev server 還在執行。驗證已完成的話，請用 preview_stop 停掉它、關閉 Browser pane 的分頁，並執行 dotnet build-server shutdown；如果使用者要求保留，就直接結束。其他 worktree 的 server 不要停。`,
   }));
 }
