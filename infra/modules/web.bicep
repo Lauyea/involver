@@ -145,7 +145,7 @@ resource functionApp 'Microsoft.Web/sites@2024-11-01' = {
     clientCertEnabled: false
     clientCertMode: 'Required'
     enabled: true
-    httpsOnly: false
+    httpsOnly: true
     keyVaultReferenceIdentity: 'SystemAssigned'
     publicNetworkAccess: 'Enabled'
     reserved: false
@@ -166,7 +166,7 @@ resource functionAppConfig 'Microsoft.Web/sites/config@2024-11-01' = {
       ]
       supportCredentials: false
     }
-    ftpsState: 'AllAllowed'
+    ftpsState: 'FtpsOnly'
     http20Enabled: false
     minTlsVersion: '1.2'
     netFrameworkVersion: 'v10.0'

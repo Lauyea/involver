@@ -155,7 +155,7 @@ resource functionStorage 'Microsoft.Storage/storageAccounts@2024-01-01' = {
   properties: {
     accessTier: 'Hot'
     allowBlobPublicAccess: true
-    minimumTlsVersion: 'TLS1_0'
+    minimumTlsVersion: 'TLS1_2'
     networkAcls: {
       bypass: 'None'
       defaultAction: 'Allow'
