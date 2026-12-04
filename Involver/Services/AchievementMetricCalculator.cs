@@ -20,7 +20,7 @@ namespace Involver.Services;
 /// </summary>
 /// <remarks>
 /// 時間欄位分兩種：<c>Episode.PublishAt</c> 是 UTC，其餘（<c>UpdateTime</c>、<c>ReachedEndAt</c> 等）是伺服器本地時間。
-/// 「除夕」「發布章節的凌晨」以台灣時間判斷；「讀完章節的凌晨」看讀者自己的時鐘（<see cref="IUserTimeZoneResolver"/>），取不到時也用台灣時間。
+/// 「除夕」「每週發表」以台灣時間判斷；「凌晨讀完章節」「凌晨發布章節」看使用者自己的時鐘（<see cref="IUserTimeZoneResolver"/>），取不到時也用台灣時間。
 /// </remarks>
 /// <param name="context">資料庫</param>
 /// <param name="timeProvider">現在時間與伺服器時區</param>
@@ -125,7 +125,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             AchievementMetric.VotingsHosted => await context.Votings
                 .CountAsync(v => v.OwnerID == profileId, cancellationToken),
             AchievementMetric.WeeklyPublishStreak => GetLongestWeeklyStreak(await GetPublishTimesInTaiwanAsync(profileId, cancellationToken)),
-            AchievementMetric.EpisodePublishedLateNight => (await GetPublishTimesInTaiwanAsync(profileId, cancellationToken))
+            AchievementMetric.EpisodePublishedLateNight => (await GetPublishTimesAsync(profileId, UserUtcOffset(profileId), cancellationToken))
                 .Count(IsLateNight),
             AchievementMetric.UniqueReaders => await context.EpisodeReads
                 .Where(r => r.ReachedEnd && r.Episode!.OwnerID == profileId && r.ProfileId != profileId)
@@ -180,15 +180,18 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     }
 
     /// <summary>
+    /// 使用者所在時區現在的 UTC 時差；取不到時為台灣時間
+    /// </summary>
+    /// <param name="profileId">使用者</param>
+    private TimeSpan UserUtcOffset(string profileId) =>
+        userTimeZone?.GetUtcOffset(profileId, timeProvider.GetUtcNow()) ?? EpisodePublishing.TaiwanOffset;
+
+    /// <summary>
     /// 伺服器本地時間要加上多少分鐘才是使用者所在時區的時間
     /// </summary>
     /// <param name="profileId">使用者</param>
-    private double ServerLocalToUserMinutes(string profileId)
-    {
-        var now = timeProvider.GetUtcNow();
-        var userOffset = userTimeZone?.GetUtcOffset(profileId, now) ?? EpisodePublishing.TaiwanOffset;
-        return (userOffset - timeProvider.LocalTimeZone.GetUtcOffset(now)).TotalMinutes;
-    }
+    private double ServerLocalToUserMinutes(string profileId) =>
+        (UserUtcOffset(profileId) - timeProvider.LocalTimeZone.GetUtcOffset(timeProvider.GetUtcNow())).TotalMinutes;
 
     /// <summary>
     /// UTC 時間要加上多少分鐘才是伺服器本地時間
@@ -202,10 +205,10 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     private DateTime TaiwanNow() => EpisodePublishing.UtcToTaiwan(timeProvider.GetUtcNow().UtcDateTime);
 
     /// <summary>
-    /// 台灣時間是否在凌晨
+    /// 當地時間是否在凌晨
     /// </summary>
-    private static bool IsLateNight(DateTime taiwanTime) =>
-        taiwanTime.Hour >= LateNightStartHour && taiwanTime.Hour < LateNightEndHour;
+    private static bool IsLateNight(DateTime localTime) =>
+        localTime.Hour >= LateNightStartHour && localTime.Hour < LateNightEndHour;
 
     /// <summary>
     /// 這位作者已發布、沒有刪除的章節
@@ -367,15 +370,27 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     /// <summary>
     /// 已發布章節的發布時間（台灣時間）。沒有排程的章節以最後更新時間當作發布時間
     /// </summary>
-    private async Task<List<DateTime>> GetPublishTimesInTaiwanAsync(string profileId, CancellationToken cancellationToken)
+    private Task<List<DateTime>> GetPublishTimesInTaiwanAsync(string profileId, CancellationToken cancellationToken) =>
+        GetPublishTimesAsync(profileId, EpisodePublishing.TaiwanOffset, cancellationToken);
+
+    /// <summary>
+    /// 已發布章節的發布時間，換算成指定時差的當地時間。沒有排程的章節以最後更新時間當作發布時間。
+    /// 以現在的時差換算所有紀錄，日光節約時間切換前後的紀錄可能差一小時
+    /// </summary>
+    /// <param name="profileId">作者</param>
+    /// <param name="utcOffset">要換算成的 UTC 時差</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task<List<DateTime>> GetPublishTimesAsync(string profileId, TimeSpan utcOffset, CancellationToken cancellationToken)
     {
-        var toTaiwan = TimeSpan.FromMinutes(ServerLocalToTaiwanMinutes());
+        var serverLocalToTarget = utcOffset - timeProvider.LocalTimeZone.GetUtcOffset(timeProvider.GetUtcNow());
         var times = await PublishedEpisodes(profileId)
             .Select(e => new { e.PublishAt, e.UpdateTime })
             .ToListAsync(cancellationToken);
 
         return times
-            .Select(t => t.PublishAt is { } publishAt ? EpisodePublishing.UtcToTaiwan(publishAt) : t.UpdateTime + toTaiwan)
+            .Select(t => t.PublishAt is { } publishAt
+                ? DateTime.SpecifyKind(publishAt + utcOffset, DateTimeKind.Unspecified)
+                : t.UpdateTime + serverLocalToTarget)
             .ToList();
     }
 

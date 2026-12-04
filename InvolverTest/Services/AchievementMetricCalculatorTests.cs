@@ -272,6 +272,30 @@ namespace InvolverTest.Services
             Assert.That(await GetValueAsync(AchievementMetric.EpisodeReadLateNight, serverTimeZone: TimeZoneInfo.Utc, userTimeZone: newYork), Is.EqualTo(1));
         }
 
+        [TestCase(false, 1)]
+        [TestCase(true, 2)]
+        public async Task GetValueAsync_EpisodePublishedLateNight_UsesAuthorClockOrTaiwanTime(bool authorInNewYork, long expected)
+        {
+            using (var context = _database.CreateContext())
+            {
+                var novel = AddNovel(context, ownerId: UserId);
+                // UTC 08:00、08:30 是紐約（-5）03:00、03:30，台灣 16:00、16:30
+                AddEpisode(context, novel, new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc));
+                AddEpisode(context, novel, new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc));
+                // UTC 19:00 是紐約 14:00、台灣 03:00
+                AddEpisode(context, novel, new DateTime(2026, 1, 1, 19, 0, 0, DateTimeKind.Utc));
+            }
+
+            IUserTimeZoneResolver? userTimeZone = null;
+            if (authorInNewYork)
+            {
+                userTimeZone = Substitute.For<IUserTimeZoneResolver>();
+                userTimeZone.GetUtcOffset(UserId, Arg.Any<DateTimeOffset>()).Returns(TimeSpan.FromHours(-5));
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodePublishedLateNight, userTimeZone: userTimeZone), Is.EqualTo(expected));
+        }
+
         [Test]
         public async Task GetValueAsync_EpisodeReadLateNight_WhenServerUsesUtc_ConvertsToTaiwanTime()
         {
