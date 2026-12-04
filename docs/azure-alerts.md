@@ -2,7 +2,7 @@
 
 Issue #259 的警示規則、KQL 與設定值。這份文件只是紀錄，網站和 Azure 都不會讀它。警示被刪掉、換訂閱或重建資源時，照這份文件在 Portal 重新建立。
 
-在 Portal 改了設定（門檻、頻率、收件人），請同步更新這份文件與 `docs/azure-alerts.ps1`。
+在 Portal 改了設定（門檻、頻率、收件人），請同步更新這份文件、`docs/azure-alerts.ps1` 與 `infra/modules/monitoring.bicep`，並用 `infra/whatif.ps1` 確認沒有差異。
 
 ## 用 PowerShell 建立
 
