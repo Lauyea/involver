@@ -32,5 +32,6 @@ public static class SiteNavigation
         new("Markdown 轉換器", "把 Markdown 轉成 HTML，並即時預覽。", "/Functions/MarkdownToHtml", "fa-solid fa-code"),
         new("建立小說試閱", "設定閱讀密碼與期限，產生受保護的試閱連結。", "/Functions/Preview", "fa-solid fa-lock"),
         new("賽程表產生器", "建立單淘汰賽程，支援種子排位、比分與季軍戰。", "/Functions/BracketBuilder", "fa-solid fa-trophy"),
+        new("排版整理與字數統計", "整理中文標點、引號、空格與段首縮排，並計算字數。", "/Functions/TextFormatter", "fa-solid fa-spell-check"),
     ];
 }

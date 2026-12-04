@@ -3685,6 +3685,141 @@ h6:hover .anchor-link {
     padding: .125rem .5rem;
 }
 
+/* 排版整理與字數統計（Functions/TextFormatter，text-formatter.js）：
+   手機依「原文 → 字數 → 規則 → 結果」排成一欄；桌面左邊原文與結果，右邊字數與規則 */
+.text-formatter[v-cloak] {
+    display: none;
+}
+
+.text-formatter__icon {
+    color: var(--primary-accent);
+}
+
+/* 小尺寸按鈕也維持 40px 的觸控目標，文字垂直置中（用 px：手機的根字級是 14px，2.5rem 只有 35px） */
+.text-formatter .btn {
+    align-items: center;
+    display: inline-flex;
+    gap: .375rem;
+    justify-content: center;
+    min-height: 40px;
+}
+
+.text-formatter__layout {
+    align-items: start;
+    display: grid;
+    gap: 1rem;
+    grid-template-areas: "source" "stats" "rules" "result";
+    grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 992px) {
+    .text-formatter__layout {
+        grid-template-areas: "source stats" "result rules";
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+}
+
+.text-formatter__source {
+    grid-area: source;
+}
+
+.text-formatter__stats {
+    grid-area: stats;
+}
+
+.text-formatter__rules {
+    grid-area: rules;
+}
+
+.text-formatter__result {
+    grid-area: result;
+}
+
+.text-formatter__textarea {
+    font-family: var(--font-main);
+    line-height: 1.8;
+    min-height: 12rem;
+    resize: vertical;
+}
+
+.text-formatter__count {
+    align-items: baseline;
+    display: flex;
+    gap: .25rem;
+}
+
+.text-formatter__count-value {
+    color: var(--md-primary);
+    font-size: 2rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.text-formatter__metrics {
+    display: grid;
+    gap: .5rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.text-formatter__metric {
+    background-color: var(--md-surface-container);
+    border-radius: .5rem;
+    color: var(--md-on-surface);
+    padding: .5rem .75rem;
+}
+
+    .text-formatter__metric dt {
+        color: var(--md-on-surface-variant);
+        font-size: .8125rem;
+        font-weight: 400;
+    }
+
+    .text-formatter__metric dd {
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        margin-bottom: 0;
+    }
+
+.text-formatter__rule {
+    border-bottom: 1px solid var(--md-outline-variant);
+    padding: .75rem 0;
+}
+
+    .text-formatter__rule:first-child {
+        padding-top: 0;
+    }
+
+    .text-formatter__rule:last-child {
+        border-bottom: 0;
+        padding-bottom: 0;
+    }
+
+    .text-formatter__rule .form-check-input,
+    .text-formatter__rule .form-check-label {
+        cursor: pointer;
+    }
+
+.text-formatter__rule-status {
+    background-color: var(--md-surface-container);
+    border-radius: 1rem;
+    color: var(--md-on-surface-variant);
+    display: inline-block;
+    font-size: .75rem;
+    margin-left: .25rem;
+    padding: 0 .5rem;
+}
+
+.text-formatter__rule-status--changed {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+.text-formatter__select {
+    max-width: 16rem;
+    min-height: 40px;
+}
+
 /* 主題檢查頁（Pages/Theme，theme-preview.js 計算對比） */
 .theme-preview__header {
     align-items: flex-end;

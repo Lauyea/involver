@@ -1,0 +1,147 @@
+@page
+@model Involver.Pages.Functions.TextFormatterModel
+@{
+    ViewData["Title"] = "排版整理與字數統計";
+}
+
+@* 整個工具由 wwwroot/js/tools/text-formatter.js（Vue）掛載，整理規則與字數統計在 text-formatter-core.js *@
+<div id="text-formatter" class="text-formatter" v-cloak>
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <h1 class="h3 mb-0"><i class="fa-solid fa-spell-check text-formatter__icon me-2" aria-hidden="true"></i>@ViewData["Title"]</h1>
+        <a asp-page="./Index" class="btn btn-sm btn-outline-secondary">
+            <i class="fa-solid fa-toolbox" aria-hidden="true"></i> 工具箱
+        </a>
+    </div>
+    <p class="text-body-secondary mb-4">
+        貼上文章，選擇要套用的整理規則，就能複製整理好的文字；字數依整理後的文字計算。
+        文字只在你的瀏覽器裡處理，草稿也只存在這台裝置，不會傳到本站。
+    </p>
+
+    <div class="text-formatter__layout">
+
+        @* ---------- 原文 ---------- *@
+        <section class="card text-formatter__source" aria-labelledby="text-formatter-source-label">
+            <div class="card-body p-3">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <label id="text-formatter-source-label" for="text-formatter-source" class="form-label fw-bold mb-0">原文</label>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" @@click="fillSample">
+                            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> 填入範例
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="!source" @@click="clearSource">
+                            <i class="fa-solid fa-eraser" aria-hidden="true"></i> 清除
+                        </button>
+                    </div>
+                </div>
+                <textarea id="text-formatter-source" v-model="source" class="form-control text-formatter__textarea" rows="10"
+                          placeholder="把要整理的文章貼在這裡" spellcheck="false"></textarea>
+                <div v-if="undo" class="d-flex flex-wrap align-items-center gap-2 mt-2 small" role="status">
+                    <span class="text-body-secondary">{{ undo.message }}</span>
+                    <button type="button" class="btn btn-link btn-sm px-2 py-0" @@click="restoreUndo">復原</button>
+                </div>
+            </div>
+        </section>
+
+        @* ---------- 字數統計 ---------- *@
+        <section class="card text-formatter__stats" aria-labelledby="text-formatter-stats-heading">
+            <div class="card-body p-3">
+                <h2 id="text-formatter-stats-heading" class="h6 mb-2">字數統計</h2>
+                <div class="text-formatter__count">
+                    <span class="text-formatter__count-value">{{ formatNumber(mainCount) }}</span>
+                    <span class="text-body-secondary">字</span>
+                </div>
+                <div class="form-check form-switch mt-2 mb-3">
+                    <input id="text-formatter-punctuation" v-model="includePunctuation" class="form-check-input" type="checkbox" role="switch" />
+                    <label for="text-formatter-punctuation" class="form-check-label">字數計入標點符號</label>
+                </div>
+                <dl class="text-formatter__metrics mb-0">
+                    <div class="text-formatter__metric">
+                        <dt>含標點字數</dt>
+                        <dd>{{ formatNumber(stats.charactersWithPunctuation) }}</dd>
+                    </div>
+                    <div class="text-formatter__metric">
+                        <dt>中文字</dt>
+                        <dd>{{ formatNumber(stats.cjk) }}</dd>
+                    </div>
+                    <div class="text-formatter__metric">
+                        <dt>英文單字</dt>
+                        <dd>{{ formatNumber(stats.words) }}</dd>
+                    </div>
+                    <div class="text-formatter__metric">
+                        <dt>標點符號</dt>
+                        <dd>{{ formatNumber(stats.punctuation) }}</dd>
+                    </div>
+                    <div class="text-formatter__metric">
+                        <dt>段落</dt>
+                        <dd>{{ formatNumber(stats.paragraphs) }}</dd>
+                    </div>
+                    <div class="text-formatter__metric">
+                        <dt>閱讀時間</dt>
+                        <dd>{{ readingTime }}</dd>
+                    </div>
+                </dl>
+                <p class="form-text mb-0 mt-2">中文字與英文單字各算一字，接近 Word 的中文字數；閱讀時間以每分鐘 {{ cjkPerMinute }} 字估算。</p>
+            </div>
+        </section>
+
+        @* ---------- 整理規則 ---------- *@
+        <section class="card text-formatter__rules" aria-labelledby="text-formatter-rules-heading">
+            <div class="card-body p-3">
+                <h2 id="text-formatter-rules-heading" class="h6 mb-2">整理規則</h2>
+                <ul class="list-unstyled mb-0">
+                    <li v-for="rule in ruleViews" :key="rule.id" class="text-formatter__rule">
+                        <div class="form-check form-switch mb-0">
+                            <input :id="'text-formatter-rule-' + rule.id" v-model="options.rules[rule.id]" class="form-check-input" type="checkbox" role="switch"
+                                   :aria-describedby="'text-formatter-rule-' + rule.id + '-help'" />
+                            <label :for="'text-formatter-rule-' + rule.id" class="form-check-label fw-bold">{{ rule.label }}</label>
+                        </div>
+                        <div :id="'text-formatter-rule-' + rule.id + '-help'" class="form-text mt-1">
+                            {{ rule.description }}
+                            <span v-if="rule.status" class="text-formatter__rule-status" :class="{ 'text-formatter__rule-status--changed': rule.isChanged }">{{ rule.status }}</span>
+                        </div>
+                        <div v-if="rule.id === 'blankLines'" class="mt-2">
+                            <label for="text-formatter-blank-mode" class="visually-hidden">空行的處理方式</label>
+                            <select id="text-formatter-blank-mode" v-model="options.blankLineMode" class="form-select form-select-sm text-formatter__select" :disabled="!options.rules.blankLines">
+                                <option :value="blankLineModes.collapse">段落之間保留一行空行</option>
+                                <option :value="blankLineModes.remove">刪除所有空行</option>
+                            </select>
+                        </div>
+                        <div v-if="rule.id === 'indent'" class="mt-2">
+                            <label for="text-formatter-indent-mode" class="visually-hidden">段首縮排的方式</label>
+                            <select id="text-formatter-indent-mode" v-model="options.indentMode" class="form-select form-select-sm text-formatter__select" :disabled="!options.rules.indent">
+                                <option :value="indentModes.fullWidth">縮排兩個全形空格</option>
+                                <option :value="indentModes.none">不縮排</option>
+                            </select>
+                        </div>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        @* ---------- 整理結果 ---------- *@
+        <section class="card text-formatter__result" aria-labelledby="text-formatter-result-label">
+            <div class="card-body p-3">
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                    <label id="text-formatter-result-label" for="text-formatter-result" class="form-label fw-bold mb-0">整理結果</label>
+                    <span class="small text-body-secondary">{{ resultSummary }}</span>
+                </div>
+                <textarea id="text-formatter-result" ref="result" :value="result.text" class="form-control text-formatter__textarea" rows="10" readonly
+                          placeholder="整理好的文字會顯示在這裡"></textarea>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                    <button type="button" class="btn btn-primary btn-sm" @@click="copyResultAsync">
+                        <i class="fa-regular" :class="copyState === 'copied' ? 'fa-circle-check' : 'fa-clipboard'" aria-hidden="true"></i> 複製結果
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="!canReplace" @@click="replaceSource">
+                        <i class="fa-solid fa-right-left" aria-hidden="true"></i> 用結果取代原文
+                    </button>
+                    <span class="small" :class="copyState === 'failed' ? 'text-danger' : 'text-body-secondary'" role="status">{{ copyMessage }}</span>
+                </div>
+            </div>
+        </section>
+    </div>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/tools/text-formatter.js" asp-append-version="true"></script>
+}
