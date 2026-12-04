@@ -81,7 +81,7 @@
                                                class="text-decoration-none d-flex align-items-center">
                                                 @if (!string.IsNullOrEmpty(involving.Involver.ImageUrl))
                                                 {
-                                                    <img src="@involving.Involver.ImageUrl"
+                                                    <img src="@involving.Involver.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
                                                          asp-append-version="true"
                                                          alt="Avatar"
                                                          class="rounded-circle me-2"

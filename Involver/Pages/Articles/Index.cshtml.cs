@@ -10,6 +10,7 @@ using DataAccess.Models.ArticleModel;
 using Involver.Common;
 using Involver.Extensions;
 using Involver.Helpers;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -40,10 +41,56 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     public string CurrentType { get; set; }
 
     public PaginatedList<Article> Articles { get; set; }
-    public string DateSort { get; set; }
-    public string ViewSort { get; set; }
+
+    /// <summary>
+    /// 目前的搜尋文字
+    /// </summary>
     public string CurrentFilter { get; set; }
+
+    /// <summary>
+    /// 目前的排序
+    /// </summary>
     public string CurrentSort { get; set; }
+
+    /// <summary>
+    /// 記住「列表／卡片」版面的 cookie 名稱（work-list.js 寫入）
+    /// </summary>
+    public const string ViewCookie = "articleListView";
+
+    /// <summary>
+    /// 版面：list 或 grid（預設卡片）
+    /// </summary>
+    public string ViewMode { get; private set; } = "grid";
+
+    /// <summary>
+    /// 本頁的文章（_WorkListItemPartial）
+    /// </summary>
+    public List<WorkListItemViewModel> Items { get; private set; } = [];
+
+    /// <summary>
+    /// 分類 chip
+    /// </summary>
+    public FilterChipGroupViewModel CategoryChips { get; private set; }
+
+    /// <summary>
+    /// 排序 chip
+    /// </summary>
+    public FilterChipGroupViewModel SortChips { get; private set; }
+
+    /// <summary>
+    /// 分頁
+    /// </summary>
+    public PaginationViewModel Pagination { get; private set; }
+
+    /// <summary>
+    /// 目前選中的分類名稱；沒有分類篩選時為 null
+    /// </summary>
+    public string CurrentCategoryName { get; private set; }
+
+    /// <summary>
+    /// 是否有搜尋或分類篩選
+    /// </summary>
+    public bool HasFilter => !string.IsNullOrEmpty(CurrentFilter) || !string.IsNullOrEmpty(CurrentType);
 
     /// <summary>
     /// 本頁各文章的留言數（ArticleID → 留言數）
@@ -70,8 +117,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         CancellationToken cancellationToken)
     {
         CurrentSort = sortOrder;
-        DateSort = sortOrder == "Date_desc" ? "Date" : "Date_desc";
-        ViewSort = sortOrder == "View_desc" ? "View" : "View_desc";
+        ViewMode = Request.Cookies[ViewCookie] == "list" ? "list" : "grid";
 
         if (searchType != null || searchString != null)
         {
@@ -165,6 +211,63 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             .Where(c => c.ArticleID != null && articleIds.Contains(c.ArticleID.Value))
             .GroupBy(c => c.ArticleID.Value)
             .Select(g => new { ArticleId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.ArticleId, x => x.Count);
+            .ToDictionaryAsync(x => x.ArticleId, x => x.Count, cancellationToken);
+
+        BuildListView();
+    }
+
+    /// <summary>
+    /// 建立列表項目、分類與排序 chip、分頁
+    /// </summary>
+    private void BuildListView()
+    {
+        Items = Articles.Select(a => new WorkListItemViewModel
+        {
+            ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Article,
+            Id = a.ArticleID,
+            Title = a.Title,
+            ImageUrl = a.ImageUrl,
+            AuthorId = a.ProfileID,
+            AuthorName = a.Profile?.UserName,
+            Tags = a.Tags,
+            UpdateTime = a.UpdateTime,
+            Views = a.TotalViews,
+            CommentCount = CommentCounts.GetValueOrDefault(a.ArticleID),
+            Preview = Previews.GetValueOrDefault(a.ArticleID),
+            SequelLabel = SequelPositions.TryGetValue(a.ArticleID, out var position) ? $"第 {position} 篇" : null,
+            Blocked = a.Block,
+        }).ToList();
+
+        CurrentCategoryName = Categories.FirstOrDefault(c => c.TagId.ToString() == CurrentType)?.Name;
+
+        CategoryChips = ListChipHelper.Categories(
+            Categories,
+            CurrentType,
+            type => Url.Page("./Index", new { currentType = type, currentFilter = CurrentFilter, sortOrder = CurrentSort }));
+
+        string SortHref(string sort) => Url.Page("./Index", new { currentType = CurrentType, currentFilter = CurrentFilter, sortOrder = sort });
+        SortChips = new FilterChipGroupViewModel
+        {
+            Label = "排序",
+            Chips =
+            [
+                ListChipHelper.Sort("發布時間", "Date", CurrentSort, true, "由新到舊", "由舊到新", SortHref),
+                ListChipHelper.Sort("觀看數", "View", CurrentSort, false, "由多到少", "由少到多", SortHref),
+            ],
+        };
+
+        Pagination = new PaginationViewModel
+        {
+            PageIndex = Articles.PageIndex,
+            TotalPages = Articles.TotalPages,
+            PageName = "/Articles/Index",
+            Label = "討論分頁",
+            RouteValues = new Dictionary<string, string>
+            {
+                ["sortOrder"] = CurrentSort,
+                ["currentType"] = CurrentType,
+                ["currentFilter"] = CurrentFilter,
+            },
+        };
     }
 }

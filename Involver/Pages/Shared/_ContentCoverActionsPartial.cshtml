@@ -3,18 +3,17 @@
 @inject Involver.Services.ContentLists.WatchLaterLookup WatchLaterLookup
 
 @*
-    列表頁（/Novels、/Articles）每部作品封面右上角的「稍後觀看」與「加入清單」（Issue #286），樣式與首頁的作品卡片相同。
-    外層要是 position: relative 的封面容器，而且不能放在封面的 <a> 裡面。
+    列表頁（/Novels、/Articles）每部作品的「稍後觀看」與「加入清單」（Issue #286），樣式與首頁的作品卡片相同。
+    預設疊在外層 position: relative 的容器右上角（卡片封面）；列表版面由 content.css 改排在數據區。不能放在連結 <a> 裡面。
     作品資訊放在 .content-card__actions 的 data-* 上：watch-later.js 從按鈕往上找它，對話框同步稍後觀看時也用它找按鈕。
     登入時由 _Layout 載入的 watch-later.js 與共用對話框（_ContentListDialogPartial）處理；未登入時兩個都是登入連結，登入後回到這一頁。
 *@
 @{
-    var actionsClass = Model.Tight ? "content-card__actions content-card__actions--tight" : "content-card__actions";
     // 已在稍後觀看的作品，按鈕一開始就是按下的狀態；同一頁的作品共用一次查詢
     var watchLater = await WatchLaterLookup.FindAsync(
         User.FindFirstValue(ClaimTypes.NameIdentifier), Model.ContentType, Model.ContentId, Context.RequestAborted);
 }
-<div class="@actionsClass" data-content-type="@((byte)Model.ContentType)" data-content-id="@Model.ContentId" data-content-title="@Model.Title">
+<div class="content-card__actions" data-content-type="@((byte)Model.ContentType)" data-content-id="@Model.ContentId" data-content-title="@Model.Title">
     @if (User.Identity?.IsAuthenticated == true)
     {
         <button type="button" class="content-card__action" data-watch-later

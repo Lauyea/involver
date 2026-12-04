@@ -6,7 +6,7 @@
     <div class="profile-header__banner">
         @if (Model.BannerUrl != null)
         {
-            <img class="profile-header__banner-img" src="@Model.BannerUrl" alt="" />
+            <img class="profile-header__banner-img" src="@Model.BannerUrl" data-fallback-src="@Involver.Models.ViewModels.Profiles.ProfileHeaderViewModel.DefaultBannerUrl" alt="" />
         }
         else
         {
@@ -16,7 +16,7 @@
         }
     </div>
     <div class="profile-header__body">
-        <img class="profile-header__avatar" src="@Model.AvatarUrl" alt="" width="112" height="112" />
+        <img class="profile-header__avatar" src="@Model.AvatarUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" width="112" height="112" />
         <div class="profile-header__info">
             <h1 class="profile-header__name">@Model.UserName</h1>
             @if (Model.Prime || Model.Professional || Model.Banned)

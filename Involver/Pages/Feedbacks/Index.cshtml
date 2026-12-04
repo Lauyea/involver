@@ -1,118 +1,109 @@
 @page
 @model Involver.Pages.Feedbacks.IndexModel
-@using Involver.Helpers
 
 @{
     ViewData["Title"] = "回報與意見";
     Layout = "~/Pages/Shared/_Layout.cshtml";
 }
 
-<div class="card">
-    <div class="card-header">
-        <div class="d-flex justify-content-between align-items-center">
-            <h1 class="mb-0">回報與意見</h1>
-            <a asp-page="Create" class="btn btn-primary">提出新意見</a>
-        </div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+<header class="list-header">
+    <div>
+        <h1 class="list-header__title">回報與意見</h1>
+        <p class="list-header__caption">回報問題或提出建議；採納的意見會標示「已採納」</p>
     </div>
-    <div class="card-body">
-        <form asp-page="./Index" method="get" class="mb-4">
-            <div class="input-group">
-                <div class="input-group-prepend">
-                    <select asp-for="SearchType" class="form-select" aria-label="搜尋欄位">
-                        <option value="Title">標題</option>
-                        <option value="OwnerName">作者</option>
-                    </select>
-                </div>
-                <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control" placeholder="搜尋..." aria-label="搜尋回報與意見" />
-                <div class="input-group-append">
-                    <input type="submit" value="搜尋" class="btn btn-primary" />
-                    <a asp-page="./Index" class="btn btn-secondary">完整清單</a>
-                </div>
-            </div>
-        </form>
-
-        <div class="table-responsive">
-            <table class="table table-striped table-hover">
-                <thead class="thead">
-                    <tr>
-                        <th>標題</th>
-                        <th>作者</th>
-                        <th class="text-end">最後更新</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in Model.Feedbacks)
-                    {
-                        <tr>
-                            <td>
-                                <a asp-page="./Details" asp-route-id="@item.ArticleID">@Html.DisplayFor(modelItem => item.Title)</a>
-                                @if (item.Block == true)
-                                {
-                                    <span class="badge bg-danger ms-2">Blocked</span>
-                                }
-                                @if (item.Accept == true)
-                                {
-                                    <span class="badge bg-success ms-2">Accepted</span>
-                                }
-                            </td>
-                            <td>
-                                <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@item.ProfileID">
-                                    @Html.DisplayFor(modelItem => item.Profile.UserName)
-                                </a>
-                            </td>
-                            <td class="text-end">
-                                <small title="@item.UpdateTime">@TimePeriodHelper.Get(item.UpdateTime)</small>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+    <div class="list-header__actions">
+        <a asp-page="Create" class="btn btn-primary"><i class="fas fa-plus" aria-hidden="true"></i> 提出意見</a>
     </div>
-    <div class="card-footer">
-        @if (Model.Feedbacks.TotalPages > 1)
-        {
-            var prevDisabled = !Model.Feedbacks.HasPreviousPage ? "disabled" : "";
-            var nextDisabled = !Model.Feedbacks.HasNextPage ? "disabled" : "";
+</header>
 
-            int startPage = 1;
-            int endPage = 1;
+<form asp-page="./Index" method="get" class="list-search" role="search">
+    @if (Model.CurrentStatus != null)
+    {
+        <input type="hidden" name="status" value="@Model.CurrentStatus" />
+    }
+    <i class="fas fa-search list-search__icon" aria-hidden="true"></i>
+    <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control list-search__input"
+           placeholder="搜尋標題或作者" aria-label="搜尋標題或作者" />
+    <button type="submit" class="btn btn-primary list-search__submit">搜尋</button>
+</form>
 
-            PageSizeHelper.Get(Model.Feedbacks.PageIndex, Model.Feedbacks.TotalPages, ref startPage, ref endPage);
-
-            <div class="d-flex justify-content-between align-items-center">
-                <nav aria-label="Page navigation">
-                    <ul class="pagination mb-0">
-                        <li class="page-item @prevDisabled">
-                            <a asp-page="./Index" asp-route-PageIndex="1" asp-route-currentFilter="@Model.CurrentFilter" asp-route-currentType="@Model.CurrentType" class="page-link" aria-label="第一頁"><i class="fas fa-angle-double-left" aria-hidden="true"></i></a>
-                        </li>
-                        <li class="page-item @prevDisabled">
-                            <a asp-page="./Index" asp-route-PageIndex="@(Model.Feedbacks.PageIndex - 1)" asp-route-currentFilter="@Model.CurrentFilter" asp-route-currentType="@Model.CurrentType" class="page-link" aria-label="上一頁"><i class="fas fa-angle-left" aria-hidden="true"></i></a>
-                        </li>
-                        @for (int i = startPage; i <= endPage; i++)
-                        {
-                            <li class="page-item @(i == Model.Feedbacks.PageIndex ? "active" : "")">
-                                <a asp-page="./Index" asp-route-PageIndex="@i" asp-route-currentFilter="@Model.CurrentFilter" asp-route-currentType="@Model.CurrentType" class="page-link">@i</a>
-                            </li>
-                        }
-                        <li class="page-item @nextDisabled">
-                            <a asp-page="./Index" asp-route-PageIndex="@(Model.Feedbacks.PageIndex + 1)" asp-route-currentFilter="@Model.CurrentFilter" asp-route-currentType="@Model.CurrentType" class="page-link" aria-label="下一頁"><i class="fas fa-angle-right" aria-hidden="true"></i></a>
-                        </li>
-                        <li class="page-item @nextDisabled">
-                            <a asp-page="./Index" asp-route-PageIndex="@Model.Feedbacks.TotalPages" asp-route-currentFilter="@Model.CurrentFilter" asp-route-currentType="@Model.CurrentType" class="page-link" aria-label="最後一頁"><i class="fas fa-angle-double-right" aria-hidden="true"></i></a>
-                        </li>
-                    </ul>
-                </nav>
-
-                <form class="d-flex" asp-page="./Index" method="get">
-                    <input type="hidden" name="currentFilter" value="@Model.CurrentFilter" />
-                    <input type="hidden" name="currentType" value="@Model.CurrentType" />
-                    <div class="input-group ms-2">
-                        <input type="number" name="pageIndex" value="@Model.Feedbacks.PageIndex" class="form-control" style="max-width: 75px;" aria-label="頁碼" />
-                        <input type="submit" value="跳轉" class="btn btn-outline-primary" />
-                    </div>
-                </form>
-            </div>
-        }
-    </div>
+<div class="list-controls">
+    <partial name="_FilterChipsPartial" model="Model.StatusChips" />
 </div>
+
+@if (!string.IsNullOrEmpty(Model.CurrentFilter))
+{
+    <p class="list-result" role="status">
+        <span>搜尋「<strong>@Model.CurrentFilter</strong>」</span>
+        <span>找到 @Model.Feedbacks.TotalCount.ToString("N0") 則</span>
+        <a asp-page="./Index" asp-route-status="@Model.CurrentStatus" class="list-result__clear">清除搜尋</a>
+    </p>
+}
+
+@if (Model.Feedbacks.Count > 0)
+{
+    <ul class="post-list">
+        @foreach (var item in Model.Feedbacks)
+        {
+            var accepted = item.Accept == true;
+            <li class="post-list__item">
+                @if (accepted)
+                {
+                    <span class="post-list__icon post-list__icon--success" aria-hidden="true"><i class="fas fa-circle-check"></i></span>
+                }
+                else if (item.Block)
+                {
+                    <span class="post-list__icon post-list__icon--error" aria-hidden="true"><i class="fas fa-lock"></i></span>
+                }
+                else
+                {
+                    <span class="post-list__icon" aria-hidden="true"><i class="fas fa-comment-dots"></i></span>
+                }
+                <div class="post-list__text">
+                    <h2 class="post-list__title">
+                        <a class="post-list__link stretched-link" asp-page="./Details" asp-route-id="@item.ArticleID">@item.Title</a>
+                        @if (accepted)
+                        {
+                            <span class="work-flag work-flag--success ms-1">已採納</span>
+                        }
+                        @if (item.Block)
+                        {
+                            <span class="work-flag work-flag--error ms-1" title="被封鎖的回報只有作者與管理者看得到">已封鎖</span>
+                        }
+                    </h2>
+                    <p class="post-list__meta">
+                        <span><i class="far fa-user" aria-hidden="true"></i>@item.Profile?.UserName</span>
+                        <span title="@item.UpdateTime.ToString("yyyy/MM/dd HH:mm")"><i class="far fa-clock" aria-hidden="true"></i>@TimePeriodHelper.Get(item.UpdateTime)</span>
+                        <span><i class="far fa-comment" aria-hidden="true"></i>@Model.CommentCounts.GetValueOrDefault(item.ArticleID) 則評論</span>
+                    </p>
+                </div>
+                <i class="fas fa-chevron-right post-list__trailing" aria-hidden="true"></i>
+            </li>
+        }
+    </ul>
+
+    <partial name="_PaginationPartial" model="Model.Pagination" />
+}
+else if (Model.HasFilter)
+{
+    <div class="feed-empty">
+        <i class="fas fa-magnifying-glass feed-empty__icon" aria-hidden="true"></i>
+        <p class="feed-empty__title">沒有符合條件的回報</p>
+        <p class="feed-empty__text">換個關鍵字，或看看所有回報與意見。</p>
+        <a asp-page="./Index" class="btn btn-primary rounded-pill px-4">看全部</a>
+    </div>
+}
+else
+{
+    <div class="feed-empty">
+        <i class="fas fa-comment-dots feed-empty__icon" aria-hidden="true"></i>
+        <p class="feed-empty__title">還沒有人提出意見</p>
+        <p class="feed-empty__text">遇到問題或有想要的功能，都歡迎告訴我們。</p>
+        <a asp-page="Create" class="btn btn-primary rounded-pill px-4">提出意見</a>
+    </div>
+}

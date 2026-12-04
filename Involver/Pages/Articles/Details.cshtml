@@ -1,10 +1,5 @@
 @page
 @model Involver.Pages.Articles.DetailsModel
-@using Involver.Authorization
-@using Involver.Common
-@using Microsoft.AspNetCore.Authorization
-@using Involver.Helpers
-@inject IAuthorizationService AuthorizationService
 
 @{
     ViewData["Title"] = Model.Article.Title;
@@ -12,145 +7,116 @@
     ViewData["FromId"] = Model.Article.ArticleID;
     Layout = "~/Pages/Shared/_Layout.cshtml";
     ViewData["ReturnRightFunction"] = false;
+    var shareUrl = $"https://involver.tw/Articles/Details?id={Model.Article.ArticleID}";
 }
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
 <partial name="_StatusMessage" model="Model.StatusMessage" />
 
 @if (Model.Toc != null && Model.Toc.Any())
 {
-    <div class="d-lg-none mb-3"> <!-- d-lg-none hides it on large screens and up -->
-        <div class="card">
-            <div class="card-header">
-                <a class="text-decoration-none d-flex justify-content-between align-items-center" data-bs-toggle="collapse" href="#mobile-toc-collapse" role="button" aria-expanded="false" aria-controls="mobile-toc-collapse">
-                    <span class="fw-bold">目錄</span>
-                    <i class="fas fa-chevron-down"></i>
-                </a>
-            </div>
-            <div class="collapse" id="mobile-toc-collapse">
-                <div class="toc-body p-2">
-                    <div id="mobile-toc-nav" class="nav nav-pills flex-column">
-                        @foreach (var item in Model.Toc)
-                        {
-                            <a class="nav-link text-truncate"
-                               style="padding-left: @(((item.Level - 1) * 1) + "rem");"
-                               href="#@item.Id">
-                                @item.Text
-                            </a>
-                        }
-                    </div>
-                </div>
-            </div>
+    @* 手機版的目錄：收合在內文上方（桌面版在右側） *@
+    <div class="content-toc-mobile d-lg-none">
+        <button type="button" class="content-toc-mobile__summary collapsed" data-bs-toggle="collapse" data-bs-target="#mobile-toc-collapse" aria-expanded="false" aria-controls="mobile-toc-collapse">
+            <span><i class="fas fa-list-ul" aria-hidden="true"></i>目錄</span>
+            <i class="fas fa-chevron-down content-toc-mobile__chevron" aria-hidden="true"></i>
+        </button>
+        <div class="collapse" id="mobile-toc-collapse">
+            <nav id="mobile-toc-nav" class="nav nav-pills flex-column p-2" aria-label="文章目錄">
+                @foreach (var item in Model.Toc)
+                {
+                    <a class="nav-link text-truncate" style="padding-left: @(((item.Level - 1) * 1) + "rem");" href="#@item.Id">@item.Text</a>
+                }
+            </nav>
         </div>
     </div>
 }
 
 <div class="article-layout-wrapper">
     <div class="article-main-content" style="min-width: 0;">
-        <div class="card mb-4">
-            <div class="card-header">
-                <div class="d-flex justify-content-between align-items-center">
-                    <h1 class="mb-0 text-break">@Html.DisplayFor(model => model.Article.Title)</h1>
-                    <div class="d-flex justify-content-end flex-wrap">
-                        <a asp-page="./Index" class="btn btn-sm btn-outline-secondary m-1" title="回到清單"><i class="fas fa-list"></i></a>
-                        <a href="#CommentHead" class="btn btn-sm btn-outline-info m-1" title="評論"><i class="fas fa-comment"></i></a>
-                        @if ((await AuthorizationService.AuthorizeAsync(User, Model.Article, ArticleOperations.Update)).Succeeded)
-                        {
-                            <a asp-page="./Edit" asp-route-id="@Model.Article.ArticleID" class="btn btn-sm btn-outline-primary m-1" title="編輯"><i class="fas fa-edit"></i></a>
-                        }
-                        @if ((await AuthorizationService.AuthorizeAsync(User, Model.Article, ArticleOperations.Delete)).Succeeded)
-                        {
-                            <a asp-page="./Delete" asp-route-id="@Model.Article.ArticleID" class="btn btn-sm btn-outline-danger m-1" title="刪除"><i class="fas fa-trash-alt"></i></a>
-                        }
-                        @if ((await AuthorizationService.AuthorizeAsync(User, Model.Article, ArticleOperations.Block)).Succeeded)
-                        {
-                            <form method="post" class="d-inline">
-                                <input type="hidden" name="id" value="@Model.Article.ArticleID" />
-                                @if (Model.Article.Block)
-                                {
-                                    <input type="hidden" name="block" value="false" />
-                                    <button type="submit" class="btn btn-sm btn-success m-1" title="Unblock"><i class="fas fa-check-circle"></i></button>
-                                }
-                                else
-                                {
-                                    <input type="hidden" name="block" value="true" />
-                                    <button type="submit" class="btn btn-sm btn-warning m-1" title="Block"><i class="fas fa-ban"></i></button>
-                                }
-                            </form>
-                        }
+        <article class="content-sheet">
+            <header class="content-head">
+                <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-comments" aria-hidden="true"></i>討論</a>
+                <h1 class="content-head__title">@Model.Article.Title</h1>
+                @if (Model.Article.Block)
+                {
+                    <div class="content-head__flags">
+                        <span class="work-flag work-flag--error" title="被封鎖的文章只有作者與管理者看得到"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
                     </div>
+                }
+                <div class="content-head__row">
+                    <p class="content-head__meta">
+                        <span>
+                            <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Article.ProfileID">@Model.Article.Profile.UserName</a>
+                        </span>
+                        <span title="@Model.Article.UpdateTime.ToString("yyyy/MM/dd HH:mm")">
+                            <i class="far fa-clock" aria-hidden="true"></i>@TimePeriodHelper.Get(Model.Article.UpdateTime)
+                        </span>
+                        @if (Model.ReadingMinutes > 0)
+                        {
+                            <span><i class="fas fa-book-open-reader" aria-hidden="true"></i>約 @Model.ReadingMinutes 分鐘</span>
+                        }
+                        <span><i class="far fa-eye" aria-hidden="true"></i>@Model.Article.TotalViews.ToString("N0") 次觀看</span>
+                    </p>
+                    <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
                 </div>
-            </div>
-            <div class="card-body">
-                <div class="text-body-secondary mb-3">
-                    <small>
-                        作者：
-                        <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Article.ProfileID">
-                            @Model.Article.Profile.UserName
-                        </a>
-                    </small>
-                    <small class="ms-3">
-                        發布於：<span title="@Model.Article.UpdateTime">@TimePeriodHelper.Get(Model.Article.UpdateTime)</span>
-                    </small>
-                </div>
-
                 @if (Model.SeriesInfo != null)
                 {
                     <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
                 }
+            </header>
 
-                <article class="ck-content mb-4">
-                    @Html.AntiXssRaw(Model.ProcessedContent)
-                </article>
-
-                <div>
-                    <partial name="_TagBadgesPartial" model='new Involver.Models.ViewModels.TagBadgesViewModel { Tags = Model.Article.Tags, Target = DataAccess.Common.TagTarget.Article, CssClass = "badge me-1" }' />
-                </div>
+            <div class="content-body ck-content">
+                @Html.AntiXssRaw(Model.ProcessedContent)
             </div>
-            <div class="card-footer">
-                <div class="d-flex justify-content-between align-items-center">
-                    <div class="d-flex align-items-center">
-                        <span class="me-2">本月 InCoin: @Html.DisplayFor(model => model.Article.MonthlyCoins)</span>
-                        <a class="btn btn-sm btn-danger me-2" asp-page="/Involvings/InvolveArticle" asp-route-id="@Model.Article.ArticleID">
-                            <i class="fas fa-coins"></i> Involve
-                        </a>
-                        <div class="dropdown">
-                            <button type="button" class="btn btn-sm btn-outline-info dropdown-toggle" data-bs-toggle="dropdown">
-                                Involvers
-                            </button>
-                            <div class="dropdown-menu">
-                                <a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID">最近</a>
-                                <a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID" asp-route-TimeSpan="Monthly">每月</a>
-                                <a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID" asp-route-TimeSpan="TotalTime">總共</a>
-                            </div>
-                        </div>
-                    </div>
 
-                    <div class="d-flex align-items-center flex-wrap gap-2">
-                        @if (Model.Article.Type == DataAccess.Common.ArticleType.General && !Model.Article.Block)
-                        {
-                            @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Article, contentId = Model.Article.ArticleID, title = Model.Article.Title })
-                        }
-                        @{
-                            string shareUrl = $"https://involver.tw/Articles/Details?id={Model.Article.ArticleID}";
-                        }
-                        <button class="btn btn-sm btn-outline-secondary btn-copy-link"
-                                data-type="Article"
-                                data-id="@Model.Article.ArticleID"
-                                type="button"
-                                title="複製連結成功">
-                            <i class="fas fa-copy"></i> 分享
+            @if (Model.Article.Tags.Any())
+            {
+                <div class="content-tags">
+                    <partial name="_TagBadgesPartial" model='new Involver.Models.ViewModels.TagBadgesViewModel { Tags = Model.Article.Tags, Target = DataAccess.Common.TagTarget.Article, CssClass = "badge me-1 mb-1" }' />
+                </div>
+            }
+
+            <footer class="content-support">
+                <div class="content-support__text">
+                    <p class="content-support__title">喜歡這篇文章嗎？</p>
+                    <p class="content-support__caption">本月已收到 <strong>@Model.Article.MonthlyCoins.ToString("N0")</strong> In 幣</p>
+                </div>
+                <div class="content-support__actions">
+                    @if (Model.Article.Type == DataAccess.Common.ArticleType.General && !Model.Article.Block)
+                    {
+                        @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Article, contentId = Model.Article.ArticleID, title = Model.Article.Title })
+                    }
+                    <a class="btn btn-sm btn-primary" asp-page="/Involvings/InvolveArticle" asp-route-id="@Model.Article.ArticleID">
+                        <i class="fas fa-coins me-1" aria-hidden="true"></i>Involve
+                    </a>
+                    <div class="dropdown">
+                        <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                            贊助者
                         </button>
-                        <div class="fb-share-button d-none d-md-inline-block" data-href="@shareUrl" data-layout="button_count"></div>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID">最近</a></li>
+                            <li><a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID" asp-route-TimeSpan="Monthly">本月</a></li>
+                            <li><a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID" asp-route-TimeSpan="TotalTime">全部</a></li>
+                        </ul>
                     </div>
+                    <div class="fb-share-button d-none d-md-inline-block" data-href="@shareUrl" data-layout="button_count"></div>
                 </div>
-            </div>
-        </div>
+            </footer>
+        </article>
 
         @if (Model.SeriesInfo != null)
         {
             <partial name="_SeriesFooterPartial" model="new Involver.Services.SeriesFooterViewModel(Model.SeriesInfo)" />
         }
 
-        @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Article.ArticleID })
+        <section class="content-sheet" aria-labelledby="article-comments-title">
+            <h2 id="article-comments-title" class="content-section-title">評論</h2>
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Article.ArticleID })
+        </section>
     </div>
 
     @if (Model.Toc != null && Model.Toc.Any())
@@ -161,7 +127,7 @@
                     目錄
                 </div>
                 <div class="toc-body">
-                    <div id="toc" class="nav nav-pills flex-column p-2">
+                    <nav id="toc" class="nav nav-pills flex-column p-2" aria-label="文章目錄">
                         @foreach (var item in Model.Toc)
                         {
                             <a class="nav-link text-truncate"
@@ -170,7 +136,7 @@
                                 @item.Text
                             </a>
                         }
-                    </div>
+                    </nav>
                 </div>
             </div>
         </aside>

@@ -11,10 +11,10 @@
      data-max-length="@Model.MaxLength"
      data-owner-id="@Model.OwnerId">
 
-    <div id="@Model.AnchorId" ref="head" class="d-flex justify-content-between align-items-center">
-        <button @@click="showNewCommentModal()" class="btn btn-xs btn-outline-primary">新增評論</button>
+    <div id="@Model.AnchorId" ref="head" class="comment-toolbar">
+        <button type="button" @@click="showNewCommentModal()" class="btn btn-primary comment-toolbar__new"><i class="fas fa-pen me-2" aria-hidden="true"></i>新增評論</button>
 
-        <div v-if="ownerId" class="form-check ms-3">
+        <div v-if="ownerId" class="form-check comment-toolbar__filter">
             <input class="form-check-input" type="checkbox" v-model="authorOnly" id="@(Model.InstanceId)-author-only">
             <label class="form-check-label" for="@(Model.InstanceId)-author-only">
                 只看作者
@@ -22,7 +22,7 @@
         </div>
 
         <!-- Sorter -->
-        <div v-if="!isOrderFixed" class="ms-auto">
+        <div v-if="!isOrderFixed" class="comment-toolbar__sort">
             <select v-model="sortBy" @@change="changeSort" class="form-select w-auto" aria-label="留言排序">
                 <option value="oldest">最舊的</option>
                 <option value="newest">最新的</option>
@@ -32,24 +32,29 @@
     </div>
 
     <div v-if="isLoading" class="text-center my-5">
-        <div class="spinner-border" role="status"><span class="sr-only">Loading...</span></div>
+        <div class="spinner-border" role="status"><span class="visually-hidden">載入中</span></div>
     </div>
 
     <div v-else>
         <!-- Pagination -->
-        <nav v-if="pagination.totalPages > 1" style="background-image: none;">
+        <nav v-if="pagination.totalPages > 1" class="comment-pager" aria-label="評論分頁">
             <ul class="pagination justify-content-center">
                 <li class="page-item" :class="{ disabled: !pagination.hasPreviousPage }">
-                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage - 1)">前一頁</a>
+                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage - 1)" aria-label="上一頁">‹</a>
                 </li>
                 <li v-for="page in pages" :key="page" class="page-item" :class="{ active: page === pagination.currentPage }">
-                    <a class="page-link" href="#" @@click.prevent="changePage(page)">{{ page }}</a>
+                    <a class="page-link" href="#" @@click.prevent="changePage(page)" :aria-label="'第 ' + page + ' 頁'" :aria-current="page === pagination.currentPage ? 'page' : null">{{ page }}</a>
                 </li>
                 <li class="page-item" :class="{ disabled: !pagination.hasNextPage }">
-                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage + 1)">下一頁</a>
+                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage + 1)" aria-label="下一頁">›</a>
                 </li>
             </ul>
         </nav>
+
+        <div v-if="comments.length === 0" class="comment-empty">
+            <i class="far fa-comments comment-empty__icon" aria-hidden="true"></i>
+            <p class="comment-empty__text">{{ authorOnly ? '作者還沒有留下評論。' : '還沒有評論，留下第一則吧。' }}</p>
+        </div>
 
         <!-- Comment Loop -->
         <div v-for="comment in comments" :key="comment.commentID" :id="'comment-' + comment.commentID" class="comment-section">
@@ -72,17 +77,13 @@
                  class="media d-flex border p-3 rounded shadow-sm"
                  :class="{ 'border-warning': comment.isBlocked, 'mt-0 rounded-top-0': comment.isBlocked, 'my-3': !comment.isBlocked }">
                 <div class="flex-shrink-0">
-                    <a :href="'/Identity/Profile?id=' + comment.profileID">
-                        <!-- Responsive Avatar -->
-                        <img :src="comment.userImageUrl" :title="comment.userName" :alt="comment.userName" class="mt-3 rounded-circle d-none d-sm-block" style="width:60px;">
-                        <img :src="comment.userImageUrl" :title="comment.userName" :alt="comment.userName" class="mt-3 rounded-circle d-block d-sm-none" style="width:50px;">
-                    </a>
+                    <img :src="comment.userImageUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" class="comment-avatar">
                 </div>
                 <div class="flex-grow-1 ms-3 media-body">
-                    <b>
-                        <a :href="'/Identity/Profile?id=' + comment.profileID">{{ comment.userName }}</a> | 
-                        <a :href="'#comment-' + comment.commentID"><small :title="comment.fullUpdateTime">{{ comment.updateTime }}</small></a>
-                    </b>
+                    <div class="comment-meta">
+                        <a class="comment-meta__name" :href="'/Identity/Profile?id=' + comment.profileID">{{ comment.userName }}</a>
+                        <a class="comment-meta__time" :href="'#comment-' + comment.commentID" :title="comment.fullUpdateTime">{{ comment.updateTime }}</a>
+                    </div>
                     <!-- Involver Info -->
                     <p v-if="comment.involverInfo" class="small text-body-secondary mb-2"><small>{{ comment.involverInfo }}</small></p>
                     
@@ -112,18 +113,19 @@
                     </div>
 
                     <!-- Control Menu -->
-                    <div class="d-flex flex-wrap align-items-center mt-2">
-                        <!-- Messages Button -->
-                        <a href="#" title="留言" @@click.prevent="getMessagesAsync(comment)" class="text-secondary me-3">
-                            <i class="far fa-comments"></i> 留言 ({{ comment.messagesCount }})
-                        </a>
+                    <div class="comment-actions">
                         <!-- Agree Button -->
-                        <button @@click="updateCommentAgreeAsync(comment)" class="btn btn-sm" :class="{ 'text-primary': comment.isAgreedByCurrentUser }">
-                            <i :class="comment.isAgreedByCurrentUser ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'"></i> <span>{{ comment.agreesCount }}</span>
+                        <button type="button" @@click="updateCommentAgreeAsync(comment)" class="comment-action" :class="{ 'comment-action--active': comment.isAgreedByCurrentUser }"
+                                :aria-pressed="comment.isAgreedByCurrentUser ? 'true' : 'false'" :aria-label="'讚，目前 ' + comment.agreesCount + ' 個'">
+                            <i :class="comment.isAgreedByCurrentUser ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'" aria-hidden="true"></i><span aria-hidden="true">{{ comment.agreesCount }}</span>
+                        </button>
+                        <!-- Messages Button -->
+                        <button type="button" @@click="getMessagesAsync(comment)" class="comment-action" :aria-label="'查看留言（' + comment.messagesCount + ' 則）'">
+                            <i class="far fa-comments" aria-hidden="true"></i><span aria-hidden="true">留言 {{ comment.messagesCount }}</span>
                         </button>
                         <!-- Dropdown Menu -->
                         <div v-if="comment.canEdit || comment.canBlock" class="dropdown d-inline-flex ms-auto">
-                            <button type="button" class="btn btn-link text-secondary" data-bs-toggle="dropdown" aria-label="更多操作"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button>
+                            <button type="button" class="comment-action" data-bs-toggle="dropdown" aria-expanded="false" aria-label="更多操作"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button>
                             <div class="dropdown-menu dropdown-menu-end">
                                 <button v-if="comment.canEdit && comment.dices.length === 0" @@click="toggleCommentEdit(comment)" class="dropdown-item">
                                     <i class="far fa-edit"></i> {{ comment.isEditing ? '取消' : '編輯' }}
@@ -142,16 +144,16 @@
         </div>
 
         <!-- Pagination -->
-        <nav v-if="pagination.totalPages > 1" style="background-image: none;">
+        <nav v-if="pagination.totalPages > 1" class="comment-pager" aria-label="評論分頁">
             <ul class="pagination justify-content-center">
                 <li class="page-item" :class="{ disabled: !pagination.hasPreviousPage }">
-                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage - 1)">前一頁</a>
+                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage - 1)" aria-label="上一頁">‹</a>
                 </li>
                 <li v-for="page in pages" :key="page" class="page-item" :class="{ active: page === pagination.currentPage }">
-                    <a class="page-link" href="#" @@click.prevent="changePage(page)">{{ page }}</a>
+                    <a class="page-link" href="#" @@click.prevent="changePage(page)" :aria-label="'第 ' + page + ' 頁'" :aria-current="page === pagination.currentPage ? 'page' : null">{{ page }}</a>
                 </li>
                 <li class="page-item" :class="{ disabled: !pagination.hasNextPage }">
-                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage + 1)">下一頁</a>
+                    <a class="page-link" href="#" @@click.prevent="changePage(pagination.currentPage + 1)" aria-label="下一頁">›</a>
                 </li>
             </ul>
         </nav>
@@ -224,15 +226,12 @@
                 </div>
                 <div class="modal-body">
                     <div v-if="isLoadingMessages" class="text-center">
-                        <div class="spinner-border" role="status"><span class="sr-only">Loading...</span></div>
+                        <div class="spinner-border" role="status"><span class="visually-hidden">載入中</span></div>
                     </div>
                     <div v-else>
                         <div>
                             <div v-for="message in messages" :key="message.messageID" class="d-flex media border p-3 shadow-sm rounded mb-3">
-                                <a :href="'/Identity/Profile?id=' + message.profileID" class="flex-shrink-0">
-                                    <img v-if="message.profile.imageUrl" :src="message.profile.imageUrl" :title="message.profile.userName" :alt="message.profile.userName" class="me-3 mt-3 rounded-circle" style="width:60px;">
-                                    <img v-else :src="'https://www.gravatar.com/avatar/' + message.profile.emailMd5 + '?d=retro'" :title="message.profile.userName" :alt="message.profile.userName" class="me-3 mt-3 rounded-circle" style="width:60px;">
-                                </a>
+                                <img :src="message.profile.imageUrl || ('https://www.gravatar.com/avatar/' + message.profile.emailMd5 + '?d=retro')" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" class="comment-avatar flex-shrink-0">
                                 <div class="flex-grow-1 ms-3 media-body">
                                     <b>
                                         <a :href="'/Identity/Profile?id=' + message.profileID">{{ message.profile.userName }}</a> &nbsp;
@@ -241,9 +240,10 @@
                                     <div v-if="!message.isEditing">
                                         <div v-text="message.content" style="white-space: pre-wrap;"></div>
                                         <p class="mt-2">
-                                            <button type="button" class="btn btn-sm" :class="{ 'text-primary': message.isAgreedByCurrentUser }" @@click="updateMessageAgreeAsync(message)">
-                                                <i class="far fa-thumbs-up"></i>
-                                                <span class="agree-count">{{ message.agrees.length }}</span>
+                                            <button type="button" class="comment-action" :class="{ 'comment-action--active': message.isAgreedByCurrentUser }" @@click="updateMessageAgreeAsync(message)"
+                                                    :aria-pressed="message.isAgreedByCurrentUser ? 'true' : 'false'" :aria-label="'讚，目前 ' + message.agrees.length + ' 個'">
+                                                <i :class="message.isAgreedByCurrentUser ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'" aria-hidden="true"></i>
+                                                <span class="agree-count" aria-hidden="true">{{ message.agrees.length }}</span>
                                             </button>
                                             <button v-if="message.canUpdate" type="button" class="btn btn-sm" @@click="toggleMessageEdit(message)" aria-label="編輯留言">
                                                 <i class="far fa-edit"></i>

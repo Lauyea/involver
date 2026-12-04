@@ -242,8 +242,10 @@ async function copyShareLinkAndTrackAsync(btn) {
     const contentType = btn.dataset.type;
     const contentId = btn.dataset.id;
     const baseUrl = `${window.location.protocol}//${window.location.host}`;
-    // 根據內容類型建構 URL
-    const shareUrl = `${baseUrl}/${contentType}s/Details/${contentId}`;
+    // 按鈕有 data-share-url 時用它（討論、章節頁的網址是 ?id=，/Details/{id} 會 404）；沒有時依內容類型組出網址
+    const shareUrl = btn.dataset.shareUrl
+        ? new URL(btn.dataset.shareUrl, baseUrl).href
+        : `${baseUrl}/${contentType}s/Details/${contentId}`;
 
     try {
         // 複製到剪貼簿
@@ -454,3 +456,57 @@ function initCheckedLimits(root) {
         update();
     });
 }
+/**
+ * 把瀏覽器的時區（IANA 名稱，例如 Asia/Taipei）存進 tz cookie，
+ * 伺服器判斷「凌晨讀完章節」這類成就時看使用者自己的時鐘（UserTimeZoneResolver）。
+ * 時區沒變時不重寫 cookie
+ * @returns {void}
+ */
+function saveTimeZoneCookie() {
+  const MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!timeZone) {
+    return;
+  }
+
+  const value = encodeURIComponent(timeZone);
+  if (document.cookie.split('; ').includes(`tz=${value}`)) {
+    return;
+  }
+
+  const secure = location.protocol === 'https:' ? '; secure' : '';
+  document.cookie = `tz=${value}; path=/; max-age=${MAX_AGE_SECONDS}; samesite=lax${secure}`;
+}
+
+saveTimeZoneCookie();
+
+/**
+ * 圖片載入失敗（網址失效、圖床刪圖）時換成 data-fallback-src 指定的預設圖。
+ * error 事件不會冒泡，所以在 document 的捕獲階段監聽，之後才加進頁面的圖片（Vue、換頁、lazy loading）也接得到；
+ * 預設圖本身也失敗時不再替換，避免無限重試，只留下容器的底色
+ * @param {HTMLImageElement} img - 載入失敗的圖片
+ * @returns {void}
+ */
+function useFallbackImage(img) {
+  const fallback = img.dataset.fallbackSrc;
+  if (!fallback || img.dataset.fallbackApplied === 'true') {
+    return;
+  }
+
+  img.dataset.fallbackApplied = 'true';
+  img.removeAttribute('srcset');
+  img.src = fallback;
+}
+
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) {
+    useFallbackImage(event.target);
+  }
+}, true);
+
+// 這支腳本載入前就已經失敗的圖片：complete 但沒有尺寸。沒有固有尺寸的 SVG 也是 0，所以再用 decode() 確認真的壞了
+document.querySelectorAll('img[data-fallback-src]').forEach((img) => {
+  if (img.complete && img.naturalWidth === 0 && img.getAttribute('src')) {
+    img.decode().catch(() => useFallbackImage(img));
+  }
+});

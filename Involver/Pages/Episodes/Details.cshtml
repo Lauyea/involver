@@ -3,8 +3,6 @@
 @using Involver.Authorization
 @using Involver.Common
 @using Involver.Helpers
-@using Microsoft.AspNetCore.Authorization
-@inject IAuthorizationService AuthorizationService
 
 @model Involver.Pages.Episodes.DetailsModel
 
@@ -15,7 +13,16 @@
     Layout = "~/Pages/Shared/_Layout.cshtml";
     ViewData["ReturnRightFunction"] = false;
 }
+@section Styles {
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
 <partial name="_StatusMessage" model="Model.StatusMessage" />
+
+@* 閱讀進度：支援 scroll-driven animation 的瀏覽器由 CSS 處理，其他由 episode-reader.js 更新 --reading-progress *@
+<div class="reading-progress" aria-hidden="true"></div>
+
+<div class="reader-page">
 
 @if (Model.IsSchedulePending)
 {
@@ -26,125 +33,95 @@
     </div>
 }
 
-<nav aria-label="Episode navigation" class="d-flex justify-content-between align-items-center mb-3" style="background:none;">
-    @if (Model.PreviousEpisode != null)
-    {
-        <a asp-page="./Details" asp-route-id="@Model.PreviousEpisode.EpisodeID" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> 上一章</a>
-    }
-    else
-    {
-        <a class="btn btn-outline-secondary disabled" href="#"><i class="fas fa-arrow-left"></i> 上一章</a>
-    }
-    @* <a asp-page="../Novels/Details" asp-route-id="@Model.Novel.NovelID" asp-fragment="EpisodesHead" class="btn btn-primary"><i class="fas fa-list-ol"></i> 回到目錄</a> *@
-    @if (Model.NextEpisode != null)
-    {
-        <a asp-page="./Details" asp-route-id="@Model.NextEpisode.EpisodeID" class="btn btn-outline-secondary">下一章 <i class="fas fa-arrow-right"></i></a>
-    }
-    else
-    {
-        <a class="btn btn-outline-secondary disabled" href="#">下一章 <i class="fas fa-arrow-right"></i></a>
-    }
-</nav>
-
-<div class="card mb-4">
-    <div class="card-header">
-        <div class="d-flex justify-content-between align-items-center">
-            <h1 class="mb-0 text-break">@Html.DisplayFor(model => model.Episode.Title)</h1>
-            <div class="d-flex justify-content-end flex-wrap">
-                <a asp-page="../Novels/Details" asp-route-id="@Model.Novel.NovelID" asp-fragment="EpisodesHead" class="btn btn-sm btn-outline-secondary m-1" title="回到目錄">
-                    <i class="fas fa-list"></i>
-                </a>
-                <a href="#CommentHead" class="btn btn-sm btn-outline-info m-1" title="評論"><i class="fas fa-comment"></i></a>
+<article class="content-sheet">
+    <header class="content-head">
+        <a class="content-head__eyebrow" asp-page="/Novels/Details" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-book" aria-hidden="true"></i>@Model.Novel.Title</a>
+        <h1 class="content-head__title">@Model.Episode.Title</h1>
+        <div class="content-head__row">
+            <p class="content-head__meta">
+                <span><i class="fas fa-list-ol" aria-hidden="true"></i>第 @Model.EpisodeNumber 章／共 @Model.EpisodeCount 章</span>
+                @if (Model.IsSchedulePending)
+                {
+                    <span><i class="far fa-clock" aria-hidden="true"></i>排定於 @Model.ScheduledAtTaiwan?.ToString("yyyy/MM/dd HH:mm")</span>
+                }
+                else
+                {
+                    <span title="@Model.Episode.UpdateTime.ToString("yyyy/MM/dd HH:mm")"><i class="far fa-clock" aria-hidden="true"></i>@TimePeriodHelper.Get(Model.Episode.UpdateTime)</span>
+                }
+                @if (Model.ReadingMinutes > 0)
+                {
+                    <span><i class="fas fa-book-open-reader" aria-hidden="true"></i>約 @Model.ReadingMinutes 分鐘</span>
+                }
+                <span><i class="far fa-eye" aria-hidden="true"></i>@Model.Episode.Views.ToString("N0") 次觀看</span>
+            </p>
+            <div class="reader-tools">
+                <div class="reader-font" role="group" aria-label="字級">
+                    <button type="button" class="icon-btn" data-reader-font="-1" aria-label="縮小字級" title="縮小字級"><span class="reader-font__glyph reader-font__glyph--small" aria-hidden="true">A</span></button>
+                    <output class="reader-font__value" aria-live="polite">100%</output>
+                    <button type="button" class="icon-btn" data-reader-font="1" aria-label="放大字級" title="放大字級"><span class="reader-font__glyph" aria-hidden="true">A</span></button>
+                </div>
                 @if (Model.CanCreateVoting || Model.Votings.Any())
                 {
-                    <a href="#voting-app" class="btn btn-sm btn-outline-success m-1" title="投票"><i class="fas fa-vote-yea"></i></a>
+                    <a href="#voting-app" class="icon-btn" aria-label="前往投票" title="前往投票"><i class="fas fa-square-poll-horizontal" aria-hidden="true"></i></a>
                 }
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Update)).Succeeded)
-                {
-                    <a asp-page="./Edit" asp-route-id="@Model.Episode.EpisodeID" class="btn btn-sm btn-outline-primary m-1" title="編輯"><i class="fas fa-edit"></i></a>
-                }
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Delete)).Succeeded)
-                {
-                    <a asp-page="./Delete" asp-route-id="@Model.Episode.EpisodeID" class="btn btn-sm btn-outline-danger m-1" title="刪除"><i class="fas fa-trash-alt"></i></a>
-                }
+                <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
             </div>
         </div>
-    </div>
-    <div class="card-body">
-        <div class="text-body-secondary mb-3">
-            @if (Model.IsSchedulePending)
-            {
-                <small>排定於：@Model.ScheduledAtTaiwan?.ToString("yyyy/MM/dd HH:mm") 發布</small>
-            }
-            else
-            {
-                <small>發布於：<span title="@Model.Episode.UpdateTime">@TimePeriodHelper.Get(Model.Episode.UpdateTime)</span></small>
-            }
-            <small class="ms-3">觀看數：@Html.DisplayFor(model => model.Episode.Views)</small>
-        </div>
-        <article class="ck-content">
-            @if (Model.Episode.Content != null)
-            {
-                @Html.AntiXssRaw(Model.Episode.Content.Replace("\r\n", "<br />"))
-            }
-        </article>
-        @if (Model.UserID != null)
-        {
-            @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報。排定中的章節不記閱讀紀錄 *@
-            @if (!Model.IsSchedulePending)
-            {
-                <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
-            }
-            @Html.AntiForgeryToken()
-        }
-    </div>
-    <div class="card-footer">
-        @{
-            string shareUrl = $"https://involver.tw/Episodes/Details?id={Model.Episode.EpisodeID}";
-        }
-        <div class="d-flex justify-content-between align-items-center">
-            <div>
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Update)).Succeeded)
-                {
-                    <button id="copyMarkdownBtn" class="btn btn-sm btn-outline-info m-1" title="複製 Markdown" data-episode-id="@Model.Episode.EpisodeID">
-                        <i class="fas fa-clipboard"></i> 複製 Markdown
-                    </button>
-                }
-            </div>
-            
-            <div class="d-flex align-items-center">
-                <button class="btn btn-sm btn-outline-secondary btn-copy-link me-2"
-                        data-type="Episode"
-                        data-id="@Model.Episode.EpisodeID"
-                        type="button"
-                        title="複製連結成功">
-                    <i class="fas fa-copy"></i> 分享
-                </button>
-                <div class="fb-share-button d-none d-md-inline-block" data-href="@shareUrl" data-layout="button_count"></div>
-            </div>
-        </div>
-    </div>
-</div>
+    </header>
 
-<nav aria-label="Episode navigation" class="d-flex justify-content-between align-items-center mb-4" style="background:none;">
-    @if (Model.PreviousEpisode != null)
+    <div class="content-body ck-content reader__body">
+        @if (Model.Episode.Content != null)
+        {
+            @Html.AntiXssRaw(Model.Episode.Content.Replace("\r\n", "<br />"))
+        }
+    </div>
+    @if (Model.UserID != null)
     {
-        <a asp-page="./Details" asp-route-id="@Model.PreviousEpisode.EpisodeID" class="btn btn-outline-secondary"><i class="fas fa-arrow-left"></i> 上一章</a>
+        @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報。排定中的章節不記閱讀紀錄 *@
+        @if (!Model.IsSchedulePending)
+        {
+            <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
+        }
+        @Html.AntiForgeryToken()
     }
-    else
-    {
-        <a class="btn btn-outline-secondary disabled" href="#"><i class="fas fa-arrow-left"></i> 上一章</a>
-    }
-    @* <a asp-page="../Novels/Details" asp-route-id="@Model.Novel.NovelID" asp-fragment="EpisodesHead" class="btn btn-primary"><i class="fas fa-list-ol"></i> 回到目錄</a> *@
-    @if (Model.NextEpisode != null)
-    {
-        <a asp-page="./Details" asp-route-id="@Model.NextEpisode.EpisodeID" class="btn btn-outline-secondary">下一章 <i class="fas fa-arrow-right"></i></a>
-    }
-    else
-    {
-        <a class="btn btn-outline-secondary disabled" href="#">下一章 <i class="fas fa-arrow-right"></i></a>
-    }
-</nav>
+
+    <nav class="reader-nav" aria-label="章節導覽">
+        @if (Model.PreviousEpisode != null)
+        {
+            <a class="reader-nav__link reader-nav__link--prev" asp-page="./Details" asp-route-id="@Model.PreviousEpisode.EpisodeID">
+                <span class="reader-nav__label"><i class="fas fa-chevron-left" aria-hidden="true"></i>上一章</span>
+                <span class="reader-nav__title">@Model.PreviousEpisode.Title</span>
+            </a>
+        }
+        else
+        {
+            <span class="reader-nav__link reader-nav__link--prev reader-nav__link--disabled">
+                <span class="reader-nav__label"><i class="fas fa-chevron-left" aria-hidden="true"></i>上一章</span>
+                <span class="reader-nav__title">這是第一章</span>
+            </span>
+        }
+        <a class="reader-nav__toc" asp-page="/Novels/Details" asp-route-id="@Model.Novel.NovelID" asp-fragment="EpisodesHead" aria-label="章節目錄" title="章節目錄">
+            <i class="fas fa-list-ol" aria-hidden="true"></i>
+        </a>
+        @if (Model.NextEpisode != null)
+        {
+            <a class="reader-nav__link reader-nav__link--next" asp-page="./Details" asp-route-id="@Model.NextEpisode.EpisodeID">
+                <span class="reader-nav__label">下一章<i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                <span class="reader-nav__title">@Model.NextEpisode.Title</span>
+            </a>
+        }
+        else
+        {
+            <span class="reader-nav__link reader-nav__link--next reader-nav__link--disabled">
+                <span class="reader-nav__label">下一章<i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                <span class="reader-nav__title">已是最新一章</span>
+            </span>
+        }
+    </nav>
+    <div class="reader__share">
+        <div class="fb-share-button" data-href="https://involver.tw/Episodes/Details?id=@Model.Episode.EpisodeID" data-layout="button_count"></div>
+    </div>
+</article>
 
 @if (Model.SeriesInfo != null)
 {
@@ -156,11 +133,17 @@
     @await Component.InvokeAsync("Voting", new { episodeId = Model.Episode.EpisodeID, canCreateVoting = Model.CanCreateVoting })
 }
 
-@await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID })
+<section class="content-sheet" aria-labelledby="episode-comments-title">
+    <h2 id="episode-comments-title" class="content-section-title">評論</h2>
+    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID })
+</section>
+
+</div>
 
 <div id="fb-root"></div>
 
 @section Scripts{
+    <script type="module" src="~/js/episode-reader.js" asp-append-version="true"></script>
     @if (Model.UserID != null && !Model.IsSchedulePending)
     {
         <script type="module" src="~/js/recommendations/episode-read.js" asp-append-version="true"></script>
@@ -187,8 +170,8 @@
                     // 在事件處理函式中，'this' 就是被點擊的 DOM 元素
                     const btn = this;
 
-                    // 從 Data Attribute 獲取 episode ID（對應 .data('episode-id')）
-                    const episodeId = btn.dataset.episodeId;
+                    // 章節 ID 由伺服器寫入
+                    const episodeId = @Model.Episode.EpisodeID;
 
                     // 儲存原始 HTML 內容，用於恢復狀態
                     const originalHtml = btn.innerHTML;
@@ -221,7 +204,7 @@
                         })
                         .then(() => {
                             // --- 複製成功 ---
-                            btn.innerHTML = '<i class="fas fa-check"></i> 已複製';
+                            btn.innerHTML = '<i class="fas fa-check fa-fw" aria-hidden="true"></i>已複製';
 
                             // 設置定時器，恢復原始狀態
                             setTimeout(() => {

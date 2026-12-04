@@ -8,191 +8,166 @@
     Layout = "~/Pages/Shared/_Layout.cshtml";
 }
 
+@section Styles {
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
 <div class="row">
     <div class="col-lg-9">
-        @if (!string.IsNullOrEmpty(Model.Novel.ImageUrl))
-        {
-            <img src="@Model.Novel.ImageUrl"
-                 asp-append-version="true"
-                 alt="讀取失敗"
-                 title="@Model.Novel.Title"
-                 style="width: 100%; max-height: auto;border-radius:.5rem;">
-            <p></p>
-        }
-        else
-        {
-            <img src="https://picsum.photos/600/300?grayscale&random=@Model.Novel.NovelID"
-                 alt="讀取失敗"
-                 title="主題圖片"
-                 style="width: 100%; height: auto;border-radius:.5rem;" />
-            <p></p>
-        }
-        <div class="card mb-4 mx-auto" style="margin-top:-4rem;width:90%;border-radius: 0.75rem;">
-            <div class="row g-0">
-                <div class="col-md-12">
-                    <div class="card-body d-flex flex-column h-100">
-                        <div class="d-flex justify-content-between align-items-start">
-                            <h2 class="card-title text-break flex-grow-1">@Model.Novel.Title</h2>
-                            <div class="d-flex justify-content-end flex-wrap">
-                                <a asp-page="./Index" class="btn btn-sm btn-outline-secondary m-1" title="回到清單"><i class="fas fa-list"></i></a>
-                                <a href="#CommentHead" class="btn btn-sm btn-outline-info m-1" title="評論"><i class="fas fa-comment"></i></a>
-                                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Update)).Succeeded)
-                                {
-                                    <a asp-page="./Edit" asp-route-id="@Model.Novel.NovelID" class="btn btn-sm btn-outline-primary m-1" title="編輯"><i class="fas fa-edit"></i></a>
-                                }
-                                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Delete)).Succeeded)
-                                {
-                                    <a asp-page="./Delete" asp-route-id="@Model.Novel.NovelID" class="btn btn-sm btn-outline-danger m-1" title="刪除"><i class="fas fa-trash-alt"></i></a>
-                                }
-                            </div>
-                        </div>
-
-                        <p class="text-body-secondary">
-                            作者：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Novel.ProfileID">@Model.Writer.UserName</a>
-                        </p>
-
-                        @if (Model.SeriesInfo != null)
-                        {
-                            <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
-                        }
-
-                        <div class="card-text ck-content">@Html.AntiXssRaw(Model.Novel.Introduction.Replace("\r\n", "<br />"))</div>
-
-                        <div class="mt-auto">
-                            <div class="mb-2">
-                                <partial name="_TagBadgesPartial" model='new Involver.Models.ViewModels.TagBadgesViewModel { Tags = Model.Novel.Tags, Target = DataAccess.Common.TagTarget.Novel, CssClass = "badge me-1" }' />
-                            </div>
-
-                            <div class="d-flex justify-content-between align-items-center mb-2 text-body-secondary">
-                                <small>更新於：@TimePeriodHelper.Get(Model.Novel.UpdateTime)</small>
-                                <div>
-                                    @if (Model.Novel.PrimeRead)
-                                    {
-                                        <span class="badge text-bg-warning" title="只有付費會員才能閱讀最新章節">
-                                            <i class="fas fa-crown"></i> 付費限定
-                                        </span>
-                                    }
-                                    @if (Model.Novel.End)
-                                    {
-                                        <span class="badge text-bg-success">
-                                            <i class="fas fa-flag-checkered"></i> 完結
-                                        </span>
-                                    }
-                                    @if (Model.Novel.Block)
-                                    {
-                                        <span class="badge text-bg-danger" title="封鎖的創作會在列表上隱藏，但可以分享連結用作私人房間。如要解封請提出申請">
-                                            <i class="fas fa-lock"></i> 封鎖/ 隱藏
-                                        </span>
-                                    }
-                                </div>
-
-                            </div>
-
-                            <div class="d-flex justify-content-around text-center border-top border-bottom py-2 mb-3">
-                                <div>
-                                    <div class="fw-bold">
-                                        <a href="#" class="view-chart-trigger" data-type="novel" data-id="@Model.Novel.NovelID">@Html.DisplayFor(model => model.Novel.TotalViews)</a>
-                                    </div>
-                                    <small class="text-body-secondary">觀看數</small>
-                                </div>
-                                <div>
-                                    <div class="fw-bold">
-                                        <a asp-page="/Follows/Followers" asp-route-id="@Model.Novel.NovelID">@Model.FollowCount</a>
-                                    </div>
-                                    <small class="text-body-secondary">追蹤數</small>
-                                </div>
-                                <div>
-                                    <div class="fw-bold">@Html.DisplayFor(model => model.Novel.TotalCoins)</div>
-                                    <small class="text-body-secondary">總 InCoin</small>
-                                </div>
-                                <div>
-                                    <div class="fw-bold">@Html.DisplayFor(model => model.Novel.MonthlyCoins)</div>
-                                    <small class="text-body-secondary">本月 InCoin</small>
-                                </div>
-                            </div>
-
-                            @* 喜歡與加入清單在左下角，追蹤、Involve 等原有按鈕在右邊；手機寬度放不下時右邊那組換到下一行 *@
-                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-                                @if (!Model.Novel.Block)
-                                {
-                                    @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, contentId = Model.Novel.NovelID, title = Model.Novel.Title })
-                                }
-                                <div class="d-flex justify-content-end align-items-center ms-auto">
-                                    @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Block)).Succeeded)
-                                    {
-                                        <form style="display:inline;" method="post">
-                                            <input type="hidden" name="id" value="@Model.Novel.NovelID" />
-                                            <input type="hidden" name="block" value="@(Model.Novel.Block ? "false" : "true")" />
-                                            <button type="submit" class="btn btn-sm @(Model.Novel.Block ? "btn-success" : "btn-danger") me-2">@(Model.Novel.Block ? "Unblock" : "Block")</button>
-                                        </form>
-                                    }
-                                    @if (Model.UserId != null)
-                                    {
-                                        <button type="button" onclick="FollowNovel(this, @Model.Novel.NovelID)" class="btn btn-sm @(Model.Followed ? "btn-secondary" : "btn-primary") me-2">
-                                            @(Model.Followed ? "取消追蹤" : "追蹤創作")
-                                        </button>
-                                    }
-                                    <a class="btn btn-sm btn-danger me-2" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins"></i> Involve</a>
-                                    <div class="dropdown">
-                                        <button type="button" class="btn btn-sm btn-outline-info dropdown-toggle" data-bs-toggle="dropdown">Involvers</button>
-                                        <div class="dropdown-menu dropdown-menu-end">
-                                            <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID">最近</a>
-                                            <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="Monthly">每月</a>
-                                            <a class="dropdown-item" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="TotalTime">總共</a>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+        @* 封面用整欄寬的大圖，資訊卡往上疊一點（沿用改版前的版面） *@
+        <div class="novel-banner">
+            <img src="@ImagePlaceholder.CoverOrDefault(Model.Novel.ImageUrl, true, Model.Novel.NovelID, 1200, 600)" data-fallback-src="@ImagePlaceholder.Cover(true, Model.Novel.NovelID, 1200, 600)" alt="" />
         </div>
-
-        <div class="card mb-4" id="EpisodesHead">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">章節列表</h5>
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Novel, NovelOperations.Update)).Succeeded)
+        <article class="content-sheet novel-hero">
+            <header class="content-head novel-hero__head">
+                <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-book" aria-hidden="true"></i>小說</a>
+                <h1 class="content-head__title">@Model.Novel.Title</h1>
+                @if (Model.Novel.PrimeRead || Model.Novel.End || Model.Novel.Block)
                 {
-                    <a asp-page="../Episodes/Create" asp-route-id="@Model.Novel.NovelID" class="btn btn-sm btn-primary"><i class="fas fa-plus"></i> 新增章節</a>
+                    <div class="content-head__flags">
+                        @if (Model.Novel.PrimeRead)
+                        {
+                            <span class="work-flag work-flag--tertiary" title="只有付費會員才能閱讀最新章節"><i class="fas fa-crown" aria-hidden="true"></i>付費限定</span>
+                        }
+                        @if (Model.Novel.End)
+                        {
+                            <span class="work-flag work-flag--success"><i class="fas fa-flag-checkered" aria-hidden="true"></i>完結</span>
+                        }
+                        @if (Model.Novel.Block)
+                        {
+                            <span class="work-flag work-flag--error" title="封鎖的創作會在列表上隱藏，但可以分享連結用作私人房間。如要解封請提出申請"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
+                        }
+                    </div>
+                }
+                <div class="content-head__row">
+                    <p class="content-head__meta">
+                        <span>
+                            <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Novel.ProfileID">@Model.Writer.UserName</a>
+                        </span>
+                        <span title="@Model.Novel.UpdateTime.ToString("yyyy/MM/dd HH:mm")">
+                            <i class="far fa-clock" aria-hidden="true"></i>@TimePeriodHelper.Get(Model.Novel.UpdateTime)更新
+                        </span>
+                        <span><i class="fas fa-list-ol" aria-hidden="true"></i>共 @Model.EpisodeCount 章</span>
+                    </p>
+                    <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
+                </div>
+                @if (Model.SeriesInfo != null)
+                {
+                    <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
+                }
+
+                <div class="novel-hero__actions">
+                    @if (Model.ReadEpisodeId is { } readEpisodeId)
+                    {
+                        <a class="btn btn-primary novel-hero__read" asp-page="/Episodes/Details" asp-route-id="@readEpisodeId">
+                            <i class="fas fa-book-open" aria-hidden="true"></i>
+                            <span class="novel-hero__read-text">
+                                <span class="novel-hero__read-label">@Model.ReadLabel</span>
+                                <span class="novel-hero__read-title">@Model.ReadEpisodeTitle</span>
+                            </span>
+                        </a>
+                    }
+                    @if (Model.UserId != null)
+                    {
+                        <button type="button" onclick="FollowNovel(this, @Model.Novel.NovelID)" class="btn @(Model.Followed ? "btn-secondary" : "btn-primary") novel-hero__button">@(Model.Followed ? "取消追蹤" : "追蹤創作")</button>
+                    }
+                    else
+                    {
+                        <a class="btn btn-outline-primary novel-hero__button" asp-area="Identity" asp-page="/Account/Login" asp-route-returnUrl="@Url.Page("./Details", new { id = Model.Novel.NovelID })">登入後追蹤</a>
+                    }
+                    @* 贊助者頁本身有最近／本月／全部的切換，這裡只放一個入口 *@
+                    <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-users me-1" aria-hidden="true"></i>贊助者</a>
+                    <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins me-1" aria-hidden="true"></i>Involve</a>
+                </div>
+            </header>
+
+            <dl class="novel-stats">
+                <div class="novel-stats__item">
+                    <dt>觀看</dt>
+                    <dd><button type="button" class="novel-stats__action view-chart-trigger" data-type="novel" data-id="@Model.Novel.NovelID" aria-label="觀看 @Model.Novel.TotalViews.ToString("N0") 次，查看趨勢圖">@Model.Novel.TotalViews.ToString("N0")</button></dd>
+                </div>
+                <div class="novel-stats__item">
+                    <dt>追蹤</dt>
+                    <dd><a class="novel-stats__action" asp-page="/Follows/Followers" asp-route-id="@Model.Novel.NovelID" aria-label="@Model.FollowCount.ToString("N0") 人追蹤，查看追蹤者">@Model.FollowCount.ToString("N0")</a></dd>
+                </div>
+                <div class="novel-stats__item">
+                    <dt>總 In 幣</dt>
+                    <dd>@Model.Novel.TotalCoins.ToString("N0")</dd>
+                </div>
+                <div class="novel-stats__item">
+                    <dt>本月 In 幣</dt>
+                    <dd>@Model.Novel.MonthlyCoins.ToString("N0")</dd>
+                </div>
+            </dl>
+
+            @if (!Model.Novel.Block)
+            {
+                <div class="novel-hero__list-actions">
+                    @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, contentId = Model.Novel.NovelID, title = Model.Novel.Title })
+                </div>
+            }
+        </article>
+
+        <section class="content-sheet" aria-labelledby="novel-intro-title">
+            <h2 id="novel-intro-title" class="content-section-title">簡介</h2>
+            <div class="content-body ck-content">@Html.AntiXssRaw(Model.Novel.Introduction.Replace("\r\n", "<br />"))</div>
+            @if (Model.Novel.Tags.Any())
+            {
+                <div class="content-tags">
+                    <partial name="_TagBadgesPartial" model='new Involver.Models.ViewModels.TagBadgesViewModel { Tags = Model.Novel.Tags, Target = DataAccess.Common.TagTarget.Novel, CssClass = "badge me-1 mb-1" }' />
+                </div>
+            }
+        </section>
+
+        <section class="content-sheet" id="EpisodesHead" aria-labelledby="novel-episodes-title">
+            <div class="content-section-head">
+                <h2 id="novel-episodes-title" class="content-section-title">章節</h2>
+                @if (Model.CanUpdate)
+                {
+                    <a asp-page="../Episodes/Create" asp-route-id="@Model.Novel.NovelID" class="btn btn-sm btn-primary content-section-head__action"><i class="fas fa-plus me-1" aria-hidden="true"></i>新增章節</a>
                 }
             </div>
-            @* 這是章節列表的容器，第一頁的內容會由伺服器直接渲染在這裡 *@
-            <div id="episodeListContainer" class="list-group list-group-flush">
-                @await Component.InvokeAsync("EpisodeList", new { novelId = Model.Novel.NovelID, pageIndex = 1, pageSize = Parameters.PageSize })
-            </div>
-
-            <div class="card-footer d-flex justify-content-center">
-                @* Container for the pagination controls *@
-                <ul id="episodesPagination" class="pagination"></ul>
-            </div>
-        </div>
+            @if (Model.EpisodeCount == 0)
+            {
+                <div class="feed-empty feed-empty--inline">
+                    <i class="fas fa-feather-pointed feed-empty__icon" aria-hidden="true"></i>
+                    <p class="feed-empty__title">還沒有章節</p>
+                    <p class="feed-empty__text">@(Model.CanUpdate ? "寫下第一章，讀者就能開始閱讀。" : "先追蹤這部作品，有新章節時會通知你。")</p>
+                </div>
+            }
+            else
+            {
+                @* 第一頁由伺服器直接渲染，換頁時用 ?handler=Episodes 取代內容 *@
+                <div id="episodeListContainer" class="episode-list">
+                    @await Component.InvokeAsync("EpisodeList", new { novelId = Model.Novel.NovelID, pageIndex = 1, pageSize = Parameters.PageSize })
+                </div>
+                <nav class="list-pager" aria-label="章節分頁">
+                    <ul id="episodesPagination" class="pagination list-pager__pages"></ul>
+                </nav>
+            }
+        </section>
 
         @if (Model.SeriesInfo != null)
         {
             <partial name="_SeriesFooterPartial" model="new Involver.Services.SeriesFooterViewModel(Model.SeriesInfo)" />
         }
 
-        <div class="card">
-             <div class="card-header"><h5 class="mb-0">評論</h5></div>
-             <div class="card-body">
-                @await Component.InvokeAsync("CommentSection", new { from = Parameters.Novels, fromID = Model.Novel.NovelID })
-             </div>
-        </div>
+        <section class="content-sheet" aria-labelledby="novel-comments-title">
+            <h2 id="novel-comments-title" class="content-section-title">評論</h2>
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Novels, fromID = Model.Novel.NovelID })
+        </section>
     </div>
     <div class="col-lg-3">
-        <div class="card">
-            <div class="card-header"><h5 class="mb-0">推薦創作</h5></div>
-            <div class="card-body">
-                <partial name="./PartialNovels" for="@Model.RecommendNovels" />
-            </div>
-        </div>
+        <aside class="content-sheet" aria-labelledby="novel-recommend-title">
+            <h2 id="novel-recommend-title" class="content-section-title">推薦創作</h2>
+            <partial name="./PartialNovels" for="@Model.RecommendNovels" />
+        </aside>
     </div>
 </div>
 
 @section Scripts {
     <script src="~/js/social-actions.js" asp-append-version="true"></script>
-    <script src="~/js/utils.js" asp-append-version="true"></script>
     <script type="module" src="~/js/charts/view-record-modal.js" asp-append-version="true"></script>
     <script>
         // 取代 twbsPagination
@@ -209,7 +184,7 @@
             const novelId = @Model.Novel.NovelID;
 
             // 如果總頁數小於或等於1，則不需要顯示分頁
-            if (totalPages <= 1) {
+            if (!paginationContainer || totalPages <= 1) {
                 return; 
             }
 
@@ -257,7 +232,7 @@
                 // page: 該按鈕指向的頁碼
                 // isDisabled: 是否禁用 (例如: '上一頁' 在第一頁時)
                 // isActive: 是否為當前頁
-                function createPageItem(page, text, isDisabled = false, isActive = false) {
+                function createPageItem(page, text, isDisabled = false, isActive = false, label = `第 ${page} 頁`) {
                     const li = document.createElement('li');
                     li.className = 'page-item';
                     if (isDisabled) li.classList.add('disabled');
@@ -268,6 +243,8 @@
                     a.href = '#'; // 避免頁面跳轉
                     a.dataset.page = page; // 將頁碼存在 data-page 屬性中
                     a.textContent = text;
+                    a.setAttribute('aria-label', label);
+                    if (isActive) a.setAttribute('aria-current', 'page');
 
                     if (isDisabled) {
                         a.setAttribute('tabindex', '-1');
@@ -294,10 +271,10 @@
                 // --- 建立並添加按鈕 ---
 
                 // "第一頁" (<<)
-                paginationContainer.appendChild(createPageItem(1, '<<', currentPage === 1));
+                paginationContainer.appendChild(createPageItem(1, '«', currentPage === 1, false, '第一頁'));
 
                 // "上一頁" (<)
-                paginationContainer.appendChild(createPageItem(currentPage - 1, '<', currentPage === 1));
+                paginationContainer.appendChild(createPageItem(currentPage - 1, '‹', currentPage === 1, false, '上一頁'));
 
                 // 數字頁碼
                 for (let i = startPage; i <= endPage; i++) {
@@ -305,10 +282,10 @@
                 }
 
                 // "下一頁" (>)
-                paginationContainer.appendChild(createPageItem(currentPage + 1, '>', currentPage === totalPages));
+                paginationContainer.appendChild(createPageItem(currentPage + 1, '›', currentPage === totalPages, false, '下一頁'));
 
                 // "最後一頁" (>>)
-                paginationContainer.appendChild(createPageItem(totalPages, '>>', currentPage === totalPages));
+                paginationContainer.appendChild(createPageItem(totalPages, '»', currentPage === totalPages, false, '最後一頁'));
             }
 
             // --- 3. 綁定點擊事件 ---

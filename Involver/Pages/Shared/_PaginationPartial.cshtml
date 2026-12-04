@@ -1,0 +1,69 @@
+@model Involver.Models.ViewModels.Lists.PaginationViewModel
+@using Involver.Helpers
+@using Microsoft.AspNetCore.Routing
+
+@*
+    列表頁共用的分頁：第一頁／上一頁／頁碼／下一頁／最後一頁，加上跳頁欄位。
+    RouteValues 是換頁時要保留的查詢參數（搜尋、分類、排序）。只有一頁時不輸出。
+    手機寬度隱藏「第一頁」「最後一頁」，一行放得下。
+*@
+@{
+    if (Model.TotalPages <= 1)
+    {
+        return;
+    }
+
+    int startPage = 1, endPage = 1;
+    PageSizeHelper.Get(Model.PageIndex, Model.TotalPages, ref startPage, ref endPage);
+
+    string PageUrl(int page)
+    {
+        var values = new RouteValueDictionary();
+        foreach (var (key, value) in Model.RouteValues.Where(v => !string.IsNullOrEmpty(v.Value)))
+        {
+            values[key] = value;
+        }
+
+        values["PageIndex"] = page;
+        return Url.Page(Model.PageName, values);
+    }
+
+    var hasPrevious = Model.PageIndex > 1;
+    var hasNext = Model.PageIndex < Model.TotalPages;
+}
+
+<nav class="list-pager" aria-label="@Model.Label">
+    <ul class="pagination list-pager__pages">
+        <li class="page-item d-none d-sm-block @(hasPrevious ? null : "disabled")">
+            <a class="page-link" href="@(hasPrevious ? PageUrl(1) : null)" aria-label="第一頁" aria-disabled="@(hasPrevious ? null : "true")"><i class="fas fa-angle-double-left" aria-hidden="true"></i></a>
+        </li>
+        <li class="page-item @(hasPrevious ? null : "disabled")">
+            <a class="page-link" href="@(hasPrevious ? PageUrl(Model.PageIndex - 1) : null)" aria-label="上一頁" aria-disabled="@(hasPrevious ? null : "true")"><i class="fas fa-angle-left" aria-hidden="true"></i></a>
+        </li>
+        @for (var i = startPage; i <= endPage; i++)
+        {
+            var isCurrent = i == Model.PageIndex;
+            <li class="page-item @(isCurrent ? "active" : null)">
+                <a class="page-link" href="@PageUrl(i)" aria-current="@(isCurrent ? "page" : null)" aria-label="第 @i 頁">@i</a>
+            </li>
+        }
+        <li class="page-item @(hasNext ? null : "disabled")">
+            <a class="page-link" href="@(hasNext ? PageUrl(Model.PageIndex + 1) : null)" aria-label="下一頁" aria-disabled="@(hasNext ? null : "true")"><i class="fas fa-angle-right" aria-hidden="true"></i></a>
+        </li>
+        <li class="page-item d-none d-sm-block @(hasNext ? null : "disabled")">
+            <a class="page-link" href="@(hasNext ? PageUrl(Model.TotalPages) : null)" aria-label="最後一頁" aria-disabled="@(hasNext ? null : "true")"><i class="fas fa-angle-double-right" aria-hidden="true"></i></a>
+        </li>
+    </ul>
+
+    <form class="list-pager__jump" method="get" action="@Url.Page(Model.PageName)">
+        @foreach (var (key, value) in Model.RouteValues.Where(v => !string.IsNullOrEmpty(v.Value)))
+        {
+            <input type="hidden" name="@key" value="@value" />
+        }
+        <span class="list-pager__jump-label" aria-hidden="true">第</span>
+        <input type="number" name="PageIndex" value="@Model.PageIndex" min="1" max="@Model.TotalPages"
+               class="form-control list-pager__jump-input" inputmode="numeric" required aria-label="跳到第幾頁（共 @Model.TotalPages 頁）" />
+        <span class="list-pager__jump-label" aria-hidden="true">/ @Model.TotalPages 頁</span>
+        <button type="submit" class="btn btn-outline-primary">前往</button>
+    </form>
+</nav>

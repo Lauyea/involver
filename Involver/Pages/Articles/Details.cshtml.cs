@@ -6,8 +6,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.Recommendation;
 
@@ -17,6 +17,7 @@ using Involver.Common;
 using Involver.Extensions;
 using Involver.Helpers;
 using Involver.Models.ViewModels;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -46,6 +47,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// 系列與前後篇（Issue #241）；公告與意見回饋沒有
     /// </summary>
     public WorkSeriesInfo SeriesInfo { get; set; }
+
+    /// <summary>
+    /// 標題下方的圖示按鈕列
+    /// </summary>
+    public ContentToolbarViewModel Toolbar { get; private set; }
+
+    /// <summary>
+    /// 本文大約的閱讀時間（分鐘）
+    /// </summary>
+    public int ReadingMinutes { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
@@ -125,6 +136,9 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         {
             SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Article, Article.ArticleID, cancellationToken);
         }
+
+        await BuildToolbarAsync(cancellationToken);
+        ReadingMinutes = ReadingTimeHelper.GetMinutes(Article.Content);
 
         var toasts = await AchievementService.EvaluateAsync(currentUserId, [AchievementMetric.ArticlesRead], cancellationToken);
 
@@ -234,6 +248,38 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     private bool ArticleExists(int id)
     {
         return Context.Articles.Any(e => e.ArticleID == id);
+    }
+
+    /// <summary>
+    /// 建立標題下方的按鈕列：評論數、分享，以及依權限出現的編輯、封鎖、刪除
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task BuildToolbarAsync(CancellationToken cancellationToken)
+    {
+        var menu = new List<ContentMenuItem>();
+        if ((await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Update)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Article.ArticleID })));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Block)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Article.ArticleID }), Article.ArticleID, Article.Block));
+        }
+
+        if ((await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Delete)).Succeeded)
+        {
+            menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Article.ArticleID })));
+        }
+
+        Toolbar = new ContentToolbarViewModel
+        {
+            CommentCount = await Context.Comments.CountAsync(c => c.ArticleID == Article.ArticleID, cancellationToken),
+            ShareType = "Article",
+            ShareId = Article.ArticleID,
+            ShareUrl = Url.Page("./Details", new { id = Article.ArticleID }),
+            MenuItems = menu,
+        };
     }
 
     public async Task<IActionResult> OnPostAsync(int id, bool block)

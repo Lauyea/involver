@@ -45,7 +45,7 @@ else
                         <a class="article-item__author" asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@article.AuthorId">
                             @if (article.AuthorImageUrl != null)
                             {
-                                <img class="article-item__avatar" src="@article.AuthorImageUrl" alt="" loading="lazy" />
+                                <img class="article-item__avatar" src="@article.AuthorImageUrl" data-fallback-src="@ImagePlaceholder.Avatar" alt="" loading="lazy" />
                             }
                             else
                             {
@@ -79,7 +79,7 @@ else
 
                 @if (article.ImageUrl != null)
                 {
-                    <img class="article-item__thumbnail" src="@article.ImageUrl" alt="" loading="lazy" />
+                    <img class="article-item__thumbnail" src="@article.ImageUrl" data-fallback-src="@ImagePlaceholder.Cover(false, article.ArticleId)" alt="" loading="lazy" />
                 }
             </article>
         }

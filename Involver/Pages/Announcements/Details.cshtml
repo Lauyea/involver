@@ -1,52 +1,41 @@
 @page
 @model Involver.Pages.Announcements.DetailsModel
 
-@{ 
+@{
     ViewData["Title"] = Model.Announcement.Title;
     ViewData["From"] = Parameters.Announcements;
     ViewData["FromId"] = Model.Announcement.ArticleID;
     Layout = "~/Pages/Shared/_Layout.cshtml";
 }
 
-<div class="card">
-    <div class="card-header">
-        <div class="d-flex justify-content-between align-items-center">
-            <h1 class="mb-0 text-break">@Html.DisplayFor(model => model.Announcement.Title)</h1>
-            <div class="d-flex justify-content-end flex-wrap">
-                <a asp-page="./Index" class="btn btn-sm btn-outline-secondary m-1" title="回到清單"><i class="fas fa-list"></i></a>
-                <a href="#CommentHead" class="btn btn-sm btn-outline-info m-1" title="評論"><i class="fas fa-comment"></i></a>
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Announcement, ArticleOperations.Update)).Succeeded)
-                {
-                    <a asp-page="./Edit" asp-route-id="@Model.Announcement.ArticleID" class="btn btn-sm btn-outline-primary m-1" title="編輯"><i class="fas fa-edit"></i></a>
-                }
-                @if ((await AuthorizationService.AuthorizeAsync(User, Model.Announcement, ArticleOperations.Delete)).Succeeded)
-                {
-                    <a asp-page="./Delete" asp-route-id="@Model.Announcement.ArticleID" class="btn btn-sm btn-outline-danger m-1" title="刪除"><i class="fas fa-trash-alt"></i></a>
-                }
-            </div>
+@section Styles {
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+<article class="content-sheet">
+    <header class="content-head">
+        <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-bullhorn" aria-hidden="true"></i>公告</a>
+        <h1 class="content-head__title">@Model.Announcement.Title</h1>
+        <div class="content-head__row">
+            <p class="content-head__meta">
+                <span>
+                    <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Announcement.ProfileID">@Model.Announcement.Profile.UserName</a>
+                </span>
+                <span title="@Model.Announcement.UpdateTime.ToString("yyyy/MM/dd HH:mm")">
+                    <i class="far fa-calendar" aria-hidden="true"></i>@Model.Announcement.UpdateTime.ToString("yyyy/MM/dd")
+                </span>
+                <span><i class="far fa-eye" aria-hidden="true"></i>@Model.Announcement.TotalViews.ToString("N0") 次觀看</span>
+            </p>
+            <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
         </div>
+    </header>
+
+    <div class="content-body ck-content">
+        @Html.AntiXssRaw(Model.Announcement.Content.Replace("\r\n", "<br />"))
     </div>
-    <div class="card-body">
-        <div class="mb-3 text-body-secondary">
-            <small>
-                作者：
-                <a asp-area="Identity"
-                   asp-page="/Profile/Index"
-                   asp-route-id="@Model.Announcement.ProfileID">
-                    @Html.DisplayFor(model => model.Announcement.Profile.UserName)
-                </a>
-            </small>
-            <small class="ms-3">
-                發布於：<span title="@Model.Announcement.UpdateTime">@Model.Announcement.UpdateTime.ToShortDateString()</span>
-            </small>
-        </div>
+</article>
 
-        <article class="ck-content">
-            @Html.AntiXssRaw(Model.Announcement.Content.Replace("\r\n", "<br />"))
-        </article>
-    </div>
-</div>
-
-<hr />
-
-@await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Announcement.ArticleID })
+<section class="content-sheet" aria-labelledby="announcement-comments-title">
+    <h2 id="announcement-comments-title" class="content-section-title">評論</h2>
+    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Announcement.ArticleID })
+</section>

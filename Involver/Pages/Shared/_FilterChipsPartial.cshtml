@@ -1,0 +1,28 @@
+@model Involver.Models.ViewModels.Lists.FilterChipGroupViewModel
+
+@*
+    列表頁的篩選與排序 chip（Material Design 3 的 filter chip）。每個 chip 是連結，網址已含要保留的查詢參數。
+    選中的 chip 顯示勾號；排序 chip 另外顯示方向箭頭，再按一次會反轉方向（網址由 PageModel 決定）。
+    Scrollable 時手機寬度改成單行橫向捲動，避免分類很多時佔掉半個畫面。
+*@
+<div class="chip-row @(Model.Scrollable ? "chip-row--scroll" : null)" role="group" aria-label="@Model.Label">
+    @foreach (var chip in Model.Chips)
+    {
+        <a class="category-chip chip-row__chip @(chip.Selected ? "category-chip--selected" : null)"
+           href="@chip.Href"
+           aria-current="@(chip.Selected ? "true" : null)"
+           aria-label="@(chip.Description ?? chip.Label)"
+           title="@chip.Description">
+            <i class="fas fa-check category-chip__check" aria-hidden="true"></i>
+            @if (!string.IsNullOrEmpty(chip.Icon))
+            {
+                <i class="fas @chip.Icon category-chip__icon" aria-hidden="true"></i>
+            }
+            @chip.Label
+            @if (chip.Descending is { } descending)
+            {
+                <i class="fas @(descending ? "fa-arrow-down" : "fa-arrow-up") chip-row__direction" aria-hidden="true"></i>
+            }
+        </a>
+    }
+</div>

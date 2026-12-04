@@ -11,6 +11,7 @@ using DataAccess.Models.ArticleModel;
 using Involver.Authorization.Comment;
 using Involver.Common;
 using Involver.Extensions;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -29,17 +30,49 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 IMissionService missionService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
+    /// <summary>
+    /// 幾天內發布或更新的公告標示為「新」
+    /// </summary>
+    public const int NewDays = 7;
+
     public PaginatedList<Article> Announcements { get; set; }
+
+    /// <summary>
+    /// 目前的搜尋文字
+    /// </summary>
     public string CurrentFilter { get; set; }
+
+    /// <summary>
+    /// 本頁各公告的評論數（ArticleID → 評論數）
+    /// </summary>
+    public Dictionary<int, int> CommentCounts { get; private set; } = [];
+
+    /// <summary>
+    /// 分頁
+    /// </summary>
+    public PaginationViewModel Pagination { get; private set; }
+
+    /// <summary>
+    /// 目前使用者是否可以建立公告
+    /// </summary>
+    public bool CanCreate { get; private set; }
+
+    /// <summary>
+    /// 公告是否在 <see cref="NewDays"/> 天內發布或更新
+    /// </summary>
+    /// <param name="announcement">公告</param>
+    /// <returns>是新公告時為 true</returns>
+    public static bool IsNew(Article announcement) => announcement.UpdateTime > DateTime.Now.AddDays(-NewDays);
 
     public async Task OnGetAsync(
         string currentFilter,
         string searchString,
-        int? PageIndex)
+        int? pageIndex,
+        CancellationToken cancellationToken)
     {
         if (searchString != null)
         {
-            PageIndex = 1;
+            pageIndex = 1;
         }
         else
         {
@@ -68,7 +101,26 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
         await CheckMissionViewAnnouncement();
 
         Announcements = await PaginatedList<Article>.CreateAsync(
-            announcements.AsNoTracking(), PageIndex ?? 1, Parameters.ArticlePageSize);
+            announcements.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize);
+
+        var ids = Announcements.Select(a => a.ArticleID).ToList();
+        CommentCounts = await Context.Comments
+            .Where(c => c.ArticleID != null && ids.Contains(c.ArticleID.Value))
+            .GroupBy(c => c.ArticleID.Value)
+            .Select(g => new { ArticleId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.ArticleId, x => x.Count, cancellationToken);
+
+        CanCreate = User.IsInRole(Authorization.Article.Articles.ArticleManagersRole)
+            || User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole);
+
+        Pagination = new PaginationViewModel
+        {
+            PageIndex = Announcements.PageIndex,
+            TotalPages = Announcements.TotalPages,
+            PageName = "/Announcements/Index",
+            Label = "公告分頁",
+            RouteValues = new Dictionary<string, string> { ["currentFilter"] = CurrentFilter },
+        };
     }
 
     private async Task CheckMissionViewAnnouncement()

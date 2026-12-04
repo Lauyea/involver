@@ -1588,13 +1588,6 @@ button.accept-policy {
     top: .5rem;
 }
 
-/* 高度只有 80px 的縮圖（/Novels 的列表檢視）：貼近角落、按鈕靠緊，少遮一點圖 */
-.content-card__actions--tight {
-    gap: .25rem;
-    right: .25rem;
-    top: .25rem;
-}
-
 .content-card__action {
     align-items: center;
     background-color: rgba(var(--md-scrim-rgb), .55);
@@ -1840,6 +1833,278 @@ a.tag-badge {
     box-sizing: border-box;
     max-width: 100%;
     width: 100%;
+}
+
+/* 評論區上方：新增評論、只看作者、排序 */
+.comment-toolbar {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin-bottom: 8px;
+}
+
+.comment-toolbar__new {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    min-height: 40px;
+    padding-inline: 20px;
+}
+
+.comment-toolbar__filter {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    margin: 0;
+    min-height: 40px;
+}
+
+.comment-toolbar__sort {
+    margin-left: auto;
+}
+
+    .comment-toolbar__sort .form-select {
+        min-height: 40px;
+    }
+
+.comment-empty {
+    align-items: center;
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 32px 16px;
+    text-align: center;
+}
+
+.comment-empty__icon {
+    color: var(--md-outline);
+    font-size: 2rem;
+}
+
+.comment-empty__text {
+    margin: 0;
+}
+
+/* 回覆視窗裡的頭像直接放在 flex 列裡，不固定高度會被拉成整列高、變成橢圓 */
+.comment-avatar {
+    align-self: flex-start;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    flex-shrink: 0;
+    height: 48px;
+    margin-top: 4px;
+    object-fit: cover;
+    width: 48px;
+}
+
+.comment-meta {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 12px;
+}
+
+.comment-meta__name,
+.comment-meta__time {
+    align-items: center;
+    display: inline-flex;
+    min-height: 40px;
+    min-width: 40px;
+}
+
+.comment-meta__name {
+    font-weight: 600;
+}
+
+.comment-meta__time {
+    color: var(--md-on-surface-variant);
+    font-size: .8125rem;
+    text-decoration: none;
+}
+
+    .comment-meta__time:hover {
+        text-decoration: underline;
+    }
+
+/* 讚、留言、更多：M3 的文字按鈕，觸控範圍 40 px */
+.comment-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 8px 0 0 -12px;
+}
+
+.comment-action {
+    align-items: center;
+    background-color: transparent;
+    border: 0;
+    border-radius: 999px;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    font-size: .875rem;
+    gap: 6px;
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 12px;
+}
+
+    .comment-action:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    .comment-action:active,
+    .comment-action[aria-expanded="true"] {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+    }
+
+    .comment-action:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.comment-action--active,
+.comment-action--active:hover {
+    color: var(--md-primary);
+}
+
+/* site.css 對 .container 裡的 nav 加了圓角，評論分頁不要 */
+nav.comment-pager {
+    background-image: none;
+    border-radius: 0;
+    margin-block: 8px;
+}
+
+@media (min-width: 576px) {
+    .comment-avatar {
+        height: 56px;
+        width: 56px;
+    }
+}
+
+/* 投票（Voting View Component） */
+.voting-head__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.voting-empty {
+    color: var(--md-on-surface-variant);
+    padding: 16px 0;
+    text-align: center;
+}
+
+.voting-card {
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+.voting-card__head {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+}
+
+.voting-card__title {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.voting-card__submit {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    min-height: 40px;
+    padding-inline: 20px;
+}
+
+.vote-options {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+}
+
+/* 整列都是 label：點選項文字或空白處都能選 */
+.vote-option {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    cursor: pointer;
+    display: flex;
+    gap: 12px;
+    min-height: 48px;
+    padding: 8px 16px;
+    transition: background-color .15s ease-out, border-color .15s ease-out;
+}
+
+    .vote-option:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .vote-option:has(.vote-option__radio:checked) {
+        background-color: var(--md-secondary-container);
+        border-color: var(--md-primary);
+        color: var(--md-on-secondary-container);
+    }
+
+    .vote-option:has(.vote-option__radio:focus-visible) {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.vote-option__radio {
+    flex: none;
+    margin: 0;
+}
+
+.vote-option__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.vote-result {
+    margin-bottom: 12px;
+}
+
+.vote-result__row {
+    align-items: baseline;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+
+.vote-result__text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.vote-result__value {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.vote-result__track {
+    background-color: var(--md-surface-container-highest);
+    border-radius: 999px;
+    height: 12px;
+    overflow: hidden;
+}
+
+.vote-result__bar {
+    background-color: var(--md-primary);
+    border-radius: 999px;
+    height: 100%;
+    transition: width .3s ease-out;
 }
 
 /* 成就（個人成就頁、解鎖通知、大放送對話框共用）：底色是固定的獎牌色（見通用類別的 .bronze 等），前景用 --medal-on */

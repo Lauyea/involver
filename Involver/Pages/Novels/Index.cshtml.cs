@@ -9,6 +9,7 @@ using DataAccess.Models.NovelModel;
 
 using Involver.Common;
 using Involver.Helpers;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -33,14 +34,62 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// </summary>
     public IReadOnlyList<CategoryOption> Categories { get; private set; } = [];
 
-    public string SearchType { get; set; }
+    /// <summary>
+    /// 記住「列表／卡片」版面的 cookie 名稱（work-list.js 寫入）
+    /// </summary>
+    public const string ViewCookie = "novelListView";
+
+    /// <summary>
+    /// 目前的分類篩選（分類標籤 ID）
+    /// </summary>
     public string CurrentType { get; set; }
-    public string IncoinSort { get; set; }
-    public string DateSort { get; set; }
-    public string ViewSort { get; set; }
+
+    /// <summary>
+    /// 目前的搜尋文字
+    /// </summary>
     public string CurrentFilter { get; set; }
+
+    /// <summary>
+    /// 目前的排序
+    /// </summary>
     public string CurrentSort { get; set; }
+
     public PaginatedList<Novel> Novels { get; set; }
+
+    /// <summary>
+    /// 本頁的作品（_WorkListItemPartial）
+    /// </summary>
+    public List<WorkListItemViewModel> Items { get; private set; } = [];
+
+    /// <summary>
+    /// 版面：list 或 grid
+    /// </summary>
+    public string ViewMode { get; private set; } = "list";
+
+    /// <summary>
+    /// 分類 chip
+    /// </summary>
+    public FilterChipGroupViewModel CategoryChips { get; private set; }
+
+    /// <summary>
+    /// 排序 chip
+    /// </summary>
+    public FilterChipGroupViewModel SortChips { get; private set; }
+
+    /// <summary>
+    /// 分頁
+    /// </summary>
+    public PaginationViewModel Pagination { get; private set; }
+
+    /// <summary>
+    /// 目前選中的分類名稱；沒有分類篩選時為 null
+    /// </summary>
+    public string CurrentCategoryName { get; private set; }
+
+    /// <summary>
+    /// 是否有搜尋或分類篩選
+    /// </summary>
+    public bool HasFilter => !string.IsNullOrEmpty(CurrentFilter) || !string.IsNullOrEmpty(CurrentType);
 
     /// <summary>
     /// 續作串的位置（Issue #241）：作品 ID → 第幾部；不在續作串裡的作品沒有值
@@ -57,10 +106,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         CancellationToken cancellationToken)
     {
         CurrentSort = sortOrder;
-        DateSort = sortOrder == "Date_desc" ? "Date" : "Date_desc";
-
-        IncoinSort = sortOrder == "Incoin_desc" ? "Incoin" : "Incoin_desc";
-        ViewSort = sortOrder == "View_desc" ? "View" : "View_desc";
+        ViewMode = Request.Cookies[ViewCookie] == "grid" ? "grid" : "list";
 
         if (searchType != null || searchString != null)
         {
@@ -145,5 +191,64 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             NovelsIQ.AsNoTracking(), PageIndex ?? 1, Parameters.ArticlePageSize);
         SequelPositions = await seriesService.GetChainPositionsAsync(
             DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.NovelID), cancellationToken);
+
+        BuildListView();
+    }
+
+    /// <summary>
+    /// 建立列表項目、分類與排序 chip、分頁
+    /// </summary>
+    private void BuildListView()
+    {
+        Items = Novels.Select(n => new WorkListItemViewModel
+        {
+            ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel,
+            Id = n.NovelID,
+            Title = n.Title,
+            ImageUrl = n.ImageUrl,
+            AuthorId = n.ProfileID,
+            AuthorName = n.Profile?.UserName,
+            Tags = n.Tags,
+            UpdateTime = n.UpdateTime,
+            Views = n.TotalViews,
+            TotalCoins = n.TotalCoins,
+            MonthlyCoins = n.MonthlyCoins,
+            SequelLabel = SequelPositions.TryGetValue(n.NovelID, out var position) ? $"第 {position} 部" : null,
+            Ended = n.End,
+            Blocked = n.Block,
+        }).ToList();
+
+        CurrentCategoryName = Categories.FirstOrDefault(c => c.TagId.ToString() == CurrentType)?.Name;
+
+        CategoryChips = ListChipHelper.Categories(
+            Categories,
+            CurrentType,
+            type => Url.Page("./Index", new { currentType = type, currentFilter = CurrentFilter, sortOrder = CurrentSort }));
+
+        string SortHref(string sort) => Url.Page("./Index", new { currentType = CurrentType, currentFilter = CurrentFilter, sortOrder = sort });
+        SortChips = new FilterChipGroupViewModel
+        {
+            Label = "排序",
+            Chips =
+            [
+                ListChipHelper.Sort("更新時間", "Date", CurrentSort, true, "由新到舊", "由舊到新", SortHref),
+                ListChipHelper.Sort("觀看數", "View", CurrentSort, false, "由多到少", "由少到多", SortHref),
+                ListChipHelper.Sort("In 幣", "Incoin", CurrentSort, false, "本月由多到少", "本月由少到多", SortHref),
+            ],
+        };
+
+        Pagination = new PaginationViewModel
+        {
+            PageIndex = Novels.PageIndex,
+            TotalPages = Novels.TotalPages,
+            PageName = "/Novels/Index",
+            Label = "創作分頁",
+            RouteValues = new Dictionary<string, string>
+            {
+                ["sortOrder"] = CurrentSort,
+                ["currentType"] = CurrentType,
+                ["currentFilter"] = CurrentFilter,
+            },
+        };
     }
 }

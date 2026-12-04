@@ -1,0 +1,85 @@
+@model Involver.Models.ViewModels.Lists.WorkListItemViewModel
+@using Involver.Models.ViewModels
+@using Involver.Models.ViewModels.ContentLists
+
+@*
+    /Novels、/Articles 列表的一部作品。外層 .work-list 的 data-view 決定版面：
+    list 是 Material Design 3 的 list item（縮圖在左、數據在右，手機寬度數據換到下方），grid 是卡片。
+    同一份標記兩種版面共用，所以切換時不必重新載入，也不會有兩份迷你趨勢圖。
+    「稍後觀看」「加入清單」沿用 _ContentCoverActionsPartial，放在數據區：列表版面排在數據列，卡片版面用 CSS 疊回封面右上角。
+    被封鎖的作品不顯示。
+*@
+<article class="work-item">
+    <div class="work-item__cover">
+        <a asp-page="@Model.DetailsPage" asp-route-id="@Model.Id" tabindex="-1" aria-hidden="true">
+            <img src="@Model.CoverUrl" data-fallback-src="@Model.FallbackCoverUrl" alt="" loading="lazy" />
+        </a>
+    </div>
+
+    <div class="work-item__body">
+        @if (Model.SequelLabel != null || Model.Ended || Model.Blocked)
+        {
+            <div class="work-item__flags">
+                @if (Model.SequelLabel != null)
+                {
+                    <span class="work-flag">@Model.SequelLabel</span>
+                }
+                @if (Model.Ended)
+                {
+                    <span class="work-flag work-flag--success"><i class="fas fa-flag-checkered" aria-hidden="true"></i>完結</span>
+                }
+                @if (Model.Blocked)
+                {
+                    <span class="work-flag work-flag--error" title="被封鎖的作品只有作者與管理者看得到"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
+                }
+            </div>
+        }
+        <h2 class="work-item__title">
+            <a asp-page="@Model.DetailsPage" asp-route-id="@Model.Id" class="stretched-link">@Model.Title</a>
+        </h2>
+        <p class="work-item__byline">
+            <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.AuthorId">@Model.AuthorName</a>
+            <span aria-hidden="true">·</span>
+            <span title="@Model.UpdateTime.ToString("yyyy/MM/dd HH:mm")">@TimePeriodHelper.Get(Model.UpdateTime)更新</span>
+        </p>
+        @if (!string.IsNullOrWhiteSpace(Model.Preview))
+        {
+            <p class="work-item__preview">@Model.Preview</p>
+        }
+        @if (Model.Tags.Any())
+        {
+            <div class="work-item__tags">
+                <partial name="_TagBadgesPartial" model='new TagBadgesViewModel { Tags = Model.Tags, Target = Model.TagTarget, CssClass = "badge me-1 mb-1" }' />
+            </div>
+        }
+    </div>
+
+    <div class="work-item__stats">
+        <button type="button" class="work-item__stat work-item__stat--action view-chart-trigger"
+                data-type="@Model.ChartType" data-id="@Model.Id"
+                aria-label="觀看數 @Model.Views，看每日觀看趨勢" title="看每日觀看趨勢">
+            <i class="far fa-eye" aria-hidden="true"></i>@Model.Views.ToString("N0")
+        </button>
+        @if (Model.TotalCoins is { } totalCoins)
+        {
+            <span class="work-item__stat" title="In 幣：總計 @totalCoins.ToString("N0")，本月 @(Model.MonthlyCoins?.ToString("N0") ?? "0")">
+                <i class="fas fa-coins" aria-hidden="true"></i>@totalCoins.ToString("N0")
+                <span class="visually-hidden">In 幣，本月 @(Model.MonthlyCoins?.ToString("N0") ?? "0")</span>
+            </span>
+        }
+        @if (Model.CommentCount is { } commentCount)
+        {
+            <span class="work-item__stat" title="評論數">
+                <i class="far fa-comment" aria-hidden="true"></i>@commentCount.ToString("N0")
+                <span class="visually-hidden">則評論</span>
+            </span>
+        }
+        <div class="work-item__sparkline" title="最近 7 天觀看趨勢" aria-hidden="true">
+            <canvas data-sparkline="@Model.ChartType" data-id="@Model.Id"></canvas>
+        </div>
+        @if (!Model.Blocked)
+        {
+            <partial name="_ContentCoverActionsPartial" model="new ContentCoverActionsViewModel { ContentType = Model.ContentType, ContentId = Model.Id, Title = Model.Title }" />
+        }
+    </div>
+</article>

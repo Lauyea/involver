@@ -1,0 +1,14 @@
+@model (string TargetId, string Cookie, string View)
+
+@*
+    作品列表的「列表／卡片」切換（Material Design 3 的 segmented button）。
+    work-list.js 切換目標的 data-view，並把偏好寫進 cookie，伺服器下次直接輸出對應的版面。
+*@
+<div class="view-toggle" role="group" aria-label="版面" data-view-toggle data-view-target="@Model.TargetId" data-view-cookie="@Model.Cookie">
+    <button type="button" class="view-toggle__button" data-view="list" aria-pressed="@(Model.View == "list" ? "true" : "false")" aria-label="列表" title="列表">
+        <i class="fas fa-list" aria-hidden="true"></i>
+    </button>
+    <button type="button" class="view-toggle__button" data-view="grid" aria-pressed="@(Model.View == "grid" ? "true" : "false")" aria-label="卡片" title="卡片">
+        <i class="fas fa-grip" aria-hidden="true"></i>
+    </button>
+</div>
