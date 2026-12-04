@@ -21,7 +21,6 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
-using Microsoft.AspNetCore.Rewrite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -335,14 +334,8 @@ app.UseHttpsRedirection();
 // 放在靜態檔案之前，壞掉的圖片連結也記得到
 app.UseMiddleware<BrokenLinkLoggingMiddleware>();
 
-// 已搬移或刪除的頁面，舊網址永久轉址（查詢字串會保留）
-app.UseRewriter(new RewriteOptions()
-    .AddRedirect("(?i)^StatisticalData(/Index)?/?$", "Admin/Users", StatusCodes.Status301MovedPermanently)
-    .AddRedirect("(?i)^StatisticalData/Payments(/Index)?/?$", "Admin/Payments", StatusCodes.Status301MovedPermanently)
-    .AddRedirect("(?i)^StatisticalData/Payments/Details/?$", "Admin/Payments/Details", StatusCodes.Status301MovedPermanently)
-    .AddRedirect("(?i)^StatisticalData/ProfitSharings(/.*)?$", "Admin/Payouts", StatusCodes.Status301MovedPermanently)
-    // 「關於 Involver」已刪除，內容由未登入首頁取代
-    .AddRedirect("(?i)^Descriptions/AboutInvolver/?$", "/", StatusCodes.Status301MovedPermanently));
+// www 轉到主網域、已搬移或刪除的頁面，永久轉址
+app.UseRewriter(InvolverRewriteExtensions.CreateInvolverRewriteOptions());
 
 // 靜態檔案由下面的 MapStaticAssets().ShortCircuit() 在這裡就回應，後面的 middleware（限流、驗證等）都不會執行
 app.UseRouting();
