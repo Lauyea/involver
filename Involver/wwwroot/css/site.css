@@ -3820,6 +3820,44 @@ h6:hover .anchor-link {
     min-height: 40px;
 }
 
+/* 時間軸檢視器（Functions/Timeline，timeline.js）：這裡只放外框（開檔、提示、說明）；
+   時間軸本身的樣式在 timeline-viewer.css，匯出的 HTML 也會用到 */
+.timeline-tool[v-cloak] {
+    display: none;
+}
+
+.timeline-tool__icon {
+    color: var(--primary-accent);
+}
+
+/* 觸控目標至少 40 px（手機的根字級是 14 px，用 px 指定） */
+.timeline-tool__actions .btn {
+    align-items: center;
+    display: inline-flex;
+    gap: .375rem;
+    min-height: 40px;
+}
+
+.timeline-tool__paste,
+.timeline-tool__code {
+    font-family: var(--bs-font-monospace);
+    font-size: .875rem;
+}
+
+.timeline-tool__code {
+    background-color: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .5rem;
+    max-height: 24rem;
+    overflow: auto;
+    padding: .75rem 1rem;
+}
+
+.timeline-tool__empty--dragging {
+    border-color: var(--md-primary);
+    border-style: dashed;
+}
+
 /* 主題檢查頁（Pages/Theme，theme-preview.js 計算對比） */
 .theme-preview__header {
     align-items: flex-end;

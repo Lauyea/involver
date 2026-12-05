@@ -1,0 +1,131 @@
+@page
+@model Involver.Pages.Functions.TimelineModel
+@{
+    ViewData["Title"] = "時間軸檢視器";
+    // 人物表很寬，改用全寬版面（同賽程表產生器）
+    ViewData["ContainerClass"] = "container-fluid px-lg-4";
+}
+
+@section Styles {
+    @* feed.css 提供空狀態 .feed-empty *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/timeline-viewer.css" asp-append-version="true" />
+}
+
+@* 外框（開檔、匯出、提示）由 wwwroot/js/tools/timeline.js（Vue）掛載；
+   時間軸本身由 timeline-view.js 畫在 ref="viewer" 裡，不經過 Vue，匯出的 HTML 也用同一份程式 *@
+<div id="timeline-tool" class="timeline-tool" v-cloak
+     data-sample-url="@Url.Content(Model.SampleUrl)" data-format-url="@Url.Content(Model.FormatUrl)"
+     data-core-url="@Url.Content("~/js/tools/timeline-core.js")" data-view-url="@Url.Content("~/js/tools/timeline-view.js")"
+     data-css-url="@Url.Content("~/css/timeline-viewer.css")">
+@* 掛載點本身的屬性不會被 Vue 編譯，拖放事件綁在內層 *@
+<div @@dragover.prevent="isDragging = true" @@dragleave.self="isDragging = false" @@drop.prevent="dropFileAsync">
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <h1 class="h3 mb-0"><i class="fa-solid fa-timeline timeline-tool__icon me-2" aria-hidden="true"></i>@ViewData["Title"]</h1>
+        <a asp-page="./Index" class="btn btn-sm btn-outline-secondary">
+            <i class="fa-solid fa-toolbox" aria-hidden="true"></i> 工具箱
+        </a>
+    </div>
+    <p class="text-body-secondary mb-3">
+        開啟依格式寫好的時間軸 Markdown 檔，就能看人物表、勢力表、鳥瞰與檢查結果，也能匯出離線可用的 HTML。
+        檔案只在你的瀏覽器裡讀取，不會上傳到本站。
+    </p>
+
+    <div class="timeline-tool__actions d-flex flex-wrap align-items-center gap-2 mb-3">
+        <label class="btn btn-primary mb-0">
+            <i class="fa-solid fa-folder-open" aria-hidden="true"></i> 開啟檔案
+            <input type="file" accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" class="visually-hidden" @@change="openFileAsync" />
+        </label>
+        <button type="button" class="btn btn-outline-secondary" :aria-expanded="String(isPasting)" aria-controls="timeline-paste" @@click="isPasting = !isPasting">
+            <i class="fa-solid fa-paste" aria-hidden="true"></i> 貼上文字
+        </button>
+        <button type="button" class="btn btn-outline-secondary" @@click="openSampleAsync">
+            <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> 開啟範例
+        </button>
+        <button type="button" class="btn btn-outline-secondary" :disabled="!summary" @@click="exportHtmlAsync">
+            <i class="fa-solid fa-file-code" aria-hidden="true"></i> 匯出 HTML
+        </button>
+        <a class="btn btn-outline-secondary" :href="formatUrl" download="timeline-format.md">
+            <i class="fa-solid fa-robot" aria-hidden="true"></i> 給 AI 的格式說明
+        </a>
+        <button v-if="summary" type="button" class="btn btn-outline-secondary" @@click="clear">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i> 關閉檔案
+        </button>
+    </div>
+
+    <div v-if="notice" class="alert alert-dismissible fade show" :class="notice.isError ? 'alert-danger' : 'alert-success'" role="status">
+        {{ notice.text }}
+        <button type="button" class="btn-close" aria-label="關閉" @@click="notice = null"></button>
+    </div>
+
+    <div v-show="isPasting" id="timeline-paste" class="card mb-3">
+        <div class="card-body p-3">
+            <label for="timeline-paste-text" class="form-label fw-bold">貼上時間軸 Markdown</label>
+            <textarea id="timeline-paste-text" v-model="pasteText" class="form-control timeline-tool__paste" rows="8" spellcheck="false"
+                      placeholder="# 時間序&#10;&#10;## 318&#10;- [艾琳、凱] 在灰港相遇。"></textarea>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <button type="button" class="btn btn-primary" :disabled="!pasteText.trim()" @@click="applyPaste">開啟</button>
+                <button type="button" class="btn btn-outline-secondary" @@click="isPasting = false">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <p v-if="summary" class="timeline-tool__summary small text-body-secondary mb-3" aria-live="polite">
+        <strong class="text-body">{{ summary.title }}</strong>
+        ・{{ summary.people }} 位人物・{{ summary.times }} 個時間點・{{ summary.events }} 則事件
+        <span v-if="summary.problems">・<span class="text-danger">{{ summary.problems }} 個問題</span></span>
+        <span v-if="summary.todos">・{{ summary.todos }} 個未設定</span>
+    </p>
+
+    @* 空狀態：圖示、一句說明、下一步 *@
+    <section v-if="!summary" class="feed-empty timeline-tool__empty" :class="{ 'timeline-tool__empty--dragging': isDragging }" aria-labelledby="timeline-empty-heading">
+        <i class="fa-solid fa-timeline feed-empty__icon" aria-hidden="true"></i>
+        <h2 id="timeline-empty-heading" class="feed-empty__title">把時間軸檔案拖到這裡，或先看看範例</h2>
+        <p class="feed-empty__text">
+            還沒有檔案？下載「給 AI 的格式說明」交給你的 AI，請它把你的設定或試算表整理成這個格式。
+        </p>
+        <button type="button" class="btn btn-primary" @@click="openSampleAsync">開啟範例</button>
+    </section>
+
+    <div ref="viewer" class="timeline-tool__viewer"></div>
+
+    <details class="timeline-tool__guide mt-4">
+        <summary class="fw-bold">格式說明（簡要）</summary>
+        <div class="mt-2">
+            <p>時間軸是一個 Markdown 檔，只有「時間序」是必填的；補上人物的地點與勢力區間後，就會有顏色與轉換標記。完整規則請看「給 AI 的格式說明」。</p>
+            <pre class="timeline-tool__code"><code>---
+曆法: 王曆
+銀冠紀 元年: 王曆 318-04
+---
+
+# 地點
+- 王都 #dbe7f5
+- 灰港 #d8efe6
+
+# 勢力
+- 近衛團 #f9e3bd
+
+# 人物
+## 凱
+- 地點：298 灰港 → 316 王都 → 320 †
+- 勢力：298 無 → 316 近衛團 → 320 †
+
+# 時間序
+## 王曆 316
+- [凱] 加入近衛團。
+## 王曆 318-03
+- [王都] ！國王駕崩，王位之爭開始。</code></pre>
+            <ul class="mb-0">
+                <li>區間的特殊值：<code>†</code> 死亡、<code>?</code> 未設定、<code>無</code> 無所屬；括號裡是次要身分，只顯示文字。</li>
+                <li><code>[ ]</code> 裡的名稱依序對應人物、地點、勢力；地點與勢力的事件顯示在「世界」欄。</li>
+                <li>事件以 <code>！</code> 開頭代表大事件。</li>
+            </ul>
+        </div>
+    </details>
+</div>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/tools/timeline.js" asp-append-version="true"></script>
+}

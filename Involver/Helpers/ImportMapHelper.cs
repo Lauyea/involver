@@ -28,6 +28,9 @@ public static class ImportMapHelper
         ["/js/tools/bracket-core.js"] = "/js/tools/bracket-core.js",
         // 排版整理器的整理規則與字數統計
         ["/js/tools/text-formatter-core.js"] = "/js/tools/text-formatter-core.js",
+        // 時間軸檢視器：解析與畫面分開，匯出的 HTML 也內嵌同一份
+        ["/js/tools/timeline-core.js"] = "/js/tools/timeline-core.js",
+        ["/js/tools/timeline-view.js"] = "/js/tools/timeline-view.js",
     };
 
     /// <summary>

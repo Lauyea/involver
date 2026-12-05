@@ -1,0 +1,630 @@
+/* 時間軸檢視器（Functions/Timeline，timeline-view.js）
+   網站上的工具頁和匯出的單一 HTML 共用這份樣式：顏色都取自 site.css 的 M3 角色變數，
+   匯出的 HTML 沒有 site.css，由 timeline.js 另外補上同名變數的淺色與深色值。
+   地點、勢力的顏色由作者在 Markdown 裡指定（淺色），以 --tlv-c 帶進來；深色模式混入表面色調暗。 */
+
+.tlv {
+    --tlv-accent: var(--md-primary);
+    --tlv-major: var(--md-warning-container);
+    --tlv-muted: var(--md-on-surface-variant);
+    --tlv-on-major: var(--md-on-warning-container);
+    --tlv-on-surface: var(--md-on-surface);
+    --tlv-outline: var(--md-outline-variant);
+    --tlv-outline-strong: var(--md-outline);
+    --tlv-selected: var(--md-secondary-container);
+    --tlv-surface: var(--card-bg-color);
+    --tlv-surface-alt: var(--md-surface-container-low);
+    --tlv-surface-high: var(--md-surface-container-high);
+    color: var(--tlv-on-surface);
+}
+
+.tlv button,
+.tlv input,
+.tlv select {
+    color: inherit;
+    font: inherit;
+}
+
+.tlv :focus-visible {
+    outline: 2px solid var(--tlv-accent);
+    outline-offset: 2px;
+}
+
+.tlv-sr-only {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+}
+
+/* ---------- 工具列 ---------- */
+.tlv__toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.tlv__views,
+.tlv__filters {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+
+.tlv__views {
+    gap: 4px;
+}
+
+.tlv-field {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 0.875rem;
+    gap: 4px 6px;
+    margin: 0;
+}
+
+.tlv-field > span {
+    color: var(--tlv-muted);
+}
+
+.tlv-field--grow {
+    flex: 1 1 220px;
+}
+
+.tlv-field--grow .tlv-input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* 觸控目標至少 40 px（網站手機版的根字級是 14 px，用 px 指定） */
+.tlv-seg,
+.tlv-select,
+.tlv-input,
+.tlv-btn {
+    background: var(--tlv-surface);
+    border: 1px solid var(--tlv-outline-strong);
+    border-radius: 8px;
+    min-height: 40px;
+    padding: 6px 12px;
+}
+
+.tlv-seg,
+.tlv-btn {
+    align-items: center;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 6px;
+    position: relative;
+}
+
+.tlv-seg {
+    border-radius: 999px;
+}
+
+.tlv-seg--small {
+    padding: 4px 12px;
+}
+
+/* M3 狀態層：滑鼠移過 8%、按下 12% */
+.tlv-seg:hover,
+.tlv-btn:hover {
+    background: color-mix(in srgb, var(--tlv-on-surface) 8%, var(--tlv-surface));
+}
+
+.tlv-seg:active,
+.tlv-btn:active {
+    background: color-mix(in srgb, var(--tlv-on-surface) 12%, var(--tlv-surface));
+}
+
+.tlv-seg[aria-pressed="true"] {
+    background: var(--tlv-selected);
+    border-color: var(--tlv-selected);
+    font-weight: 600;
+}
+
+.tlv-badge {
+    background: var(--tlv-major);
+    border-radius: 999px;
+    color: var(--tlv-on-major);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    padding: 0 6px;
+}
+
+/* ---------- 圖例 ---------- */
+.tlv__legend {
+    display: flex;
+    flex-wrap: wrap;
+    font-size: 0.8125rem;
+    gap: 6px 14px;
+    margin-bottom: 10px;
+}
+
+.tlv-legend__item {
+    align-items: center;
+    color: var(--tlv-muted);
+    display: inline-flex;
+    gap: 4px;
+}
+
+.tlv-swatch {
+    background: var(--tlv-c);
+    border: 1px solid var(--tlv-outline);
+    border-radius: 4px;
+    display: inline-block;
+    height: 14px;
+    width: 14px;
+}
+
+.tlv-swatch--none {
+    background: var(--tlv-surface);
+}
+
+.tlv-swatch--unset {
+    background: var(--tlv-surface);
+    border: 1px dashed var(--tlv-outline-strong);
+}
+
+/* ---------- 表格 ---------- */
+.tlv__scroll {
+    background: var(--tlv-surface);
+    border: 1px solid var(--tlv-outline);
+    border-radius: 12px;
+    max-height: 75vh;
+    overflow: auto;
+    /* 讓表格裡 position: absolute 的螢幕閱讀器文字以這裡為準，不會撐寬整個頁面 */
+    position: relative;
+}
+
+.tlv-table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    table-layout: fixed;
+}
+
+.tlv-table th,
+.tlv-table td {
+    border-bottom: 1px solid var(--tlv-outline);
+    border-right: 1px solid var(--tlv-outline);
+    padding: 6px 8px;
+    text-align: left;
+    vertical-align: top;
+}
+
+.tlv-table thead th {
+    background: var(--tlv-surface-alt);
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+}
+
+.tlv-table .tlv-table__time {
+    background: var(--tlv-surface-alt);
+    font-weight: 600;
+    left: 0;
+    position: sticky;
+    white-space: nowrap;
+    z-index: 1;
+}
+
+.tlv-table thead .tlv-table__time {
+    z-index: 3;
+}
+
+.tlv-table__time small {
+    color: var(--tlv-muted);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+}
+
+.tlv-cell {
+    overflow-wrap: anywhere;
+}
+
+.tlv-cell--person {
+    cursor: pointer;
+}
+
+.tlv-cell--colored {
+    background: var(--tlv-c);
+}
+
+[data-bs-theme="dark"] .tlv-cell--colored,
+[data-bs-theme="dark"] .tlv-swatch,
+[data-bs-theme="dark"] .tlv-tag {
+    background: color-mix(in srgb, var(--tlv-c, var(--tlv-surface-high)) 34%, var(--tlv-surface));
+}
+
+/* 鳥瞰的格子沒有文字，深色模式可以混入更多顏色，比較容易分辨 */
+[data-bs-theme="dark"] .tlv-dot-cell.tlv-cell--colored {
+    background: color-mix(in srgb, var(--tlv-c) 58%, var(--tlv-surface));
+}
+
+.tlv-cell--unset {
+    background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--tlv-outline-strong) 25%, transparent) 6px 7px);
+}
+
+.tlv-world {
+    background: var(--tlv-surface-alt);
+}
+
+.tlv-table .tlv-world--last {
+    border-right: 2px solid var(--tlv-outline-strong);
+}
+
+.tlv-ev {
+    margin: 0 0 4px;
+}
+
+.tlv-ev:last-child {
+    margin-bottom: 0;
+}
+
+.tlv-ev--major {
+    background: var(--tlv-major);
+    border-radius: 4px;
+    color: var(--tlv-on-major);
+    padding: 2px 4px;
+}
+
+.tlv-major-mark {
+    font-weight: 700;
+}
+
+.tlv-tag {
+    background: var(--tlv-c, var(--tlv-surface-high));
+    border: 0;
+    border-radius: 4px;
+    display: inline-block;
+    font-size: 0.75rem;
+    margin: 0 4px 2px 0;
+    padding: 0 6px;
+}
+
+.tlv-tag--person {
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: var(--tlv-outline-strong);
+}
+
+.tlv-chip {
+    border: 1px solid currentcolor;
+    border-radius: 4px;
+    display: inline-block;
+    font-size: 0.75rem;
+    margin: 0 4px 4px 0;
+    padding: 0 5px;
+}
+
+.tlv-chip small {
+    font-size: inherit;
+}
+
+.tlv-chip--dead {
+    font-weight: 600;
+}
+
+.tlv-person-btn,
+.tlv-link-btn {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    font-weight: 600;
+    padding: 0;
+    text-align: left;
+    text-decoration: underline;
+    text-decoration-color: var(--tlv-outline-strong);
+    text-underline-offset: 3px;
+}
+
+.tlv-person-btn {
+    min-height: 32px;
+    width: 100%;
+}
+
+.tlv-link-btn {
+    font-weight: 400;
+}
+
+/* ---------- 勢力表 ---------- */
+.tlv-member {
+    background: var(--tlv-surface-high);
+    border: 1px solid transparent;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-block;
+    font-size: 0.75rem;
+    margin: 0 4px 4px 0;
+    padding: 2px 8px;
+}
+
+.tlv-member--new {
+    border-color: var(--tlv-accent);
+    font-weight: 600;
+}
+
+/* ---------- 鳥瞰 ---------- */
+.tlv-table--overview th,
+.tlv-table--overview td {
+    padding: 0;
+}
+
+.tlv-table--overview .tlv-table__time {
+    font-weight: 400;
+    padding: 0 6px;
+}
+
+.tlv-overview__name {
+    height: 9.5em;
+}
+
+.tlv-vname {
+    background: none;
+    border: 0;
+    cursor: pointer;
+    font-size: 0.75rem;
+    height: 100%;
+    padding: 4px 0;
+    width: 100%;
+    writing-mode: vertical-rl;
+}
+
+.tlv-dot-cell {
+    cursor: pointer;
+    height: 20px;
+    text-align: center;
+    vertical-align: middle;
+}
+
+.tlv-dot {
+    background: var(--tlv-on-surface);
+    border-radius: 50%;
+    display: inline-block;
+    height: 6px;
+    vertical-align: middle;
+    width: 6px;
+}
+
+.tlv-dot--dead {
+    background: none;
+    font-size: 0.75rem;
+    height: auto;
+    line-height: 1;
+    width: auto;
+}
+
+/* ---------- 列表 ---------- */
+.tlv-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.tlv-list__group {
+    border-bottom: 1px solid var(--tlv-outline);
+    padding: 12px 0;
+}
+
+.tlv-list__time {
+    font-size: 1rem;
+    margin: 0 0 6px;
+}
+
+.tlv-list__time small {
+    color: var(--tlv-muted);
+    font-size: 0.8125rem;
+    font-weight: 400;
+}
+
+.tlv-list__events {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.tlv-list__event {
+    margin-bottom: 4px;
+}
+
+.tlv-list mark {
+    background: var(--tlv-major);
+    color: var(--tlv-on-major);
+    padding: 0;
+}
+
+/* ---------- 檢查 ---------- */
+.tlv-checks__summary {
+    font-weight: 600;
+}
+
+.tlv-checks__hint {
+    color: var(--tlv-muted);
+    margin-bottom: 8px;
+}
+
+.tlv-checks__heading {
+    font-size: 1rem;
+    margin: 16px 0 8px;
+}
+
+.tlv-issues {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.tlv-issue {
+    border-bottom: 1px solid var(--tlv-outline);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    padding: 6px 0;
+}
+
+.tlv-issue__level {
+    border: 1px solid currentcolor;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    padding: 0 6px;
+}
+
+.tlv-issue--error .tlv-issue__level {
+    color: var(--md-error);
+}
+
+.tlv-issue__line {
+    color: var(--tlv-muted);
+    white-space: nowrap;
+}
+
+.tlv-empty {
+    color: var(--tlv-muted);
+    margin: 12px 0;
+}
+
+/* ---------- 人物詳情（原生 dialog：匯出的 HTML 沒有 Bootstrap） ---------- */
+.tlv-detail {
+    background: var(--tlv-surface);
+    border: 1px solid var(--tlv-outline);
+    border-radius: 16px;
+    color: var(--tlv-on-surface);
+    max-height: min(90vh, 900px);
+    max-width: min(760px, calc(100vw - 24px));
+    padding: 0;
+    width: 100%;
+}
+
+.tlv-detail::backdrop {
+    background: color-mix(in srgb, var(--md-scrim) 45%, transparent);
+}
+
+.tlv-detail__content {
+    max-height: min(90vh, 900px);
+    overflow: auto;
+    padding: 16px 20px 20px;
+}
+
+.tlv-detail__header {
+    align-items: flex-start;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+}
+
+.tlv-detail__title {
+    font-size: 1.375rem;
+    margin: 4px 0;
+}
+
+.tlv-icon-btn {
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+    flex: none;
+    font-size: 1.5rem;
+    height: 44px;
+    line-height: 1;
+    width: 44px;
+}
+
+.tlv-icon-btn:hover {
+    background: color-mix(in srgb, var(--tlv-on-surface) 8%, transparent);
+}
+
+.tlv-detail__life {
+    color: var(--tlv-muted);
+}
+
+.tlv-detail__fields {
+    display: grid;
+    gap: 2px 12px;
+    grid-template-columns: max-content 1fr;
+}
+
+.tlv-detail__fields dt {
+    color: var(--tlv-muted);
+    font-weight: 400;
+}
+
+.tlv-detail__fields dd {
+    margin: 0;
+}
+
+.tlv-detail__heading {
+    font-size: 1rem;
+    margin: 16px 0 6px;
+}
+
+.tlv-bar {
+    border: 1px solid var(--tlv-outline);
+    border-radius: 8px;
+    display: flex;
+    font-size: 0.75rem;
+    overflow: hidden;
+}
+
+.tlv-bar__seg {
+    border-right: 1px solid var(--tlv-outline);
+    flex-basis: 0;
+    min-width: 6px;
+    overflow: hidden;
+    padding: 4px 6px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tlv-bar__seg:last-child {
+    border-right: 0;
+}
+
+.tlv-bar__text {
+    color: var(--tlv-muted);
+    font-size: 0.8125rem;
+    margin: 4px 0 0;
+}
+
+.tlv-detail__events {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.tlv-detail__events li {
+    border-bottom: 1px solid var(--tlv-outline);
+    display: grid;
+    gap: 4px 12px;
+    grid-template-columns: 7.5em 1fr;
+    padding: 6px 0;
+}
+
+.tlv-detail__when {
+    font-weight: 600;
+}
+
+.tlv-detail__when small {
+    color: var(--tlv-muted);
+    display: block;
+    font-weight: 400;
+}
+
+.tlv-detail__with {
+    color: var(--tlv-muted);
+    display: block;
+    font-size: 0.8125rem;
+}
+
+@media (max-width: 575.98px) {
+    .tlv-detail__events li {
+        grid-template-columns: 1fr;
+    }
+}
