@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 using DataAccess.Services;
+using DataAccess.Services.Abuse;
+using DataAccess.Services.Recommendations;
 
 using InvolverRoutineWork.Common;
 
@@ -96,6 +98,8 @@ namespace InvolverDailyWork
             await RunStepAsync("Delete expired unconfirmed users", failedSteps, cancellationToken, () => DeleteExpiredUnconfirmedUsersAsync(cancellationToken));
 
             await RunStepAsync("Check unconfirmed ratio", failedSteps, cancellationToken, () => CheckUnconfirmedRatioAsync(cancellationToken));
+
+            await RunStepAsync("Check abuse suspects", failedSteps, cancellationToken, () => CheckAbuseAsync(cancellationToken));
 
             await RunStepAsync("Delete handled important events", failedSteps, cancellationToken, async () =>
             {
@@ -197,6 +201,29 @@ namespace InvolverDailyWork
                 result.DeletedCount,
                 result.CandidateCount,
                 cutoff);
+        }
+
+        /// <summary>
+        /// 檢查可疑帳號（Issue #327）。有未封鎖的可疑帳號時寫一筆重要事件，讓管理員到後台「可疑帳號」確認。
+        /// 每天檢查，短時間大量領獎的觀察時數（預設 24 小時）才能涵蓋每一天；同一個事件會合併成發生次數
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task CheckAbuseAsync(CancellationToken cancellationToken)
+        {
+            var settings = (await RecommendationEngine.LoadActiveSettingsAsync(_context, cancellationToken)).Settings;
+            var report = await new AbuseAnomalyDetector(_context).DetectAsync(settings, DateTime.UtcNow, DateTime.Now, cancellationToken);
+            var suspects = report.OpenSuspectCount;
+            _logger.LogInformation($"Abuse check: {suspects} open suspects");
+            if (suspects == 0)
+            {
+                return;
+            }
+
+            var message = $"發現 {suspects} 個可疑帳號（短時間大量領獎 {report.RewardBursts.Count} 個帳號、集中註冊 {report.Clusters.Count} 群、"
+                + $"新帳號集中投票 {report.VoteConcentrations.Count} 個選項），請到後台「可疑帳號」確認。";
+            await RoutineImportantEvents.TryRecordAsync(
+                _context, _logger, nameof(InvolverDailyWork), LogLevel.Warning, RoutineLogEventIds.AbuseSuspectsFound,
+                message, cancellationToken: cancellationToken);
         }
 
         /// <summary>

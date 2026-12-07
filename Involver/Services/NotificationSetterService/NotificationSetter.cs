@@ -178,6 +178,21 @@ namespace Involver.Services.NotificationSetterService
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task ForVotesRevokedAsync(string ownerId, string votingTitle, int count, bool restored, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(ownerId) || count <= 0)
+            {
+                return;
+            }
+
+            var title = restored
+                ? $"你的投票《{Encode(votingTitle)}》有 {count} 票恢復計算，結果可能和結束時不同。"
+                : $"你的投票《{Encode(votingTitle)}》有 {count} 票因投票者的帳號被停權而撤銷，結果可能和結束時不同。";
+            context.Notifications.Add(Create(ownerId, NotificationType.General, title, null, "/Creator/Readers", null));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
         /// </summary>

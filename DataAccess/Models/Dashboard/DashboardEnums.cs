@@ -45,6 +45,14 @@ namespace DataAccess.Models.Dashboard
         [Display(Name = "取消特約作家")]
         ProfessionalRevoked = 6,
 
+        /// <summary>撤銷用戶的投票（從選項、投票與作品的 In 幣扣回）</summary>
+        [Display(Name = "撤銷投票")]
+        VotesRevoked = 7,
+
+        /// <summary>恢復先前撤銷的投票</summary>
+        [Display(Name = "恢復投票")]
+        VotesRestored = 8,
+
         /// <summary>作廢訂單</summary>
         [Display(Name = "作廢訂單")]
         PaymentVoided = 20,

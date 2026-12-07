@@ -1,0 +1,7 @@
+@model DataAccess.Services.Abuse.SuspectAccount
+@* 可疑帳號名單上的一個帳號：連到用戶詳細資料，已封鎖的加上標記 *@
+<a asp-page="/Users/Details" asp-route-id="@Model.ProfileId">@(Model.UserName ?? Model.ProfileId)</a>
+@if (Model.Banned)
+{
+    <span class="badge text-bg-danger ms-1">已封鎖</span>
+}

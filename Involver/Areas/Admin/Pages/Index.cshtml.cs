@@ -3,6 +3,7 @@ using DataAccess.Data;
 using DataAccess.Models.Dashboard;
 using DataAccess.Models.Monitoring;
 using DataAccess.Services;
+using DataAccess.Services.Abuse;
 
 using Involver.Authorization.Admin;
 using Involver.Models.ViewModels.Dashboard;
@@ -224,11 +225,14 @@ public class IndexModel(
             + await context.Comments.CountAsync(c => c.Block, cancellationToken);
 
         var canTags = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Tags)).Succeeded;
+        var canUsers = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Users)).Succeeded;
         var canContent = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Content)).Succeeded;
         var isAdministrator = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Administrators)).Succeeded;
 
         var settings = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings;
         var spikes = await anomalyService.GetSpikesAsync(settings, DateTime.Now, cancellationToken);
+        // 可疑帳號只算還沒封鎖的，處理完就不再列為待處理（Issue #327）
+        var suspects = (await new AbuseAnomalyDetector(context).DetectAsync(settings, DateTime.UtcNow, DateTime.Now, cancellationToken)).OpenSuspectCount;
 
         PendingItems =
         [
@@ -236,6 +240,7 @@ public class IndexModel(
             new("未處理的意見回饋", pendingFeedbacks, Url.Page("/Feedbacks/Index", new { area = "" }), "fa-comment-dots"),
             new("被封鎖的內容", blocked, canContent ? Url.Page("/ContentStats/Index") + "#blocked" : null, "fa-ban"),
             new("讀者短時間暴增", spikes.Count, isAdministrator ? Url.Page("/Recommendations/Index") + "#spikes" : null, "fa-triangle-exclamation"),
+            new("可疑帳號", suspects, canUsers ? Url.Page("/Users/Suspicious") : null, "fa-user-secret"),
         ];
 
         // 重要事件只有 *Administrators 看得到，其他管理角色不顯示這一項

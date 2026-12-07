@@ -278,6 +278,51 @@ namespace DataAccess.Services.Recommendations
         [Range(1, 100000)]
         public int SpikeMinReaders { get; set; } = 20;
 
+        // ── 帳號異常警示（Issue #327） ──────────────────────────────
+
+        /// <summary>
+        /// 大量領獎：觀察最近幾小時內自己解鎖的成就獎勵（不含管理員補發）
+        /// </summary>
+        [Display(Name = "大量領獎觀察時數", GroupName = "帳號異常警示")]
+        [Range(1, 168)]
+        public int AbuseRewardWindowHours { get; set; } = 24;
+
+        /// <summary>
+        /// 大量領獎：觀察時間內領到幾筆成就獎勵以上才列出
+        /// </summary>
+        [Display(Name = "大量領獎筆數", GroupName = "帳號異常警示")]
+        [Range(1, 1000)]
+        public int AbuseRewardMinCount { get; set; } = 20;
+
+        /// <summary>
+        /// 集中註冊：幾分鐘內註冊的帳號算同一群
+        /// </summary>
+        [Display(Name = "集中註冊間隔（分鐘）", GroupName = "帳號異常警示")]
+        [Range(1, 1440)]
+        public int AbuseClusterMinutes { get; set; } = 60;
+
+        /// <summary>
+        /// 集中註冊：同一群裡至少幾個帳號完成了入門類成就才列出
+        /// </summary>
+        [Display(Name = "集中註冊最少帳號數", GroupName = "帳號異常警示")]
+        [Range(2, 1000)]
+        public int AbuseClusterMinAccounts { get; set; } = 5;
+
+        /// <summary>
+        /// 新帳號集中投票：至少幾個新帳號用虛擬 In 幣投給同一個選項才列出。
+        /// 新帳號是投票時註冊未滿 <see cref="TrustMinAccountAgeDays"/> 天的帳號
+        /// </summary>
+        [Display(Name = "集中投票最少新帳號數", GroupName = "帳號異常警示")]
+        [Range(2, 1000)]
+        public int AbuseVoteMinAccounts { get; set; } = 5;
+
+        /// <summary>
+        /// 新帳號集中投票：這些新帳號的虛擬 In 幣至少占選項 In 幣的比例（0～1）
+        /// </summary>
+        [Display(Name = "集中投票最低占比", GroupName = "帳號異常警示")]
+        [Range(0, 1)]
+        public double AbuseVoteMinShare { get; set; } = 0.5;
+
         /// <summary>
         /// 轉成 JSON（存進資料庫）
         /// </summary>

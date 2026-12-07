@@ -78,8 +78,40 @@
                     <button type="submit" class="btn btn-sm @(Model.Profile.Banned ? "btn-outline-success" : "btn-outline-danger")">
                         @(Model.Profile.Banned ? "解除封鎖" : "封鎖")
                     </button>
+                    @if (!Model.Profile.Banned && Model.Votes.ActiveVotes > 0)
+                    {
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" asp-for="RevokeVotes" />
+                            <label class="form-check-label small" asp-for="RevokeVotes">
+                                同時撤銷這個帳號的 @Model.Votes.ActiveVotes.ToString("N0") 票
+                            </label>
+                        </div>
+                    }
                 </form>
             </div>
+
+            <h3 class="h6 mt-3">投票</h3>
+            <dl class="row mb-0 small">
+                <dt class="col-sm-5">有效票</dt>
+                <dd class="col-sm-7">@Model.Votes.ActiveVotes.ToString("N0") 票（@Model.Votes.ActiveCoins.ToString("N0") In 幣）</dd>
+                @if (Model.Votes.RealCoinVotes > 0)
+                {
+                    <dt class="col-sm-5">實體 In 幣的票</dt>
+                    <dd class="col-sm-7">@Model.Votes.RealCoinVotes.ToString("N0") 票（牽涉作者分潤，不會自動撤銷）</dd>
+                }
+                <dt class="col-sm-5">已撤銷</dt>
+                <dd class="col-sm-7">@Model.Votes.RevokedVotes.ToString("N0") 票</dd>
+            </dl>
+            <p class="small text-body-secondary mt-2 mb-0">
+                撤銷的票會從選項、投票與作品的 In 幣扣回，不退還 In 幣；解除封鎖時會恢復。
+            </p>
+            @if (Model.Profile.Banned && Model.Votes.ActiveVotes > 0)
+            {
+                <form method="post" asp-page-handler="RevokeVotes" asp-route-id="@Model.Id" class="mt-2"
+                      data-confirm="確定要撤銷這個帳號的 @Model.Votes.ActiveVotes.ToString("N0") 票？">
+                    <button type="submit" class="btn btn-sm btn-outline-danger">撤銷投票</button>
+                </form>
+            }
         </div>
 
         <div class="dashboard__card p-3">

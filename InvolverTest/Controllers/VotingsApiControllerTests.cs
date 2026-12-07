@@ -86,6 +86,75 @@ namespace InvolverTest.Controllers
             _database.Dispose();
         }
 
+        [Test]
+        public async Task CastVote_WithVirtualCoins_RecordsTimeAndCoinType()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Votings.Add(new Voting
+                {
+                    VotingID = 2,
+                    Title = "付費投票",
+                    Policy = PolicyType.Equality,
+                    Limit = LimitType.Time,
+                    Threshold = 10,
+                    DeadLine = DateTime.Now.AddDays(1),
+                    EpisodeID = EpisodeId,
+                    OwnerID = AuthorId,
+                });
+                setup.NormalOptions.Add(new NormalOption { NormalOptionID = 3, Content = "選項三", VotingID = 2 });
+                await setup.SaveChangesAsync();
+            }
+
+            _coinService.TrySpendAsync(ReaderId, 10, Arg.Any<CoinTransactionInfo>(), true, Arg.Any<CancellationToken>()).Returns(true);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+            var before = DateTime.UtcNow;
+
+            var result = await controller.CastVote(new CastVoteApiViewModel { VotingId = 2, OptionId = 3, Value = 10, IsVirtual = true });
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            var vote = await check.Votes.SingleAsync();
+            Assert.That(vote.CoinType, Is.EqualTo(DataAccess.Models.StatisticalData.CoinType.Virtual));
+            Assert.That(vote.CreatedAt, Is.GreaterThanOrEqualTo(before).And.LessThanOrEqualTo(DateTime.UtcNow));
+            Assert.That(vote.RevokedAt, Is.Null);
+        }
+
+        [Test]
+        public async Task CastVote_WhenFreeVote_RecordsTimeWithoutCoinType()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+
+            await controller.CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+
+            await using var check = _database.CreateContext();
+            var vote = await check.Votes.SingleAsync();
+            Assert.That(vote.CoinType, Is.Null);
+            Assert.That(vote.CreatedAt, Is.Not.Null);
+        }
+
+        [Test]
+        public async Task GetByEpisodeId_WhenVoteIsRevoked_DoesNotCountIt()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Votes.Add(new Vote { OwnerID = ReaderId, NormalOptionID = FreeOptionId, Value = 0, RevokedAt = DateTime.UtcNow });
+                setup.Votes.Add(new Vote { OwnerID = AuthorId, NormalOptionID = FreeOptionId, Value = 0 });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+
+            var result = await controller.GetByEpisodeId(EpisodeId);
+
+            var json = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)result.Result!).Value);
+            Assert.That(json, Does.Contain("\"VotesCount\":1"));
+            Assert.That(json, Does.Contain("\"TotalNumber\":1"));
+        }
+
         /// <summary>
         /// 建立以指定使用者登入的 controller；userId 為 null 時是未登入
         /// </summary>

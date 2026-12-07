@@ -347,6 +347,32 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GrantAsync_WithReward_RecordsAdminGrantTransactionType()
+        {
+            var manual = AddAchievement(AchievementMetric.Manual, tier: AchievementTier.Silver);
+
+            using var context = _database.CreateContext();
+            await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward: true);
+
+            // 管理員頒發的獎勵和自己解鎖的分開記錄，異常偵測才不會把它當成大量領獎（Issue #327）
+            var transaction = (await GetTransactionsAsync()).Single();
+            Assert.That(transaction.TransactionType, Is.EqualTo(CoinTransactionType.AchievementGrantReward));
+        }
+
+        [Test]
+        public async Task BackfillAsync_WithReward_RecordsAdminGrantTransactionType()
+        {
+            AddAchievement(AchievementMetric.CommentsPosted, threshold: 2);
+            AddComments(3);
+
+            using var context = _database.CreateContext();
+            await CreateService(context).BackfillAsync(UserId, null, withReward: true);
+
+            var types = (await GetTransactionsAsync()).Select(t => t.TransactionType).Distinct().ToList();
+            Assert.That(types, Is.EqualTo(new[] { CoinTransactionType.AchievementGrantReward }));
+        }
+
+        [Test]
         public async Task GrantAsync_WhenAlreadyOwned_ReturnsNullWithoutSecondReward()
         {
             var manual = AddAchievement(AchievementMetric.Manual);

@@ -168,6 +168,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         var voteCounts = await Context.Votes
             .Where(vote => vote.NormalOptionID != null && votingIds.Contains(vote.NormalOption.VotingID))
+            .Where(vote => vote.RevokedAt == null)
             .GroupBy(vote => vote.NormalOption.VotingID)
             .Select(g => new { VotingId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.VotingId, x => x.Count);

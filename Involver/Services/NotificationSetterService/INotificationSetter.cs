@@ -58,5 +58,16 @@ namespace Involver.Services.NotificationSetterService
         /// <param name="toasts">新成就</param>
         /// <param name="cancellationToken">取消權杖</param>
         Task ForAchievementsAsync(string userId, List<Toast> toasts, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 已結束的投票有票被管理員撤銷或恢復時，通知投票的主辦者（Issue #327）。
+        /// 不說明是誰的票，只說明張數與結果可能改變
+        /// </summary>
+        /// <param name="ownerId">投票的主辦者</param>
+        /// <param name="votingTitle">投票標題</param>
+        /// <param name="count">撤銷或恢復的票數</param>
+        /// <param name="restored">true 為恢復，false 為撤銷</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForVotesRevokedAsync(string ownerId, string votingTitle, int count, bool restored, CancellationToken cancellationToken = default);
     }
 }

@@ -31,6 +31,7 @@
                     <th scope="col" class="text-end">參與人數</th>
                     <th scope="col" class="text-end">投入 In 幣</th>
                     <th scope="col">勝出選項</th>
+                    <th scope="col">票的來源</th>
                 </tr>
             </thead>
             <tbody>
@@ -53,17 +54,47 @@
                             {
                                 <span class="badge text-bg-info ms-1">進行中・領先</span>
                             }
+                            @if (v.WinnerNewAccountShare >= 0.5)
+                            {
+                                <div class="small text-warning-emphasis">
+                                    <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                                    其中 @v.WinnerNewAccountShare.Value.ToString("P0") 來自新帳號
+                                </div>
+                            }
+                        </td>
+                        <td class="small">
+                            @if (v.NewAccountShare is { } newShare)
+                            {
+                                <div>新帳號 @newShare.ToString("P0")</div>
+                            }
+                            @if (v.VirtualShare is { } virtualShare)
+                            {
+                                <div class="text-body-secondary">虛擬 In 幣 @virtualShare.ToString("P0")</div>
+                            }
+                            @if (v.RevokedVotes > 0)
+                            {
+                                <span class="badge text-bg-secondary">已撤銷 @v.RevokedVotes 票</span>
+                            }
+                            @if (v.NewAccountShare is null && v.RevokedVotes == 0)
+                            {
+                                <span class="text-body-secondary">—</span>
+                            }
                         </td>
                     </tr>
                 }
                 @if (Model.Votings.Count == 0)
                 {
-                    <tr><td colspan="6" class="text-center text-body-secondary py-3">還沒有舉辦過投票</td></tr>
+                    <tr><td colspan="7" class="text-center text-body-secondary py-3">還沒有舉辦過投票</td></tr>
                 }
             </tbody>
         </table>
     </div>
     <p class="small text-body-secondary mt-1">平等模式以票數、自由模式以投入的 In 幣決定勝出選項。追蹤時間以追蹤紀錄的更新時間計算。</p>
+    <p class="small text-body-secondary">
+        「新帳號」是投票時註冊未滿 @Model.NewAccountDays 天的帳號，比例依投入的 In 幣計算（免費投票依票數）；只顯示比例，不會顯示是誰投的。
+        新帳號比例偏高時，可能是新讀者湧入，也可能是有人開分身灌票，請自行判斷。
+        「已撤銷」是投票者的帳號被停權後，管理員撤銷的票，已經不計入結果。
+    </p>
 </section>
 
 @section Scripts {

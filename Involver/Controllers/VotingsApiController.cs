@@ -1,7 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Services;
@@ -143,13 +143,14 @@ public class VotingsApiController(
             return BadRequest("您已經投過票了。");
         }
 
-        // Create Vote
+        // 記錄投票時間與幣別：作者看得到票的來源，排行與異常偵測也靠它判斷新帳號的虛擬 In 幣（Issue #327）
         var newVote = new Vote
         {
             OwnerID = userId,
             NormalOptionID = voteVM.OptionId,
             Value = voteValue,
-            //IsVirtual = voteVM.IsVirtual
+            CreatedAt = DateTime.UtcNow,
+            CoinType = isFreeVote ? null : voteVM.IsVirtual ? CoinType.Virtual : CoinType.Real,
         };
         context.Votes.Add(newVote);
 
@@ -406,8 +407,10 @@ public class VotingsApiController(
             .ToList();
 
         // 票數在資料庫端計算，不載入每一張票
+        // 被撤銷的票不算票數
         var voteCounts = await context.Votes
             .Where(vote => vote.NormalOptionID != null && optionIds.Contains(vote.NormalOptionID.Value))
+            .Where(vote => vote.RevokedAt == null)
             .GroupBy(vote => vote.NormalOptionID.Value)
             .Select(g => new { OptionId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.OptionId, x => x.Count);
