@@ -107,6 +107,34 @@ public class RateLimitRejectionTests
         Assert.That(CountWarnings(logger), Is.EqualTo(2));
     }
 
+    [Test]
+    public async Task OnRejectedAsync_WhenScannerPath_DoesNotLog()
+    {
+        var logger = Substitute.For<ILogger>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var (httpContext, _) = CreateContext("203.0.113.5", "/notify/.env", CreateServices(logger));
+
+        await RateLimitRejection.OnRejectedAsync(await CreateRejectedContextAsync(httpContext), CancellationToken.None);
+
+        Assert.That(CountWarnings(logger), Is.Zero);
+    }
+
+    [Test]
+    public async Task OnRejectedAsync_WhenScannerPathThenPagePath_LogsPagePath()
+    {
+        var logger = Substitute.For<ILogger>();
+        logger.IsEnabled(Arg.Any<LogLevel>()).Returns(true);
+        var services = CreateServices(logger);
+
+        foreach (var path in new[] { "/wp-login.php", "/Novels" })
+        {
+            var (httpContext, _) = CreateContext("203.0.113.5", path, services);
+            await RateLimitRejection.OnRejectedAsync(await CreateRejectedContextAsync(httpContext), CancellationToken.None);
+        }
+
+        Assert.That(CountWarnings(logger), Is.EqualTo(1));
+    }
+
     /// <summary>
     /// 計算 logger 收到幾次 Warning
     /// </summary>
