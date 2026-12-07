@@ -43,6 +43,11 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     public const int LateNightEndHour = 5;
 
     /// <summary>
+    /// 「短篇作品」的已發布章節數上限（含）
+    /// </summary>
+    public const int ShortNovelMaxEpisodes = 3;
+
+    /// <summary>
     /// 計算除夕日期的起始年（網站開站前，不會有更早的紀錄）
     /// </summary>
     private const int LunarNewYearFirstYear = 2015;
@@ -156,6 +161,8 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
                     && (i.ProfileID == profileId
                         || (i.Novel != null && i.Novel.ProfileID == profileId)
                         || (i.Article != null && i.Article.ProfileID == profileId)), cancellationToken),
+            AchievementMetric.NovelCoinsReceived => await GetMaxNovelCoinsReceivedAsync(profileId, null, cancellationToken),
+            AchievementMetric.ShortNovelCoinsReceived => await GetMaxNovelCoinsReceivedAsync(profileId, ShortNovelMaxEpisodes, cancellationToken),
             AchievementMetric.MembershipYears => await GetMembershipYearsAsync(profileId, cancellationToken),
             AchievementMetric.Professional => await context.Profiles
                 .AnyAsync(p => p.ProfileID == profileId && p.Professional, cancellationToken) ? 1 : 0,
@@ -325,6 +332,43 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             .FirstOrDefaultAsync(cancellationToken);
 
         return Math.Max(commentMax, messageMax);
+    }
+
+    /// <summary>
+    /// 作者單一作品收到別人的 In 幣（贊助與投票都記在 <c>Involvings.TotalValue</c>，管理員撤銷的票已扣回），取最多的一部。
+    /// 不用 <c>Novel.TotalCoins</c>，因為它包含作者贊助或投給自己作品的 In 幣
+    /// </summary>
+    /// <param name="profileId">作者</param>
+    /// <param name="maxEpisodes">只算已發布章節數在 1 到這個數量之間的作品；null 時不限制</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task<long> GetMaxNovelCoinsReceivedAsync(string profileId, int? maxEpisodes, CancellationToken cancellationToken)
+    {
+        var novels = context.Novels
+            .Where(n => n.ProfileID == profileId && !n.IsDeleted);
+
+        if (maxEpisodes is { } max)
+        {
+            // 條件與 EpisodePublishing.WherePublished 一致
+            var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+            novels = novels
+                .Select(n => new
+                {
+                    Novel = n,
+                    Published = context.Episodes
+                        .Count(e => e.NovelID == n.NovelID && !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)),
+                })
+                .Where(x => x.Published >= 1 && x.Published <= max)
+                .Select(x => x.Novel);
+        }
+
+        // SQLite 不支援以 decimal 排序，各作品的合計取回後再取最大值（一位作者的作品數不多）
+        var totals = await novels
+            .Select(n => context.Involvings
+                .Where(i => i.NovelID == n.NovelID && i.InvolverID != profileId)
+                .Sum(i => i.TotalValue))
+            .ToListAsync(cancellationToken);
+
+        return totals.Count == 0 ? 0 : (long)totals.Max();
     }
 
     /// <summary>

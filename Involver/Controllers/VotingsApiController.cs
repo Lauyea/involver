@@ -233,7 +233,7 @@ public class VotingsApiController(
         var toasts = await achievementService.EvaluateAsync(
             userId,
             [AchievementMetric.VotesCast, AchievementMetric.CoinsSpentOnVotes, .. AchievementTriggers.Sponsored]);
-        await achievementService.EvaluateAsync(novel.ProfileID, [AchievementMetric.SponsorshipsReceived]);
+        await achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived);
 
         return Ok(new { Toasts = toasts, MissionMessage = missionMessage });
     }

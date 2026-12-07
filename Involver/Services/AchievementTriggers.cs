@@ -94,6 +94,16 @@ public static class AchievementTriggers
     ];
 
     /// <summary>
+    /// 作品收到贊助或用 In 幣投的票（評估的是作品的作者）
+    /// </summary>
+    public static readonly AchievementMetric[] NovelSponsorshipReceived =
+    [
+        AchievementMetric.SponsorshipsReceived,
+        AchievementMetric.NovelCoinsReceived,
+        AchievementMetric.ShortNovelCoinsReceived,
+    ];
+
+    /// <summary>
     /// 只在登入當下才有意義的指標（例如 beta 期間登入、4 月 1 日登入）。補發時不評估，否則所有人都會解鎖
     /// </summary>
     public static readonly AchievementMetric[] LoginMoment =

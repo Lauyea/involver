@@ -150,7 +150,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
 
         // 收到贊助的作者也有成就；通知不顯示給贊助者
-        await AchievementService.EvaluateAsync(Novel.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], cancellationToken);
+        await AchievementService.EvaluateAsync(Novel.ProfileID, [.. AchievementTriggers.NovelSponsorshipReceived, AchievementMetric.Followers], cancellationToken);
 
         if (toasts.Count > 0)
         {
@@ -265,7 +265,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
 
         // 收到贊助的作者也有成就；通知不顯示給贊助者
-        await AchievementService.EvaluateAsync(Novel.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], cancellationToken);
+        await AchievementService.EvaluateAsync(Novel.ProfileID, [.. AchievementTriggers.NovelSponsorshipReceived, AchievementMetric.Followers], cancellationToken);
 
         if (toasts.Count > 0)
         {
