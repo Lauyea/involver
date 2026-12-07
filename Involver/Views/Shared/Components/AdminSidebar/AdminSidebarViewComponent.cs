@@ -35,6 +35,7 @@ public class AdminSidebarViewComponent(IAuthorizationService authorizationServic
     [
         new(null, "總覽", "/Index", "fa-gauge", AdminPolicies.Access),
         new("用戶與人員", "用戶管理", "/Users/Index", "fa-users", AdminPolicies.Users),
+        new("用戶與人員", "可疑帳號", "/Users/Suspicious", "fa-user-secret", AdminPolicies.Users),
         new("用戶與人員", "任命管理", "/People/Index", "fa-user-shield", AdminPolicies.Users),
         new("用戶與人員", "活動紀錄", "/People/AuditLog", "fa-clock-rotate-left", AdminPolicies.Administrators),
         new("用戶與人員", "成就", "/Achievements/Index", "fa-trophy", AdminPolicies.Achievements),

@@ -87,6 +87,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Users", "用戶管理" },
         { "People", "任命管理" },
         { "AuditLog", "活動紀錄" },
+        { "Suspicious", "可疑帳號" },
         { "Finance", "金流總覽" },
         { "Payments", "訂單" },
         { "Payouts", "分潤清單" },

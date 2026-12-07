@@ -14,21 +14,34 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Areas.Admin.Pages.Users;
 
 /// <summary>
-/// 用戶詳細資料：任命角色、設定特約作家、封鎖。所有變更都寫入管理者操作紀錄
+/// 用戶詳細資料：任命角色、設定特約作家、封鎖與撤銷投票。所有變更都寫入管理者操作紀錄
 /// </summary>
 /// <param name="context">資料庫內容</param>
 /// <param name="userManager">帳號管理</param>
 /// <param name="roleManager">角色管理</param>
 /// <param name="authorizationService">授權服務</param>
 /// <param name="auditService">管理者操作紀錄</param>
+/// <param name="voteRevocation">撤銷、恢復用戶的投票</param>
 [Authorize(Policy = AdminPolicies.Users)]
 public class DetailsModel(
     ApplicationDbContext context,
     UserManager<InvolverUser> userManager,
     RoleManager<IdentityRole> roleManager,
     IAuthorizationService authorizationService,
-    IAdminAuditService auditService) : AdminPageModel
+    IAdminAuditService auditService,
+    IVoteRevocationService voteRevocation) : AdminPageModel
 {
+    /// <summary>
+    /// 封鎖時是否同時撤銷這個帳號的投票
+    /// </summary>
+    [BindProperty]
+    public bool RevokeVotes { get; set; }
+
+    /// <summary>
+    /// 用戶的投票狀況
+    /// </summary>
+    public VoteRevocationSummary Votes { get; private set; }
+
     /// <summary>
     /// 用戶 ID
     /// </summary>
@@ -87,7 +100,7 @@ public class DetailsModel(
     }
 
     /// <summary>
-    /// 封鎖或解除封鎖
+    /// 封鎖或解除封鎖。封鎖時可以同時撤銷投票；解除封鎖時恢復被撤銷的票（撤銷的理由就是封鎖）
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回到本頁</returns>
@@ -105,6 +118,9 @@ public class DetailsModel(
             return RedirectToPage(new { Id });
         }
 
+        // 封鎖、撤銷或恢復投票與稽核紀錄一起成功或失敗
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
         profile.Banned = !profile.Banned;
         await auditService.AddAsync(
             profile.Banned ? AdminAuditAction.UserBanned : AdminAuditAction.UserUnbanned,
@@ -112,10 +128,92 @@ public class DetailsModel(
             before: $"{profile.UserName}：{(profile.Banned ? "正常" : "封鎖")}",
             after: profile.Banned ? "封鎖" : "正常",
             cancellationToken: cancellationToken);
-        await context.SaveChangesAsync(cancellationToken);
 
-        StatusMessage = profile.Banned ? $"已封鎖 {profile.UserName}。" : $"已解除封鎖 {profile.UserName}。";
+        var voteMessage = profile.Banned
+            ? (RevokeVotes ? await RevokeVotesAsync(profile.ProfileID, profile.UserName, cancellationToken) : string.Empty)
+            : await RestoreVotesAsync(profile.ProfileID, profile.UserName, cancellationToken);
+
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        StatusMessage = (profile.Banned ? $"已封鎖 {profile.UserName}。" : $"已解除封鎖 {profile.UserName}。") + voteMessage;
         return RedirectToPage(new { Id });
+    }
+
+    /// <summary>
+    /// 撤銷已封鎖用戶的投票（封鎖時沒有勾選撤銷，或在這個功能之前就被封鎖的用戶）
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回到本頁</returns>
+    public async Task<IActionResult> OnPostRevokeVotesAsync(CancellationToken cancellationToken)
+    {
+        var profile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == Id, cancellationToken);
+        if (profile == null)
+        {
+            return NotFound();
+        }
+
+        // 只撤銷被封鎖的帳號：撤銷的票在解除封鎖時恢復，沒有封鎖的帳號撤銷了就沒有機會恢復
+        if (!profile.Banned)
+        {
+            StatusMessage = "錯誤：只能撤銷已封鎖用戶的投票。";
+            return RedirectToPage(new { Id });
+        }
+
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var voteMessage = await RevokeVotesAsync(profile.ProfileID, profile.UserName, cancellationToken);
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        StatusMessage = string.IsNullOrEmpty(voteMessage) ? "沒有可以撤銷的票。" : voteMessage.Trim();
+        return RedirectToPage(new { Id });
+    }
+
+    /// <summary>
+    /// 撤銷投票並加入稽核紀錄（由呼叫端 SaveChanges）
+    /// </summary>
+    /// <param name="profileId">用戶 ID</param>
+    /// <param name="userName">用戶名稱</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>給管理者看的結果訊息（開頭有空格）；沒有票時為空字串</returns>
+    private async Task<string> RevokeVotesAsync(string profileId, string userName, CancellationToken cancellationToken)
+    {
+        var result = await voteRevocation.RevokeAsync(profileId, DateTime.UtcNow, cancellationToken);
+        if (result.Votes == 0)
+        {
+            return string.Empty;
+        }
+
+        await auditService.AddAsync(
+            AdminAuditAction.VotesRevoked, "User", profileId,
+            before: userName,
+            after: $"撤銷 {result.Votes} 票、{result.Coins:N0} In 幣",
+            cancellationToken: cancellationToken);
+        var ended = result.EndedVotings > 0 ? $"，已通知 {result.EndedVotings} 個已結束投票的作者" : string.Empty;
+        return $" 已撤銷 {result.Votes} 票（{result.Coins:N0} In 幣）{ended}。";
+    }
+
+    /// <summary>
+    /// 恢復被撤銷的投票並加入稽核紀錄（由呼叫端 SaveChanges）
+    /// </summary>
+    /// <param name="profileId">用戶 ID</param>
+    /// <param name="userName">用戶名稱</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>給管理者看的結果訊息（開頭有空格）；沒有票時為空字串</returns>
+    private async Task<string> RestoreVotesAsync(string profileId, string userName, CancellationToken cancellationToken)
+    {
+        var result = await voteRevocation.RestoreAsync(profileId, DateTime.UtcNow, cancellationToken);
+        if (result.Votes == 0)
+        {
+            return string.Empty;
+        }
+
+        await auditService.AddAsync(
+            AdminAuditAction.VotesRestored, "User", profileId,
+            before: userName,
+            after: $"恢復 {result.Votes} 票、{result.Coins:N0} In 幣",
+            cancellationToken: cancellationToken);
+        return $" 已恢復 {result.Votes} 票（{result.Coins:N0} In 幣）。";
     }
 
     /// <summary>
@@ -192,6 +290,7 @@ public class DetailsModel(
         NovelCount = await context.Novels.CountAsync(n => n.ProfileID == Id && !n.IsDeleted, cancellationToken);
         ArticleCount = await context.Articles.CountAsync(a => a.ProfileID == Id && !a.IsDeleted, cancellationToken);
         CanAssignRoles = (await authorizationService.AuthorizeAsync(User, AdminPolicies.RoleAssignment)).Succeeded;
+        Votes = await voteRevocation.GetSummaryAsync(Id, cancellationToken);
 
         RecentLogs = await context.AdminAuditLogs
             .Where(l => l.TargetType == "User" && l.TargetId == Id)

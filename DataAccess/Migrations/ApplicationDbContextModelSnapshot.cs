@@ -1452,12 +1452,21 @@ namespace DataAccess.Migrations
                     b.Property<int?>("BiddingOptionID")
                         .HasColumnType("int");
 
+                    b.Property<byte?>("CoinType")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("NormalOptionID")
                         .HasColumnType("int");
 
                     b.Property<string>("OwnerID")
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<decimal>("Value")
                         .HasColumnType("money");

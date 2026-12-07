@@ -11,6 +11,7 @@ using Involver.Common;
 using Involver.Helpers;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
+using Involver.Services.Recommendations;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -27,7 +28,8 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ICategoryService categoryService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService,
+IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 分類篩選的選項
@@ -154,11 +156,11 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 NovelsIQ = NovelsIQ.OrderBy(s => s.UpdateTime);
                 break;
             case "Incoin_desc":
-                // 先比月收入，同分再比總收入（原本連續兩個 OrderBy，第一個排序會被蓋掉）
-                NovelsIQ = NovelsIQ.OrderByDescending(s => s.MonthlyCoins).ThenByDescending(s => s.TotalCoins);
-                break;
             case "Incoin":
-                NovelsIQ = NovelsIQ.OrderBy(s => s.MonthlyCoins).ThenBy(s => s.TotalCoins);
+                // 先比月收入，同分再比總收入；不計目前不可信帳號的虛擬 In 幣票（Issue #327）
+                var trustDays = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings.TrustMinAccountAgeDays;
+                NovelsIQ = NovelsIQ.OrderByTrustedCoins(
+                    Context, trustDays, DateTime.UtcNow, DateTime.Now, descending: sortOrder == "Incoin_desc");
                 break;
             case "View_desc":
                 NovelsIQ = NovelsIQ.OrderByDescending(s => s.TotalViews);

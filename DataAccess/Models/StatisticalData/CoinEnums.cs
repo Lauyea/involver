@@ -59,6 +59,12 @@ namespace DataAccess.Models.StatisticalData
         /// <summary>意見回饋被採納的獎勵</summary>
         FeedbackReward = 34,
 
+        /// <summary>
+        /// 管理員補發或頒發的成就獎勵（成就改版大放送、後台頒發）。
+        /// 和使用者自己解鎖的 <see cref="AchievementReward"/> 分開，異常偵測才不會把大放送當成短時間大量領獎
+        /// </summary>
+        AchievementGrantReward = 35,
+
         /// <summary>創作者收入月結歸零</summary>
         MonthlySettlement = 40,
 

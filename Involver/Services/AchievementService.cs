@@ -37,14 +37,14 @@ public class AchievementService(
         var unlockedStarter = false;
         if (requested.Count > 0)
         {
-            var unlocked = await UnlockEligibleAsync(profileId, requested, withReward: true, achievementIds: null, cancellationToken);
+            var unlocked = await UnlockEligibleAsync(profileId, requested, withReward: true, achievementIds: null, byAdmin: false, cancellationToken);
             toasts.AddRange(unlocked.Select(u => u.Toast));
             unlockedStarter = unlocked.Any(u => u.Achievement.Category == AchievementCategory.Starter);
         }
 
         if (unlockedStarter || metrics.Contains(AchievementMetric.StarterSet))
         {
-            var unlocked = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward: true, achievementIds: null, cancellationToken);
+            var unlocked = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward: true, achievementIds: null, byAdmin: false, cancellationToken);
             toasts.AddRange(unlocked.Select(u => u.Toast));
         }
 
@@ -65,7 +65,7 @@ public class AchievementService(
             return null;
         }
 
-        return await UnlockAsync(profileId, achievement, withReward, cancellationToken);
+        return await UnlockAsync(profileId, achievement, withReward, byAdmin: true, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -73,10 +73,10 @@ public class AchievementService(
     {
         // 全收集成就要等其他新手成就都處理完才判斷
         var metrics = AchievementTriggers.Backfill.Where(m => m != AchievementMetric.StarterSet).ToList();
-        var unlocked = await UnlockEligibleAsync(profileId, metrics, withReward, achievementIds, cancellationToken);
+        var unlocked = await UnlockEligibleAsync(profileId, metrics, withReward, achievementIds, byAdmin: true, cancellationToken);
         // 只補發特定成就時，若解鎖了新手成就，全收集成就也要一起檢查
         var starterSetIds = unlocked.Any(u => u.Achievement.Category == AchievementCategory.Starter) ? null : achievementIds;
-        var starterSet = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward, starterSetIds, cancellationToken);
+        var starterSet = await UnlockEligibleAsync(profileId, [AchievementMetric.StarterSet], withReward, starterSetIds, byAdmin: true, cancellationToken);
 
         return [.. unlocked.Select(u => u.Toast), .. starterSet.Select(u => u.Toast)];
     }
@@ -88,6 +88,7 @@ public class AchievementService(
     /// <param name="metrics">要評估的指標（依呼叫端的順序發放）</param>
     /// <param name="withReward">是否發放虛擬 In 幣</param>
     /// <param name="achievementIds">只評估這些成就；null 時評估指標下的所有成就</param>
+    /// <param name="byAdmin">是否為管理員補發（獎勵記成 <see cref="CoinTransactionType.AchievementGrantReward"/>）</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>這次新解鎖的成就與通知</returns>
     private async Task<List<(Achievement Achievement, Toast Toast)>> UnlockEligibleAsync(
@@ -95,6 +96,7 @@ public class AchievementService(
         List<AchievementMetric> metrics,
         bool withReward,
         IReadOnlyCollection<int>? achievementIds,
+        bool byAdmin,
         CancellationToken cancellationToken)
     {
         List<(Achievement, Toast)> unlocked = [];
@@ -136,7 +138,7 @@ public class AchievementService(
 
         foreach (var achievement in eligible)
         {
-            var toast = await UnlockAsync(profileId, achievement, withReward, cancellationToken);
+            var toast = await UnlockAsync(profileId, achievement, withReward, byAdmin, cancellationToken);
             if (toast is not null)
             {
                 unlocked.Add((achievement, toast));
@@ -152,9 +154,10 @@ public class AchievementService(
     /// <param name="profileId">使用者 ID</param>
     /// <param name="achievement">成就</param>
     /// <param name="withReward">是否發放虛擬 In 幣</param>
+    /// <param name="byAdmin">是否為管理員補發或頒發：獎勵記成 <see cref="CoinTransactionType.AchievementGrantReward"/>，異常偵測不會當成使用者自己大量領獎</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>解鎖通知；同一個成就被併發解鎖、已經取得時為 null</returns>
-    private async Task<Toast?> UnlockAsync(string profileId, Achievement achievement, bool withReward, CancellationToken cancellationToken)
+    private async Task<Toast?> UnlockAsync(string profileId, Achievement achievement, bool withReward, bool byAdmin, CancellationToken cancellationToken)
     {
         // 獎勵依成就設定決定，通知上顯示的金額與實際發放的金額必須一致
         var award = withReward ? Parameters.GetAchievementAward(achievement.Tier, achievement.Reward) : 0;
@@ -201,7 +204,7 @@ public class AchievementService(
                 profileId,
                 award,
                 new CoinTransactionInfo(
-                    CoinTransactionType.AchievementReward,
+                    byAdmin ? CoinTransactionType.AchievementGrantReward : CoinTransactionType.AchievementReward,
                     CoinReferenceType.Achievement,
                     achievement.AchievementID.ToString(),
                     Note: achievement.Title),

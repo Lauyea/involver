@@ -1,0 +1,119 @@
+@page
+@model Involver.Areas.Admin.Pages.Users.SuspiciousModel
+@using DataAccess.Services.Abuse
+@{
+    ViewData["Title"] = "可疑帳號";
+}
+
+<p class="small text-body-secondary">
+    可能開分身濫用成就獎勵或灌票的帳號，每次開啟時重新計算，門檻在<a asp-page="/Recommendations/Index">推薦設定</a>的「帳號異常警示」。
+    名單只是提示，請點進用戶確認後再處理：封鎖時可以同時撤銷投票，撤回成就請到成就頁。
+</p>
+
+@if (Model.Report.IsEmpty)
+{
+    <div class="dashboard__card p-4 text-center text-body-secondary">
+        <i class="fa-solid fa-shield-halved fa-2x mb-2" aria-hidden="true"></i>
+        <p class="mb-0">目前沒有可疑帳號</p>
+    </div>
+}
+
+<section aria-labelledby="reward-bursts-heading" class="mb-4">
+    <h2 id="reward-bursts-heading" class="h6 text-body-secondary">
+        短時間大量領獎（最近 @Model.Settings.AbuseRewardWindowHours 小時、@Model.Settings.AbuseRewardMinCount 筆以上，不含管理員補發）
+    </h2>
+    <div class="dashboard__card table-responsive">
+        <table class="table table-sm align-middle mb-0 dashboard__table">
+            <thead>
+                <tr>
+                    <th scope="col">用戶</th>
+                    <th scope="col">註冊</th>
+                    <th scope="col" class="text-end">獎勵筆數</th>
+                    <th scope="col" class="text-end">獎勵 In 幣</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var burst in Model.Report.RewardBursts)
+                {
+                    <tr>
+                        <td><partial name="_SuspectAccount" model="burst.Account" /></td>
+                        <td class="small">@burst.Account.EnrolledAt.ToString("yyyy/MM/dd HH:mm")</td>
+                        <td class="text-end">@burst.Rewards.ToString("N0")</td>
+                        <td class="text-end">@burst.Coins.ToString("N0")</td>
+                    </tr>
+                }
+                @if (Model.Report.RewardBursts.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-body-secondary py-3">沒有</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section aria-labelledby="clusters-heading" class="mb-4">
+    <h2 id="clusters-heading" class="h6 text-body-secondary">
+        集中註冊（最近 @AbuseAnomalyDetector.ObservationDays 天，@Model.Settings.AbuseClusterMinutes 分鐘內有 @Model.Settings.AbuseClusterMinAccounts 個以上完成入門類成就的帳號）
+    </h2>
+    @foreach (var cluster in Model.Report.Clusters)
+    {
+        <div class="dashboard__card p-3 mb-2">
+            <div class="small text-body-secondary mb-2">
+                @cluster.From.ToString("yyyy/MM/dd HH:mm") ～ @cluster.To.ToString("HH:mm")，共 @cluster.Accounts.Count 個帳號
+            </div>
+            <ul class="list-inline mb-0">
+                @foreach (var account in cluster.Accounts)
+                {
+                    <li class="list-inline-item mb-1"><partial name="_SuspectAccount" model="account" /></li>
+                }
+            </ul>
+        </div>
+    }
+    @if (Model.Report.Clusters.Count == 0)
+    {
+        <div class="dashboard__card p-3 text-center small text-body-secondary">沒有</div>
+    }
+</section>
+
+<section aria-labelledby="concentrations-heading" class="mb-4">
+    <h2 id="concentrations-heading" class="h6 text-body-secondary">
+        新帳號集中投票（最近 @AbuseAnomalyDetector.ObservationDays 天，@Model.Settings.AbuseVoteMinAccounts 個以上註冊未滿 @Model.Settings.TrustMinAccountAgeDays 天的帳號用虛擬 In 幣投同一個選項，占 @Model.Settings.AbuseVoteMinShare.ToString("P0") 以上）
+    </h2>
+    <div class="dashboard__card table-responsive">
+        <table class="table table-sm align-middle mb-0 dashboard__table">
+            <thead>
+                <tr>
+                    <th scope="col">投票／選項</th>
+                    <th scope="col" class="text-end">新帳號 In 幣</th>
+                    <th scope="col" class="text-end">占比</th>
+                    <th scope="col">帳號</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Report.VoteConcentrations)
+                {
+                    <tr>
+                        <td>
+                            <a asp-area="" asp-page="/Episodes/Details" asp-route-id="@item.EpisodeId" target="_blank" rel="noopener">@item.VotingTitle</a>
+                            <div class="small text-body-secondary">@item.NovelTitle／@item.OptionContent</div>
+                        </td>
+                        <td class="text-end">@item.NewAccountCoins.ToString("N0") ／ @item.OptionCoins.ToString("N0")</td>
+                        <td class="text-end">@item.Share.ToString("P0")</td>
+                        <td>
+                            <ul class="list-inline mb-0">
+                                @foreach (var account in item.Accounts)
+                                {
+                                    <li class="list-inline-item mb-1"><partial name="_SuspectAccount" model="account" /></li>
+                                }
+                            </ul>
+                        </td>
+                    </tr>
+                }
+                @if (Model.Report.VoteConcentrations.Count == 0)
+                {
+                    <tr><td colspan="4" class="text-center text-body-secondary py-3">沒有</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>

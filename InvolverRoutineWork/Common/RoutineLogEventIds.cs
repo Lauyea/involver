@@ -42,5 +42,11 @@ namespace InvolverRoutineWork.Common
         /// 排程整次執行失敗
         /// </summary>
         public static readonly EventId FunctionFailed = new(1111, nameof(FunctionFailed));
+
+        /// <summary>
+        /// 每日檢查發現可疑帳號（Issue #327：短時間大量領成就獎勵、集中註冊、新帳號集中投票），請到後台「可疑帳號」確認。
+        /// 屬於安全性分類（1200～1299）；網站的 <c>Involver.Common.LogEventIds</c> 用到 1231，這裡從 1240 開始，兩邊不重複
+        /// </summary>
+        public static readonly EventId AbuseSuspectsFound = new(1240, nameof(AbuseSuspectsFound));
     }
 }

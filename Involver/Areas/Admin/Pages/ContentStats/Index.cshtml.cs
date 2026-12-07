@@ -127,6 +127,7 @@ public class IndexModel(ApplicationDbContext context) : AdminPageModel
         // 只有一般選項記錄票；依投票建立時間篩選期間
         var policies = await context.Votes
             .Where(v => v.NormalOption != null && v.NormalOption.Voting!.CreateTime >= since)
+            .Where(v => v.RevokedAt == null)
             .GroupBy(v => v.NormalOption!.Voting!.Policy)
             .Select(g => new { Policy = g.Key, Count = g.Count(), Coins = g.Sum(v => v.Value) })
             .ToListAsync(cancellationToken);
