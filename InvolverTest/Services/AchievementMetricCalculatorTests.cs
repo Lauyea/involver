@@ -422,5 +422,81 @@ namespace InvolverTest.Services
 
             Assert.That(await GetValueAsync(AchievementMetric.StarterSet), Is.EqualTo(1));
         }
+
+        /// <summary>
+        /// 新增某人對作品的贊助與投票累計
+        /// </summary>
+        private static void AddInvolving(ApplicationDbContext context, Novel novel, string involverId, decimal totalValue)
+        {
+            context.Involvings.Add(new Involving
+            {
+                InvolverID = involverId,
+                NovelID = novel.NovelID,
+                Value = totalValue,
+                TotalValue = totalValue,
+                LastTime = new DateTime(2026, 1, 1, 12, 0, 0),
+            });
+            context.SaveChanges();
+        }
+
+        [Test]
+        public async Task GetValueAsync_NovelCoinsReceived_ReturnsMaxNovelExcludingAuthorAndDeletedNovels()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var selfSponsored = AddNovel(context, ownerId: UserId);
+                AddInvolving(context, selfSponsored, OtherId, 300);
+                AddInvolving(context, selfSponsored, UserId, 1000);
+
+                var popular = AddNovel(context, ownerId: UserId);
+                AddInvolving(context, popular, OtherId, 500);
+
+                var deleted = AddNovel(context, ownerId: UserId);
+                deleted.IsDeleted = true;
+                context.SaveChanges();
+                AddInvolving(context, deleted, OtherId, 9000);
+
+                var othersNovel = AddNovel(context, ownerId: OtherId);
+                AddInvolving(context, othersNovel, UserId, 8000);
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.NovelCoinsReceived), Is.EqualTo(500));
+        }
+
+        [Test]
+        public async Task GetValueAsync_NovelCoinsReceived_WithoutNovels_ReturnsZero()
+        {
+            Assert.That(await GetValueAsync(AchievementMetric.NovelCoinsReceived), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task GetValueAsync_ShortNovelCoinsReceived_CountsOnlyNovelsWithFewPublishedEpisodes()
+        {
+            using (var context = _database.CreateContext())
+            {
+                // 未發布的排程章節與刪除的章節不算篇幅
+                var shortNovel = AddNovel(context, ownerId: UserId);
+                for (var i = 0; i < AchievementMetricCalculator.ShortNovelMaxEpisodes; i++)
+                {
+                    AddEpisode(context, shortNovel);
+                }
+                AddEpisode(context, shortNovel, publishAtUtc: DefaultNow.UtcDateTime.AddDays(1));
+                AddEpisode(context, shortNovel, isDeleted: true);
+                AddInvolving(context, shortNovel, OtherId, 400);
+
+                var longNovel = AddNovel(context, ownerId: UserId);
+                for (var i = 0; i <= AchievementMetricCalculator.ShortNovelMaxEpisodes; i++)
+                {
+                    AddEpisode(context, longNovel);
+                }
+                AddInvolving(context, longNovel, OtherId, 900);
+
+                // 還沒有發布任何章節的作品不算
+                var emptyNovel = AddNovel(context, ownerId: UserId);
+                AddInvolving(context, emptyNovel, OtherId, 800);
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.ShortNovelCoinsReceived), Is.EqualTo(400));
+        }
     }
 }

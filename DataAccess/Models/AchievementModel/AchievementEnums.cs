@@ -228,6 +228,17 @@ namespace DataAccess.Models.AchievementModel
         [Display(Name = "收到的贊助筆數")]
         SponsorshipsReceived,
 
+        /// <summary>單一作品收到別人（不含作者自己）贊助與投票的 In 幣，取作者所有作品中最多的</summary>
+        [Display(Name = "單一作品收到的 In 幣")]
+        NovelCoinsReceived,
+
+        /// <summary>
+        /// 已發布章節數在 1 到 <c>AchievementMetricCalculator.ShortNovelMaxEpisodes</c> 之間的作品，
+        /// 收到別人贊助與投票的 In 幣，取最多的。以現在的章節數判斷
+        /// </summary>
+        [Display(Name = "短篇作品收到的 In 幣")]
+        ShortNovelCoinsReceived,
+
         /// <summary>註冊滿幾年</summary>
         [Display(Name = "註冊年數")]
         MembershipYears,
