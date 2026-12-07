@@ -60,6 +60,7 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
             Input = input ?? new SeriesFieldsInput(),
             Series = series,
             Prequels = prequels,
+            CurrentPrequelId = currentPrequelId,
         };
     }
 
