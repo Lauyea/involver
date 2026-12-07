@@ -5,7 +5,7 @@
 
 @*
     文章與小說新增、編輯頁的「系列」與「這是續作嗎？」（Issue #241）。
-    series-fields.js：選「新增系列」時顯示名稱欄位；選了前作而作品還沒有系列時，帶入前作的系列。
+    series-fields.js：選「新增系列」時顯示名稱欄位；前作只列出和所選系列相同的作品（目前存檔的前作一律保留）。
 *@
 @if (Model != null)
 {
@@ -34,14 +34,16 @@
             </div>
             <div class="col-md-6">
                 <label for="prequel-select" class="form-label small text-body-secondary">這是續作嗎？</label>
-                <select id="prequel-select" name="SeriesInput.PrequelId" class="form-select" data-prequel-select aria-describedby="prequel-help">
+                <select id="prequel-select" name="SeriesInput.PrequelId" class="form-select" data-prequel-select
+                        data-current-prequel="@Model.CurrentPrequelId" aria-describedby="prequel-empty prequel-help">
                     <option value="">不是續作</option>
                     @foreach (var prequel in Model.Prequels)
                     {
                         <option value="@prequel.Id" data-series-id="@prequel.SeriesId" selected="@(prequel.Id == Model.Input.PrequelId)">@prequel.Title</option>
                     }
                 </select>
-                <div id="prequel-help" class="form-text">選擇前一@(unit)。讀者會看到「第 2 @unit」與前後@(unit)的連結，推薦時也只會推下一@(unit)。</div>
+                <div id="prequel-empty" class="form-text" data-prequel-empty hidden>先選系列，這裡會列出同系列裡可以接續的作品。</div>
+                <div id="prequel-help" class="form-text">選擇同系列的前一@(unit)。讀者會看到「第 2 @unit」與前後@(unit)的連結，推薦時也只會推下一@(unit)。</div>
             </div>
         </div>
     </fieldset>

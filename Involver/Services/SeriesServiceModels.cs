@@ -41,7 +41,7 @@ public sealed record SeriesOption(int SeriesId, string Title);
 /// </summary>
 /// <param name="Id">作品或文章 ID</param>
 /// <param name="Title">標題</param>
-/// <param name="SeriesId">前作的系列；選了前作而作品還沒有系列時，預設帶入</param>
+/// <param name="SeriesId">前作的系列；編輯頁只列出和所選系列相同的前作</param>
 public sealed record PrequelOption(int Id, string Title, int? SeriesId);
 
 /// <summary>
@@ -68,6 +68,11 @@ public sealed class SeriesFieldsViewModel
     /// 可以當前作的作品：作者自己的同類型作品，還沒有續作，也不會形成迴圈
     /// </summary>
     public IReadOnlyList<PrequelOption> Prequels { get; init; } = [];
+
+    /// <summary>
+    /// 作品目前存檔的前作；換系列時仍保留在選單裡，避免編輯其他欄位時切斷續作串。新增作品時為 null
+    /// </summary>
+    public int? CurrentPrequelId { get; init; }
 }
 
 /// <summary>
