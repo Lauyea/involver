@@ -1,13 +1,15 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
 
+using Involver.Services.Monitoring;
+
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Involver.Common;
 
 /// <summary>
-/// 超過限流（HTTP 429）時的回應：帶上 <c>Retry-After</c>、記錄 Log，頁面請求再附上一段看得懂的文字。
+/// 超過限流（HTTP 429）時的回應：帶上 <c>Retry-After</c>、記錄 Log（爬蟲試探的路徑不記），頁面請求再附上一段看得懂的文字。
 /// </summary>
 public static class RateLimitRejection
 {
@@ -32,7 +34,8 @@ public static class RateLimitRejection
             httpContext.Response.Headers.RetryAfter = ((int)Math.Ceiling(delay.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         }
 
-        if (ShouldLog(httpContext))
+        // 爬蟲試探的路徑（.env、wp-login.php 等）被擋是預期的，不記；先判斷才不會占掉這個 IP 一分鐘一次的記錄
+        if (!ScannerPaths.IsScannerPath(httpContext.Request.Path) && ShouldLog(httpContext))
         {
             httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
                 .CreateLogger("Involver.RateLimiting")

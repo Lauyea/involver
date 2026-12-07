@@ -234,6 +234,33 @@ namespace InvolverTest.Services
             }
         }
 
+        [TestCase("/webfonts/fa-solid-900.woff2", null, false)]
+        [TestCase("/webfonts/fa-brands-400.ttf", null, false)]
+        [TestCase("/chart.js", null, false)]
+        [TestCase("/ckeditor5/translations/zh.js", "document", false)]
+        [TestCase("/css/missing.css", "", false)]
+        [TestCase("/js/missing.js", "script", true)]
+        [TestCase("/css/missing.css", "style", true)]
+        [TestCase("/webfonts/fa-solid-900.woff2", "font", true)]
+        [TestCase("/Novels/Details", null, true)]
+        [TestCase("/Novels/Details", "document", true)]
+        public void IsBrokenInternalLink_SubresourceFetchDest_ReturnsExpected(string path, string? fetchDest, bool expected)
+        {
+            var context = new DefaultHttpContext();
+            context.Request.Method = HttpMethods.Get;
+            context.Request.Path = path;
+            context.Request.Host = new HostString("involver.tw");
+            context.Request.Headers.Referer = "https://involver.tw/Functions/BracketBuilder";
+            if (fetchDest is not null)
+            {
+                context.Request.Headers["Sec-Fetch-Dest"] = fetchDest;
+            }
+
+            var result = BrokenLinkLoggingMiddleware.IsBrokenInternalLink(context.Request, StatusCodes.Status404NotFound, out _);
+
+            Assert.That(result, Is.EqualTo(expected));
+        }
+
         [Test]
         public void BuildTraceLink_WithoutResourceIdOrTraceId_ReturnsNull()
         {
