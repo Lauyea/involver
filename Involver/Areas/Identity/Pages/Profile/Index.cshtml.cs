@@ -39,11 +39,6 @@ public class IndexModel(
     public const int ContinueReadingCount = 8;
 
     /// <summary>
-    /// 每週任務的項目數（不含「完成其他任務」）
-    /// </summary>
-    public const int MissionCount = 7;
-
-    /// <summary>
     /// 個人檔案
     /// </summary>
     public DataAccess.Models.Profile Profile { get; set; }
@@ -77,6 +72,11 @@ public class IndexModel(
     /// 本人：本週完成的任務數
     /// </summary>
     public int MissionsDone { get; set; }
+
+    /// <summary>
+    /// 本人：每週任務的項目數（不含「完成其他任務」）
+    /// </summary>
+    public int MissionCount { get; set; }
 
     /// <summary>
     /// 載入個人檔案（含每週任務）並判斷瀏覽者是否為本人
@@ -125,12 +125,9 @@ public class IndexModel(
                 .Take(ContinueReadingCount)
                 .ToList();
 
-            var missions = Profile.Missions;
-            MissionsDone = missions == null ? 0 : new[]
-            {
-                missions.WatchArticle, missions.Vote, missions.LeaveComment, missions.ViewAnnouncement,
-                missions.ShareCreation, missions.BeAgreed, missions.DailyLogin,
-            }.Count(done => done);
+            var weeklyMissions = WeeklyMissionsViewModel.From(Profile.Missions);
+            MissionsDone = weeklyMissions.DoneCount;
+            MissionCount = weeklyMissions.Count;
 
             // 成就與 Toast 只屬於本人：造訪別人的頁面時不可替對方檢查成就，否則 Toast 會顯示在造訪者畫面上
             var toasts = await AchievementService.EvaluateAsync(Profile.ProfileID, AchievementTriggers.Visit, cancellationToken);

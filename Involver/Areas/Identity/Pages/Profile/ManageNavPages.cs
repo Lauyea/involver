@@ -38,12 +38,12 @@ public static class ManageNavPages
     public static string Involving => "Involving";
 
     /// <summary>
-    /// 成就
+    /// 成就；本人看時另外有每週任務（Issue #300），分頁名稱是「成就與任務」
     /// </summary>
     public static string Achievements => "Achievements";
 
     /// <summary>
-    /// 我的書房（書架、閱讀紀錄、每週任務），只有本人看得到
+    /// 我的書房（書架、閱讀紀錄、看過的文章），只有本人看得到。每週任務在成就頁（Issue #300）
     /// </summary>
     public static string Bookshelf => "Bookshelf";
 
@@ -55,7 +55,16 @@ public static class ManageNavPages
     /// <param name="Label">顯示文字</param>
     /// <param name="Icon">Font Awesome 圖示</param>
     /// <param name="OwnerOnly">是否只有本人看得到</param>
-    public record ProfileTab(string Key, string Page, string Label, string Icon, bool OwnerOnly = false);
+    /// <param name="OwnerLabel">本人看時的顯示文字（頁面上有只給本人看的內容時用）；null 時和 <paramref name="Label"/> 相同</param>
+    public record ProfileTab(string Key, string Page, string Label, string Icon, bool OwnerOnly = false, string OwnerLabel = null)
+    {
+        /// <summary>
+        /// 依觀看者決定顯示文字
+        /// </summary>
+        /// <param name="isOwner">觀看者是否為本人</param>
+        /// <returns>本人看時用 <see cref="OwnerLabel"/>（有設定時），其他人看時用 <see cref="Label"/></returns>
+        public string LabelFor(bool isOwner) => isOwner && OwnerLabel is not null ? OwnerLabel : Label;
+    }
 
     /// <summary>
     /// 分頁底下的子分頁
@@ -76,7 +85,7 @@ public static class ManageNavPages
         new(Follow, "/Profile/Follow", "追蹤", "fa-user-check"),
         new(Interaction, "/Profile/Interaction", "互動", "fa-comments"),
         new(Involving, "/Profile/Involving", "Involving", "fa-hand-holding-heart"),
-        new(Achievements, "/Profile/Achievements", "成就", "fa-trophy"),
+        new(Achievements, "/Profile/Achievements", "成就", "fa-trophy", OwnerLabel: "成就與任務"),
         new(Bookshelf, "/Profile/Bookshelf", "我的書房", "fa-book-open-reader", OwnerOnly: true),
     ];
 
@@ -116,7 +125,6 @@ public static class ManageNavPages
             new("/Profile/Bookshelf", "書架", OwnerOnly: true),
             new("/Profile/Vieweds", "閱讀紀錄", OwnerOnly: true),
             new("/Profile/ViewedArticles", "看過的文章", OwnerOnly: true),
-            new("/Profile/Missions", "每週任務", OwnerOnly: true),
         ],
         _ => [],
     };

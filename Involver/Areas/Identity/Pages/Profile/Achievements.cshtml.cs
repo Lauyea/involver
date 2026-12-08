@@ -3,6 +3,7 @@ using DataAccess.Models.AchievementModel;
 
 using Involver.Common;
 using Involver.Models.ViewModels;
+using Involver.Models.ViewModels.Profiles;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -13,7 +14,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Areas.Identity.Pages.Profile;
 
 /// <summary>
-/// 個人成就頁：只列出已解鎖的成就，未解鎖的成就、總數與進度都不顯示，保留探索的樂趣
+/// 個人成就頁：只列出已解鎖的成就，未解鎖的成就、總數與進度都不顯示，保留探索的樂趣。
+/// 本人看時，上方另外顯示每週任務
 /// </summary>
 [AllowAnonymous]
 public class AchievementsModel(
@@ -37,6 +39,11 @@ public class AchievementsModel(
     /// 目前登入的人是否為成就頁的主人
     /// </summary>
     public bool ProfileOwner { get; set; }
+
+    /// <summary>
+    /// 本人的每週任務（Issue #300 從「我的書房」移過來）；別人看成就頁時是 null，不顯示
+    /// </summary>
+    public WeeklyMissionsViewModel WeeklyMissions { get; set; }
 
     /// <summary>
     /// 顯示個人成就頁
@@ -66,6 +73,15 @@ public class AchievementsModel(
         }
 
         ProfileOwner = userId == id;
+        if (ProfileOwner)
+        {
+            var missions = await Context.Missions
+                .Where(m => m.ProfileID == id)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
+            WeeklyMissions = WeeklyMissionsViewModel.From(missions);
+        }
+
         Achievements = await achievementProfileService.GetUnlockedAsync(
             id,
             ParseDefined<AchievementCategory>(category),

@@ -877,6 +877,12 @@ a.navbar-brand {
     margin-bottom: .375rem;
 }
 
+/* 選單項目的組名（閱讀與參與、創作、帳號、網站）；左邊和項目的文字對齊 */
+.user-menu__group-label {
+    margin-bottom: 0;
+    padding: .25rem 1rem;
+}
+
 /* 主題切換（_ThemeSwitcherPartial）：M3 的 segmented button，選中的項目用 secondary container */
 .theme-switcher {
     border: 1px solid var(--md-outline);

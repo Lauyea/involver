@@ -98,7 +98,7 @@
            asp-area="Identity" asp-page="@tab.Page" asp-route-id="@Model.ProfileId"
            aria-current="@(isActive ? "page" : null)">
             <i class="fas @tab.Icon feed-tabs__icon" aria-hidden="true"></i>
-            <span class="feed-tabs__label">@tab.Label</span>
+            <span class="feed-tabs__label">@tab.LabelFor(Model.IsOwner)</span>
         </a>
     }
 </nav>
