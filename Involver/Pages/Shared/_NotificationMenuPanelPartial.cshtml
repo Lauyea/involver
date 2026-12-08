@@ -1,0 +1,20 @@
+@model Involver.Models.ViewModels.NotificationMenuPanelViewModel
+@using Involver.Models.ViewModels
+
+@*
+    導覽列通知下拉選單裡，一個分類分頁的內容：通知清單，沒有通知時顯示空狀態。
+    「全部」分頁由 /Feed/Notifications 直接輸出，其他分類在第一次切換時由 /Feed/Notifications?handler=Items 載入。
+*@
+@if (Model.Items.Count > 0)
+{
+    <ul class="notification-list">
+        <partial name="_NotificationItemsPartial" model="new NotificationListViewModel(Model.Items, InMenu: true)" />
+    </ul>
+}
+else
+{
+    <div class="notification-empty">
+        <i class="fa-regular fa-bell-slash notification-empty__icon" aria-hidden="true"></i>
+        <p class="notification-empty__text">@Model.EmptyText</p>
+    </div>
+}

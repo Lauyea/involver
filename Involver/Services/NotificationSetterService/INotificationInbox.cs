@@ -27,6 +27,14 @@ public interface INotificationInbox
     Task<int> CountUnreadAsync(string userId, int cap, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 依分類計算未讀數；沒有未讀的分類不會出現在結果裡
+    /// </summary>
+    /// <param name="userId">登入者 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>分類與未讀數</returns>
+    Task<Dictionary<NotificationCategory, int>> CountUnreadByCategoryAsync(string userId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 將登入者的通知全部設為已讀
     /// </summary>
     /// <param name="userId">登入者 ID</param>

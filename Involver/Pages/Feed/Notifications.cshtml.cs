@@ -32,12 +32,7 @@ public class NotificationsModel(
     private const int DropdownSize = 8;
 
     /// <summary>
-    /// 未讀數最多算到這個數字，超過時畫面顯示「99+」
-    /// </summary>
-    private const int UnreadCountCap = 100;
-
-    /// <summary>
-    /// 最新的通知
+    /// 最新的通知（「全部」分頁）
     /// </summary>
     public List<NotificationItemViewModel> Items { get; set; } = [];
 
@@ -47,9 +42,14 @@ public class NotificationsModel(
     public string UserId { get; set; }
 
     /// <summary>
-    /// 未讀通知數（最多 <see cref="UnreadCountCap"/>）
+    /// 未讀通知數
     /// </summary>
     public int UnreadCount { get; set; }
+
+    /// <summary>
+    /// 各分類的未讀數；沒有未讀的分類不在裡面
+    /// </summary>
+    public Dictionary<NotificationCategory, int> UnreadByCategory { get; set; } = [];
 
     /// <summary>
     /// 取得登入者的最新通知與未讀數
@@ -65,9 +65,30 @@ public class NotificationsModel(
         }
 
         Items = await notificationInbox.GetItemsAsync(UserId, 0, DropdownSize, unreadOnly: false, cancellationToken: cancellationToken);
-        UnreadCount = await notificationInbox.CountUnreadAsync(UserId, UnreadCountCap, cancellationToken);
+        UnreadByCategory = await notificationInbox.CountUnreadByCategoryAsync(UserId, cancellationToken);
+        UnreadCount = UnreadByCategory.Values.Sum();
 
         return Page();
+    }
+
+    /// <summary>
+    /// 下拉選單切換分類分頁時，載入該分類的最新通知
+    /// </summary>
+    /// <param name="category">分類的網址參數，例如 <c>updates</c>；空白或不認得時為全部</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnGetItemsAsync(string category, CancellationToken cancellationToken)
+    {
+        var userId = UserManager.GetUserId(User);
+
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var parsed = NotificationCategories.Parse(category);
+        var items = await notificationInbox.GetItemsAsync(userId, 0, DropdownSize, unreadOnly: false, parsed, cancellationToken);
+
+        return Partial("_NotificationMenuPanelPartial", new NotificationMenuPanelViewModel(items, NotificationCategories.EmptyText(parsed)));
     }
 
     /// <summary>

@@ -69,3 +69,10 @@ public class NotificationItemViewModel
 /// <param name="Items">通知</param>
 /// <param name="InMenu">是否顯示在導覽列的下拉選單（連結要加上 dropdown-item 以支援方向鍵）</param>
 public record NotificationListViewModel(IReadOnlyList<NotificationItemViewModel> Items, bool InMenu);
+
+/// <summary>
+/// 導覽列通知下拉選單的一個分類分頁
+/// </summary>
+/// <param name="Items">這個分類的最新通知</param>
+/// <param name="EmptyText">沒有通知時的說明文字</param>
+public record NotificationMenuPanelViewModel(IReadOnlyList<NotificationItemViewModel> Items, string EmptyText);
