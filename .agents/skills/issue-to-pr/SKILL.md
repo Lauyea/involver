@@ -66,6 +66,16 @@ cd Tools/FrontendLint && dotnet run felint.cs      # 改到的 CSS / JS 行
 
 只改文件（`.md`）時不需要 build 和 test，說明略過的原因即可。
 
+### 在自己的 server 上截圖驗證
+
+只要變更能在瀏覽器看到（頁面、CSS、View Component、後台、會改變頁面內容的 API 與查詢），commit 前都要：
+
+1. 在**自己的分支或 worktree** 啟動 dev server（見 `run-involver`；port 會自動換，不要借用其他 session 的 server，那邊跑的不是你的程式碼）。
+2. 用需要的身分打開改到的頁面並截圖。畫面變更依 `ui-change` 截淺色、深色、375 px；後台或資料類的變更，截出畫面上的數字並與預期的值對照。
+3. 這些截圖就是 PR「驗收證據」的依據：逐張寫出頁面、身分、模式、寬度與實際看到的結果。截圖沒辦法用 `gh` 附到 PR，要在對話中給使用者看。
+
+改動在瀏覽器看不到時（只改 `Tools/`、測試、文件），可以不截圖，但要在「驗收證據」說明原因。
+
 ### 變更超過 200 行：先 code review
 
 程式碼變更（新增＋刪除）超過 200 行時，commit 前先做一次 code review。變更越大，越容易有自己寫的時候沒注意到的錯，而 commit 之後才發現要多一輪 PR 修改。
@@ -130,7 +140,7 @@ Closes #<編號>
 - 建置成功
 - `dotnet test`：<通過數>
 - 檢查工具：<FormatCheck／FrontendLint／MigrationCheck 的結果>
-- 瀏覽器：<頁面 × 淺色／深色／375 px，各自看到什麼；UiAudit 的結果>
+- 瀏覽器（自己的 server 上截圖）：<頁面 × 身分 × 淺色／深色／375 px，各自看到什麼；UiAudit 的結果>
 - Code review：<超過 200 行時寫 review 結果，沒修的項目與原因；否則寫「未達門檻」>
 - 未驗證：<沒有驗證到的部分，誠實列出；不要寫「無」來帶過>
 
