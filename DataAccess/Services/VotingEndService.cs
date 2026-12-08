@@ -1,0 +1,265 @@
+using DataAccess.Common;
+using DataAccess.Data;
+using DataAccess.Models;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace DataAccess.Services
+{
+    /// <summary>
+    /// Issue #295：結束投票並通知投票者。章節頁、投下達到上限的一票、排程三個地方都呼叫這裡，
+    /// 用條件式更新把 <c>End</c> 從 false 改成 true，只有真正改到的那一次才寫入結束時間並發通知，同時被結束也只通知一次。
+    /// 時間：投票期限是伺服器時間，結束時間與 <paramref name="nowUtc"/> 一類的參數是 UTC，比較前用 <paramref name="timeZone"/> 換算。
+    /// </summary>
+    /// <param name="context">資料庫內容</param>
+    /// <param name="timeZone">伺服器時區（正式環境是台灣時間），用來換算投票期限與通知的建立時間</param>
+    public class VotingEndService(ApplicationDbContext context, TimeZoneInfo timeZone)
+    {
+        /// <summary>
+        /// 結束時間早於這麼久以前的投票只結束、不通知：排程上線前就過期卻沒人打開過的投票，或排程停擺很久之後，不發出過時的通知
+        /// </summary>
+        public static readonly TimeSpan NotifyWindow = TimeSpan.FromDays(3);
+
+        /// <summary>
+        /// 排程一次最多處理的投票數
+        /// </summary>
+        public const int BatchSize = 200;
+
+        /// <summary>
+        /// 排程：結束所有已經過了期限，或已經達到票數、In 幣上限的投票
+        /// </summary>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次結束的投票數</returns>
+        public async Task<int> EndDueAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            var nowLocal = ToLocal(nowUtc);
+            var dueIds = await context.Votings
+                .Where(v => !v.End
+                    && ((v.Limit == LimitType.Time && v.DeadLine != null && v.DeadLine <= nowLocal)
+                        || (v.Limit == LimitType.Number && v.NumberLimit != null && v.TotalNumber >= v.NumberLimit)
+                        || (v.Limit == LimitType.Value && v.CoinLimit != null && v.TotalCoins >= v.CoinLimit)))
+                .OrderBy(v => v.VotingID)
+                .Select(v => v.VotingID)
+                .Take(BatchSize)
+                .ToListAsync(cancellationToken);
+
+            // 一場投票失敗不擋住其他投票：依 ID 排序，否則每次排程都卡在同一場
+            var ended = 0;
+            var failures = new List<Exception>();
+            foreach (var votingId in dueIds)
+            {
+                try
+                {
+                    if (await EndIfDueAsync(votingId, nowUtc, cancellationToken))
+                    {
+                        ended++;
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failures.Add(new InvalidOperationException($"結束投票 {votingId} 失敗。", ex));
+                }
+            }
+
+            if (failures.Count > 0)
+            {
+                throw new AggregateException($"結束了 {ended} 場投票，{failures.Count} 場失敗。", failures);
+            }
+
+            return ended;
+        }
+
+        /// <summary>
+        /// 投票該結束時就結束它：限時投票過了期限，限票數投票的票數達到上限，限總值投票投入的 In 幣達到上限。
+        /// 已經結束、還不該結束或找不到時不做任何事
+        /// </summary>
+        /// <param name="votingId">投票 ID</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次呼叫結束了投票時為 true</returns>
+        public async Task<bool> EndIfDueAsync(int votingId, DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            var voting = await context.Votings
+                .Where(v => v.VotingID == votingId)
+                .Select(v => new { v.End, v.Limit, v.DeadLine, v.NumberLimit, v.CoinLimit, v.TotalNumber, v.TotalCoins })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
+            if (voting == null || voting.End)
+            {
+                return false;
+            }
+
+            DateTime? endedAtUtc = voting.Limit switch
+            {
+                // 結束時間是期限本身，不是有人打開頁面或排程掃到的時間
+                LimitType.Time when voting.DeadLine is { } deadLine && ToUtc(deadLine) <= nowUtc => ToUtc(deadLine),
+                LimitType.Number when voting.NumberLimit is { } numberLimit && voting.TotalNumber >= numberLimit
+                    => await GetLastVoteAtAsync(votingId, cancellationToken) ?? nowUtc,
+                LimitType.Value when voting.CoinLimit is { } coinLimit && voting.TotalCoins >= coinLimit
+                    => await GetLastVoteAtAsync(votingId, cancellationToken) ?? nowUtc,
+                _ => null,
+            };
+            if (endedAtUtc == null)
+            {
+                return false;
+            }
+
+            return await TryEndAsync(votingId, endedAtUtc.Value, nowUtc, cancellationToken);
+        }
+
+        /// <summary>
+        /// 結束投票：只有 <c>End</c> 真的從 false 改成 true 的那一次會寫入結束時間並通知投票者。
+        /// 結束時間早於 <see cref="NotifyWindow"/> 的投票只結束、不通知。
+        /// 呼叫端已經開了交易時沿用它（例如投票的交易），否則自己開一個，讓結束與通知一起成功或一起失敗
+        /// </summary>
+        /// <param name="votingId">投票 ID</param>
+        /// <param name="endedAtUtc">結束時間（UTC）</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次呼叫結束了投票時為 true；已經被別的地方結束時為 false</returns>
+        public async Task<bool> TryEndAsync(int votingId, DateTime endedAtUtc, DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            await using var ownTransaction = context.Database.CurrentTransaction == null
+                ? await context.Database.BeginTransactionAsync(cancellationToken)
+                : null;
+
+            try
+            {
+                var affected = await context.Votings
+                    .Where(v => v.VotingID == votingId && !v.End)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(v => v.End, true)
+                        .SetProperty(v => v.EndedAt, endedAtUtc), cancellationToken);
+                if (affected != 1)
+                {
+                    return false;
+                }
+
+                if (endedAtUtc >= nowUtc - NotifyWindow)
+                {
+                    await AddResultNotificationsAsync(votingId, nowUtc, cancellationToken);
+                }
+
+                if (ownTransaction != null)
+                {
+                    await ownTransaction.CommitAsync(cancellationToken);
+                }
+
+                return true;
+            }
+            catch
+            {
+                // 交易會回復，但還沒寫入的通知留在 DbContext 裡，呼叫端之後的 SaveChanges 會把它們寫進去，
+                // 投票卻沒有結束，下次結束時又通知一次
+                DetachPendingNotifications();
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// 結束投票失敗時，丟掉還沒寫入的通知
+        /// </summary>
+        private void DetachPendingNotifications()
+        {
+            foreach (var entry in context.ChangeTracker.Entries<Notification>().Where(e => e.State == EntityState.Added).ToList())
+            {
+                entry.State = EntityState.Detached;
+            }
+        }
+
+        /// <summary>
+        /// 通知每位投票者自己的選項是否勝出，連到章節的投票區塊。作品的作者自己投的票不通知；
+        /// 章節或作品已刪除時不通知
+        /// </summary>
+        private async Task AddResultNotificationsAsync(int votingId, DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            var voting = await context.Votings
+                .Where(v => v.VotingID == votingId)
+                .Select(v => new
+                {
+                    v.Title,
+                    v.Policy,
+                    v.EpisodeID,
+                    v.Episode!.NovelID,
+                    Hidden = v.Episode.IsDeleted || v.Episode.Novel!.IsDeleted || v.Episode.Novel.Block,
+                    NovelTitle = v.Episode.Novel!.Title,
+                    AuthorId = v.Episode.Novel.ProfileID,
+                    // 被撤銷的票不算票數
+                    Options = v.NormalOptions!
+                        .Select(o => new { o.NormalOptionID, o.Content, o.TotalCoins, Votes = o.Votes!.Count(x => x.RevokedAt == null) })
+                        .ToList(),
+                })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
+            if (voting == null || voting.Hidden)
+            {
+                return;
+            }
+
+            var votes = await context.Votes
+                .Where(v => v.RevokedAt == null
+                    && v.OwnerID != null
+                    && v.OwnerID != voting.AuthorId
+                    && v.NormalOptionID != null
+                    && v.NormalOption!.VotingID == votingId)
+                .Select(v => new { OwnerID = v.OwnerID!, OptionId = v.NormalOptionID!.Value })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            if (votes.Count == 0)
+            {
+                return;
+            }
+
+            var episodeNumber = await context.Episodes
+                .WherePublished(nowUtc)
+                .Where(e => e.NovelID == voting.NovelID && !e.IsDeleted && e.EpisodeID <= voting.EpisodeID)
+                .CountAsync(cancellationToken);
+            var options = voting.Options.ToDictionary(o => o.NormalOptionID, o => o.Content);
+            var leaders = VotingOutcome.GetLeaders(
+                voting.Policy,
+                voting.Options.Select(o => new OptionTally(o.NormalOptionID, o.Content, o.Votes, o.TotalCoins)));
+            var leaderIds = leaders.Select(o => o.OptionId).ToHashSet();
+            var excerpt = leaders.Count == 1
+                ? $"《{voting.Title}》勝出的是「{leaders[0].Content}」"
+                : $"《{voting.Title}》平手：{string.Join("、", leaders.Select(o => $"「{o.Content}」"))}";
+            var url = $"/Episodes/Details?id={voting.EpisodeID}#voting-{votingId}";
+            var createdLocal = ToLocal(nowUtc);
+
+            // 每人只投一張票；保險起見同一個人只通知一次
+            foreach (var vote in votes.DistinctBy(v => v.OwnerID))
+            {
+                var outcome = !leaderIds.Contains(vote.OptionId)
+                    ? "沒有勝出"
+                    : leaders.Count == 1 ? "勝出了" : "和其他選項平手";
+                var title = $"你在《{NotificationBuilder.Encode(voting.NovelTitle)}》第 {episodeNumber} 集投的「{NotificationBuilder.Encode(options.GetValueOrDefault(vote.OptionId))}」{outcome}";
+                context.Notifications.Add(NotificationBuilder.Create(
+                    vote.OwnerID, NotificationType.VotingResult, title, excerpt, url, null, createdLocal));
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// 最後一張票的時間（達到上限的那一票，撤銷的票也算）；舊資料沒有投票時間時為 null
+        /// </summary>
+        private async Task<DateTime?> GetLastVoteAtAsync(int votingId, CancellationToken cancellationToken)
+        {
+            return await context.Votes
+                .Where(v => v.NormalOptionID != null && v.NormalOption!.VotingID == votingId)
+                .MaxAsync(v => v.CreatedAt, cancellationToken);
+        }
+
+        /// <summary>
+        /// 把伺服器時間換算成 UTC
+        /// </summary>
+        private DateTime ToUtc(DateTime serverLocal)
+            => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(serverLocal, DateTimeKind.Unspecified), timeZone);
+
+        /// <summary>
+        /// 把 UTC 換算成伺服器時間
+        /// </summary>
+        private DateTime ToLocal(DateTime utc)
+            => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeZone);
+    }
+}

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Security.Claims;
 using System.Threading;
@@ -8,6 +9,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Pages.Episodes;
@@ -164,7 +166,8 @@ namespace InvolverTest.Pages.Episodes
                 Substitute.For<IViewCountService>(),
                 Substitute.For<IMissionService>(),
                 Substitute.For<IEpisodeReadService>(),
-                Substitute.For<ISeriesService>())
+                Substitute.For<ISeriesService>(),
+                new VotingEndService(context, TimeZoneInfo.Local))
             {
                 PageContext = new PageContext(actionContext),
                 Url = urlHelper,

@@ -96,7 +96,7 @@ namespace DataAccess.Services
     /// <summary>
     /// Issue #294：飛輪指標。核心圈是「章節＋投票 → 讀者閱讀 → 參與 → 作者依結果寫下一集 → 讀者回來看結果」。
     /// 時間的單位：章節發布、投票結束、投票時間是 UTC；閱讀紀錄、作品建立時間與投票期限是伺服器時間，比較前用 <c>timeZone</c> 換算成 UTC。
-    /// 投票的 <c>End</c>／<c>EndedAt</c> 要等有人打開章節頁才會寫入，所以指標改用 <see cref="GetVotingEndsAsync"/> 算出的實際結束時間。
+    /// 投票的 <c>End</c>／<c>EndedAt</c> 在 #295 之前要等有人打開章節頁才會寫入，所以指標改用 <see cref="GetVotingEndsAsync"/> 算出的實際結束時間。
     /// 查詢只取需要的欄位，在記憶體比對，SQL Server 與測試用的 SQLite 結果一致。
     /// </summary>
     public static partial class DashboardMetrics
@@ -107,12 +107,7 @@ namespace DataAccess.Services
         public const int ReturnDays = 7;
 
         /// <summary>
-        /// 期間內完成的互動循環。下一集的發布時間落在期間內，而且符合以下條件才算一次（每個下一集最多算一次）：
-        /// <list type="bullet">
-        /// <item>下一集有標記依哪次投票寫成（<c>BasedOnVotingID</c>）時用標記；沒有標記時，用同作品上一集（已發布、未刪除）的投票推斷</item>
-        /// <item>投票在下一集發布時已經結束（結束時間見 <see cref="GetVotingEndsAsync"/>），而且至少有一張沒被撤銷的票</item>
-        /// <item>投票與下一集屬於同一部作品</item>
-        /// </list>
+        /// 期間內完成的互動循環。下一集的發布時間落在期間內，而且依 <see cref="VotingBasis"/> 找得到依據的投票才算一次（每個下一集最多算一次）
         /// </summary>
         /// <param name="context">資料庫內容</param>
         /// <param name="utcStart">下一集發布時間的起點（含，UTC）</param>
@@ -137,65 +132,18 @@ namespace DataAccess.Services
                 return [];
             }
 
-            // 沒有標記的下一集，找同作品在它之前、已經發布的上一集
-            var unmarkedNovelIds = published.Where(e => e.BasedOnVotingID == null).Select(e => e.NovelID).Distinct().ToList();
-            var siblings = unmarkedNovelIds.Count == 0
-                ? []
-                : await context.Episodes
-                    .Where(e => !e.IsDeleted && unmarkedNovelIds.Contains(e.NovelID))
-                    .Select(e => new { e.EpisodeID, e.NovelID, e.PublishAt })
-                    .AsNoTracking()
-                    .ToListAsync(cancellationToken);
+            var bases = await VotingBasis.FindAsync(
+                context,
+                published.Select(e => new BasisEpisode(e.EpisodeID, e.NovelID, e.PublishAt, e.BasedOnVotingID)).ToList(),
+                timeZone,
+                cancellationToken);
 
-            var previousEpisodeIds = new Dictionary<int, int>();
-            foreach (var next in published.Where(e => e.BasedOnVotingID == null))
-            {
-                var previous = siblings
-                    .Where(s => s.NovelID == next.NovelID
-                        && s.EpisodeID < next.EpisodeID
-                        && (s.PublishAt == null || s.PublishAt <= next.PublishAt))
-                    .OrderByDescending(s => s.EpisodeID)
-                    .FirstOrDefault();
-                if (previous != null)
-                {
-                    previousEpisodeIds[next.EpisodeID] = previous.EpisodeID;
-                }
-            }
-
-            var markedVotingIds = published.Where(e => e.BasedOnVotingID != null).Select(e => e.BasedOnVotingID!.Value).Distinct().ToList();
-            var candidateEpisodeIds = previousEpisodeIds.Values.Distinct().ToList();
-            var votings = await context.Votings
-                .Where(v => markedVotingIds.Contains(v.VotingID) || candidateEpisodeIds.Contains(v.EpisodeID))
-                .Select(v => new { v.VotingID, v.EpisodeID, v.Episode!.NovelID })
-                .AsNoTracking()
-                .ToListAsync(cancellationToken);
-            var votingIds = votings.Select(v => v.VotingID).ToList();
-            var voters = await LoadVotersAsync(context, votingIds, cancellationToken);
-            var ends = await GetVotingEndsAsync(context, votingIds, timeZone, cancellationToken);
-
-            var loops = new List<CompletedLoop>();
-            foreach (var next in published.OrderBy(e => e.PublishAt).ThenBy(e => e.EpisodeID))
-            {
-                var candidates = next.BasedOnVotingID is { } markedId
-                    ? votings.Where(v => v.VotingID == markedId)
-                    : previousEpisodeIds.TryGetValue(next.EpisodeID, out var previousId)
-                        ? votings.Where(v => v.EpisodeID == previousId)
-                        : [];
-
-                // 結束時間不明（null）的舊投票無法判斷先後，不算
-                var voting = candidates
-                    .Where(v => v.NovelID == next.NovelID
-                        && ends[v.VotingID] <= next.PublishAt
-                        && voters.ContainsKey(v.VotingID))
-                    .OrderByDescending(v => ends[v.VotingID])
-                    .FirstOrDefault();
-                if (voting != null)
-                {
-                    loops.Add(new CompletedLoop(voting.VotingID, next.EpisodeID, next.PublishAt, next.AuthorId, voters[voting.VotingID]));
-                }
-            }
-
-            return loops;
+            return published
+                .OrderBy(e => e.PublishAt)
+                .ThenBy(e => e.EpisodeID)
+                .Where(e => bases.ContainsKey(e.EpisodeID))
+                .Select(e => new CompletedLoop(bases[e.EpisodeID].VotingId, e.EpisodeID, e.PublishAt, e.AuthorId, bases[e.EpisodeID].VoterIds))
+                .ToList();
         }
 
         /// <summary>
@@ -442,9 +390,9 @@ namespace DataAccess.Services
         }
 
         /// <summary>
-        /// 每場投票的投票者（不含撤銷的票）；沒有人投的投票不會出現在結果裡
+        /// 每場投票的投票者（不含撤銷的票）；沒有人投的投票不會出現在結果裡。<see cref="VotingBasis"/> 也會用到
         /// </summary>
-        private static async Task<Dictionary<int, IReadOnlyCollection<string>>> LoadVotersAsync(
+        internal static async Task<Dictionary<int, IReadOnlyCollection<string>>> LoadVotersAsync(
             ApplicationDbContext context,
             List<int> votingIds,
             CancellationToken cancellationToken)

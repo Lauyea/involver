@@ -43,7 +43,8 @@ IAchievementService achievementService,
 IViewCountService viewCountService,
 IMissionService missionService,
 IEpisodeReadService episodeReadService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+ISeriesService seriesService,
+VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
 
@@ -188,60 +189,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
         }
 
+        // 只用來顯示，不追蹤：結束投票由 VotingEndService 以條件式更新寫入，頁面的 SaveChanges 不會再寫一次
         Votings = await Context.Votings
             .Where(v => v.EpisodeID == id)
             .Include(v => v.NormalOptions)
+            .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        // 每個投票的總票數在資料庫端計算，不載入每一張票
-        var votingIds = Votings.Select(v => v.VotingID).ToList();
-
-        var voteCounts = await Context.Votes
-            .Where(vote => vote.NormalOptionID != null && votingIds.Contains(vote.NormalOption.VotingID))
-            .Where(vote => vote.RevokedAt == null)
-            .GroupBy(vote => vote.NormalOption.VotingID)
-            .Select(g => new { VotingId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.VotingId, x => x.Count, cancellationToken);
-
-        foreach (Voting voting in Votings)
+        // 排程每 10 分鐘結束一次過期的投票；打開頁面時先補上，讀者不會看到已過期卻還開著的投票（Issue #295）
+        foreach (var voting in Votings.Where(v => !v.End))
         {
-            if (voting.NormalOptions.Count() == 0)
+            if (await votingEndService.EndIfDueAsync(voting.VotingID, nowUtc, cancellationToken))
             {
-                continue;
-            }
-
-            if (voting.Limit == LimitType.Time)
-            {
-                //限時已過，投票結束
-                TimeSpan? date = voting.DeadLine - DateTime.Now;
-                string dateString = date.ToString();
-                if (dateString.StartsWith("-") && voting.End == false)
-                {
-                    voting.End = true;
-                    // 結束時間是期限本身，不是有人打開頁面的時間（Issue #294）
-                    voting.EndedAt = EpisodePublishing.ServerLocalToUtc(voting.DeadLine!.Value);
-                }
-            }
-
-            if (voting.Limit == LimitType.Number)
-            {
-                //限定票數已過，投票結束
-                int TotalVotesCount = voteCounts.TryGetValue(voting.VotingID, out var count) ? count : 0;
-                if (TotalVotesCount > voting.NumberLimit && voting.End == false)
-                {
-                    voting.End = true;
-                    voting.EndedAt = nowUtc;
-                }
-            }
-
-            if (voting.Limit == LimitType.Value)
-            {
-                //限定總值已過，投票結束
-                if (voting.TotalCoins > voting.CoinLimit && voting.End == false)
-                {
-                    voting.End = true;
-                    voting.EndedAt = nowUtc;
-                }
+                voting.End = true;
             }
         }
 

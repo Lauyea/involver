@@ -36,7 +36,9 @@ public class VotingsApiController(
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService,
     ICoinService coinService,
-    IMissionService missionService) : ControllerBase
+    IMissionService missionService,
+    VotingEndService votingEndService,
+    ILogger<VotingsApiController> logger) : ControllerBase
 {
     [HttpPost("cast")]
     public async Task<IActionResult> CastVote(CastVoteApiViewModel voteVM)
@@ -59,7 +61,8 @@ public class VotingsApiController(
             return NotFound("找不到投票或使用者資料。");
         }
 
-        if (voting.End)
+        // 過了期限或已經達到上限、只是還沒被排程結束的投票，先結束再拒絕這一票（Issue #295）
+        if (voting.End || await votingEndService.EndIfDueAsync(voting.VotingID, DateTime.UtcNow))
         {
             return BadRequest("投票已經結束了。");
         }
@@ -180,6 +183,7 @@ public class VotingsApiController(
         {
             await context.SaveChangesAsync();
             await transaction.CommitAsync();
+            await TryEndVotingAsync(voting.VotingID, CancellationToken.None);
 
             var freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast]);
             return Ok(new { Toasts = freeVoteToasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
@@ -229,6 +233,9 @@ public class VotingsApiController(
         await context.SaveChangesAsync();
         await transaction.CommitAsync();
 
+        // 這一票達到票數或 In 幣上限時，投票就在這裡結束並通知投票者（Issue #295）
+        await TryEndVotingAsync(voting.VotingID, CancellationToken.None);
+
         // 成就服務會用同一個 DbContext 修改 voter，必須先載入最新餘額，避免以舊值覆寫
         await context.Entry(voter).ReloadAsync();
 
@@ -239,6 +246,24 @@ public class VotingsApiController(
         await achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived);
 
         return Ok(new { Toasts = toasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
+    }
+
+    /// <summary>
+    /// 這一票達到票數或 In 幣上限時結束投票並通知投票者。票已經 commit，失敗時只記錄，讓排程下次再結束，
+    /// 不讓讀者以為投票失敗；也不傳 RequestAborted，讀者關掉頁面時仍把結束做完
+    /// </summary>
+    /// <param name="votingId">投票 ID</param>
+    /// <param name="cancellationToken">取消權杖；呼叫端傳 <see cref="CancellationToken.None"/>，票已經 commit，不因讀者離開而中斷</param>
+    private async Task TryEndVotingAsync(int votingId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await votingEndService.EndIfDueAsync(votingId, DateTime.UtcNow, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Ending voting {VotingId} after a vote failed; the scheduled job will retry.", votingId);
+        }
     }
 
     [HttpPost]

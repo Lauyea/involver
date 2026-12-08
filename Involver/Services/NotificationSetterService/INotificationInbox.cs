@@ -14,8 +14,9 @@ public interface INotificationInbox
     /// <param name="skip">略過的筆數</param>
     /// <param name="take">取得的筆數</param>
     /// <param name="unreadOnly">只取未讀</param>
+    /// <param name="category">只取這個分類；null 為全部</param>
     /// <param name="cancellationToken">取消權杖</param>
-    Task<List<NotificationItemViewModel>> GetItemsAsync(string userId, int skip, int take, bool unreadOnly, CancellationToken cancellationToken = default);
+    Task<List<NotificationItemViewModel>> GetItemsAsync(string userId, int skip, int take, bool unreadOnly, NotificationCategory? category = null, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 計算未讀數，最多算到 <paramref name="cap"/>

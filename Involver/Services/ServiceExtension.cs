@@ -1,3 +1,6 @@
+using DataAccess.Data;
+using DataAccess.Services;
+
 using Involver.Authorization.Article;
 using Involver.Authorization.Comment;
 using Involver.Authorization.Message;
@@ -94,6 +97,9 @@ namespace Involver.Services
 
             services.AddScoped<INotificationSetter, NotificationSetter>();
             services.AddScoped<INotificationInbox, NotificationInbox>();
+
+            // 結束投票並通知投票者（Issue #295）；投票期限是伺服器時間（正式環境是台灣時間）
+            services.AddScoped(sp => new VotingEndService(sp.GetRequiredService<ApplicationDbContext>(), TimeZoneInfo.Local));
         }
     }
 }

@@ -81,7 +81,19 @@ public enum NotificationType
 
     /// <summary>成就改版的大放送：未讀時登入後顯示一次彙總對話框</summary>
     [Display(Name = "成就大放送")]
-    AchievementGiveaway = 7
+    AchievementGiveaway = 7,
+
+    /// <summary>你投過的投票結束了（Issue #295）</summary>
+    [Display(Name = "投票結果")]
+    VotingResult = 8,
+
+    /// <summary>追蹤的作品或作者發布了新章節，或你投過票的投票寫成了下一集（Issue #295）</summary>
+    [Display(Name = "新章節")]
+    NewEpisode = 9,
+
+    /// <summary>追蹤的作者發表了新文章（Issue #295）</summary>
+    [Display(Name = "新文章")]
+    NewArticle = 10
 }
 
 // 標籤 Enums

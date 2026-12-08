@@ -1,0 +1,260 @@
+using DataAccess.Common;
+using DataAccess.Data;
+using DataAccess.Models;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace DataAccess.Services
+{
+    /// <summary>
+    /// 一次排程處理的結果
+    /// </summary>
+    /// <param name="Episodes">處理完的章節數（含不發通知、只標記的）</param>
+    /// <param name="Articles">處理完的文章數（含不發通知、只標記的）</param>
+    /// <param name="Notifications">發出的通知數</param>
+    public sealed record FollowUpdateResult(int Episodes, int Articles, int Notifications);
+
+    /// <summary>
+    /// Issue #295：新章節與新文章的站內通知。立即發布與排定發布的章節都由排程掃描發出（排定的章節到了時間就出現，沒有 request 經過）。
+    /// <list type="bullet">
+    /// <item>找出已發布、<c>NotifiedAt</c> 是 null 的章節與文章，處理完就寫入 <c>NotifiedAt</c>，沒有收件人也一樣</item>
+    /// <item>新章節的收件人：追蹤作品的會員、追蹤作者的會員、上一集（依 <see cref="VotingBasis"/>）的投票者；新文章的收件人：追蹤作者的會員。同一個人只收一則，作者自己不收</item>
+    /// <item>同一次掃到同一位作者的多篇文章時，每位收件人只收一則合併的通知</item>
+    /// <item>發布超過 <see cref="NotifyWindow"/> 才掃到的，或已刪除、被封鎖的，只寫入 <c>NotifiedAt</c>、不發通知</item>
+    /// </list>
+    /// <c>NotifiedAt</c> 用條件式更新寫入，和通知放在同一個交易：排程重跑或同時執行都不會重送，寫入失敗時通知也不會留下。
+    /// </summary>
+    /// <param name="context">資料庫內容</param>
+    /// <param name="timeZone">伺服器時區（正式環境是台灣時間），用來換算章節與文章的伺服器時間與通知的建立時間</param>
+    public class FollowUpdateNotifier(ApplicationDbContext context, TimeZoneInfo timeZone)
+    {
+        /// <summary>
+        /// 發布超過這麼久才掃到的作品只標記、不通知：#294 上線後到這個排程上線前累積的作品，或排程停擺很久之後，不一次發出過時的通知
+        /// </summary>
+        public static readonly TimeSpan NotifyWindow = TimeSpan.FromDays(3);
+
+        /// <summary>
+        /// 一次最多處理的章節數與文章數（各自計算）
+        /// </summary>
+        public const int BatchSize = 200;
+
+        /// <summary>
+        /// 處理還沒通知的新章節與新文章
+        /// </summary>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>處理結果</returns>
+        public async Task<FollowUpdateResult> RunAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            var (episodes, episodeNotifications) = await NotifyEpisodesAsync(nowUtc, cancellationToken);
+            var (articles, articleNotifications) = await NotifyArticlesAsync(nowUtc, cancellationToken);
+            return new FollowUpdateResult(episodes, articles, episodeNotifications + articleNotifications);
+        }
+
+        /// <summary>
+        /// 新章節：追蹤作品、追蹤作者的會員與上一集的投票者
+        /// </summary>
+        /// <returns>處理完的章節數與發出的通知數</returns>
+        private async Task<(int Processed, int Notifications)> NotifyEpisodesAsync(DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            var pending = await context.Episodes
+                .Where(e => e.NotifiedAt == null && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                .OrderBy(e => e.EpisodeID)
+                .Take(BatchSize)
+                .Select(e => new
+                {
+                    e.EpisodeID,
+                    e.Title,
+                    e.NovelID,
+                    e.PublishAt,
+                    e.UpdateTime,
+                    e.BasedOnVotingID,
+                    Hidden = e.IsDeleted || e.Novel!.IsDeleted || e.Novel.Block,
+                    NovelTitle = e.Novel!.Title,
+                    AuthorId = e.Novel.ProfileID,
+                })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            if (pending.Count == 0)
+            {
+                return (0, 0);
+            }
+
+            // #294 之前的章節沒有發布時間，用更新時間（伺服器時間）代替
+            var items = pending
+                .Select(e => new { Episode = e, PublishedAt = e.PublishAt ?? ToUtc(e.UpdateTime) })
+                .ToList();
+            var fresh = items.Where(x => !x.Episode.Hidden && x.PublishedAt >= nowUtc - NotifyWindow).ToList();
+
+            var novelIds = fresh.Select(x => x.Episode.NovelID).Distinct().ToList();
+            var authorIds = fresh.Select(x => x.Episode.AuthorId).Distinct().ToList();
+            var novelFollowers = await LoadFollowersAsync(f => f.NovelID != null && novelIds.Contains(f.NovelID.Value), f => f.NovelID!.Value, cancellationToken);
+            var authorFollowers = await LoadFollowersAsync(f => f.ProfileID != null && authorIds.Contains(f.ProfileID), f => f.ProfileID!, cancellationToken);
+            var bases = await VotingBasis.FindAsync(
+                context,
+                fresh.Select(x => new BasisEpisode(x.Episode.EpisodeID, x.Episode.NovelID, x.PublishedAt, x.Episode.BasedOnVotingID)).ToList(),
+                timeZone,
+                cancellationToken);
+
+            var createdLocal = ToLocal(nowUtc);
+            var freshIds = fresh.Select(x => x.Episode.EpisodeID).ToHashSet();
+            var notifications = 0;
+
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            foreach (var item in items)
+            {
+                var episode = item.Episode;
+                if (!await TryMarkEpisodeAsync(episode.EpisodeID, nowUtc, cancellationToken) || !freshIds.Contains(episode.EpisodeID))
+                {
+                    continue;
+                }
+
+                var url = $"/Episodes/Details?id={episode.EpisodeID}";
+                var novelTitle = NotificationBuilder.Encode(episode.NovelTitle);
+                var sent = new HashSet<string> { episode.AuthorId };
+
+                // 投票者優先：收到的是「依投票結果寫成」，不是一般的新章節通知
+                if (bases.TryGetValue(episode.EpisodeID, out var basis))
+                {
+                    foreach (var voterId in basis.VoterIds.Where(sent.Add))
+                    {
+                        context.Notifications.Add(NotificationBuilder.Create(
+                            voterId, NotificationType.NewEpisode, $"依你參與的投票結果，寫成了《{novelTitle}》的下一集", episode.Title, url, episode.AuthorId, createdLocal));
+                        notifications++;
+                    }
+                }
+
+                var followers = novelFollowers.GetValueOrDefault(episode.NovelID, [])
+                    .Concat(authorFollowers.GetValueOrDefault(episode.AuthorId, []));
+                foreach (var followerId in followers.Where(sent.Add))
+                {
+                    context.Notifications.Add(NotificationBuilder.Create(
+                        followerId, NotificationType.NewEpisode, $"發布了《{novelTitle}》的新章節", episode.Title, url, episode.AuthorId, createdLocal));
+                    notifications++;
+                }
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (pending.Count, notifications);
+        }
+
+        /// <summary>
+        /// 新文章：追蹤作者的會員。同一位作者這次有好幾篇時，每位收件人只收一則合併的通知
+        /// </summary>
+        /// <returns>處理完的文章數與發出的通知數</returns>
+        private async Task<(int Processed, int Notifications)> NotifyArticlesAsync(DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            var pending = await context.Articles
+                .Where(a => a.NotifiedAt == null)
+                .OrderBy(a => a.ArticleID)
+                .Take(BatchSize)
+                .Select(a => new
+                {
+                    a.ArticleID,
+                    a.Title,
+                    a.ProfileID,
+                    a.CreateTime,
+                    // 公告與意見回饋不算作者的作品
+                    Hidden = a.IsDeleted || a.Block || a.Type != ArticleType.General,
+                })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            if (pending.Count == 0)
+            {
+                return (0, 0);
+            }
+
+            var fresh = pending.Where(a => !a.Hidden && ToUtc(a.CreateTime) >= nowUtc - NotifyWindow).ToList();
+            var authorIds = fresh.Select(a => a.ProfileID).Distinct().ToList();
+            var authorFollowers = await LoadFollowersAsync(f => f.ProfileID != null && authorIds.Contains(f.ProfileID), f => f.ProfileID!, cancellationToken);
+
+            var createdLocal = ToLocal(nowUtc);
+            var freshIds = fresh.Select(a => a.ArticleID).ToHashSet();
+            var marked = new List<(int ArticleId, string Title, string AuthorId)>();
+            var notifications = 0;
+
+            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+            foreach (var article in pending)
+            {
+                if (await TryMarkArticleAsync(article.ArticleID, nowUtc, cancellationToken) && freshIds.Contains(article.ArticleID))
+                {
+                    marked.Add((article.ArticleID, article.Title, article.ProfileID));
+                }
+            }
+
+            foreach (var group in marked.GroupBy(a => a.AuthorId))
+            {
+                var articles = group.ToList();
+                var (title, excerpt, url) = articles.Count == 1
+                    ? ($"發表了新文章《{NotificationBuilder.Encode(articles[0].Title)}》", (string?)null, $"/Articles/Details?id={articles[0].ArticleId}")
+                    : ($"發表了 {articles.Count} 篇新文章",
+                        string.Join("、", articles.Select(a => $"《{a.Title}》")),
+                        $"/Identity/Profile/Articles?id={Uri.EscapeDataString(group.Key)}");
+
+                foreach (var followerId in authorFollowers.GetValueOrDefault(group.Key, []).Where(id => id != group.Key))
+                {
+                    context.Notifications.Add(NotificationBuilder.Create(
+                        followerId, NotificationType.NewArticle, title, excerpt, url, group.Key, createdLocal));
+                    notifications++;
+                }
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return (pending.Count, notifications);
+        }
+
+        /// <summary>
+        /// 寫入章節的 <c>NotifiedAt</c>；已經被別的排程處理過時回傳 false，就不再發通知
+        /// </summary>
+        private async Task<bool> TryMarkEpisodeAsync(int episodeId, DateTime nowUtc, CancellationToken cancellationToken)
+            => await context.Episodes
+                .Where(e => e.EpisodeID == episodeId && e.NotifiedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.NotifiedAt, nowUtc), cancellationToken) == 1;
+
+        /// <summary>
+        /// 寫入文章的 <c>NotifiedAt</c>；已經被別的排程處理過時回傳 false，就不再發通知
+        /// </summary>
+        private async Task<bool> TryMarkArticleAsync(int articleId, DateTime nowUtc, CancellationToken cancellationToken)
+            => await context.Articles
+                .Where(a => a.ArticleID == articleId && a.NotifiedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.NotifiedAt, nowUtc), cancellationToken) == 1;
+
+        /// <summary>
+        /// 依追蹤對象分組的追蹤者
+        /// </summary>
+        /// <typeparam name="TKey">追蹤對象（作品 ID 或作者 ProfileID）</typeparam>
+        /// <param name="filter">要找的追蹤紀錄</param>
+        /// <param name="key">追蹤對象</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>追蹤對象對應追蹤者</returns>
+        private async Task<Dictionary<TKey, List<string>>> LoadFollowersAsync<TKey>(
+            System.Linq.Expressions.Expression<Func<Follow, bool>> filter,
+            Func<Follow, TKey> key,
+            CancellationToken cancellationToken)
+            where TKey : notnull
+        {
+            var follows = await context.Follows
+                .Where(filter)
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+
+            return follows
+                .GroupBy(key)
+                .ToDictionary(g => g.Key, g => g.Select(f => f.FollowerID).Distinct().ToList());
+        }
+
+        /// <summary>
+        /// 把伺服器時間換算成 UTC
+        /// </summary>
+        private DateTime ToUtc(DateTime serverLocal)
+            => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(serverLocal, DateTimeKind.Unspecified), timeZone);
+
+        /// <summary>
+        /// 把 UTC 換算成伺服器時間
+        /// </summary>
+        private DateTime ToLocal(DateTime utc)
+            => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), timeZone);
+    }
+}

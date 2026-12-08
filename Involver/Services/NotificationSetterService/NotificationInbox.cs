@@ -15,10 +15,13 @@ namespace Involver.Services.NotificationSetterService;
 public partial class NotificationInbox(ApplicationDbContext context) : INotificationInbox
 {
     /// <inheritdoc />
-    public async Task<List<NotificationItemViewModel>> GetItemsAsync(string userId, int skip, int take, bool unreadOnly, CancellationToken cancellationToken = default)
+    public async Task<List<NotificationItemViewModel>> GetItemsAsync(string userId, int skip, int take, bool unreadOnly, NotificationCategory? category = null, CancellationToken cancellationToken = default)
     {
+        var types = category is { } value ? NotificationCategories.TypesOf(value) : null;
+
         var notifications = await context.Notifications
             .Where(n => n.ProfileID == userId && (!unreadOnly || !n.IsRead))
+            .Where(n => types == null || types.Contains(n.Type))
             .OrderByDescending(n => n.CreatedDate)
             .ThenByDescending(n => n.Id)
             .Skip(skip)
@@ -225,6 +228,9 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
         NotificationType.CommentAgreed or NotificationType.ReplyAgreed => ("fa-thumbs-up", "agree"),
         NotificationType.FeedbackAccepted => ("fa-circle-check", "success"),
         NotificationType.Achievement or NotificationType.AchievementGiveaway => ("fa-trophy", "achievement"),
+        NotificationType.VotingResult => ("fa-square-poll-horizontal", "voting"),
+        NotificationType.NewEpisode => ("fa-book-open", "update"),
+        NotificationType.NewArticle => ("fa-newspaper", "update"),
         _ => ("fa-bell", "general"),
     };
 
