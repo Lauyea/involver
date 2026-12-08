@@ -15,6 +15,7 @@ using DataAccess.Services;
 using Involver.Authorization.Novel;
 using Involver.Common;
 using Involver.Helpers;
+using Involver.Models.ViewModels;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
@@ -88,6 +89,11 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// </summary>
     public ContentToolbarViewModel Toolbar { get; private set; }
 
+    /// <summary>
+    /// 最接近截止的進行中投票（Issue #296）；沒有進行中的投票時為 null
+    /// </summary>
+    public NovelOpenVotingViewModel OpenVoting { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, int? pageIndexEpisode, CancellationToken cancellationToken)
     {
         if (id == null)
@@ -129,6 +135,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         EpisodeTotalPages = (int)Math.Ceiling(EpisodeCount / (double)Parameters.EpisodePageSize);
 
         await SetReadButtonAsync(visibleEpisodes, cancellationToken);
+        await SetOpenVotingAsync(cancellationToken);
 
         var tagIds = Novel.Tags.Select(t => t.TagId).ToList();
 
@@ -255,6 +262,58 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         ReadEpisodeId = first.EpisodeID;
         ReadEpisodeTitle = first.Title;
         ReadLabel = "開始閱讀";
+    }
+
+    /// <summary>
+    /// 找出這部作品最接近截止的進行中投票，給標題區的投票卡使用。
+    /// 只看已發布的章節：排定中的章節連作者本人看作品頁時也不列出它的投票，因為讀者還點不進去（Issue #270）
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task SetOpenVotingAsync(CancellationToken cancellationToken)
+    {
+        var openVotings = Context.Episodes
+            .Where(e => e.NovelID == Novel.NovelID && !e.IsDeleted)
+            .WherePublished(DateTime.UtcNow)
+            .SelectMany(e => e.Votings)
+            .WhereOpen(DateTime.Now);
+
+        var openCount = await openVotings.CountAsync(cancellationToken);
+        if (openCount == 0)
+        {
+            return;
+        }
+
+        var voting = await openVotings
+            .OrderByClosingSoon()
+            .Select(v => new
+            {
+                v.VotingID,
+                v.Title,
+                v.EpisodeID,
+                EpisodeTitle = v.Episode.Title,
+                v.Limit,
+                v.DeadLine,
+                v.TotalNumber,
+                v.NumberLimit,
+                v.TotalCoins,
+                v.CoinLimit,
+            })
+            .AsNoTracking()
+            .FirstAsync(cancellationToken);
+
+        OpenVoting = NovelOpenVotingViewModel.Create(
+            voting.VotingID,
+            voting.Title,
+            voting.EpisodeID,
+            voting.EpisodeTitle,
+            voting.Limit,
+            voting.DeadLine,
+            voting.TotalNumber,
+            voting.NumberLimit,
+            voting.TotalCoins,
+            voting.CoinLimit,
+            openCount,
+            DateTime.Now);
     }
 
     /// <summary>

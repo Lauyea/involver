@@ -56,6 +56,32 @@
                 {
                     <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
                 }
+                @if (Model.OpenVoting is { } openVoting)
+                {
+                    @* 投票是 Involver 最有特色的互動：從推薦或搜尋進來的讀者，在標題區就看得到這部作品正在投票（Issue #296） *@
+                    <a class="novel-voting @(openVoting.Urgent ? "novel-voting--urgent" : "")" asp-page="/Episodes/Details" asp-route-id="@openVoting.EpisodeId" asp-fragment="voting-@openVoting.VotingId">
+                        <span class="novel-voting__icon" aria-hidden="true"><i class="fas fa-check-to-slot"></i></span>
+                        <span class="novel-voting__body">
+                            <span class="novel-voting__label">
+                                投票進行中
+                                @if (openVoting.MoreCount > 0)
+                                {
+                                    <span class="novel-voting__more">還有 @openVoting.MoreCount 場投票</span>
+                                }
+                            </span>
+                            <span class="novel-voting__title">@openVoting.Title</span>
+                            <span class="novel-voting__meta">
+                                <span class="novel-voting__episode">@openVoting.EpisodeTitle</span>
+                                <span class="novel-voting__remaining"><i class="fas @openVoting.RemainingIcon" aria-hidden="true"></i>@openVoting.Remaining</span>
+                                @if (openVoting.Participants is { } participants)
+                                {
+                                    <span><i class="fas fa-users" aria-hidden="true"></i>@participants.ToString("N0") 人參與</span>
+                                }
+                            </span>
+                        </span>
+                        <span class="novel-voting__cta"><span class="novel-voting__cta-text">去投票</span><i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                    </a>
+                }
 
                 <div class="novel-hero__actions">
                     @if (Model.ReadEpisodeId is { } readEpisodeId)

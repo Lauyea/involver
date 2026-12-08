@@ -1,6 +1,9 @@
 import { createApp } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
 
+/** 未登入時選好的選項，登入回來後還原用（sessionStorage 的 key） */
+const PENDING_VOTE_KEY = 'pendingVote';
+
 const app = createApp({
     data() {
         return {
@@ -25,14 +28,25 @@ const app = createApp({
                 ]
             },
             episodeId: null,
-            isProfessional: false
+            isProfessional: false,
+            isAuthenticated: false,
+            returnPath: '',
+            loginUrl: '',
+            registerUrl: '',
+            loginPromptVotingId: null // 顯示登入引導的投票
         };
     },
-    mounted() {
+    async mounted() {
         const el = document.getElementById('voting-app');
         this.episodeId = parseInt(el.dataset.episodeId, 10);
         this.isProfessional = el.dataset.isProfessional === 'true';
-        this.fetchVotingsAsync();
+        this.isAuthenticated = el.dataset.isAuthenticated === 'true';
+        this.returnPath = el.dataset.returnPath;
+        this.loginUrl = el.dataset.loginUrl;
+        this.registerUrl = el.dataset.registerUrl;
+        await this.fetchVotingsAsync();
+        this.restorePendingVote();
+        this.scrollToLinkedVoting();
     },
     watch: {
         votings(newVotings) {
@@ -99,6 +113,11 @@ const app = createApp({
             }
         },
         async castVoteAsync(votingId) {
+            if (!this.isAuthenticated) {
+                this.showLoginPrompt(votingId);
+                return;
+            }
+
             if (this.castingVotings[votingId]) {
                 return; // 上一次投票還在處理中，忽略重複點擊
             }
@@ -149,6 +168,10 @@ const app = createApp({
                     }
 
                     this.fetchVotingsAsync(); // Refresh UI
+                } else if (response.status === 401) {
+                    // 頁面開著的時候登入過期
+                    this.isAuthenticated = false;
+                    this.showLoginPrompt(votingId);
                 } else {
                     const errorData = await response.text();
                     alert(`投票失敗: ${errorData}`);
@@ -228,6 +251,73 @@ const app = createApp({
                 this.error = err.message;
                 console.error(err);
             }
+        },
+        /**
+         * 未登入時按下投票：在這場投票下方顯示登入與註冊的引導，並記住已選的選項
+         * @param {number} votingId - 投票 ID
+         */
+        showLoginPrompt(votingId) {
+            this.loginPromptVotingId = votingId;
+            const optionId = this.selectedOptions[votingId];
+            if (optionId) {
+                try {
+                    sessionStorage.setItem(PENDING_VOTE_KEY, JSON.stringify({ votingId, optionId }));
+                } catch {
+                    // sessionStorage 不能用時（例如被封鎖），登入回來就不還原選項
+                }
+            }
+        },
+        /**
+         * 組出登入或註冊頁的網址，登入後回到這場投票的位置
+         * @param {string} baseUrl - 登入或註冊頁網址
+         * @param {number} votingId - 投票 ID
+         * @returns {string} 帶 returnUrl 的網址
+         */
+        getAuthUrl(baseUrl, votingId) {
+            return `${baseUrl}?returnUrl=${encodeURIComponent(`${this.returnPath}#voting-${votingId}`)}`;
+        },
+        /**
+         * 登入回來後，還原登入前選好的選項，讓讀者直接按投票
+         */
+        restorePendingVote() {
+            if (!this.isAuthenticated) {
+                return;
+            }
+
+            try {
+                const saved = sessionStorage.getItem(PENDING_VOTE_KEY);
+                if (!saved) {
+                    return;
+                }
+
+                sessionStorage.removeItem(PENDING_VOTE_KEY);
+                const { votingId, optionId } = JSON.parse(saved);
+                const voting = this.votings.find(v => v.votingID === votingId);
+                if (voting && !voting.voted && !voting.end && voting.options.some(o => o.normalOptionID === optionId)) {
+                    this.selectedOptions[votingId] = optionId;
+                }
+            } catch {
+                // 格式不對就忽略
+            }
+        },
+        /**
+         * 網址帶 #voting-{id} 時（作品頁的投票卡、登入後回來），投票載入完才捲到那一場；瀏覽器載入時元素還不存在。
+         * html 設了 scroll-behavior: smooth，平滑捲動會被頁面載入時的其他捲動打斷，所以用 instant，並等頁面載入完成
+         */
+        scrollToLinkedVoting() {
+            const match = /^#voting-(\d+)$/.exec(window.location.hash);
+            if (!match) {
+                return;
+            }
+
+            const scroll = () => document.getElementById(`voting-${match[1]}`)?.scrollIntoView({ behavior: 'instant', block: 'start' });
+            this.$nextTick(() => {
+                if (document.readyState === 'complete') {
+                    scroll();
+                } else {
+                    window.addEventListener('load', scroll, { once: true });
+                }
+            });
         },
         addOption() {
             if (this.newVoting.options.length < 5) {
