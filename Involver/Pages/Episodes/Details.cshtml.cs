@@ -19,6 +19,7 @@ using Involver.Authorization.Voting;
 using Involver.Common;
 using Involver.Extensions;
 using Involver.Helpers;
+using Involver.Models.ViewModels;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 using Involver.Services.Recommendations;
@@ -42,9 +43,14 @@ IAchievementService achievementService,
 IViewCountService viewCountService,
 IMissionService missionService,
 IEpisodeReadService episodeReadService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
+
+    /// <summary>
+    /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
+    /// </summary>
+    public PageMeta PageMeta { get; private set; }
 
     public Episode PreviousEpisode { get; set; }
 
@@ -211,6 +217,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             }
         }
 
+        PageMeta = BuildPageMeta();
+
         // 作者預覽排定中的章節不算觀看、閱讀紀錄與任務
         if (IsSchedulePending)
         {
@@ -259,6 +267,35 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         return Page();
+    }
+
+    /// <summary>
+    /// 建立分享預覽卡的資訊：章節標題、作品封面；有進行中的投票時，描述以投票標題開頭。
+    /// 排定中（只有作者預覽）、已刪除或作品被封鎖時不輸出內容，並加上 noindex
+    /// </summary>
+    /// <returns>章節頁的分享資訊</returns>
+    private PageMeta BuildPageMeta()
+    {
+        if (IsSchedulePending || Episode.IsDeleted || Novel.IsDeleted || Novel.Block)
+        {
+            return new PageMeta { Robots = PageMetaBuilder.PrivateRobots };
+        }
+
+        // 有多場進行中的投票時，用最接近截止的一場；沒有截止時間的排在後面
+        var openVoting = Votings
+            .Where(v => !v.End && v.NormalOptions.Count > 0)
+            .OrderBy(v => v.DeadLine ?? DateTime.MaxValue)
+            .FirstOrDefault();
+        var prefix = openVoting == null ? string.Empty : $"投票進行中：{openVoting.Title}｜";
+
+        return new PageMeta
+        {
+            Title = $"{Episode.Title}｜{Novel.Title}",
+            Description = PageMetaBuilder.Describe(prefix, Episode.Content),
+            ImageUrl = Novel.ImageUrl,
+            Type = "article",
+            CanonicalPath = Url.Page("/Episodes/Details", new { id = Episode.EpisodeID }),
+        };
     }
 
     /// <summary>

@@ -15,6 +15,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Involver - @ViewData["Title"]</title>
+    @await Component.InvokeAsync("PageMeta")
     @* Import map 必須出現在任何 type="module" 腳本之前，對應表定義在 ImportMapHelper *@
     <script type="importmap" asp-importmap="@ImportMapHelper.Create(Context, FileVersionProvider)"></script>
     @* Vue 不再以全域 <script> 載入：元件以 import { createApp } from 'vue' 取得，只有用到 Vue 的頁面才會下載 *@
