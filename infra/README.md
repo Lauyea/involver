@@ -36,7 +36,7 @@ Connect-AzAccount
 - 警示的門檻同時寫在 `docs/azure-alerts.md`、`docs/azure-alerts.ps1` 和 `modules/monitoring.bicep`，改的時候三處要一起改。
 - 秘密值、Email、IP、訂閱與物件 ID 不寫進 Bicep。這個 repo 是公開的，需要的值由 `whatif.ps1` 從 Azure 查出，用環境變數帶入 `main.bicepparam`。
 - 角色指派的名稱沿用 Azure 上現有的 GUID。principal ID 用參數帶入，不用 `reference()`，因為 what-if 解析不了 `reference()`。
-- 照 AGENTS.md 的風險等級，改 `infra/` 算「高」。
+- 照 AGENTS.md 的風險等級，改 `infra/` 算「4 關鍵」。
 
 ## 沒有納入的項目
 
