@@ -1,6 +1,9 @@
 using System;
 using System.Threading.Tasks;
 using DataAccess.Data;
+
+using Involver.Models.ViewModels;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -9,9 +12,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Pages.Preview
 {
     [AllowAnonymous]
-    public class IndexModel : PageModel
+    public class IndexModel : PageModel, IHasPageMeta
     {
         private readonly ApplicationDbContext _context;
+
+        /// <summary>
+        /// 試閱連結只給拿到權杖的人看：不讓搜尋引擎收錄、跟隨連結或保存副本（Issue #297 前寫在頁面的 Head 區塊）
+        /// </summary>
+        public PageMeta PageMeta { get; } = new() { Robots = "noindex, nofollow, noarchive" };
 
         public IndexModel(ApplicationDbContext context)
         {

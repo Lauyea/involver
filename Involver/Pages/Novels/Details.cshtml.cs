@@ -34,9 +34,14 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 IViewCountService viewCountService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
+
+    /// <summary>
+    /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
+    /// </summary>
+    public PageMeta PageMeta { get; private set; }
     public Profile Writer { get; set; }
 
     /// <summary>
@@ -125,6 +130,18 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         Writer = Novel.Profile;
+
+        // 被封鎖或已刪除的作品只有作者與管理者看得到：不輸出作品內容，也不讓搜尋引擎收錄
+        PageMeta = Novel.Block || Novel.IsDeleted
+            ? new PageMeta { Robots = PageMetaBuilder.PrivateRobots }
+            : new PageMeta
+            {
+                Title = Novel.Title,
+                Description = PageMetaBuilder.Describe(Novel.Introduction),
+                ImageUrl = Novel.ImageUrl,
+                Type = "book",
+                CanonicalPath = Url.Page("/Novels/Details", new { id = Novel.NovelID }),
+            };
 
         // 只需要總頁數，不必載入章節全文。與章節列表的條件一致：不算已刪除的，排定中的章節只算給作者與管理者（Issue #270）
         var visibleEpisodes = Context.Episodes

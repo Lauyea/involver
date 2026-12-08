@@ -37,8 +37,13 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 IViewCountService viewCountService,
 IMissionService missionService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
+    /// <summary>
+    /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
+    /// </summary>
+    public PageMeta PageMeta { get; private set; }
+
     public Article Article { get; set; }
     public List<TocItem> Toc { get; set; }
     public string ProcessedContent { get; set; }
@@ -87,6 +92,24 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         {
             return Forbid();
         }
+
+        // 被封鎖或已刪除的文章只有作者與管理者看得到：不輸出文章內容，也不讓搜尋引擎收錄
+        PageMeta = Article.Block || Article.IsDeleted
+            ? new PageMeta { Robots = PageMetaBuilder.PrivateRobots }
+            : new PageMeta
+            {
+                Title = Article.Title,
+                Description = PageMetaBuilder.Describe(Article.Content),
+                ImageUrl = Article.ImageUrl,
+                Type = "article",
+                // 公告與意見回饋也能從文章頁打開，canonical 指向它們自己的頁面，與 sitemap 一致
+                CanonicalPath = Url.Page(Article.Type switch
+                {
+                    ArticleType.Announcement => "/Announcements/Details",
+                    ArticleType.Feedback => "/Feedbacks/Details",
+                    _ => "/Articles/Details",
+                }, new { id = Article.ArticleID }),
+            };
 
         //TOC
         string content = Article.Content;
