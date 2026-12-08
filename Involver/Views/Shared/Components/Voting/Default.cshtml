@@ -3,7 +3,9 @@
 @* 呼叫 API 用的 anti-forgery token，放在 Vue 掛載點外面，不依賴頁面剛好有 POST 表單 *@
 @Html.AntiForgeryToken()
 
-<div id="voting-app" data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()">
+<div id="voting-app" data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()"
+     data-is-authenticated="@Model.IsAuthenticated.ToString().ToLower()" data-return-path="@Model.ReturnPath"
+     data-login-url="@Model.LoginUrl" data-register-url="@Model.RegisterUrl">
     <section class="content-sheet" aria-labelledby="voting-title">
         <div class="content-section-head">
             <h2 id="voting-title" class="content-section-title">投票</h2>
@@ -28,7 +30,7 @@
                 <p class="mb-0">目前沒有進行中的投票。</p>
             </div>
             <div v-else>
-                <div v-for="voting in votings" :key="voting.votingID" class="card voting-card">
+                <div v-for="voting in votings" :key="voting.votingID" :id="'voting-' + voting.votingID" class="card voting-card">
                     <div class="card-header voting-card__head">
                         <h3 class="voting-card__title">{{ voting.title }}</h3>
                         <span v-if="voting.policy === 0" class="work-flag work-flag--success" title="這個投票的每張票價值有限">平等</span>
@@ -113,10 +115,20 @@
                                     </span>
                                 </div>
                             </div>
-                            <button type="button" v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="!selectedOptions[voting.votingID] || castingVotings[voting.votingID]" class="btn btn-primary voting-card__submit">
+                            <button type="button" v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="isAuthenticated && (!selectedOptions[voting.votingID] || castingVotings[voting.votingID])" class="btn btn-primary voting-card__submit">
                                 <i class="fas fa-check-to-slot me-1" aria-hidden="true"></i>投票
                             </button>
                             <span v-else class="badge bg-secondary">{{ voting.end ? '投票已結束' : '您已投票' }}</span>
+                        </div>
+                        @* 未登入時按下投票：說明登入就能投，提供登入與註冊，登入後回到這場投票（Issue #296） *@
+                        <div role="status">
+                            <div v-if="loginPromptVotingId === voting.votingID" class="voting-login">
+                                <p class="voting-login__text"><strong>登入就能投下這一票</strong>，註冊就送 @Model.SignUpBonus.ToString("N0") 虛擬 In 幣。</p>
+                                <div class="voting-login__actions">
+                                    <a class="btn btn-primary voting-login__button" :href="getAuthUrl(loginUrl, voting.votingID)">登入</a>
+                                    <a class="btn btn-outline-primary voting-login__button" :href="getAuthUrl(registerUrl, voting.votingID)">免費註冊</a>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

@@ -649,14 +649,11 @@ public class HomeFeedService(
         var now = DateTime.Now;
         var nowUtc = DateTime.UtcNow;
         var open = context.Votings
-            .Where(v => !v.End
-                && (v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc)
+            .Where(v => (v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc)
                 && !v.Episode!.IsDeleted
                 && !v.Episode.Novel!.IsDeleted
                 && !v.Episode.Novel.Block)
-            .Where(v => (v.Limit != LimitType.Time || v.DeadLine > now)
-                && (v.Limit != LimitType.Number || v.NumberLimit == null || v.TotalNumber < v.NumberLimit)
-                && (v.Limit != LimitType.Value || v.CoinLimit == null || v.TotalCoins < v.CoinLimit));
+            .WhereOpen(now);
 
         var scopeIds = followedNovelIds.Concat(recommendedNovelIds).Distinct().ToList();
         var rows = await Project(open.Where(v => scopeIds.Contains(v.Episode!.NovelID)), VotingCount, cancellationToken);
@@ -684,9 +681,7 @@ public class HomeFeedService(
             .ToList();
 
         static Task<List<VotingRow>> Project(IQueryable<Voting> query, int count, CancellationToken cancellationToken) => query
-            .OrderBy(v => v.DeadLine == null ? 1 : 0)
-            .ThenBy(v => v.DeadLine)
-            .ThenByDescending(v => v.CreateTime)
+            .OrderByClosingSoon()
             .Select(v => new VotingRow(
                 v.VotingID,
                 v.Title,
