@@ -168,7 +168,20 @@ public class IndexModel(
                 $"下一集在 8～14 天前發布的循環：{current.ReturnAfterVote.Denominator:N0} 位投票者，{current.ReturnAfterVote.Numerator:N0} 位在 7 天內讀了下一集"),
             Card(KpiMetric.MonthlyReaderToCreators, "讀者轉作者", current.ReaderToCreators.Numerator, lastWeek?.ReaderToCreators.Numerator, compare, "fa-user-pen", targets,
                 hint: $"近 30 天第一次發布作品的 {current.ReaderToCreators.Denominator:N0} 位會員中，之前有閱讀或投票紀錄的人數"),
+            Card(KpiMetric.WeeklyShareVisitors, "分享帶進的讀者", current.Sharing.Visitors, lastWeek?.Sharing.Visitors, compare, "fa-share-nodes", targets,
+                hint: ShareHint(current.Sharing)),
         ];
+    }
+
+    /// <summary>
+    /// 分享圈卡片的說明（Issue #298）：分享次數、其中未登入的新讀者，以及每次分享帶進幾位讀者
+    /// </summary>
+    /// <param name="sharing">近 7 天的分享數字</param>
+    /// <returns>說明文字</returns>
+    private static string ShareHint(ShareCounts sharing)
+    {
+        var perShare = sharing.VisitorsPerShare is { } value ? $"，每次分享帶進 {value:0.##} 位" : string.Empty;
+        return $"近 7 天分享 {sharing.Shares:N0} 次，從分享連結進來 {sharing.Visitors:N0} 位（未登入 {sharing.AnonymousVisitors:N0} 位）{perShare}";
     }
 
     private async Task LoadCardsAsync(

@@ -11,6 +11,7 @@ using DataAccess.Models.Dashboard;
 using DataAccess.Models.Monitoring;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Models.ShareModel;
 using DataAccess.Models.StatisticalData;
 
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
@@ -161,6 +162,16 @@ namespace DataAccess.Data
         /// 喜歡（Issue #286）
         /// </summary>
         public DbSet<ContentLike> ContentLikes { get; set; }
+
+        /// <summary>
+        /// 分享紀錄（Issue #298）
+        /// </summary>
+        public DbSet<ShareEvent> ShareEvents { get; set; }
+
+        /// <summary>
+        /// 從分享連結進來的讀者（Issue #298）
+        /// </summary>
+        public DbSet<ShareVisit> ShareVisits { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -364,6 +375,7 @@ namespace DataAccess.Data
             ConfigureRecommendation(modelBuilder);
             ConfigureSeries(modelBuilder);
             ConfigureContentLists(modelBuilder);
+            ConfigureShares(modelBuilder);
 
             base.OnModelCreating(modelBuilder);
             // Customize the ASP.NET Identity model and override the defaults if needed.
@@ -736,6 +748,28 @@ namespace DataAccess.Data
                 n.HasIndex(e => e.PrequelNovelId)
                     .IsUnique()
                     .HasFilter("[PrequelNovelId] IS NOT NULL");
+            });
+        }
+
+        /// <summary>
+        /// Issue #298：分享紀錄與從分享連結進來的讀者
+        /// </summary>
+        /// <param name="modelBuilder">Model builder</param>
+        private static void ConfigureShares(ModelBuilder modelBuilder)
+        {
+            modelBuilder.Entity<ShareEvent>(s =>
+            {
+                // 飛輪指標依時間統計分享次數
+                s.HasIndex(e => e.SharedAt);
+            });
+
+            modelBuilder.Entity<ShareVisit>(v =>
+            {
+                // 同一個訪客對同一份內容只記一筆
+                v.HasIndex(e => new { e.VisitorHash, e.ContentType, e.ContentId })
+                    .IsUnique();
+                // 飛輪指標依時間統計分享帶進的讀者
+                v.HasIndex(e => e.VisitedAt);
             });
         }
 

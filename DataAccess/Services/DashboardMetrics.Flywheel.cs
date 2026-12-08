@@ -42,12 +42,14 @@ namespace DataAccess.Services
     /// <param name="ReturnAfterVote">投票後回訪率（下一集在 8～14 天前發布的循環）</param>
     /// <param name="VotingEpisodes">近 7 天發布的章節中附投票的比例</param>
     /// <param name="ReaderToCreators">近 30 天第一次建立作品的會員中，之前有閱讀或投票紀錄的人</param>
+    /// <param name="Sharing">近 7 天的分享次數與分享帶進的讀者（Issue #298）</param>
     public sealed record FlywheelSnapshot(
         int CompletedLoops,
         MetricRatio ReadToVote,
         MetricRatio ReturnAfterVote,
         MetricRatio VotingEpisodes,
-        MetricRatio ReaderToCreators)
+        MetricRatio ReaderToCreators,
+        ShareCounts Sharing)
     {
         /// <summary>
         /// 計算截至指定時間點的飛輪指標
@@ -77,7 +79,9 @@ namespace DataAccess.Services
             var readerToCreators = await DashboardMetrics.CountReaderToCreatorsAsync(
                 context, localEnd.AddDays(-DashboardMetrics.MonthlyDays), localEnd, timeZone, cancellationToken);
 
-            return new FlywheelSnapshot(loops.Count, readToVote, returnAfterVote, votingEpisodes, readerToCreators);
+            var sharing = await DashboardMetrics.CountSharesAsync(context, weekStartUtc, utcEnd, cancellationToken);
+
+            return new FlywheelSnapshot(loops.Count, readToVote, returnAfterVote, votingEpisodes, readerToCreators, sharing);
         }
 
         /// <summary>
@@ -90,7 +94,8 @@ namespace DataAccess.Services
             new MetricRatio(stat.WeeklyVotingEndReadersVoted, stat.WeeklyVotingEndReaders),
             new MetricRatio(stat.ReturnCohortVotersRead, stat.ReturnCohortVoters),
             new MetricRatio(stat.WeeklyPublishedEpisodesWithVoting, stat.WeeklyPublishedEpisodes),
-            new MetricRatio(stat.MonthlyNewCreatorsFromReaders, stat.MonthlyNewCreators));
+            new MetricRatio(stat.MonthlyNewCreatorsFromReaders, stat.MonthlyNewCreators),
+            new ShareCounts(stat.WeeklyShares, stat.WeeklyShareVisitors, stat.WeeklyShareVisitorsAnonymous));
     }
 
     /// <summary>

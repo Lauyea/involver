@@ -453,7 +453,9 @@ public class VotingsApiController(
                 o.NormalOptionID,
                 o.Content,
                 TotalCoins = o.TotalCoins,
-                VotesCount = GetVotesCount(o.NormalOptionID)
+                VotesCount = GetVotesCount(o.NormalOptionID),
+                // 自己投的選項：分享投票時，分享文字帶上自己的選擇（Issue #298）
+                Mine = votedOptionIds.Contains(o.NormalOptionID)
             }),
             Voted = v.NormalOptions.Any(o => votedOptionIds.Contains(o.NormalOptionID))
         });
