@@ -79,4 +79,17 @@ public static class NotificationCategories
     /// <returns>網址參數；全部時為 null</returns>
     public static string ToSlug(NotificationCategory? category)
         => category is { } value ? All.First(item => item.Category == value).Slug : null;
+
+    /// <summary>
+    /// 分類沒有通知時，空狀態的說明文字（通知頁與導覽列的下拉選單共用）
+    /// </summary>
+    /// <param name="category">分類；null 代表全部</param>
+    /// <returns>說明文字</returns>
+    public static string EmptyText(NotificationCategory? category) => category switch
+    {
+        NotificationCategory.Interaction => "有人評論你的作品、在你的評論底下留言，或讚你的評論與留言時，會在這裡通知你。",
+        NotificationCategory.Updates => "追蹤的作品或作者有新章節、新文章，或你投過的投票結束時，會在這裡通知你。",
+        NotificationCategory.System => "獲得成就、意見回饋被接受等網站的通知會出現在這裡。",
+        _ => "有人回應你的內容、追蹤的作品更新，或你投過的投票結束時，會在這裡通知你。",
+    };
 }

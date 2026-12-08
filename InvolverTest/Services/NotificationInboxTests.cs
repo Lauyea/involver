@@ -195,6 +195,26 @@ namespace InvolverTest.Services
             });
         }
 
+        [Test]
+        public async Task CountUnreadByCategoryAsync_MixedTypes_CountsUnreadPerCategory()
+        {
+            await AddNotificationAsync("/comment");
+            await AddNotificationAsync("/reply", type: NotificationType.Reply);
+            await AddNotificationAsync("/episode", type: NotificationType.NewEpisode);
+            await AddNotificationAsync("/system", type: NotificationType.General, isRead: true);
+            await AddNotificationAsync("/other", type: NotificationType.Comment, profileId: ActorId);
+
+            await using var context = _database.CreateContext();
+            var counts = await new NotificationInbox(context).CountUnreadByCategoryAsync(OwnerId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(counts[NotificationCategory.Interaction], Is.EqualTo(2));
+                Assert.That(counts[NotificationCategory.Updates], Is.EqualTo(1));
+                Assert.That(counts.ContainsKey(NotificationCategory.System), Is.False);
+            });
+        }
+
         private async Task<int> AddNotificationAsync(string url, string? actorId = null, bool isRead = false, string profileId = OwnerId, NotificationType type = NotificationType.Comment)
         {
             await using var context = _database.CreateContext();

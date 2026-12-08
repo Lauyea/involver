@@ -8,13 +8,7 @@
     ViewData["ProfileID"] = Model.Profile.ProfileID;
     var unreadText = Model.UnreadCount > 99 ? "99+" : Model.UnreadCount.ToString();
     var filterSlug = Model.UnreadOnly ? "unread" : null;
-    var emptyText = Model.Category switch
-    {
-        NotificationCategory.Interaction => "有人評論你的作品、在你的評論底下留言，或讚你的評論與留言時，會在這裡通知你。",
-        NotificationCategory.Updates => "追蹤的作品或作者有新章節、新文章，或你投過的投票結束時，會在這裡通知你。",
-        NotificationCategory.System => "獲得成就、意見回饋被接受等網站的通知會出現在這裡。",
-        _ => "有人回應你的內容、追蹤的作品更新，或你投過的投票結束時，會在這裡通知你。",
-    };
+    var emptyText = NotificationCategories.EmptyText(Model.Category);
 }
 
 <section class="notification-page" aria-labelledby="notification-page-title">

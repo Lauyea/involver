@@ -2524,7 +2524,6 @@ h6:hover .anchor-link {
 
 .notification-menu__header {
     align-items: center;
-    border-bottom: 1px solid var(--md-outline-variant);
     display: flex;
     gap: .5rem;
     justify-content: space-between;
@@ -2548,6 +2547,81 @@ h6:hover .anchor-link {
     font-weight: 500;
     padding: .75rem 1rem;
     text-align: center;
+}
+
+/* 下拉選單的分類分頁（M3 secondary tabs）：選中用主色文字加底線，不只靠顏色區分 */
+.notification-menu__tabs {
+    border-bottom: 1px solid var(--md-outline-variant);
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+    .notification-menu__tabs::-webkit-scrollbar {
+        display: none;
+    }
+
+.notification-menu__tab {
+    align-items: center;
+    background-color: transparent;
+    border: 0;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    flex: 1 0 auto;
+    font-size: .875rem;
+    font-weight: 500;
+    gap: .25rem;
+    justify-content: center;
+    min-height: 48px;
+    padding: 0 .75rem;
+    position: relative;
+    white-space: nowrap;
+}
+
+    .notification-menu__tab:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    .notification-menu__tab:focus-visible {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+    .notification-menu__tab:active {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+    }
+
+    .notification-menu__tab[aria-selected="true"] {
+        color: var(--md-primary);
+    }
+
+        .notification-menu__tab[aria-selected="true"]::after {
+            border-bottom: 2px solid var(--md-primary);
+            bottom: 0;
+            content: "";
+            left: 0;
+            position: absolute;
+            right: 0;
+        }
+
+/* 分類裡有未讀通知時，分頁名稱旁的小圓點：和未讀通知的圓點同為主色；紅色只留給鈴鐺上的未讀數 */
+.notification-menu__tab-dot {
+    background-color: var(--md-primary);
+    border-radius: 50%;
+    display: inline-block;
+    height: 6px;
+    width: 6px;
+}
+
+.notification-menu__status {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    margin: 0;
+    padding: 2rem 1.5rem;
+    text-align: center;
+    white-space: normal;
 }
 
 .notification-empty {

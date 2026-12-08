@@ -102,6 +102,22 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
     }
 
     /// <inheritdoc />
+    public async Task<Dictionary<NotificationCategory, int>> CountUnreadByCategoryAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        // 分類不存進資料庫，先依種類分組計算，再合併成分類
+        var countsByType = await context.Notifications
+            .Where(n => n.ProfileID == userId && !n.IsRead)
+            .GroupBy(n => n.Type)
+            .Select(g => new { Type = g.Key, Count = g.Count() })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        return countsByType
+            .GroupBy(c => NotificationCategories.Of(c.Type))
+            .ToDictionary(g => g.Key, g => g.Sum(c => c.Count));
+    }
+
+    /// <inheritdoc />
     public Task MarkAllReadAsync(string userId, CancellationToken cancellationToken = default)
     {
         return context.Notifications
