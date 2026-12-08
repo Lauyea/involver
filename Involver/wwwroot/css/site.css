@@ -3026,15 +3026,6 @@ h6:hover .anchor-link {
     border-radius: .5rem;
 }
 
-@media (min-width: 992px) {
-    .dashboard__sidebar {
-        max-height: calc(100vh - 7rem);
-        overflow-y: auto;
-        position: sticky;
-        top: 5.5rem;
-    }
-}
-
 .dashboard__nav-heading {
     color: var(--tag-count-color);
     font-size: .75rem;
