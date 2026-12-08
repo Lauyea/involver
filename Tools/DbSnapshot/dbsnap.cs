@@ -10,6 +10,10 @@
 //   dotnet run dbsnap.cs -- restore <名稱>              還原快照並覆蓋 Involver（會中斷所有連線，請先停掉 dev server）
 //   dotnet run dbsnap.cs -- restore <名稱> --as <資料庫>  還原成另一個資料庫（名稱必須以 Involver_ 開頭），不動 Involver
 //   dotnet run dbsnap.cs -- drop <資料庫>               刪除還原出來的資料庫（只允許 Involver_ 開頭）
+//   dotnet run dbsnap.cs -- delete <名稱>               刪除快照的備份檔（備份資料夾通常要系統管理員權限，所以透過 SQL Server 刪除）
+//
+// worktree 用資料庫副本的流程（見 run-involver skill）：backup <名稱> → restore <名稱> --as Involver_<編號>
+// → 把 Involver_<編號> 寫進 .claude/dev-database.local → 做完後 drop Involver_<編號>、delete <名稱>。
 //
 // 伺服器：環境變數 INVOLVER_SQL_SERVER，預設 .\SQLEXPRESS；只能是本機。資料庫：環境變數 INVOLVER_SQL_DATABASE，預設 Involver。
 // 快照存在 SQL Server 的預設備份資料夾（SERVERPROPERTY('InstanceDefaultBackupPath')），檔名為 Involver-snap-<名稱>.bak。
@@ -44,6 +48,7 @@ try
         "list" => List(),
         "restore" when args.Length >= 2 => Restore(args[1], ReadOption("--as") ?? database),
         "drop" when args.Length >= 2 => Drop(args[1]),
+        "delete" when args.Length >= 2 => Delete(args[1]),
         _ => Usage(),
     };
 }
@@ -55,7 +60,7 @@ catch (InvalidOperationException ex)
 
 int Usage()
 {
-    Console.WriteLine("用法：dotnet run dbsnap.cs -- backup [名稱] | list | restore <名稱> [--as <資料庫>] | drop <資料庫>");
+    Console.WriteLine("用法：dotnet run dbsnap.cs -- backup [名稱] | list | restore <名稱> [--as <資料庫>] | drop <資料庫> | delete <名稱>");
     return 2;
 }
 
@@ -70,7 +75,7 @@ string? ReadOption(string name)
 int Backup(string label)
 {
     EnsureSafeName(label, "快照名稱");
-    var path = Path.Combine(Query("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000))").Single(), $"{FilePrefix}{label}.bak");
+    var path = SnapshotPath(label);
     Execute($"BACKUP DATABASE {Quote(database)} TO DISK = N'{Escape(path)}' WITH COPY_ONLY, INIT, NAME = N'{FilePrefix}{label}';");
     Console.WriteLine($"已備份 {database} → {path}");
     return 0;
@@ -92,10 +97,12 @@ int List()
         return 0;
     }
 
+    // msdb 的備份紀錄在檔案刪除後仍會留著，只列出檔案還在的快照
+    var existing = ExistingSnapshotFiles();
     Console.WriteLine("| 名稱 | 資料庫 | 時間 | 大小 (MB) | 檔案 |");
     Console.WriteLine("|---|---|---|---|---|");
     var seen = new HashSet<string>();
-    foreach (var columns in rows.Select(r => r.Split('\t')))
+    foreach (var columns in rows.Select(r => r.Split('\t')).Where(c => existing.Contains(Path.GetFileName(c[4]))))
     {
         // 同名快照被 INIT 覆蓋過時，msdb 會留下多筆紀錄，只顯示最新的一筆
         if (seen.Add(columns[4]))
@@ -116,7 +123,7 @@ int Restore(string label, string target)
     }
 
     EnsureSafeName(target, "資料庫名稱");
-    var backupPath = Path.Combine(Query("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000))").Single(), $"{FilePrefix}{label}.bak");
+    var backupPath = SnapshotPath(label);
     var dataPath = Query("SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS nvarchar(4000))").Single();
 
     // 還原成其他名稱時要把檔案搬到新的實體檔名，避免和原本的資料庫衝突
@@ -169,6 +176,42 @@ int Drop(string target)
         """);
     Console.WriteLine($"已刪除 {target}");
     return 0;
+}
+
+int Delete(string label)
+{
+    EnsureSafeName(label, "快照名稱");
+    var path = SnapshotPath(label);
+    if (!ExistingSnapshotFiles().Contains(Path.GetFileName(path)))
+    {
+        throw new InvalidOperationException($"找不到快照 {label}（{path}）。");
+    }
+
+    // 備份資料夾在 Program Files 底下，一般使用者沒有刪除權限；xp_delete_files（SQL Server 2019 起）用 SQL Server 服務帳號刪除
+    Execute($"EXEC master.sys.xp_delete_files N'{Escape(path)}';");
+    if (ExistingSnapshotFiles().Contains(Path.GetFileName(path)))
+    {
+        throw new InvalidOperationException($"刪除失敗，檔案還在：{path}");
+    }
+
+    Console.WriteLine($"已刪除快照 {label}");
+    return 0;
+}
+
+// ── 快照檔案 ──────────────────────────────
+
+string BackupFolder() => Query("SELECT CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS nvarchar(4000))").Single();
+
+string SnapshotPath(string label) => Path.Combine(BackupFolder(), $"{FilePrefix}{label}.bak");
+
+HashSet<string> ExistingSnapshotFiles()
+{
+    var files = Query($"""
+        DECLARE @files TABLE (Name nvarchar(260), Depth int, IsFile int);
+        INSERT INTO @files EXEC master.sys.xp_dirtree N'{Escape(BackupFolder())}', 1, 1;
+        SELECT Name FROM @files WHERE IsFile = 1 AND Name LIKE N'{FilePrefix}%';
+        """);
+    return new HashSet<string>(files, StringComparer.OrdinalIgnoreCase);
 }
 
 // ── sqlcmd ──────────────────────────────

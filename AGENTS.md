@@ -256,6 +256,7 @@
   * **手寫 migration SQL 一律包 `EXEC(N'...')`**，部署前跑 `Tools/MigrationCheck`（原因見 `ef-migration` skill）。
   * **實體 In 幣（綠界儲值）尚未上線**：`ECPay:Enabled` 預設必須維持 `false`，金流程式不要當成已上線的功能。
   * 會寫入資料的工具與測試只能連本機資料庫。
+  * **worktree 要改 schema 或大量改資料時，用自己的資料庫副本**：本機的 `Involver` 是所有 session 共用的。用 `Tools/DbSnapshot` 還原成 `Involver_<編號>`，名稱寫進 worktree 的 `.claude/dev-database.local`，dev server 就會連過去；不要改 `.claude/launch.json`。開完 PR 後刪掉副本與快照（步驟見 `run-involver` skill）。
   * **PR 要標明風險等級並附驗收證據**：讓使用者依等級決定要看多深，不必每個 PR 都從頭重現（等級見下一節，PR 模板見 `issue-to-pr` skill）。
   * **在自己的 server 上截圖驗證**：能在瀏覽器看到的變更，在自己的分支或 worktree 啟動 dev server，打開改到的頁面截圖，截圖就是 PR 驗收證據的依據（做法見 `issue-to-pr` skill）。
 
@@ -329,4 +330,4 @@
   * 開發維運報告：`Tools/OpsReport`（`.github/workflows/ops-*.yml` 每週執行，issue「開發維運排程報告」的內文是最新結果，有要處理的事才留言）
   * 推薦演算法模擬：`Tools/RecommendationSimulator`（在本機資料庫灌入模擬的作品與讀者行為，比較推薦權重、測試防灌設定）
 
-Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可）；回合結束時若這個 session 所在 worktree 的 dev server 還在執行，會提醒停掉。dev server 一律用 `.claude/dev-server.mjs` 啟動（`preview_start` 的 `involver` 也是），port 被占用時自動換一個，多個 worktree 可以同時跑。
+Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可）；回合結束時若這個 session 所在 worktree 的 dev server 還在執行，會提醒停掉。dev server 一律用 `.claude/dev-server.mjs` 啟動（`preview_start` 的 `involver` 也是），port 被占用時自動換一個，多個 worktree 可以同時跑；連哪個資料庫也由它決定（預設 `Involver`，worktree 的 `.claude/dev-database.local` 可以指定副本）。

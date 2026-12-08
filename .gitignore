@@ -347,6 +347,8 @@ settings.json
 !.claude/settings.json
 .claude/settings.local.json
 .claude/skills
+# 每個 worktree 的 dev server 要連的資料庫副本名稱（.claude/dev-server.mjs 讀取）
+.claude/dev-database.local
 
 # skill-creator 的測試結果（本機）
 .agents/skills-workspace/

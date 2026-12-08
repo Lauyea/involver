@@ -2,12 +2,11 @@
   "version": "0.0.1",
   "configurations": [
     {
-      // port 被其他 worktree 或 session 占用時，autoPort 會改用空的 port，透過 PORT 環境變數傳給 dev-server.mjs
+      // port 被其他 worktree 或 session 占用時，autoPort 會改用空的 port，透過 PORT 環境變數傳給 dev-server.mjs。
+      // 連線字串由 dev-server.mjs 決定：預設連共用的 Involver，worktree 的 .claude/dev-database.local 寫了副本名稱就連副本。
+      // 不要在這裡設定 ConnectionStrings__ConnectionStrings，否則每個 worktree 都會被固定到同一個資料庫
       "name": "involver",
       "program": ".claude/dev-server.mjs",
-      "env": {
-        "ConnectionStrings__ConnectionStrings": "Server=.\\SQLEXPRESS;Database=Involver;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
-      },
       "port": 5000,
       "autoPort": true
     }
