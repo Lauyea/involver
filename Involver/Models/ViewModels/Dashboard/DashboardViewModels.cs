@@ -33,6 +33,11 @@ public class KpiCardViewModel
     public string Suffix { get; init; }
 
     /// <summary>
+    /// 取代數值顯示的文字，例如比例的分母為 0 時顯示「—」；不需要時為 null
+    /// </summary>
+    public string ValueText { get; init; }
+
+    /// <summary>
     /// 和上一期相比的變化百分比；無法比較時為 null
     /// </summary>
     public decimal? ChangePercent { get; init; }

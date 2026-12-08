@@ -294,6 +294,9 @@ namespace DataAccess.Migrations
                     b.Property<decimal>("MonthlyCoins")
                         .HasColumnType("money");
 
+                    b.Property<DateTime?>("NotifiedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("PrequelArticleId")
                         .HasColumnType("int");
 
@@ -334,6 +337,9 @@ namespace DataAccess.Migrations
                     b.HasIndex("UpdateTime");
 
                     b.HasIndex("Type", "UpdateTime");
+
+                    b.HasIndex(new[] { "CreateTime" }, "IX_Articles_Unnotified")
+                        .HasFilter("[NotifiedAt] IS NULL");
 
                     b.ToTable("Articles");
                 });
@@ -733,6 +739,12 @@ namespace DataAccess.Migrations
                     b.Property<int>("MonthlyActiveUsers")
                         .HasColumnType("int");
 
+                    b.Property<int>("MonthlyNewCreators")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MonthlyNewCreatorsFromReaders")
+                        .HasColumnType("int");
+
                     b.Property<int>("MonthlyPayingSupporters")
                         .HasColumnType("int");
 
@@ -757,6 +769,12 @@ namespace DataAccess.Migrations
                     b.Property<decimal>("RealCoinsSpent")
                         .HasColumnType("money");
 
+                    b.Property<int>("ReturnCohortVoters")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ReturnCohortVotersRead")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("RevenueShareAmount")
                         .HasColumnType("money");
 
@@ -775,7 +793,22 @@ namespace DataAccess.Migrations
                     b.Property<decimal>("VirtualCoinsIssued")
                         .HasColumnType("money");
 
+                    b.Property<int>("WeeklyCompletedLoops")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyPublishedEpisodes")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyPublishedEpisodesWithVoting")
+                        .HasColumnType("int");
+
                     b.Property<int>("WeeklyVoters")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyVotingEndReaders")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyVotingEndReadersVoted")
                         .HasColumnType("int");
 
                     b.HasKey("Date");
@@ -1243,6 +1276,9 @@ namespace DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EpisodeID"));
 
+                    b.Property<int?>("BasedOnVotingID")
+                        .HasColumnType("int");
+
                     b.Property<string>("Content")
                         .IsRequired()
                         .HasMaxLength(65536)
@@ -1259,6 +1295,12 @@ namespace DataAccess.Migrations
 
                     b.Property<bool>("IsLast")
                         .HasColumnType("bit");
+
+                    b.Property<bool>("IsScheduled")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("NotifiedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<int>("NovelID")
                         .HasColumnType("int");
@@ -1283,11 +1325,16 @@ namespace DataAccess.Migrations
 
                     b.HasKey("EpisodeID");
 
+                    b.HasIndex("BasedOnVotingID");
+
                     b.HasIndex("NovelID");
 
                     b.HasIndex("OwnerID");
 
                     b.HasIndex("PublishAt");
+
+                    b.HasIndex(new[] { "PublishAt" }, "IX_Episodes_Unnotified")
+                        .HasFilter("[NotifiedAt] IS NULL");
 
                     b.ToTable("Episodes");
                 });
@@ -1505,6 +1552,9 @@ namespace DataAccess.Migrations
                     b.Property<bool>("End")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("EpisodeID")
                         .HasColumnType("int");
 
@@ -1539,6 +1589,8 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("VotingID");
+
+                    b.HasIndex("EndedAt");
 
                     b.HasIndex("EpisodeID");
 
@@ -2752,6 +2804,11 @@ namespace DataAccess.Migrations
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.Episode", b =>
                 {
+                    b.HasOne("DataAccess.Models.NovelModel.Voting", "BasedOnVoting")
+                        .WithMany()
+                        .HasForeignKey("BasedOnVotingID")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
                         .WithMany("Episodes")
                         .HasForeignKey("NovelID")
@@ -2762,6 +2819,8 @@ namespace DataAccess.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerID")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("BasedOnVoting");
 
                     b.Navigation("Novel");
                 });

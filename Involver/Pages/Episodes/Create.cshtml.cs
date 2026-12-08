@@ -67,7 +67,8 @@ public class CreateModel(
             return Page();
         }
 
-        if (!PublishForm.TryGetPublishAt(DateTime.UtcNow, out var publishAt, out var publishError))
+        var nowUtc = DateTime.UtcNow;
+        if (!PublishForm.TryGetPublishAt(nowUtc, out var publishAt, out var publishError))
         {
             ModelState.AddModelError($"{nameof(PublishForm)}.{nameof(EpisodePublishForm.ScheduledAt)}", publishError);
             return Page();
@@ -95,8 +96,10 @@ public class CreateModel(
             "Episode",   // Prefix for form value.
             e => e.Title, e => e.Content))
         {
-            // 排定發布的章節，更新時間就是發布時間；小說的更新時間等發布後由排程推進（InvolverEpisodePublishWork）
-            emptyEpisode.PublishAt = publishAt;
+            // 排定發布的章節，更新時間就是發布時間；小說的更新時間等發布後由排程推進（InvolverEpisodePublishWork）。
+            // 立即發布也記下發布時間（Issue #294），飛輪指標才能比較「投票結束」與「下一集發布」的先後
+            emptyEpisode.PublishAt = publishAt ?? nowUtc;
+            emptyEpisode.IsScheduled = publishAt != null;
             emptyEpisode.UpdateTime = publishAt is { } scheduledAt ? EpisodePublishing.UtcToServerLocal(scheduledAt) : DateTime.Now;
             emptyEpisode.NovelID = id;
             var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == emptyEpisode.OwnerID, cancellationToken);

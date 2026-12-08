@@ -79,7 +79,8 @@ namespace InvolverTest.Services
         /// <summary>
         /// 新增一個章節，作者與作品相同
         /// </summary>
-        private static Episode AddEpisode(ApplicationDbContext context, Novel novel, DateTime? publishAtUtc = null, bool isDeleted = false)
+        /// <param name="isScheduled">作者是否排定了發布時間；未指定時，有 <paramref name="publishAtUtc"/> 就視為排定</param>
+        private static Episode AddEpisode(ApplicationDbContext context, Novel novel, DateTime? publishAtUtc = null, bool isDeleted = false, bool? isScheduled = null)
         {
             var episode = new Episode
             {
@@ -88,6 +89,7 @@ namespace InvolverTest.Services
                 NovelID = novel.NovelID,
                 OwnerID = novel.ProfileID,
                 PublishAt = publishAtUtc,
+                IsScheduled = isScheduled ?? publishAtUtc != null,
                 IsDeleted = isDeleted,
                 UpdateTime = new DateTime(2026, 1, 1, 12, 0, 0),
             };
@@ -343,9 +345,11 @@ namespace InvolverTest.Services
                 AddEpisode(context, novel, publishAtUtc: DefaultNow.UtcDateTime.AddMinutes(-1));
                 AddEpisode(context, novel, publishAtUtc: DefaultNow.UtcDateTime.AddMinutes(1));
                 AddEpisode(context, novel, isDeleted: true);
+                // 立即發布的章節也會寫入 PublishAt（Issue #294），但不算排程發布
+                AddEpisode(context, novel, publishAtUtc: DefaultNow.UtcDateTime.AddMinutes(-2), isScheduled: false);
             }
 
-            Assert.That(await GetValueAsync(AchievementMetric.EpisodesPublished), Is.EqualTo(2));
+            Assert.That(await GetValueAsync(AchievementMetric.EpisodesPublished), Is.EqualTo(3));
             Assert.That(await GetValueAsync(AchievementMetric.EpisodesScheduled), Is.EqualTo(2));
         }
 

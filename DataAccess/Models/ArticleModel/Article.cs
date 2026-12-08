@@ -43,6 +43,11 @@ namespace DataAccess.Models.ArticleModel
         public DateTime UpdateTime { get; set; }
 
         /// <summary>
+        /// 排程處理完追蹤通知的時間（UTC，Issue #294 新增欄位、#295 讀寫）。沒有收件人也會寫入；null 代表還沒處理
+        /// </summary>
+        public DateTime? NotifiedAt { get; set; }
+
+        /// <summary>
         /// 觀看數
         /// </summary>
         [Display(Name = "總觀看數")]

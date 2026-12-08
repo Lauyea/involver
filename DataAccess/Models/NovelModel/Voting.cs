@@ -78,6 +78,11 @@ namespace DataAccess.Models.NovelModel
         public DateTime? DeadLine { get; set; }
 
         /// <summary>
+        /// 投票結束的時間（UTC，Issue #294）。還沒結束，或 #294 之前結束、又沒有期限的投票為 null
+        /// </summary>
+        public DateTime? EndedAt { get; set; }
+
+        /// <summary>
         /// FK to Episode
         /// </summary>
         public int EpisodeID { get; set; }

@@ -179,6 +179,26 @@ namespace DataAccess.Models.Dashboard
         [Display(Name = "每月活躍創作者")]
         MonthlyActiveCreators = 3,
 
+        /// <summary>飛輪北極星：每週完成的互動循環數</summary>
+        [Display(Name = "每週完成的互動循環")]
+        WeeklyCompletedLoops = 4,
+
+        /// <summary>飛輪：讀到有投票章節結尾的會員中，投下那場投票的比例（%）</summary>
+        [Display(Name = "閱讀到投票比例（%）")]
+        ReadToVoteRate = 5,
+
+        /// <summary>飛輪：投過票的會員，在下一集發布後 7 天內讀了下一集的比例（%）</summary>
+        [Display(Name = "投票後回訪率（%）")]
+        ReturnAfterVoteRate = 6,
+
+        /// <summary>飛輪：每週發布的章節中附有投票的比例（%）</summary>
+        [Display(Name = "附投票的章節比例（%）")]
+        VotingEpisodeRate = 7,
+
+        /// <summary>飛輪：每月第一次發布作品、之前有閱讀或投票紀錄的會員數</summary>
+        [Display(Name = "每月讀者轉作者")]
+        MonthlyReaderToCreators = 8,
+
         /// <summary>總用戶數</summary>
         [Display(Name = "總用戶")]
         TotalUsers = 10,

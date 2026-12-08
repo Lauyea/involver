@@ -9,7 +9,7 @@ namespace DataAccess.Services
     /// <summary>
     /// 儀表板的核心指標。每日快照與總覽的即時數字共用同一套定義，兩邊算出來的數字才對得起來。
     /// </summary>
-    public static class DashboardMetrics
+    public static partial class DashboardMetrics
     {
         /// <summary>
         /// 「每週」指標的天數

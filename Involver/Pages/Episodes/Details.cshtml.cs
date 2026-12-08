@@ -188,6 +188,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 if (dateString.StartsWith("-") && voting.End == false)
                 {
                     voting.End = true;
+                    // 結束時間是期限本身，不是有人打開頁面的時間（Issue #294）
+                    voting.EndedAt = EpisodePublishing.ServerLocalToUtc(voting.DeadLine!.Value);
                 }
             }
 
@@ -198,6 +200,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 if (TotalVotesCount > voting.NumberLimit && voting.End == false)
                 {
                     voting.End = true;
+                    voting.EndedAt = nowUtc;
                 }
             }
 
@@ -207,6 +210,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 if (voting.TotalCoins > voting.CoinLimit && voting.End == false)
                 {
                     voting.End = true;
+                    voting.EndedAt = nowUtc;
                 }
             }
         }

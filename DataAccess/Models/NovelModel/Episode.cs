@@ -27,12 +27,35 @@ namespace DataAccess.Models.NovelModel
         public DateTime UpdateTime { get; set; }
 
         /// <summary>
-        /// 排定的發布時間（UTC，Issue #270）。null 代表建立時就立即發布；
-        /// 有值時，到了這個時間才算已發布，在那之前只有作者看得到。判斷方式見 <see cref="DataAccess.Services.EpisodePublishing"/>
+        /// 發布時間（UTC）：排定的發布時間（Issue #270），或立即發布當下的時間（Issue #294）。
+        /// 還沒到這個時間的章節只有作者看得到，判斷方式見 <see cref="DataAccess.Services.EpisodePublishing"/>。
+        /// #294 之前立即發布的章節原本是 null，已由 migration 以更新時間回填；查詢仍把 null 當成已發布
         /// </summary>
         [DataType(DataType.DateTime)]
         [Display(Name = "發布時間")]
         public DateTime? PublishAt { get; set; }
+
+        /// <summary>
+        /// 作者是否排定了發布時間（Issue #294）。<see cref="PublishAt"/> 從 #294 起立即發布也會有值，
+        /// 「排程發布」要看這個欄位；#294 之前的資料由 migration 以當時的 <c>PublishAt IS NOT NULL</c> 回填
+        /// </summary>
+        public bool IsScheduled { get; set; }
+
+        /// <summary>
+        /// 排程處理完追蹤通知的時間（UTC，Issue #294 新增欄位、#295 讀寫）。沒有收件人也會寫入；null 代表還沒處理
+        /// </summary>
+        public DateTime? NotifiedAt { get; set; }
+
+        /// <summary>
+        /// 這一集依哪次投票的結果寫成（Issue #301 規劃、#294 新增欄位）。null 代表作者沒有標記，
+        /// 飛輪指標會退回「同作品上一集的投票」推斷。外鍵不連帶刪除：章節與投票都是軟刪除
+        /// </summary>
+        public int? BasedOnVotingID { get; set; }
+
+        /// <summary>
+        /// Reference navigation to 這一集依據的投票
+        /// </summary>
+        public Voting? BasedOnVoting { get; set; }
 
         [Display(Name = "觀看數")]
         public int Views { get; set; }

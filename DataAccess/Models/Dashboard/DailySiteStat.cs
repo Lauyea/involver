@@ -127,6 +127,53 @@ namespace DataAccess.Models.Dashboard
         public decimal VirtualCoinsIssued { get; set; }
 
         /// <summary>
+        /// 飛輪（Issue #294）北極星：截至當天的 7 天內完成的互動循環數。
+        /// 已結束、至少有一票的投票之後，同作品發布了下一集，算一次；計算方式見 <see cref="Services.DashboardMetrics"/>
+        /// </summary>
+        public int WeeklyCompletedLoops { get; set; }
+
+        /// <summary>
+        /// 飛輪：閱讀到投票的分母。截至當天的 7 天內，讀到「有進行中投票的章節」結尾的會員（每人每章算一次）
+        /// </summary>
+        public int WeeklyVotingEndReaders { get; set; }
+
+        /// <summary>
+        /// 飛輪：閱讀到投票的分子。<see cref="WeeklyVotingEndReaders"/> 之中，投了那一章投票的人
+        /// </summary>
+        public int WeeklyVotingEndReadersVoted { get; set; }
+
+        /// <summary>
+        /// 飛輪：投票後回訪率的分母。下一集在 8～14 天前發布的互動循環中，投過票的會員（每人每個循環算一次）。
+        /// 只看已經滿 7 天的循環，回訪才有完整的 7 天可以算
+        /// </summary>
+        public int ReturnCohortVoters { get; set; }
+
+        /// <summary>
+        /// 飛輪：投票後回訪率的分子。<see cref="ReturnCohortVoters"/> 之中，在下一集發布後 7 天內讀了下一集的人
+        /// </summary>
+        public int ReturnCohortVotersRead { get; set; }
+
+        /// <summary>
+        /// 飛輪：附投票章節比例的分母。截至當天的 7 天內發布的章節數
+        /// </summary>
+        public int WeeklyPublishedEpisodes { get; set; }
+
+        /// <summary>
+        /// 飛輪：附投票章節比例的分子。<see cref="WeeklyPublishedEpisodes"/> 之中附有投票的章節數
+        /// </summary>
+        public int WeeklyPublishedEpisodesWithVoting { get; set; }
+
+        /// <summary>
+        /// 飛輪：讀者轉作者的分母。截至當天的 30 天內第一次發布作品的會員數
+        /// </summary>
+        public int MonthlyNewCreators { get; set; }
+
+        /// <summary>
+        /// 飛輪：讀者轉作者人數。<see cref="MonthlyNewCreators"/> 之中，發布前有閱讀或投票紀錄的人
+        /// </summary>
+        public int MonthlyNewCreatorsFromReaders { get; set; }
+
+        /// <summary>
         /// 寫入時間（UTC）
         /// </summary>
         public DateTime CreatedAt { get; set; }

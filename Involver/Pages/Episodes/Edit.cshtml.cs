@@ -132,7 +132,9 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
                 return Page();
             }
 
-            episode.PublishAt = publishAt;
+            // 改為立即發布時記下發布當下的時間（Issue #294）
+            episode.PublishAt = publishAt ?? nowUtc;
+            episode.IsScheduled = publishAt != null;
             if (publishAt is { } scheduledAt)
             {
                 // 修改發布時間：更新時間跟著改成新的發布時間
@@ -145,7 +147,8 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
                 episode.Novel.UpdateTime = DateTime.Now;
             }
         }
-        // 剛依排程發布（LookBack 內）的章節不改更新時間：排程用它推進小說的更新時間，改成編輯時間會讓小說被排到最近更新
+        // 剛發布（LookBack 內）的章節不改更新時間：排程用它推進小說的更新時間，改成編輯時間會讓小說被排到最近更新。
+        // Issue #294 起立即發布的章節也有發布時間，同樣適用
         else if (episode.PublishAt == null || episode.PublishAt <= nowUtc - ScheduledEpisodePublisher.LookBack)
         {
             episode.UpdateTime = DateTime.Now;
