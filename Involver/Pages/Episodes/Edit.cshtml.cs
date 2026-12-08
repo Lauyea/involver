@@ -38,6 +38,12 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     public bool IsSchedulePending { get; set; }
 
     /// <summary>
+    /// 這一集依哪次投票的結果寫成（Issue #301 拆出的作者標記），可以修改或清除
+    /// </summary>
+    [BindProperty]
+    public EpisodeBasedOnVotingForm BasedOnVoting { get; set; } = new();
+
+    /// <summary>
     /// 編輯章節；排定中的章節可以修改發布時間或改為立即發布（Issue #270）
     /// </summary>
     /// <param name="id">章節 ID</param>
@@ -66,6 +72,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             return Forbid();
         }
 
+        BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
+            Context, Episode.NovelID, Episode.EpisodeID, Episode.BasedOnVotingID, cancellationToken);
+        BasedOnVoting.VotingId = Episode.BasedOnVotingID;
+
         IsSchedulePending = !Episode.IsPublished(DateTime.UtcNow);
         if (IsSchedulePending)
         {
@@ -88,11 +98,23 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         var nowUtc = DateTime.UtcNow;
-        var publishAtBefore = await Context.Episodes
+        var before = await Context.Episodes
             .Where(e => e.EpisodeID == id)
-            .Select(e => e.PublishAt)
+            .Select(e => new { e.PublishAt, e.NovelID, e.BasedOnVotingID })
+            .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
-        IsSchedulePending = publishAtBefore > nowUtc;
+        IsSchedulePending = before?.PublishAt > nowUtc;
+
+        // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，維持原本的標記
+        if (before != null)
+        {
+            BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
+                Context, before.NovelID, id, before.BasedOnVotingID, cancellationToken);
+            if (BasedOnVoting.Options.Count == 0)
+            {
+                BasedOnVoting.VotingId = before.BasedOnVotingID;
+            }
+        }
 
         if (Episode.Content?.Length > Parameters.ArticleLength)
         {
@@ -122,6 +144,18 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         {
             return Forbid();
         }
+
+        if (!EpisodeVotingLink.IsAllowed(BasedOnVoting.Options, BasedOnVoting.VotingId, episode.BasedOnVotingID))
+        {
+            // 下拉選單回到原本的標記；不然會顯示「不是依投票寫成」，作者再存一次就清掉了。
+            // 先移除送來的值（tag helper 會優先顯示它），再加上錯誤訊息
+            ModelState.Remove($"{nameof(BasedOnVoting)}.{nameof(EpisodeBasedOnVotingForm.VotingId)}");
+            ModelState.AddModelError($"{nameof(BasedOnVoting)}.{nameof(EpisodeBasedOnVotingForm.VotingId)}", CreateModel.BasedOnVotingError);
+            BasedOnVoting.VotingId = episode.BasedOnVotingID;
+            return Page();
+        }
+
+        episode.BasedOnVotingID = BasedOnVoting.VotingId;
 
         // 已發布的章節不能改回未發布，發布方式只對排定中的章節有效
         if (!episode.IsPublished(nowUtc))

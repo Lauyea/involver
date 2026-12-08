@@ -24,15 +24,28 @@ public class CreateModel(
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
-    public async Task<IActionResult> OnGetAsync(int? id)
+    /// <summary>
+    /// 新增章節的表單；「依哪次投票寫成」預設選同作品上一集已結束的投票
+    /// </summary>
+    /// <param name="id">小說 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>新增章節頁</returns>
+    public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
     {
-        Novel = Context.Novels.Where(n => n.NovelID == id).SingleOrDefault();
+        Novel = await Context.Novels.Where(n => n.NovelID == id).SingleOrDefaultAsync(cancellationToken);
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                                     User, Novel,
                                                     NovelOperations.Create);
+        if (!isAuthorized.Succeeded)
+        {
+            return Forbid();
+        }
 
-        return !isAuthorized.Succeeded ? Forbid() : Page();
+        BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, Novel.NovelID, null, null, cancellationToken);
+        BasedOnVoting.VotingId = await EpisodeVotingLink.GetDefaultVotingIdAsync(Context, Novel.NovelID, BasedOnVoting.Options, DateTime.UtcNow, cancellationToken);
+
+        return Page();
     }
 
     [BindProperty]
@@ -43,6 +56,12 @@ public class CreateModel(
     /// </summary>
     [BindProperty]
     public EpisodePublishForm PublishForm { get; set; } = new();
+
+    /// <summary>
+    /// 這一集依哪次投票的結果寫成（Issue #301 拆出的作者標記）
+    /// </summary>
+    [BindProperty]
+    public EpisodeBasedOnVotingForm BasedOnVoting { get; set; } = new();
 
     public string ErrorMessage { get; set; }
     public Novel Novel { get; set; }
@@ -56,6 +75,15 @@ public class CreateModel(
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         Novel = await Context.Novels.Where(n => n.NovelID == id).FirstOrDefaultAsync(cancellationToken);
+        if (Novel != null)
+        {
+            // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，送來的值一律不採用
+            BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, Novel.NovelID, null, null, cancellationToken);
+            if (BasedOnVoting.Options.Count == 0)
+            {
+                BasedOnVoting.VotingId = null;
+            }
+        }
 
         if (Episode.Content?.Length > Parameters.ArticleLength)
         {
@@ -71,6 +99,15 @@ public class CreateModel(
         if (!PublishForm.TryGetPublishAt(nowUtc, out var publishAt, out var publishError))
         {
             ModelState.AddModelError($"{nameof(PublishForm)}.{nameof(EpisodePublishForm.ScheduledAt)}", publishError);
+            return Page();
+        }
+
+        if (!EpisodeVotingLink.IsAllowed(BasedOnVoting.Options, BasedOnVoting.VotingId))
+        {
+            // 送來的值不在選項裡，下拉選單會顯示「不是依投票寫成」；明確清空，畫面與送出的值才一致
+            ModelState.Remove($"{nameof(BasedOnVoting)}.{nameof(EpisodeBasedOnVotingForm.VotingId)}");
+            ModelState.AddModelError($"{nameof(BasedOnVoting)}.{nameof(EpisodeBasedOnVotingForm.VotingId)}", BasedOnVotingError);
+            BasedOnVoting.VotingId = null;
             return Page();
         }
 
@@ -102,6 +139,7 @@ public class CreateModel(
             emptyEpisode.IsScheduled = publishAt != null;
             emptyEpisode.UpdateTime = publishAt is { } scheduledAt ? EpisodePublishing.UtcToServerLocal(scheduledAt) : DateTime.Now;
             emptyEpisode.NovelID = id;
+            emptyEpisode.BasedOnVotingID = BasedOnVoting.VotingId;
             var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == emptyEpisode.OwnerID, cancellationToken);
             emptyEpisode.OwnerID = Episode.OwnerID;
             emptyEpisode.IsLast = true;
@@ -135,6 +173,11 @@ public class CreateModel(
         }
         return Page();
     }
+
+    /// <summary>
+    /// 選了不能選的投票時的錯誤訊息（表單被竄改，或投票在填寫期間有變動）
+    /// </summary>
+    internal const string BasedOnVotingError = "請選擇這部作品之前的章節上、已經結束的投票。";
 
     /// <summary>
     /// 將小說既有的章節都設為非最後一集（直接在資料庫更新，不載入章節全文）

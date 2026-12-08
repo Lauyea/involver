@@ -31,6 +31,10 @@
                         <div id="word-count" class="text-end text-body-secondary"></div>
                         <span asp-validation-for="Episode.Content" class="text-danger"></span>
                     </div>
+                    @if (Model.BasedOnVoting.Options.Count > 0)
+                    {
+                        <partial name="_BasedOnVotingPartial" for="BasedOnVoting" />
+                    }
                     @if (Model.IsSchedulePending)
                     {
                         <partial name="_PublishOptionsPartial" for="PublishForm" />

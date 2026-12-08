@@ -56,6 +56,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
     public Episode NextEpisode { get; set; }
 
+    /// <summary>
+    /// 這一集依哪次投票的結果寫成（作者標記）；沒有標記或讀者看不到那場投票時為 null
+    /// </summary>
+    public BasedOnVotingLink BasedOnVoting { get; private set; }
+
+    /// <summary>
+    /// 章節開頭「依哪場投票寫成」的連結
+    /// </summary>
+    /// <param name="VotingId">投票 ID</param>
+    /// <param name="Title">投票標題</param>
+    /// <param name="EpisodeId">投票所在的章節 ID</param>
+    public sealed record BasedOnVotingLink(int VotingId, string Title, int EpisodeId);
+
     public Novel Novel { get; set; }
 
     /// <summary>
@@ -149,6 +162,17 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             .Where(e => !e.IsDeleted)
             .OrderBy(e => e.EpisodeID)
             .FirstOrDefaultAsync(cancellationToken);
+
+        // 作者標記了這一集依哪次投票寫成時，在章節開頭連回那場投票；投票所在的章節被刪除或還沒發布時不顯示
+        if (Episode.BasedOnVotingID is { } basedOnVotingId)
+        {
+            BasedOnVoting = await Context.Votings
+                .Where(v => v.VotingID == basedOnVotingId && v.Episode!.NovelID == Novel.NovelID && !v.Episode.IsDeleted)
+                .Where(v => v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc || canSeeScheduled)
+                .Select(v => new BasedOnVotingLink(v.VotingID, v.Title, v.EpisodeID))
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
+        }
 
         var visibleEpisodes = Context.Episodes
             .WhereVisible(nowUtc, canSeeScheduled)
