@@ -104,7 +104,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         Episode = await Context.Episodes
             .Include(e => e.Novel)
-            .FirstOrDefaultAsync(m => m.EpisodeID == id);
+            .FirstOrDefaultAsync(m => m.EpisodeID == id, cancellationToken);
 
         // 章節不存在時要先回 404，再讀 Episode.Novel
         if (Episode == null)
@@ -161,7 +161,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Votings = await Context.Votings
             .Where(v => v.EpisodeID == id)
             .Include(v => v.NormalOptions)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         // 每個投票的總票數在資料庫端計算，不載入每一張票
         var votingIds = Votings.Select(v => v.VotingID).ToList();
@@ -171,7 +171,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             .Where(vote => vote.RevokedAt == null)
             .GroupBy(vote => vote.NormalOption.VotingID)
             .Select(g => new { VotingId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.VotingId, x => x.Count);
+            .ToDictionaryAsync(x => x.VotingId, x => x.Count, cancellationToken);
 
         foreach (Voting voting in Votings)
         {
@@ -219,13 +219,13 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數
-        await viewCountService.AddEpisodeViewAsync(Episode);
+        await viewCountService.AddEpisodeViewAsync(Episode, cancellationToken);
 
         await CheckMissionWatchArticle();
 
         try
         {
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -242,7 +242,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 章節閱讀紀錄（讀完率）：進入章節記為開始閱讀，讀到結尾由前端另外回報
         if (UserID != null && !Episode.IsDeleted)
         {
-            await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID);
+            await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID, cancellationToken);
         }
 
         // 第一次打開章節也算打開了一部創作

@@ -91,7 +91,7 @@ public class BecomeProfessionalModel(
             Profile.Professional = true;
 
             // 明確存檔；成就服務在成就已取得時不會呼叫 SaveChanges
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
 
             List<Toast> toasts = await AchievementService.EvaluateAsync(ProfileID, [AchievementMetric.Professional], cancellationToken);
 

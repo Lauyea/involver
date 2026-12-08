@@ -108,18 +108,20 @@ IHomeFeedService homeFeedService) : DI_BasePageModel(context, authorizationServi
         if (UserProfile != null)
         {
             // 每日登入任務：旗標與獎勵由任務服務原子更新
-            bool rewarded = await missionService.CompleteAsync(UserProfile.ProfileID, MissionType.DailyLogin);
+            bool rewarded = await missionService.CompleteAsync(UserProfile.ProfileID, MissionType.DailyLogin, cancellationToken);
             if (rewarded)
             {
                 UserProfile.LastTimeLogin = DateTime.Now;//登入時間
                 StatusMessage = "每日登入 已完成，獲得5 虛擬In幣。";
             }
-            await Context.SaveChangesAsync();
+
+            // 獎勵已經在任務服務提交，登入時間要跟著存下來，不因使用者離開頁面而中斷
+            await Context.SaveChangesAsync(CancellationToken.None);
 
             if (rewarded)
             {
                 // 讀回剛發的獎勵，下面的成就檢查才會算到
-                await Context.Entry(UserProfile).ReloadAsync();
+                await Context.Entry(UserProfile).ReloadAsync(cancellationToken);
             }
         }
 

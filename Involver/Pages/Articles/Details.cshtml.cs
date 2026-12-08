@@ -68,7 +68,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Article = await Context.Articles
             .Include(a => a.Profile)
             .Include(a => a.Tags)
-            .FirstOrDefaultAsync(m => m.ArticleID == id);
+            .FirstOrDefaultAsync(m => m.ArticleID == id, cancellationToken);
 
         if (Article == null)
         {
@@ -109,16 +109,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         try
         {
             // 觀看紀錄與觀看數放在同一個交易，避免只寫入其中一邊
-            await using var transaction = await Context.Database.BeginTransactionAsync();
+            await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
 
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
 
             if (isNewView)
             {
-                await viewCountService.AddArticleViewAsync(Article);
+                await viewCountService.AddArticleViewAsync(Article, cancellationToken: cancellationToken);
             }
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {

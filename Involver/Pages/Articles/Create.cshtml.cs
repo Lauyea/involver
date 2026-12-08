@@ -171,7 +171,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             a => a.Title, a => a.Content, a => a.ImageUrl))
         {
             emptyArticle.UpdateTime = DateTime.Now;
-            var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Article.ProfileID);
+            var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Article.ProfileID, cancellationToken);
             emptyArticle.ProfileID = Article.ProfileID;
             emptyArticle.TotalViews = 0;
             emptyArticle.Block = false;

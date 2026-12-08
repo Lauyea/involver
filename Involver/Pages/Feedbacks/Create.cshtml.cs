@@ -60,7 +60,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
         var user = await UserManager.GetUserAsync(User);
 
-        if (await Context.IsBannedAsync(user.Id))
+        if (await Context.IsBannedAsync(user.Id, cancellationToken))
         {
             return Forbid();
         }
@@ -92,10 +92,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
                 f => f.Title, f => f.Content))
             {
                 emptyFeedback.UpdateTime = DateTime.Now;
-                var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Feedback.ProfileID);
+                var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Feedback.ProfileID, cancellationToken);
                 emptyFeedback.ProfileID = Feedback.ProfileID;
                 Context.Articles.Add(emptyFeedback);
-                await Context.SaveChangesAsync();
+                await Context.SaveChangesAsync(cancellationToken);
 
                 var toasts = await AchievementService.EvaluateAsync(Feedback.ProfileID, [AchievementMetric.FeedbacksPosted], cancellationToken);
 

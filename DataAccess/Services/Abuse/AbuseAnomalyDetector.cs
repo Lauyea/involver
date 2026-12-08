@@ -351,7 +351,7 @@ namespace DataAccess.Services.Abuse
                     return new VoteConcentration(
                         option.VotingID,
                         option.VotingTitle,
-                        option.Content,
+                        option.Content ?? string.Empty,
                         option.EpisodeID,
                         option.NovelTitle,
                         c.ProfileIds.Where(accounts.ContainsKey).Select(id => accounts[id]).ToList(),

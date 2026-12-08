@@ -132,7 +132,7 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
             var tagId = await Context.Tags
                 .Where(t => t.NormalizedName == normalizedSearch && t.Status == TagStatus.Approved)
                 .Select(t => (int?)t.TagId)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(cancellationToken);
 
             NovelsIQ = NovelsIQ.Where(n => n.Profile.UserName.Contains(searchString)
                                    || n.Title.Contains(searchString)

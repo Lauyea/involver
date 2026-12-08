@@ -49,7 +49,7 @@ namespace InvolverMonthlyWork
         public async Task RunAsync([TimerTrigger("0 0 0 1 * *")] TimerInfo myTimer, CancellationToken cancellationToken)
         {
             // For use ef core to excute raw SQL
-            await _context.Database.ExecuteSqlRawAsync("USE [Involver]");
+            await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken: cancellationToken);
 
             // 更新整張表可能超過預設 30 秒
             _context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
