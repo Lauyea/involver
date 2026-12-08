@@ -192,7 +192,7 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             // 每日登入任務：旗標與獎勵由任務服務原子更新
             if (await missionService.CompleteAsync(userProfile.ProfileID, MissionType.DailyLogin))
             {
-                StatusMessage = "每日登入 已完成，獲得5 虛擬In幣。";
+                StatusMessage = MissionMessages.Completed(MissionType.DailyLogin);
             }
 
             // 年資、Beta、節日，以及排程章節到時間後才發表的創作成就

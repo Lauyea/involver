@@ -162,9 +162,9 @@ const app = createApp({
                         showGlobalToasts(result.toasts);
                     }
 
-                    // Show mission completion message
+                    // 完成任務時顯示通知，附上「查看任務」（showMissionToast 在 site.js）
                     if (result.missionMessage) {
-                        alert(result.missionMessage);
+                        showMissionToast(result.missionMessage, result.missionUrl);
                     }
 
                     this.fetchVotingsAsync(); // Refresh UI

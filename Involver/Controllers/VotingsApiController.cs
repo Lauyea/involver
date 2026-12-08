@@ -156,10 +156,13 @@ public class VotingsApiController(
 
         // Mission check：任務旗標與獎勵由任務服務原子更新，不經過 voter 的追蹤實體
         var missionMessage = string.Empty;
+        string missionUrl = null;
         // 免費投票不算每週任務：否則作者可以在自己的章節開免費投票，每週零成本領 In 幣
         if (!isFreeVote && await missionService.CompleteAsync(userId, MissionType.Vote))
         {
-            missionMessage = "每週任務：投一次票 已完成，獲得5 虛擬In幣。";
+            missionMessage = MissionMessages.Completed(MissionType.Vote);
+            // 前端用這個網址在通知裡附上「查看任務」
+            missionUrl = Url?.Page("/Profile/Achievements", pageHandler: null, values: new { area = "Identity" }, protocol: null, host: null, fragment: MissionMessages.Fragment);
         }
 
         // Update totals
@@ -179,7 +182,7 @@ public class VotingsApiController(
             await transaction.CommitAsync();
 
             var freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast]);
-            return Ok(new { Toasts = freeVoteToasts, MissionMessage = missionMessage });
+            return Ok(new { Toasts = freeVoteToasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
         }
 
         await coinService.AddNovelCoinsAsync(novel.NovelID, voteValue);
@@ -235,7 +238,7 @@ public class VotingsApiController(
             [AchievementMetric.VotesCast, AchievementMetric.CoinsSpentOnVotes, .. AchievementTriggers.Sponsored]);
         await achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived);
 
-        return Ok(new { Toasts = toasts, MissionMessage = missionMessage });
+        return Ok(new { Toasts = toasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
     }
 
     [HttpPost]
