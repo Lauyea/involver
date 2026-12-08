@@ -59,7 +59,6 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Profile", "個人資料" },
         { "Creations", "創作" },
         { "Interaction", "互動" },
-        { "Missions", "任務" },
         { "Achievements", "成就" },
         { "Vieweds", "閱讀紀錄" },
         { "Bookshelf", "我的書房" },

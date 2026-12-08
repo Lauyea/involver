@@ -14,7 +14,7 @@ namespace DataAccess.Models
         public bool LeaveComment { get; set; }
         [Display(Name = "瀏覽公告")]
         public bool ViewAnnouncement { get; set; }
-        [Display(Name = "分享一次創作")]
+        [Display(Name = "分享一次作品或投票")]
         public bool ShareCreation { get; set; }
         [Display(Name = "被認同一次")]
         public bool BeAgreed { get; set; }

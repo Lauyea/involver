@@ -4,6 +4,7 @@
 
 @*
     頭像選單：data-bs-auto-close="outside" 讓切換主題時選單不會關閉，點連結會直接換頁。
+    項目依功能分組（閱讀與參與、創作、帳號、主題、網站），每組用 role="group" 加上看得見的組名。
 *@
 <li class="nav-item dropdown">
     <button type="button" class="nav-link btn btn-link site-header__avatar-button"
@@ -22,27 +23,41 @@
             </span>
         </a>
         <div class="dropdown-divider"></div>
-        <a class="dropdown-item" asp-area="Identity" asp-page="/Profile/Bookshelf">
-            <i class="fa-solid fa-book-bookmark user-menu__icon" aria-hidden="true"></i>我的書房
-        </a>
-        <a class="dropdown-item" asp-area="" asp-page="/Lists/Index">
-            <i class="fa-solid fa-list-ul user-menu__icon" aria-hidden="true"></i>我的清單
-        </a>
-        <a class="dropdown-item" asp-area="" asp-page="/Creator/Index">
-            <i class="fa-solid fa-pen-nib user-menu__icon" aria-hidden="true"></i>創作者中心
-        </a>
-        <a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/Wallet">
-            <i class="fa-solid fa-wallet user-menu__icon" aria-hidden="true"></i>錢包與會員
-        </a>
-        <a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/Index">
-            <i class="fa-solid fa-gear user-menu__icon" aria-hidden="true"></i>帳號管理
-        </a>
-        @if (Model.CanAccessAdmin)
-        {
-            <a class="dropdown-item" asp-area="Admin" asp-page="/Index">
-                <i class="fa-solid fa-shield-halved user-menu__icon" aria-hidden="true"></i>管理後台
+        <div role="group" aria-labelledby="user-menu-reading">
+            <span class="user-menu__section-label user-menu__group-label" id="user-menu-reading">閱讀與參與</span>
+            <a class="dropdown-item" asp-area="Identity" asp-page="/Profile/Bookshelf">
+                <i class="fa-solid fa-book-bookmark user-menu__icon" aria-hidden="true"></i>我的書房
             </a>
-        }
+            <a class="dropdown-item" asp-area="" asp-page="/Lists/Index">
+                <i class="fa-solid fa-list-ul user-menu__icon" aria-hidden="true"></i>我的清單
+            </a>
+            <a class="dropdown-item" asp-area="Identity" asp-page="/Profile/Achievements" asp-route-id="@Model.UserId" asp-fragment="missions">
+                <i class="fa-solid fa-list-check user-menu__icon" aria-hidden="true"></i>每週任務
+            </a>
+        </div>
+        <div class="dropdown-divider"></div>
+        <div role="group" aria-labelledby="user-menu-creation">
+            <span class="user-menu__section-label user-menu__group-label" id="user-menu-creation">創作</span>
+            <a class="dropdown-item" asp-area="" asp-page="/Creator/Index">
+                <i class="fa-solid fa-pen-nib user-menu__icon" aria-hidden="true"></i>創作者中心
+            </a>
+        </div>
+        <div class="dropdown-divider"></div>
+        <div role="group" aria-labelledby="user-menu-account">
+            <span class="user-menu__section-label user-menu__group-label" id="user-menu-account">帳號</span>
+            <a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/Wallet">
+                <i class="fa-solid fa-wallet user-menu__icon" aria-hidden="true"></i>錢包與會員
+            </a>
+            <a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/Index">
+                <i class="fa-solid fa-gear user-menu__icon" aria-hidden="true"></i>帳號管理
+            </a>
+            @if (Model.CanAccessAdmin)
+            {
+                <a class="dropdown-item" asp-area="Admin" asp-page="/Index">
+                    <i class="fa-solid fa-shield-halved user-menu__icon" aria-hidden="true"></i>管理後台
+                </a>
+            }
+        </div>
         <div class="dropdown-divider"></div>
         <div class="user-menu__section">
             <span class="user-menu__section-label" aria-hidden="true">主題</span>
@@ -50,12 +65,15 @@
             <partial name="~/Pages/Shared/_ThemeSwitcherPartial.cshtml" />
         </div>
         <div class="dropdown-divider"></div>
-        <a class="dropdown-item" asp-area="" asp-page="/Announcements/Index">
-            <i class="fa-solid fa-bullhorn user-menu__icon" aria-hidden="true"></i>公告
-        </a>
-        <a class="dropdown-item" asp-area="" asp-page="/Feedbacks/Index">
-            <i class="fa-solid fa-comment-dots user-menu__icon" aria-hidden="true"></i>回報與意見
-        </a>
+        <div role="group" aria-labelledby="user-menu-site">
+            <span class="user-menu__section-label user-menu__group-label" id="user-menu-site">網站</span>
+            <a class="dropdown-item" asp-area="" asp-page="/Announcements/Index">
+                <i class="fa-solid fa-bullhorn user-menu__icon" aria-hidden="true"></i>公告
+            </a>
+            <a class="dropdown-item" asp-area="" asp-page="/Feedbacks/Index">
+                <i class="fa-solid fa-comment-dots user-menu__icon" aria-hidden="true"></i>回報與意見
+            </a>
+        </div>
         <div class="dropdown-divider"></div>
         <form asp-area="Identity" asp-page="/Account/Logout" asp-route-returnUrl="@Url.Page("/Index", new { area = "" })" method="post">
             <button type="submit" class="dropdown-item">

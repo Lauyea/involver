@@ -4,7 +4,7 @@
 @using Involver.Extensions
 @using Involver.Models.ViewModels
 @{
-    ViewData["Title"] = "成就";
+    ViewData["Title"] = Model.ProfileOwner ? "成就與任務" : "成就";
     ViewData["ActivePage"] = ManageNavPages.Achievements;
     ViewData["ProfileID"] = Model.Profile.ProfileID;
     var vm = Model.Achievements;
@@ -19,7 +19,33 @@
 @*
     只列出已解鎖的成就（參考 Steam 的列表）。未解鎖的成就、總數與進度都不輸出，保留探索的樂趣。
     稀有度 = 擁有人數 ÷ 使用者數，見 AchievementProfileService。
+    每週任務只有本人看得到（Issue #300），舊網址 /Identity/Profile/Missions 會轉址到 #missions。
 *@
+@if (Model.WeeklyMissions is { } missions)
+{
+    <section class="weekly-missions" id="missions" aria-labelledby="weekly-missions-title">
+        <div class="weekly-missions__header">
+            <h2 class="weekly-missions__title" id="weekly-missions-title">每週任務</h2>
+            <span class="weekly-missions__progress">已完成 @missions.DoneCount／@missions.Count</span>
+        </div>
+        <p class="weekly-missions__hint">
+            <i class="fa-solid fa-lock" aria-hidden="true"></i>只有你看得到。每完成一項獲得 @missions.AwardCoins 虛擬 In 幣，每週一重置；「每日登入」每天重置。
+        </p>
+        <ul class="weekly-missions__list">
+            @foreach (var item in missions.Items)
+            {
+                <li class="weekly-missions__item @(item.IsBonus ? "weekly-missions__item--bonus" : null)">
+                    <i class="weekly-missions__check @(item.Done ? "fa-solid fa-circle-check weekly-missions__check--done" : "fa-regular fa-circle")" aria-hidden="true"></i>
+                    <span class="weekly-missions__label">
+                        @item.Label<span class="visually-hidden">（@(item.Done ? "已完成" : "未完成")）</span>
+                    </span>
+                    <span class="weekly-missions__reward">+@missions.AwardCoins In</span>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
 @if (vm.UnlockedCount == 0)
 {
     <div class="feed-empty">

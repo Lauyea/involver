@@ -17,7 +17,7 @@ public enum MissionType
     /// <summary>瀏覽公告</summary>
     ViewAnnouncement,
 
-    /// <summary>分享一次創作</summary>
+    /// <summary>分享一次作品或投票（Issue #298 會讓分享投票也算完成）</summary>
     ShareCreation,
 
     /// <summary>被認同一次</summary>
