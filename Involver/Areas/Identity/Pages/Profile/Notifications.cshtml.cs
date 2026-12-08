@@ -45,6 +45,16 @@ public class NotificationsModel(
     public bool UnreadOnly { get; set; }
 
     /// <summary>
+    /// 只顯示這個分類（網址的 ?category=）；null 為全部（Issue #295）
+    /// </summary>
+    public NotificationCategory? Category { get; set; }
+
+    /// <summary>
+    /// 目前分類的網址參數；全部時為 null，切換「全部／未讀」時保留
+    /// </summary>
+    public string CategorySlug => NotificationCategories.ToSlug(Category);
+
+    /// <summary>
     /// 未讀數（最多 <see cref="UnreadCountCap"/>）
     /// </summary>
     public int UnreadCount { get; set; }
@@ -54,8 +64,9 @@ public class NotificationsModel(
     /// </summary>
     /// <param name="id">Profile ID（只能看自己的）</param>
     /// <param name="filter">unread：只看未讀</param>
+    /// <param name="category">分類：interaction、updates、system；其他值為全部</param>
     /// <param name="cancellationToken">取消權杖</param>
-    public async Task<IActionResult> OnGetAsync(string id, string filter, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetAsync(string id, string filter, string category, CancellationToken cancellationToken)
     {
         Profile = await Context.Profiles
             .AsNoTracking()
@@ -80,7 +91,8 @@ public class NotificationsModel(
         }
 
         UnreadOnly = IsUnreadFilter(filter);
-        Notifications = await notificationInbox.GetItemsAsync(userId, 0, Parameters.PageSize, UnreadOnly, cancellationToken);
+        Category = NotificationCategories.Parse(category);
+        Notifications = await notificationInbox.GetItemsAsync(userId, 0, Parameters.PageSize, UnreadOnly, Category, cancellationToken);
         UnreadCount = await notificationInbox.CountUnreadAsync(userId, UnreadCountCap, cancellationToken);
 
         return Page();
@@ -92,8 +104,9 @@ public class NotificationsModel(
     /// <param name="id">Profile ID（只能看自己的）</param>
     /// <param name="pageIndex">頁碼（從 1 開始）</param>
     /// <param name="filter">unread：只看未讀</param>
+    /// <param name="category">分類：interaction、updates、system；其他值為全部</param>
     /// <param name="cancellationToken">取消權杖</param>
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, string filter, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, string filter, string category, CancellationToken cancellationToken)
     {
         var userId = UserManager.GetUserId(User);
 
@@ -103,7 +116,8 @@ public class NotificationsModel(
         }
 
         var skip = Math.Max(0, pageIndex - 1) * Parameters.PageSize;
-        var items = await notificationInbox.GetItemsAsync(userId, skip, Parameters.PageSize, IsUnreadFilter(filter), cancellationToken);
+        var items = await notificationInbox.GetItemsAsync(
+            userId, skip, Parameters.PageSize, IsUnreadFilter(filter), NotificationCategories.Parse(category), cancellationToken);
 
         return Partial("_NotificationItemsPartial", new NotificationListViewModel(items, InMenu: false));
     }

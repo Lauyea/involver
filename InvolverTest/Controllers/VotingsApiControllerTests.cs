@@ -10,6 +10,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Controllers;
@@ -178,13 +179,56 @@ namespace InvolverTest.Controllers
                 ? new ClaimsIdentity()
                 : new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "Test");
 
-            return new VotingsApiController(context, userManager, achievementService, _coinService, _missionService)
+            return new VotingsApiController(context, userManager, achievementService, _coinService, _missionService, new VotingEndService(context, TimeZoneInfo.Local), NullLogger<VotingsApiController>.Instance)
             {
                 ControllerContext = new ControllerContext
                 {
                     HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) }
                 }
             };
+        }
+
+        [Test]
+        public async Task CastVote_WhenDeadlinePassedButVotingNotEnded_RejectsVoteAndEndsVoting()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                var voting = await setup.Votings.SingleAsync(v => v.VotingID == FreeVotingId);
+                voting.DeadLine = DateTime.Now.AddMinutes(-1);
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var result = await CreateController(context, ReaderId)
+                .CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+
+            await using var check = _database.CreateContext();
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(await check.Votes.CountAsync(), Is.Zero);
+            Assert.That((await check.Votings.SingleAsync(v => v.VotingID == FreeVotingId)).End, Is.True);
+        }
+
+        [Test]
+        public async Task CastVote_WhenVoteReachesNumberLimit_EndsVoting()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                var voting = await setup.Votings.SingleAsync(v => v.VotingID == FreeVotingId);
+                voting.Limit = LimitType.Number;
+                voting.NumberLimit = 1;
+                voting.DeadLine = null;
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var result = await CreateController(context, ReaderId)
+                .CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+
+            await using var check = _database.CreateContext();
+            var ended = await check.Votings.SingleAsync(v => v.VotingID == FreeVotingId);
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            Assert.That(ended.End, Is.True);
+            Assert.That(ended.EndedAt, Is.Not.Null);
         }
 
         [Test]

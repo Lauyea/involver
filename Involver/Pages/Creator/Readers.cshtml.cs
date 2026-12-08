@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services;
 using DataAccess.Services.Abuse;
 
 using Involver.Models.ViewModels.Dashboard;
@@ -298,13 +299,14 @@ public class ReadersModel(
         Votings = votings
             .Select(v =>
             {
-                // 平等模式每票價值相同，看票數；自由模式看投入的 In 幣
-                var leader = v.Policy == PolicyType.Equality
-                    ? v.Options.OrderByDescending(o => o.Votes).ThenByDescending(o => o.TotalCoins).FirstOrDefault()
-                    : v.Options.OrderByDescending(o => o.TotalCoins).ThenByDescending(o => o.Votes).FirstOrDefault();
-                var hasWinner = leader != null && (leader.Votes > 0 || leader.TotalCoins > 0);
+                // 平等模式每票價值相同，看票數；自由模式看投入的 In 幣。平手時列表只顯示第一個
+                var leader = VotingOutcome.GetLeaders(
+                        v.Policy,
+                        v.Options.Select(o => new OptionTally(o.NormalOptionID, o.Content, o.Votes, o.TotalCoins)))
+                    .FirstOrDefault();
+                var hasWinner = leader != null;
                 var stats = SummarizeSources(
-                    sources[v.VotingID], v.Policy, hasWinner ? leader.NormalOptionID : null, NewAccountDays, localUtcOffset);
+                    sources[v.VotingID], v.Policy, leader?.OptionId, NewAccountDays, localUtcOffset);
 
                 return new VotingRow
                 {

@@ -64,7 +64,7 @@ public class NotificationsModel(
             return Page();
         }
 
-        Items = await notificationInbox.GetItemsAsync(UserId, 0, DropdownSize, unreadOnly: false, cancellationToken);
+        Items = await notificationInbox.GetItemsAsync(UserId, 0, DropdownSize, unreadOnly: false, cancellationToken: cancellationToken);
         UnreadCount = await notificationInbox.CountUnreadAsync(UserId, UnreadCountCap, cancellationToken);
 
         return Page();

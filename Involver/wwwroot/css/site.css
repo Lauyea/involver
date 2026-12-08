@@ -2687,6 +2687,18 @@ h6:hover .anchor-link {
     color: var(--md-on-warning-container);
 }
 
+.notification-item__icon--voting,
+.notification-item__badge--voting {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+
+.notification-item__icon--update,
+.notification-item__badge--update {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
 .notification-item__body {
     display: flex;
     flex: 1;
@@ -2740,6 +2752,18 @@ h6:hover .anchor-link {
     .notification-toolbar .btn {
         align-items: center;
         display: inline-flex;
+        min-height: 40px;
+    }
+
+/* 通知分類（Issue #295）：沿用 .category-chip，觸控目標至少 40 px 高 */
+.notification-categories {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-bottom: 1rem;
+}
+
+    .notification-categories .category-chip {
         min-height: 40px;
     }
 

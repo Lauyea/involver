@@ -1,11 +1,20 @@
 @page
 @model Involver.Areas.Identity.Pages.Profile.NotificationsModel
 @using Involver.Models.ViewModels
+@using Involver.Services.NotificationSetterService
 @{
     ViewData["Title"] = "通知";
     ViewData["ActivePage"] = ManageNavPages.Interaction;
     ViewData["ProfileID"] = Model.Profile.ProfileID;
     var unreadText = Model.UnreadCount > 99 ? "99+" : Model.UnreadCount.ToString();
+    var filterSlug = Model.UnreadOnly ? "unread" : null;
+    var emptyText = Model.Category switch
+    {
+        NotificationCategory.Interaction => "有人評論你的作品、在你的評論底下留言，或讚你的評論與留言時，會在這裡通知你。",
+        NotificationCategory.Updates => "追蹤的作品或作者有新章節、新文章，或你投過的投票結束時，會在這裡通知你。",
+        NotificationCategory.System => "獲得成就、意見回饋被接受等網站的通知會出現在這裡。",
+        _ => "有人回應你的內容、追蹤的作品更新，或你投過的投票結束時，會在這裡通知你。",
+    };
 }
 
 <section class="notification-page" aria-labelledby="notification-page-title">
@@ -14,10 +23,10 @@
     <div class="notification-toolbar">
         <nav class="btn-group notification-toolbar__filter" aria-label="篩選通知">
             <a class="btn btn-outline-primary @(Model.UnreadOnly ? null : "active")" asp-page="./Notifications"
-               asp-route-id="@Model.Profile.ProfileID"
+               asp-route-id="@Model.Profile.ProfileID" asp-route-category="@Model.CategorySlug"
                aria-current="@(Model.UnreadOnly ? null : "page")">全部</a>
             <a class="btn btn-outline-primary @(Model.UnreadOnly ? "active" : null)" asp-page="./Notifications"
-               asp-route-id="@Model.Profile.ProfileID" asp-route-filter="unread"
+               asp-route-id="@Model.Profile.ProfileID" asp-route-filter="unread" asp-route-category="@Model.CategorySlug"
                aria-current="@(Model.UnreadOnly ? "page" : null)">
                 未讀@(Model.UnreadCount > 0 ? $"（{unreadText}）" : null)
             </a>
@@ -32,6 +41,36 @@
         }
     </div>
 
+    @* 分類（Issue #295）：作品更新的通知會比互動多很多，分開看才不會漏掉別人的回覆 *@
+    <nav class="notification-categories" aria-label="通知分類">
+        <a class="category-chip @(Model.Category is null ? "category-chip--selected" : null)" asp-page="./Notifications"
+           asp-route-id="@Model.Profile.ProfileID" asp-route-filter="@filterSlug"
+           aria-current="@(Model.Category is null ? "true" : null)">
+            @if (Model.Category is null)
+            {
+                <i class="fa-solid fa-check category-chip__check" aria-hidden="true"></i>
+            }
+            所有分類
+        </a>
+        @foreach (var (category, label, slug, icon) in NotificationCategories.All)
+        {
+            var isSelected = Model.Category == category;
+            <a class="category-chip @(isSelected ? "category-chip--selected" : null)" asp-page="./Notifications"
+               asp-route-id="@Model.Profile.ProfileID" asp-route-filter="@filterSlug" asp-route-category="@slug"
+               aria-current="@(isSelected ? "true" : null)">
+                @if (isSelected)
+                {
+                    <i class="fa-solid fa-check category-chip__check" aria-hidden="true"></i>
+                }
+                else
+                {
+                    <i class="fa-solid @icon category-chip__icon" aria-hidden="true"></i>
+                }
+                @label
+            </a>
+        }
+    </nav>
+
     @if (Model.Notifications.Count > 0)
     {
         <ul class="notification-list notification-list--page" id="notifications-container">
@@ -45,8 +84,8 @@
         <div class="feed-empty">
             <span class="feed-empty__icon"><i class="fa-regular fa-bell-slash" aria-hidden="true"></i></span>
             <p class="feed-empty__title">@(Model.UnreadOnly ? "沒有未讀的通知" : "目前沒有通知")</p>
-            <p class="feed-empty__text">有人評論你的作品、在你的評論底下留言，或讚你的評論與留言時，會在這裡通知你。</p>
-            @if (Model.UnreadOnly)
+            <p class="feed-empty__text">@emptyText</p>
+            @if (Model.UnreadOnly || Model.Category is not null)
             {
                 <a class="btn btn-outline-primary" asp-page="./Notifications" asp-route-id="@Model.Profile.ProfileID">查看全部通知</a>
             }
@@ -60,7 +99,7 @@
         <script src="~/js/utils.js" asp-append-version="true"></script>
         <script>
           document.addEventListener('DOMContentLoaded', () => {
-            const params = { id: '@Model.Profile.ProfileID', filter: '@(Model.UnreadOnly ? "unread" : "all")' };
+            const params = { id: '@Model.Profile.ProfileID', filter: '@(Model.UnreadOnly ? "unread" : "all")', category: '@(Model.CategorySlug ?? "all")' };
             setupInfiniteScroll('#notifications-container', '#notifications-loading', 'LoadMore', params);
           });
         </script>

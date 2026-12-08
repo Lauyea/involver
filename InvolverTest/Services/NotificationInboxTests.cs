@@ -175,14 +175,34 @@ namespace InvolverTest.Services
             });
         }
 
-        private async Task<int> AddNotificationAsync(string url, string? actorId = null, bool isRead = false, string profileId = OwnerId)
+        [Test]
+        public async Task GetItemsAsync_WithCategory_ReturnsOnlyThatCategory()
+        {
+            await AddNotificationAsync("/comment");
+            await AddNotificationAsync("/voting", type: NotificationType.VotingResult);
+            await AddNotificationAsync("/episode", type: NotificationType.NewEpisode);
+            await AddNotificationAsync("/system", type: NotificationType.General);
+
+            await using var context = _database.CreateContext();
+            var inbox = new NotificationInbox(context);
+            var updates = await inbox.GetItemsAsync(OwnerId, 0, 10, unreadOnly: false, NotificationCategory.Updates);
+            var all = await inbox.GetItemsAsync(OwnerId, 0, 10, unreadOnly: false);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(updates.Select(i => i.Type), Is.EquivalentTo(new[] { NotificationType.VotingResult, NotificationType.NewEpisode }));
+                Assert.That(all, Has.Count.EqualTo(4));
+            });
+        }
+
+        private async Task<int> AddNotificationAsync(string url, string? actorId = null, bool isRead = false, string profileId = OwnerId, NotificationType type = NotificationType.Comment)
         {
             await using var context = _database.CreateContext();
             var notification = new Notification
             {
                 ProfileID = profileId,
                 Title = "評論了你的創作《小說》",
-                Type = NotificationType.Comment,
+                Type = type,
                 ActorID = actorId,
                 Url = url,
                 IsRead = isRead,
