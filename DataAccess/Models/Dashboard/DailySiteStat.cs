@@ -174,6 +174,21 @@ namespace DataAccess.Models.Dashboard
         public int MonthlyNewCreatorsFromReaders { get; set; }
 
         /// <summary>
+        /// 飛輪分享圈（Issue #298）：「每次分享帶進幾位讀者」的分母。截至當天的 7 天內按下分享的次數（複製連結或系統分享選單）
+        /// </summary>
+        public int WeeklyShares { get; set; }
+
+        /// <summary>
+        /// 飛輪分享圈：分享帶進的讀者。截至當天的 7 天內，從分享連結進來的不重複訪客（同一個訪客看多份內容只算一位）
+        /// </summary>
+        public int WeeklyShareVisitors { get; set; }
+
+        /// <summary>
+        /// 飛輪分享圈：<see cref="WeeklyShareVisitors"/> 之中，進來時沒有登入的訪客（分享帶進的新讀者）
+        /// </summary>
+        public int WeeklyShareVisitorsAnonymous { get; set; }
+
+        /// <summary>
         /// 寫入時間（UTC）
         /// </summary>
         public DateTime CreatedAt { get; set; }

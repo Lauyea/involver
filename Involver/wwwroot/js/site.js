@@ -275,6 +275,45 @@ document.addEventListener('DOMContentLoaded', initAchievementGiveaway);
 }(document, 'script', 'facebook-jssdk'));
 
 
+/** 分享連結的來源參數值（?ref=share），和 ShareTrackingService.RefQueryValue 一致 */
+const SHARE_REF = 'share';
+
+/**
+ * 從分享連結（?ref=share）進來時，記錄這位讀者（Issue #298），再把 ref 從網址列拿掉，
+ * 讀者重新整理或再轉貼時不會重複帶著它。內容取自頁面上分享按鈕的 data-type／data-id；
+ * 由 JS 送出，所以不執行 JS 的爬蟲與社群預覽卡不會算進來
+ */
+async function createShareVisitAsync() {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('ref') !== SHARE_REF) {
+        return;
+    }
+
+    url.searchParams.delete('ref');
+    window.history.replaceState(window.history.state, '', url.href);
+
+    const shareButton = document.querySelector('.btn-copy-link[data-type][data-id]');
+    const tokenEl = document.querySelector('input[name="__RequestVerificationToken"]');
+    if (!shareButton || !tokenEl) {
+        return;
+    }
+
+    const votingMatch = /^#voting-(\d+)$/.exec(url.hash);
+    try {
+        await fetch('/api/shares/visits', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': tokenEl.value },
+            body: JSON.stringify({
+                contentType: shareButton.dataset.type,
+                contentId: Number(shareButton.dataset.id),
+                votingId: votingMatch ? Number(votingMatch[1]) : null
+            })
+        });
+    } catch (err) {
+        console.error('Failed to record share visit.', err);
+    }
+}
+
 /**
  * 處理複製分享連結到剪貼簿並追蹤分享事件
  * @param {HTMLElement} btn - 被點擊的按鈕元素。
@@ -285,9 +324,10 @@ async function copyShareLinkAndTrackAsync(btn) {
     const contentId = btn.dataset.id;
     const baseUrl = `${window.location.protocol}//${window.location.host}`;
     // 按鈕有 data-share-url 時用它（討論、章節頁的網址是 ?id=，/Details/{id} 會 404）；沒有時依內容類型組出網址
-    const shareUrl = btn.dataset.shareUrl
-        ? new URL(btn.dataset.shareUrl, baseUrl).href
-        : `${baseUrl}/${contentType}s/Details/${contentId}`;
+    const url = new URL(btn.dataset.shareUrl || `/${contentType}s/Details/${contentId}`, baseUrl);
+    // 來源參數：從這個連結進來的讀者算進「分享帶進的讀者」（Issue #298）；canonical 會去掉它
+    url.searchParams.set('ref', SHARE_REF);
+    const shareUrl = url.href;
 
     try {
         // 複製到剪貼簿
@@ -319,12 +359,19 @@ async function copyShareLinkAndTrackAsync(btn) {
             },
             body: JSON.stringify({
                 contentId: contentId,
-                contentType: contentType
+                contentType: contentType,
+                method: 'CopyLink'
             })
         });
 
         // 處理 API 回應
-        if (!response.ok) {
+        if (response.ok) {
+            // 完成每週任務「分享作品或投票」時顯示通知
+            const result = await response.json();
+            if (result.missionMessage) {
+                showMissionToast(result.missionMessage, result.missionUrl);
+            }
+        } else {
             if (response.status === 401) {
                 // 未登入，靜默失敗
                 console.log('User not authenticated for tracking share.');
@@ -363,6 +410,9 @@ document.addEventListener('DOMContentLoaded', () => {
             copyShareLinkAndTrackAsync(copyButton);
         }
     });
+
+    // 從分享連結進來的讀者（Issue #298）
+    createShareVisitAsync();
 
     // --- 3. UI 通用邏輯 (Loading, Nav, GoTop) ---
     const loadingElement = document.getElementById('loading');

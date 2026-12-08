@@ -156,6 +156,7 @@ services.AddScoped<IAchievementRevampService, AchievementRevampService>();
 services.AddScoped<ICoinService, CoinService>();
 services.AddScoped<IMissionService, MissionService>();
 services.AddScoped<IViewCountService, ViewCountService>();
+services.AddScoped<Involver.Services.Shares.ShareTrackingService>();
 services.AddScoped<IUserAccountService, UserAccountService>();
 services.AddScoped<IProfileSetupService, ProfileSetupService>();
 services.AddScoped<ITagService, TagService>();

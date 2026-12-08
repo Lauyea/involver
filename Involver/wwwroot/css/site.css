@@ -2061,6 +2061,62 @@ nav.comment-pager {
     padding-inline: 20px;
 }
 
+/* 分享這場投票（Issue #298）：卡片底部的分享按鈕與展開的分享面板 */
+.voting-card__actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: flex-end;
+}
+
+.voting-card__share {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    min-height: 40px;
+    padding-inline: 16px;
+}
+
+/* 分享投票的 modal */
+.voting-share__label {
+    font-weight: 500;
+}
+
+.voting-share__text {
+    /* 支援的瀏覽器依內容自動長高，其他瀏覽器維持 rows="4" */
+    field-sizing: content;
+    resize: vertical;
+}
+
+.voting-share__link {
+    margin: 8px 0 0;
+    overflow-wrap: anywhere;
+}
+
+.voting-share__error {
+    margin: 12px 0 0;
+}
+
+/* 按鈕之間的距離沿用 Bootstrap modal-footer 的外距 */
+.voting-share__footer .btn {
+    align-items: center;
+    border-radius: 999px;
+    display: inline-flex;
+    justify-content: center;
+    min-height: 40px;
+    padding-inline: 20px;
+}
+
+.voting-share__status {
+    color: var(--md-on-surface-variant);
+    margin: 8px 0 0;
+}
+
+.voting-share__status:empty {
+    margin: 0;
+}
+
 .vote-options {
     display: grid;
     gap: 8px;

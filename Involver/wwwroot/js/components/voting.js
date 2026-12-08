@@ -33,7 +33,15 @@ const app = createApp({
             returnPath: '',
             loginUrl: '',
             registerUrl: '',
-            loginPromptVotingId: null // 顯示登入引導的投票
+            loginPromptVotingId: null, // 顯示登入引導的投票
+            novelTitle: '',
+            episodeTitle: '',
+            shareVotingId: null, // 分享 modal 正在分享的投票
+            shareText: '', // 分享文字，讀者可以修改
+            shareError: '', // 分享 modal 裡的錯誤訊息
+            isSharing: false,
+            shareStatusVotingId: null, // 顯示分享結果訊息的投票
+            shareStatus: ''
         };
     },
     async mounted() {
@@ -44,6 +52,9 @@ const app = createApp({
         this.returnPath = el.dataset.returnPath;
         this.loginUrl = el.dataset.loginUrl;
         this.registerUrl = el.dataset.registerUrl;
+        this.novelTitle = el.dataset.novelTitle || '';
+        this.episodeTitle = el.dataset.episodeTitle || '';
+        this.bindShareModalEvents();
         await this.fetchVotingsAsync();
         this.restorePendingVote();
         this.scrollToLinkedVoting();
@@ -65,6 +76,22 @@ const app = createApp({
                     }
                 });
             });
+        }
+    },
+    computed: {
+        /**
+         * 瀏覽器是否有系統分享選單（Web Share API 不是 Baseline Widely available，沒有時改成複製文字與連結）
+         * @returns {boolean} 支援時為 true
+         */
+        canWebShare() {
+            return typeof navigator.share === 'function';
+        },
+        /**
+         * 分享 modal 正在分享的投票
+         * @returns {Object|null} 投票；modal 沒開時為 null
+         */
+        shareVoting() {
+            return this.votings.find(v => v.votingID === this.shareVotingId) || null;
         }
     },
     methods: {
@@ -318,6 +345,178 @@ const app = createApp({
                     window.addEventListener('load', scroll, { once: true });
                 }
             });
+        },
+        /**
+         * 開啟這場投票的分享 modal，依目前的情勢產生預設的分享文字
+         * @param {Object} voting - 投票
+         */
+        openShareModal(voting) {
+            this.shareVotingId = voting.votingID;
+            this.shareText = this.buildShareText(voting);
+            this.shareError = '';
+            this.shareStatusVotingId = null;
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('shareVotingModal')).show();
+        },
+        /**
+         * 分享 modal 的焦點：開啟後移到分享文字；關閉後回到那場投票的分享按鈕（用程式開的 modal，Bootstrap 不會自己還原焦點）
+         */
+        bindShareModalEvents() {
+            const modalEl = document.getElementById('shareVotingModal');
+            modalEl.addEventListener('shown.bs.modal', () => document.getElementById('voting-share-text')?.focus());
+            modalEl.addEventListener('hidden.bs.modal', () => {
+                document.querySelector(`#voting-${this.shareVotingId} .voting-card__share`)?.focus();
+                this.shareVotingId = null;
+                this.shareText = '';
+                this.shareError = '';
+            });
+        },
+        /**
+         * 分享連結：章節頁加上來源參數 ref=share，錨點直接跳到這場投票
+         * @param {Object} voting - 投票
+         * @returns {string} 絕對網址
+         */
+        getShareUrl(voting) {
+            const url = new URL(this.returnPath, window.location.origin);
+            url.searchParams.set('ref', 'share');
+            url.hash = `voting-${voting.votingID}`;
+            return url.href;
+        },
+        /**
+         * 產生預設的分享文字。投過票時帶上自己的選擇與目前情勢，例如「我投了 B，目前落後 3 票，剩 2 天」
+         * @param {Object} voting - 投票
+         * @returns {string} 分享文字
+         */
+        buildShareText(voting) {
+            const source = this.novelTitle
+                ? `《${this.novelTitle}》${this.episodeTitle ? ` ${this.episodeTitle}` : ''}的投票「${voting.title}」`
+                : `投票「${voting.title}」`;
+
+            if (voting.end) {
+                return `${source}已經截止，來看看結果！`;
+            }
+
+            const remaining = this.getRemainingText(voting);
+            const mine = voting.options.find(o => o.mine);
+            if (!mine) {
+                return `${source}正在進行${remaining}，一起來決定下一集！`;
+            }
+
+            return `我在${source}投了「${mine.content}」，${this.getStandingText(voting, mine)}${remaining}，快來幫忙投票！`;
+        },
+        /**
+         * 自己的選項目前的情勢：領先、平手或落後多少（平等投票比票數，自由投票比 In 幣）
+         * @param {Object} voting - 投票
+         * @param {Object} mine - 自己投的選項
+         * @returns {string} 例如「目前落後 3 票」
+         */
+        getStandingText(voting, mine) {
+            const valueOf = option => (voting.policy === 1 ? option.totalCoins : option.votesCount);
+            const unit = voting.policy === 1 ? ' In 幣' : ' 票';
+            const others = voting.options.filter(o => o !== mine).map(valueOf);
+            const best = others.length > 0 ? Math.max(...others) : 0;
+            const diff = valueOf(mine) - best;
+
+            if (diff > 0) {
+                return `目前領先 ${diff}${unit}`;
+            }
+
+            return diff === 0 ? '目前平手' : `目前落後 ${-diff}${unit}`;
+        },
+        /**
+         * 投票還剩多少：限時投票是剩餘時間，限量是剩餘票數，限值是還差多少 In 幣
+         * @param {Object} voting - 投票
+         * @returns {string} 例如「，剩 2 天」；算不出來時是空字串
+         */
+        getRemainingText(voting) {
+            if (voting.limit === 0 && voting.deadLine) {
+                const hours = Math.floor((new Date(voting.deadLine).getTime() - Date.now()) / (1000 * 60 * 60));
+                if (hours >= 24) {
+                    return `，剩 ${Math.floor(hours / 24)} 天`;
+                }
+
+                return hours >= 1 ? `，剩 ${hours} 小時` : '，剩不到 1 小時';
+            }
+
+            if (voting.limit === 1 && voting.numberLimit) {
+                return `，還剩 ${Math.max(voting.numberLimit - voting.totalNumber, 0)} 票`;
+            }
+
+            if (voting.limit === 2 && voting.coinLimit) {
+                return `，還差 ${Math.max(voting.coinLimit - voting.totalCoins, 0)} In 幣截止`;
+            }
+
+            return '';
+        },
+        /**
+         * 分享這場投票：支援時開啟系統分享選單，不支援或失敗時複製文字與連結；成功後記錄分享並完成每週任務
+         * @param {Object} voting - 投票
+         */
+        async shareVotingAsync(voting) {
+            const url = this.getShareUrl(voting);
+            const text = this.shareText.trim();
+            const data = { title: voting.title, text, url };
+            let method = null;
+
+            this.isSharing = true;
+            try {
+                if (this.canWebShare && (typeof navigator.canShare !== 'function' || navigator.canShare(data))) {
+                    try {
+                        await navigator.share(data);
+                        method = 'WebShare';
+                    } catch (err) {
+                        if (err.name === 'AbortError') {
+                            return; // 讀者關掉分享選單，不算分享
+                        }
+                    }
+                }
+
+                if (!method) {
+                    await navigator.clipboard.writeText(text ? `${text}\n${url}` : url);
+                    method = 'CopyLink';
+                }
+
+                this.showShareStatus(voting.votingID, method === 'WebShare' ? '已分享，謝謝你幫忙找人來投票！' : '已複製分享文字與連結，貼到 LINE、Discord 或社群就能分享。');
+                bootstrap.Modal.getInstance(document.getElementById('shareVotingModal'))?.hide();
+                await this.createShareAsync(voting.votingID, method);
+            } catch (err) {
+                console.error(err);
+                this.shareError = '沒辦法複製，請手動選取上面的文字與連結。';
+            } finally {
+                this.isSharing = false;
+            }
+        },
+        /**
+         * 顯示分享結果的訊息（放在 role="status" 的區域，螢幕閱讀器會念出來）
+         * @param {number} votingId - 投票 ID
+         * @param {string} message - 訊息
+         */
+        showShareStatus(votingId, message) {
+            this.shareStatusVotingId = votingId;
+            this.shareStatus = message;
+        },
+        /**
+         * 記錄分享；會員完成每週任務時顯示通知。記錄失敗不影響已經完成的分享
+         * @param {number} votingId - 投票 ID
+         * @param {string} method - 分享方式：WebShare 或 CopyLink
+         */
+        async createShareAsync(votingId, method) {
+            try {
+                const response = await fetch('/api/shares', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
+                    body: JSON.stringify({ contentType: 'Episode', contentId: this.episodeId, votingId, method })
+                });
+                if (!response.ok) {
+                    return;
+                }
+
+                const result = await response.json();
+                if (result.missionMessage) {
+                    showMissionToast(result.missionMessage, result.missionUrl);
+                }
+            } catch (err) {
+                console.error('Failed to track share.', err);
+            }
         },
         addOption() {
             if (this.newVoting.options.length < 5) {

@@ -5,7 +5,8 @@
 
 <div id="voting-app" data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()"
      data-is-authenticated="@Model.IsAuthenticated.ToString().ToLower()" data-return-path="@Model.ReturnPath"
-     data-login-url="@Model.LoginUrl" data-register-url="@Model.RegisterUrl">
+     data-login-url="@Model.LoginUrl" data-register-url="@Model.RegisterUrl"
+     data-novel-title="@Model.NovelTitle" data-episode-title="@Model.EpisodeTitle">
     <section class="content-sheet" aria-labelledby="voting-title">
         <div class="content-section-head">
             <h2 id="voting-title" class="content-section-title">投票</h2>
@@ -115,11 +116,20 @@
                                     </span>
                                 </div>
                             </div>
-                            <button type="button" v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="isAuthenticated && (!selectedOptions[voting.votingID] || castingVotings[voting.votingID])" class="btn btn-primary voting-card__submit">
-                                <i class="fas fa-check-to-slot me-1" aria-hidden="true"></i>投票
-                            </button>
-                            <span v-else class="badge bg-secondary">{{ voting.end ? '投票已結束' : '您已投票' }}</span>
+                            <div class="voting-card__actions">
+                                @* 分享這場投票（Issue #298）：開啟分享的 modal *@
+                                <button type="button" class="btn btn-outline-primary voting-card__share" @@click="openShareModal(voting)"
+                                        aria-haspopup="dialog" :aria-label="'分享投票「' + voting.title + '」'">
+                                    <i class="fas fa-share-nodes me-1" aria-hidden="true"></i>分享
+                                </button>
+                                <button type="button" v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="isAuthenticated && (!selectedOptions[voting.votingID] || castingVotings[voting.votingID])" class="btn btn-primary voting-card__submit">
+                                    <i class="fas fa-check-to-slot me-1" aria-hidden="true"></i>投票
+                                </button>
+                                <span v-else class="badge bg-secondary">{{ voting.end ? '投票已結束' : '您已投票' }}</span>
+                            </div>
                         </div>
+                        @* 分享結果訊息：modal 關掉後才顯示在卡片上。一直留在畫面上的 live region，內容變動時螢幕閱讀器才會念出來 *@
+                        <p class="voting-share__status small" role="status">{{ shareStatusVotingId === voting.votingID ? shareStatus : '' }}</p>
                         @* 未登入時按下投票：說明登入就能投，提供登入與註冊，登入後回到這場投票（Issue #296） *@
                         <div role="status">
                             <div v-if="loginPromptVotingId === voting.votingID" class="voting-login">
@@ -135,6 +145,30 @@
             </div>
         </div>
     </section>
+
+    @* 分享投票（Issue #298）：全部投票共用一個 modal。分享文字可以修改，支援時開啟系統分享選單，不支援時複製文字與連結 *@
+    <div class="modal fade" id="shareVotingModal" tabindex="-1" aria-labelledby="share-voting-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="share-voting-modal-title">分享投票</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body" v-if="shareVoting">
+                    <label class="form-label voting-share__label" for="voting-share-text">分享文字（可以修改）</label>
+                    <textarea id="voting-share-text" v-model="shareText" class="form-control voting-share__text" rows="4"></textarea>
+                    <p class="voting-share__link small text-body-secondary">連結：{{ getShareUrl(shareVoting) }}</p>
+                    <p v-if="shareError" class="alert alert-warning voting-share__error" role="alert">{{ shareError }}</p>
+                </div>
+                <div class="modal-footer voting-share__footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" @@click="shareVotingAsync(shareVoting)" :disabled="!shareVoting || isSharing">
+                        <i class="fas me-1" :class="canWebShare ? 'fa-share-nodes' : 'fa-copy'" aria-hidden="true"></i>{{ canWebShare ? '分享' : '複製文字與連結' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Create Voting Modal -->
     <div class="modal fade" id="createVotingModal" tabindex="-1">

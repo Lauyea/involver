@@ -199,6 +199,10 @@ namespace DataAccess.Models.Dashboard
         [Display(Name = "每月讀者轉作者")]
         MonthlyReaderToCreators = 8,
 
+        /// <summary>飛輪分享圈（Issue #298）：每週從分享連結進來的不重複讀者</summary>
+        [Display(Name = "每週分享帶進的讀者")]
+        WeeklyShareVisitors = 9,
+
         /// <summary>總用戶數</summary>
         [Display(Name = "總用戶")]
         TotalUsers = 10,

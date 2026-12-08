@@ -49,6 +49,8 @@
     }
     @if (Model.ShareType != null)
     {
+        @* site.js 記錄分享與分享連結的造訪（Issue #298）時要用；未登入的頁面不一定有其他表單提供 token *@
+        @Html.AntiForgeryToken()
         <button type="button" class="icon-btn btn-copy-link"
                 data-type="@Model.ShareType" data-id="@Model.ShareId" data-share-url="@Model.ShareUrl"
                 data-bs-title="已複製連結" aria-label="複製分享連結" title="複製分享連結">

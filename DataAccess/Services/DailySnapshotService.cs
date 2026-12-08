@@ -118,6 +118,9 @@ namespace DataAccess.Services
                 WeeklyPublishedEpisodesWithVoting = flywheel.VotingEpisodes.Numerator,
                 MonthlyNewCreators = flywheel.ReaderToCreators.Denominator,
                 MonthlyNewCreatorsFromReaders = flywheel.ReaderToCreators.Numerator,
+                WeeklyShares = flywheel.Sharing.Shares,
+                WeeklyShareVisitors = flywheel.Sharing.Visitors,
+                WeeklyShareVisitorsAnonymous = flywheel.Sharing.AnonymousVisitors,
                 CreatedAt = DateTime.UtcNow,
             };
         }

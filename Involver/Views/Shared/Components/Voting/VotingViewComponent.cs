@@ -35,6 +35,15 @@ namespace Involver.Views.Shared.Components.Voting
                 SignUpBonus = ProfileSetupService.SignUpBonus,
             };
 
+            // 分享投票時，分享文字帶上作品與章節的標題（Issue #298）
+            var titles = await _context.Episodes
+                .Where(e => e.EpisodeID == episodeId)
+                .Select(e => new { e.Title, NovelTitle = e.Novel!.Title })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(HttpContext.RequestAborted);
+            votingViewModel.EpisodeTitle = titles?.Title ?? string.Empty;
+            votingViewModel.NovelTitle = titles?.NovelTitle ?? string.Empty;
+
             if (votingViewModel.IsAuthenticated)
             {
                 var userId = _userManager.GetUserId(User as ClaimsPrincipal);
@@ -79,5 +88,15 @@ namespace Involver.Views.Shared.Components.Voting
         /// 註冊送的虛擬 In 幣，顯示在登入引導裡
         /// </summary>
         public decimal SignUpBonus { get; set; }
+
+        /// <summary>
+        /// 作品標題，放進分享投票的預設文字（Issue #298）
+        /// </summary>
+        public string NovelTitle { get; set; }
+
+        /// <summary>
+        /// 章節標題，放進分享投票的預設文字（Issue #298）
+        /// </summary>
+        public string EpisodeTitle { get; set; }
     }
 }

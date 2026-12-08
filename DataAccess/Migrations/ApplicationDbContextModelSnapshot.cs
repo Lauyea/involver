@@ -802,6 +802,15 @@ namespace DataAccess.Migrations
                     b.Property<int>("WeeklyPublishedEpisodesWithVoting")
                         .HasColumnType("int");
 
+                    b.Property<int>("WeeklyShareVisitors")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyShareVisitorsAnonymous")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WeeklyShares")
+                        .HasColumnType("int");
+
                     b.Property<int>("WeeklyVoters")
                         .HasColumnType("int");
 
@@ -1983,6 +1992,77 @@ namespace DataAccess.Migrations
                     b.HasIndex("ProfileId", "IsDeleted");
 
                     b.ToTable("Series");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ShareModel.ShareEvent", b =>
+                {
+                    b.Property<int>("ShareEventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ShareEventId"));
+
+                    b.Property<int>("ContentId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("ContentType")
+                        .HasColumnType("tinyint");
+
+                    b.Property<bool>("IsMember")
+                        .HasColumnType("bit");
+
+                    b.Property<byte>("Method")
+                        .HasColumnType("tinyint");
+
+                    b.Property<DateTime>("SharedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("VotingId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ShareEventId");
+
+                    b.HasIndex("SharedAt");
+
+                    b.ToTable("ShareEvents");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.ShareModel.ShareVisit", b =>
+                {
+                    b.Property<int>("ShareVisitId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ShareVisitId"));
+
+                    b.Property<int>("ContentId")
+                        .HasColumnType("int");
+
+                    b.Property<byte>("ContentType")
+                        .HasColumnType("tinyint");
+
+                    b.Property<bool>("IsMember")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("VisitedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("VisitorHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int?>("VotingId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ShareVisitId");
+
+                    b.HasIndex("VisitedAt");
+
+                    b.HasIndex("VisitorHash", "ContentType", "ContentId")
+                        .IsUnique();
+
+                    b.ToTable("ShareVisits");
                 });
 
             modelBuilder.Entity("DataAccess.Models.StatisticalData.CoinMonthlyBalance", b =>

@@ -7,6 +7,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Models.ShareModel;
 using DataAccess.Services;
 
 using InvolverTest.Infrastructure;
@@ -466,6 +467,77 @@ namespace InvolverTest.Services
         /// <summary>
         /// 新增帳號與個人資料
         /// </summary>
+        [Test]
+        public async Task CountSharesAsync_WithSharesAndVisits_CountsDistinctVisitorsInWindow()
+        {
+            using (var context = _database.CreateContext())
+            {
+                context.ShareEvents.AddRange(
+                    NewShare(WeekStart.AddDays(1)),
+                    NewShare(WeekStart.AddDays(2)),
+                    NewShare(WeekStart.AddDays(-1)));
+                context.ShareVisits.AddRange(
+                    // 同一位未登入訪客看了兩份內容，只算一位
+                    NewVisit("visitor-a", ShareContentType.Episode, 1, isMember: false, WeekStart.AddDays(1)),
+                    NewVisit("visitor-a", ShareContentType.Novel, 1, isMember: false, WeekStart.AddDays(2)),
+                    NewVisit("member-b", ShareContentType.Episode, 1, isMember: true, WeekStart.AddDays(3)),
+                    // 期間外
+                    NewVisit("visitor-c", ShareContentType.Episode, 1, isMember: false, WeekStart.AddDays(-2)),
+                    NewVisit("visitor-d", ShareContentType.Episode, 1, isMember: false, End));
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var counts = await DashboardMetrics.CountSharesAsync(query, WeekStart, End);
+
+            Assert.That(counts.Shares, Is.EqualTo(2));
+            Assert.That(counts.Visitors, Is.EqualTo(2));
+            Assert.That(counts.AnonymousVisitors, Is.EqualTo(1));
+            Assert.That(counts.VisitorsPerShare, Is.EqualTo(1m));
+        }
+
+        [Test]
+        public async Task CountSharesAsync_WhenNoShares_VisitorsPerShareIsNull()
+        {
+            using var query = _database.CreateContext();
+
+            var counts = await DashboardMetrics.CountSharesAsync(query, WeekStart, End);
+
+            Assert.That(counts, Is.EqualTo(new ShareCounts(0, 0, 0)));
+            Assert.That(counts.VisitorsPerShare, Is.Null);
+        }
+
+        /// <summary>
+        /// 建立一筆分享紀錄（章節 1、複製連結）
+        /// </summary>
+        /// <param name="sharedAt">分享的時間（UTC）</param>
+        /// <returns>分享紀錄</returns>
+        private static ShareEvent NewShare(DateTime sharedAt) => new()
+        {
+            ContentType = ShareContentType.Episode,
+            ContentId = 1,
+            Method = ShareMethod.CopyLink,
+            SharedAt = sharedAt,
+        };
+
+        /// <summary>
+        /// 建立一筆從分享連結進來的紀錄
+        /// </summary>
+        /// <param name="visitor">訪客雜湊</param>
+        /// <param name="contentType">內容類型</param>
+        /// <param name="contentId">內容 ID</param>
+        /// <param name="isMember">是否已登入</param>
+        /// <param name="visitedAt">進來的時間（UTC）</param>
+        /// <returns>造訪紀錄</returns>
+        private static ShareVisit NewVisit(string visitor, ShareContentType contentType, int contentId, bool isMember, DateTime visitedAt) => new()
+        {
+            ContentType = contentType,
+            ContentId = contentId,
+            VisitorHash = visitor,
+            IsMember = isMember,
+            VisitedAt = visitedAt,
+        };
+
         private static void AddUser(ApplicationDbContext context, string id, int seqNo)
         {
             context.Users.Add(new InvolverUser { Id = id, UserName = id });
