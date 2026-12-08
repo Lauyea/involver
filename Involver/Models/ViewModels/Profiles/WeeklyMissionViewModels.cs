@@ -1,7 +1,6 @@
-using System.ComponentModel.DataAnnotations;
-using System.Reflection;
-
 using DataAccess.Models;
+
+using Involver.Services;
 
 namespace Involver.Models.ViewModels.Profiles;
 
@@ -61,8 +60,6 @@ public class WeeklyMissionsViewModel
     /// <summary>
     /// 建立一個任務項目，名稱取自 <see cref="Missions"/> 屬性的 Display 名稱
     /// </summary>
-    private static WeeklyMissionItemViewModel Item(string property, bool? done, bool isBonus = false) => new(
-        typeof(Missions).GetProperty(property)?.GetCustomAttribute<DisplayAttribute>()?.Name ?? property,
-        done ?? false,
-        isBonus);
+    private static WeeklyMissionItemViewModel Item(string property, bool? done, bool isBonus = false) =>
+        new(MissionMessages.Label(property), done ?? false, isBonus);
 }

@@ -198,6 +198,48 @@ function showGlobalToasts(toasts) {
 }
 
 /**
+ * 顯示完成任務的通知，附上「查看任務」連到成就頁的任務區塊（Issue #300）
+ * @param {string} message - 任務訊息，例如「每週任務：投一次票 已完成，獲得 5 虛擬 In 幣。」
+ * @param {string} [url] - 任務清單的網址；沒有時只顯示文字
+ */
+function showMissionToast(message, url) {
+    const toastContainer = document.getElementById('toast-container');
+    if (!message || !toastContainer || typeof bootstrap === 'undefined' || typeof bootstrap.Toast === 'undefined') {
+        return;
+    }
+
+    const toastElement = document.createElement('div');
+    toastElement.className = 'toast mb-3';
+    toastElement.setAttribute('role', 'status');
+    toastElement.setAttribute('aria-live', 'polite');
+    toastElement.setAttribute('aria-atomic', 'true');
+    toastElement.dataset.bsAutohide = 'false';
+    toastElement.innerHTML = `
+        <div class="toast-body d-flex align-items-start gap-2">
+            <i class="fa-solid fa-list-check mt-1" aria-hidden="true"></i>
+            <div class="me-auto">
+                <p class="mb-0 mission-toast__message"></p>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="toast" aria-label="關閉"></button>
+        </div>
+    `;
+
+    // 訊息與網址來自伺服器，用 textContent 與 href 放入，不當成 HTML
+    const text = toastElement.querySelector('.mission-toast__message');
+    text.textContent = message;
+    if (url) {
+        const link = document.createElement('a');
+        link.href = url;
+        link.textContent = '查看任務';
+        text.append(' ', link);
+    }
+
+    toastContainer.append(toastElement);
+    new bootstrap.Toast(toastElement).show();
+    toastElement.addEventListener('hidden.bs.toast', () => toastElement.remove());
+}
+
+/**
  * 成就大放送：AchievementGiveaway 元件把彙總放在 data-giveaway，頁面載入後顯示一次
  */
 const initAchievementGiveaway = () => {

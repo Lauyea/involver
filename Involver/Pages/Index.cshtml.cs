@@ -112,7 +112,7 @@ IHomeFeedService homeFeedService) : DI_BasePageModel(context, authorizationServi
             if (rewarded)
             {
                 UserProfile.LastTimeLogin = DateTime.Now;//登入時間
-                StatusMessage = "每日登入 已完成，獲得5 虛擬In幣。";
+                StatusMessage = MissionMessages.Completed(MissionType.DailyLogin);
             }
 
             // 獎勵已經在任務服務提交，登入時間要跟著存下來，不因使用者離開頁面而中斷

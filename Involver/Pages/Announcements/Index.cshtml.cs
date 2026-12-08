@@ -132,7 +132,7 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
             // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
             if (await missionService.CompleteAsync(UserID, MissionType.ViewAnnouncement))
             {
-                StatusMessage = "每週任務：瀏覽公告 已完成，獲得5 虛擬In幣。";
+                StatusMessage = MissionMessages.Completed(MissionType.ViewAnnouncement);
             }
         }
     }
