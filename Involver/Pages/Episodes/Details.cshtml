@@ -67,6 +67,12 @@
                 <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
             </div>
         </div>
+        @if (Model.BasedOnVoting != null)
+        {
+            <p class="content-head__meta">
+                <span><i class="fas fa-square-poll-horizontal" aria-hidden="true"></i>這一集依投票<a asp-page="./Details" asp-route-id="@Model.BasedOnVoting.EpisodeId" asp-fragment="voting-@Model.BasedOnVoting.VotingId">〈@Model.BasedOnVoting.Title〉</a>的結果寫成</span>
+            </p>
+        }
     </header>
 
     <div class="content-body ck-content reader__body">

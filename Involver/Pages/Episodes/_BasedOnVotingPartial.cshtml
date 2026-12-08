@@ -1,0 +1,23 @@
+@model Involver.Models.ViewModels.EpisodeBasedOnVotingForm
+@*
+    Issue #301 拆出的作者標記：這一集依哪次投票的結果寫成。用 <partial for="BasedOnVoting"> 引用，欄位名稱會帶上 BasedOnVoting. 前綴。
+    沒有可選的投票時，頁面不引用這個 partial。投票是否屬於這部作品由伺服器驗證（EpisodeVotingLink.IsAllowed）。
+*@
+
+<div class="mb-3">
+    <label asp-for="VotingId" class="form-label"></label>
+    <select asp-for="VotingId" class="form-select" aria-describedby="based-on-voting-help">
+        <option value="">不是依投票寫成</option>
+        @foreach (var group in Model.OptionGroups)
+        {
+            <optgroup label="@group.Key.EpisodeTitle">
+                @foreach (var option in group)
+                {
+                    <option value="@option.VotingId">@option.Title</option>
+                }
+            </optgroup>
+        }
+    </select>
+    <div id="based-on-voting-help" class="form-text">讀者會在章節開頭看到這一集依哪場投票寫成，並可以點回那場投票。只列出這部作品之前的章節上已經結束的投票。</div>
+    <span asp-validation-for="VotingId" class="text-danger"></span>
+</div>

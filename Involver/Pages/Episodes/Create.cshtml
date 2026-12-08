@@ -34,6 +34,11 @@
                         <span asp-validation-for="Episode.Content" class="text-danger"></span>
                     </div>
 
+                    @if (Model.BasedOnVoting.Options.Count > 0)
+                    {
+                        <partial name="_BasedOnVotingPartial" for="BasedOnVoting" />
+                    }
+
                     <partial name="_PublishOptionsPartial" for="PublishForm" />
 
                     <div class="mb-3 d-flex justify-content-end">
