@@ -4,7 +4,8 @@ namespace DataAccess.Services
 {
     /// <summary>
     /// Issue #270：章節的定時發布。
-    /// 是否已發布在查詢時用 <see cref="Episode.PublishAt"/> 判斷（<c>PublishAt</c> 是 null 或已經到了），
+    /// <see cref="Episode.PublishAt"/> 是發布時間（排定的，或立即發布當下的，Issue #294）。
+    /// 是否已發布在查詢時判斷（<c>PublishAt</c> 已經到了；#294 之前的舊資料是 null，也視為已發布），
     /// 不需要排程改狀態，時間也精準。發布後要做的事（更新小說的更新時間）由 <see cref="ScheduledEpisodePublisher"/> 處理。
     /// </summary>
     public static class EpisodePublishing
@@ -65,5 +66,13 @@ namespace DataAccess.Services
         /// <returns>伺服器當地時間</returns>
         public static DateTime UtcToServerLocal(DateTime utcTime)
             => DateTime.SpecifyKind(utcTime, DateTimeKind.Utc).ToLocalTime();
+
+        /// <summary>
+        /// 把伺服器的當地時間轉成 UTC。投票期限（<c>DeadLine</c>）沿用 <see cref="DateTime.Now"/>，寫入 UTC 欄位前要換算
+        /// </summary>
+        /// <param name="serverLocalTime">伺服器當地時間（從資料庫讀出時 Kind 是 Unspecified，一律當成當地時間）</param>
+        /// <returns>UTC 時間</returns>
+        public static DateTime ServerLocalToUtc(DateTime serverLocalTime)
+            => DateTime.SpecifyKind(serverLocalTime, DateTimeKind.Local).ToUniversalTime();
     }
 }

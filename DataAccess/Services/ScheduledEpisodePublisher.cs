@@ -7,6 +7,7 @@ namespace DataAccess.Services
     /// <summary>
     /// Issue #270：處理「排定的章節發布時要做的事」。章節本身到了時間就會出現（見 <see cref="EpisodePublishing"/>），
     /// 這裡只把小說的更新時間推進到章節的發布時間，讓「最近更新」排序正確。由排程定期執行，可以重複執行。
+    /// Issue #294 起立即發布的章節也有發布時間，會一起被掃到；它們的小說在發布當下已經更新，小說的更新時間只會往後推，不受影響。
     /// </summary>
     /// <param name="context">資料庫內容</param>
     public class ScheduledEpisodePublisher(ApplicationDbContext context)

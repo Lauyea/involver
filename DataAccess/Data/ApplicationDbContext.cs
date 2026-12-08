@@ -502,12 +502,30 @@ namespace DataAccess.Data
                 e.HasIndex(x => x.OwnerID);
                 // Issue #270：排程依發布時間找出剛發布的章節
                 e.HasIndex(x => x.PublishAt);
+                // Issue #294／#295：追蹤通知的排程只讀還沒處理的章節
+                e.HasIndex(x => x.PublishAt, "IX_Episodes_Unnotified")
+                    .HasFilter("[NotifiedAt] IS NULL");
+                // Issue #294／#301：這一集依哪次投票寫成。章節已經透過 Votings 連帶刪除投票，
+                // 這條外鍵再連帶刪除會形成循環，所以不連帶刪除（章節與投票都是軟刪除）
+                e.HasOne(x => x.BasedOnVoting)
+                    .WithMany()
+                    .HasForeignKey(x => x.BasedOnVotingID)
+                    .OnDelete(DeleteBehavior.NoAction);
             });
             modelBuilder.Entity<Voting>(v =>
             {
                 v.Property(x => x.OwnerID).HasMaxLength(450);
                 v.HasIndex(x => x.OwnerID);
+                // Issue #294：飛輪指標依結束時間找出期間內結束的投票
+                v.HasIndex(x => x.EndedAt);
+                v.HasOne(x => x.Episode)
+                    .WithMany(x => x.Votings)
+                    .HasForeignKey(x => x.EpisodeID);
             });
+            // Issue #294／#295：追蹤通知的排程只讀還沒處理的文章
+            modelBuilder.Entity<Article>()
+                .HasIndex(x => x.CreateTime, "IX_Articles_Unnotified")
+                .HasFilter("[NotifiedAt] IS NULL");
             modelBuilder.Entity<Vote>(v =>
             {
                 v.Property(x => x.OwnerID).HasMaxLength(450);

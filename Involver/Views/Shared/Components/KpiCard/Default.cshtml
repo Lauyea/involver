@@ -34,9 +34,16 @@
         }
     </div>
     <div class="kpi-card__value @(Model.IsCore ? "kpi-card__value--core" : string.Empty)">
-        @Model.Value.ToString(Model.Format)@if (!string.IsNullOrEmpty(Model.Suffix))
+        @if (Model.ValueText != null)
         {
-            <small class="fs-6 fw-normal ms-1">@Model.Suffix</small>
+            @Model.ValueText
+        }
+        else
+        {
+            @Model.Value.ToString(Model.Format)@if (!string.IsNullOrEmpty(Model.Suffix))
+            {
+                <small class="fs-6 fw-normal ms-1">@Model.Suffix</small>
+            }
         }
     </div>
     @if (Model.ComparisonLabel != null)

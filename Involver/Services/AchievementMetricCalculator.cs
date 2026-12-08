@@ -122,7 +122,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             AchievementMetric.SeriesCreated => await context.Series
                 .CountAsync(s => s.ProfileId == profileId && !s.IsDeleted, cancellationToken),
             AchievementMetric.EpisodesScheduled => await context.Episodes
-                .CountAsync(e => e.OwnerID == profileId && e.PublishAt != null && !e.IsDeleted, cancellationToken),
+                .CountAsync(e => e.OwnerID == profileId && e.IsScheduled && !e.IsDeleted, cancellationToken),
             AchievementMetric.TagsUsed => await context.Novels
                     .CountAsync(n => n.ProfileID == profileId && !n.IsDeleted && n.Tags!.Any(), cancellationToken)
                 + await context.Articles

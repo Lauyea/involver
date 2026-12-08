@@ -45,6 +45,11 @@ public class IndexModel(
     public List<KpiCardViewModel> CoreMetrics { get; private set; } = [];
 
     /// <summary>
+    /// 飛輪指標（Issue #294），依核心圈的順序：章節附投票 → 閱讀到投票 → 完成循環 → 投票後回訪，最後是讀者轉作者
+    /// </summary>
+    public List<KpiCardViewModel> FlywheelMetrics { get; private set; } = [];
+
+    /// <summary>
     /// 一般 KPI 卡片
     /// </summary>
     public List<KpiCardViewModel> Cards { get; private set; } = [];
@@ -95,6 +100,7 @@ public class IndexModel(
         var targets = await KpiTargetPeriods.GetCurrentAsync(context, today, cancellationToken);
 
         await LoadCoreMetricsAsync(now, utcNow, today, SnapshotOn, targets, cancellationToken);
+        await LoadFlywheelAsync(now, utcNow, today, SnapshotOn, targets, cancellationToken);
         await LoadCardsAsync(now, today, snapshots, periodStart, targets, cancellationToken);
         BuildCharts(today, snapshots);
         await LoadPendingItemsAsync(cancellationToken);
@@ -124,6 +130,44 @@ public class IndexModel(
             Card(KpiMetric.WeeklyVoters, "每週參與投票的讀者", weeklyVoters, lastWeek?.WeeklyVoters, "與上週相比", "fa-check-to-slot", targets, isCore: true, hint: "近 7 天投票的不重複讀者"),
             Card(KpiMetric.MonthlyPayingSupporters, "每月付費支持的讀者", payingSupporters, lastMonth?.MonthlyPayingSupporters, "與上月相比", "fa-hand-holding-heart", targets, isCore: true, hint: "近 30 天以實體 In 幣投票或贊助"),
             Card(KpiMetric.MonthlyActiveCreators, "每月有更新的創作者", activeCreators, lastMonth?.MonthlyActiveCreators, "與上月相比", "fa-pen-nib", targets, isCore: true, hint: "近 30 天更新章節或發表文章"),
+        ];
+    }
+
+    /// <summary>
+    /// 載入飛輪指標（Issue #294）：本週即時計算，和 7 天前那天的每日快照比較
+    /// </summary>
+    /// <param name="now">現在的伺服器時間</param>
+    /// <param name="utcNow">現在的 UTC 時間</param>
+    /// <param name="today">今天</param>
+    /// <param name="snapshotOn">取某天（含前兩天內）的快照</param>
+    /// <param name="targets">目前適用的 KPI 目標</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task LoadFlywheelAsync(
+        DateTime now,
+        DateTime utcNow,
+        DateOnly today,
+        Func<DateOnly, DailySiteStat> snapshotOn,
+        Dictionary<KpiMetric, KpiTarget> targets,
+        CancellationToken cancellationToken)
+    {
+        // 本週即時計算，和 7 天前那天的快照（截至那天的近 7 天）比較
+        var current = await FlywheelSnapshot.CalculateAsync(context, utcNow, now, TimeZoneInfo.Local, cancellationToken);
+        var lastWeekStat = snapshotOn(today.AddDays(-DashboardMetrics.WeeklyDays));
+        var lastWeek = lastWeekStat == null ? null : FlywheelSnapshot.FromStat(lastWeekStat);
+        const string compare = "與上週相比";
+
+        FlywheelMetrics =
+        [
+            RatioCard(KpiMetric.VotingEpisodeRate, "1. 章節附投票", current.VotingEpisodes, lastWeek?.VotingEpisodes, compare, "fa-square-poll-vertical", targets,
+                $"近 7 天發布 {current.VotingEpisodes.Denominator:N0} 章，{current.VotingEpisodes.Numerator:N0} 章附投票"),
+            RatioCard(KpiMetric.ReadToVoteRate, "2. 閱讀到投票", current.ReadToVote, lastWeek?.ReadToVote, compare, "fa-book-open-reader", targets,
+                $"近 7 天讀到有投票章節結尾 {current.ReadToVote.Denominator:N0} 人次，{current.ReadToVote.Numerator:N0} 人次投了票"),
+            Card(KpiMetric.WeeklyCompletedLoops, "3. 完成的互動循環", current.CompletedLoops, lastWeek?.CompletedLoops, compare, "fa-rotate", targets,
+                isCore: true, hint: "近 7 天，投票結束後同作品發布了下一集", labelTooltip: "北極星指標"),
+            RatioCard(KpiMetric.ReturnAfterVoteRate, "4. 投票後回訪", current.ReturnAfterVote, lastWeek?.ReturnAfterVote, compare, "fa-arrow-rotate-left", targets,
+                $"下一集在 8～14 天前發布的循環：{current.ReturnAfterVote.Denominator:N0} 位投票者，{current.ReturnAfterVote.Numerator:N0} 位在 7 天內讀了下一集"),
+            Card(KpiMetric.MonthlyReaderToCreators, "讀者轉作者", current.ReaderToCreators.Numerator, lastWeek?.ReaderToCreators.Numerator, compare, "fa-user-pen", targets,
+                hint: $"近 30 天第一次發布作品的 {current.ReaderToCreators.Denominator:N0} 位會員中，之前有閱讀或投票紀錄的人數"),
         ];
     }
 
@@ -249,6 +293,35 @@ public class IndexModel(
             var openEvents = await context.ImportantEvents.CountAsync(e => e.Status == ImportantEventStatus.Open, cancellationToken);
             PendingItems.Add(new("未處理的重要事件", openEvents, Url.Page("/Events/Index"), "fa-bug"));
         }
+    }
+
+    /// <summary>
+    /// 比例類指標的卡片：顯示百分比，分母為 0 時顯示「—」，和上一期的百分比比較
+    /// </summary>
+    private static KpiCardViewModel RatioCard(
+        KpiMetric metric,
+        string label,
+        MetricRatio ratio,
+        MetricRatio? previous,
+        string comparisonLabel,
+        string icon,
+        Dictionary<KpiMetric, KpiTarget> targets,
+        string hint)
+    {
+        var value = ratio.Percent ?? 0;
+        return new KpiCardViewModel
+        {
+            Label = label,
+            Value = value,
+            ValueText = ratio.Percent == null ? "—" : null,
+            Format = "0.#",
+            Suffix = "%",
+            ChangePercent = ratio.Percent == null ? null : DashboardMetrics.ChangePercent(value, previous?.Percent),
+            ComparisonLabel = comparisonLabel,
+            Icon = icon,
+            Hint = hint,
+            Target = ratio.Percent == null ? null : KpiTargetPeriods.ToProgress(targets.GetValueOrDefault(metric), value),
+        };
     }
 
     private static KpiCardViewModel Card(

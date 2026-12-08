@@ -15,6 +15,20 @@
     </div>
 </section>
 
+<section aria-labelledby="flywheel-heading" class="mb-4">
+    <h2 id="flywheel-heading" class="h6 text-body-secondary mb-2">飛輪：章節＋投票 → 閱讀 → 參與 → 下一集 → 讀者回來</h2>
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-5 g-3">
+        @foreach (var card in Model.FlywheelMetrics)
+        {
+            <div class="col">@await Component.InvokeAsync("KpiCard", new { card })</div>
+        }
+    </div>
+    <p class="small text-body-secondary mt-2 mb-0">
+        1～4 依核心圈的順序排列，3 是北極星指標；比例的分母為 0 時顯示「—」。
+        作者沒有標記「這一集依哪次投票寫成」時，以同作品上一集的投票推斷。
+    </p>
+</section>
+
 <section aria-labelledby="kpi-heading" class="mb-4">
     <h2 id="kpi-heading" class="visually-hidden">KPI</h2>
     <div class="row row-cols-2 row-cols-md-4 g-3">

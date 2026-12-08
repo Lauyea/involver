@@ -77,6 +77,7 @@ namespace DataAccess.Services
             var articleViews = await context.Articles.SumAsync(a => a.DailyView, cancellationToken);
 
             var topUps = transactions.Where(t => t.TransactionType == CoinTransactionType.TopUp && t.Amount > 0).ToList();
+            var flywheel = await CalculateFlywheelAsync(window, cancellationToken);
 
             return new DailySiteStat
             {
@@ -108,8 +109,28 @@ namespace DataAccess.Services
                 VirtualCoinsIssued = transactions
                     .Where(t => t.CoinType == CoinType.Virtual && t.Amount > 0 && t.TransactionType != CoinTransactionType.AdminAdjust)
                     .Sum(t => t.Amount),
+                WeeklyCompletedLoops = flywheel.CompletedLoops,
+                WeeklyVotingEndReaders = flywheel.ReadToVote.Denominator,
+                WeeklyVotingEndReadersVoted = flywheel.ReadToVote.Numerator,
+                ReturnCohortVoters = flywheel.ReturnAfterVote.Denominator,
+                ReturnCohortVotersRead = flywheel.ReturnAfterVote.Numerator,
+                WeeklyPublishedEpisodes = flywheel.VotingEpisodes.Denominator,
+                WeeklyPublishedEpisodesWithVoting = flywheel.VotingEpisodes.Numerator,
+                MonthlyNewCreators = flywheel.ReaderToCreators.Denominator,
+                MonthlyNewCreatorsFromReaders = flywheel.ReaderToCreators.Numerator,
                 CreatedAt = DateTime.UtcNow,
             };
+        }
+
+        /// <summary>
+        /// 計算截至快照那天結束為止的飛輪指標（Issue #294）
+        /// </summary>
+        /// <param name="window">時間範圍</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>飛輪指標</returns>
+        internal async Task<FlywheelSnapshot> CalculateFlywheelAsync(SnapshotWindow window, CancellationToken cancellationToken)
+        {
+            return await FlywheelSnapshot.CalculateAsync(context, window.UtcEnd, window.LocalEnd, _timeZone, cancellationToken);
         }
 
         /// <summary>
