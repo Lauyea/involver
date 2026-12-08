@@ -32,6 +32,7 @@ Involver 採 Code First。DbContext 是 `DataAccess/Data/ApplicationDbContext.cs
    ```
    dotnet ef database update --project DataAccess --startup-project Involver
    ```
+   **在 worktree 裡不要套用到共用的 `Involver`**：先建自己的資料庫副本，用 `--connection` 指定副本（步驟見 `run-involver`「在 worktree 用資料庫副本」）。
    連線字串來自 `Involver/appsettings.Development.json`。這個檔案沒有進版控，每台電腦各自一份。出現「此憑證鏈結是由不受信任的授權單位發出的」時，不是資料庫沒啟動，而是那份連線字串少了 `TrustServerCertificate=True`：在本機的檔案補上，或這一次先加 `--connection "<完整連線字串>"`。
 7. **有資料搬移或回填時，確認結果是對的**。migration 套用成功只代表 SQL 沒有語法錯誤，不代表算出來的值正確。
    - 用查詢比對回填的值和來源資料，確認沒有任何一筆不一致。例如回填章節數時，比對欄位值和實際 `COUNT(*)`。

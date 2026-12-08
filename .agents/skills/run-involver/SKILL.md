@@ -10,10 +10,8 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
 - 本機 SQL Server Express：`.\SQLEXPRESS`，資料庫 `Involver`。
 - schema 要是最新的：`dotnet ef database update --project DataAccess --startup-project Involver`。
 - 沒有 user secrets（SendGrid、外部登入等）也可以啟動；缺少的功能會停用。
-- **在 git worktree 裡**（例如 `.claude/worktrees/` 底下）：`Involver/appsettings.json` 與 `appsettings.Development.json` 被 gitignore，worktree 裡沒有，啟動時會報 ConnectionString 尚未初始化。從主儲存庫複製這兩個檔案過來（不會進 commit），或啟動時設定環境變數：
-  ```
-  ConnectionStrings__ConnectionStrings="Server=.\SQLEXPRESS;Database=Involver;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
-  ```
+- **在 git worktree 裡**（例如 `.claude/worktrees/` 底下）：`Involver/appsettings.json` 與 `appsettings.Development.json` 被 gitignore，worktree 裡沒有。從主儲存庫複製這兩個檔案過來（不會進 commit）。連線字串不用改：`.claude/dev-server.mjs` 會自己設定（見下一節）。
+- **連哪個資料庫由 `.claude/dev-server.mjs` 決定**：預設是共用的 `Involver`；worktree 根目錄的 `.claude/dev-database.local`（gitignore）寫了副本名稱，就連那個副本。啟動時第一行會印出 `資料庫：<名稱>`，先確認連對了。不要在 `.claude/launch.json` 設定連線字串，那會讓每個 worktree 都連到同一個資料庫。
 
 ## 啟動
 
@@ -34,6 +32,38 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
   - 環境是 `Development`，會啟用開發用登入。
   - 用 `dotnet watch` 啟動時，改 `.cshtml`、`.css` 與大部分 C# 會直接套用（Hot Reload），瀏覽器重新整理就看得到。Hot Reload 無法套用的修改（例如改 `Program.cs`、新增類別成員），`--non-interactive` 會自動重新編譯並重啟，期間連線會短暫失敗，照上面的方式輪詢到有回應即可。
   - 用 `dotnet run` 啟動時（例如使用者在 Visual Studio 跑），改任何檔案都要重新啟動（Razor 執行階段編譯在 .NET 10 已過時，專案已移除）。
+
+## 在 worktree 用資料庫副本
+
+本機的 `Involver` 是所有 session 與 worktree 共用的。在 worktree 裡做下面這些事時，**一律用自己的資料庫副本**，不要動共用的 `Involver`：
+
+- 新增或套用 migration（其他分支的程式不認得新欄位，寫入時可能失敗）
+- 執行會大量寫入或清除資料的工具或 SQL（`Tools/RecommendationSimulator`、手動回填、刪除資料）
+
+只是讀資料、用 `Tools/DevSeed` 建測試帳號、在頁面上新增幾筆測試內容，用共用的 `Involver` 就好。
+
+步驟（`<編號>` 用 issue 編號，例如 `295`）：
+
+1. 建副本：
+   ```
+   cd Tools/DbSnapshot
+   dotnet run dbsnap.cs -- backup before-<編號>
+   dotnet run dbsnap.cs -- restore before-<編號> --as Involver_<編號>
+   ```
+2. 在 **worktree 根目錄**建立 `.claude/dev-database.local`，內容只有一行 `Involver_<編號>`。之後 `preview_start` 與 `node .claude/dev-server.mjs` 都會連到副本，不用改 `.claude/launch.json`。
+3. migration 與其他 `dotnet ef` 指令要明確指定副本：
+   ```
+   dotnet ef database update --project DataAccess --startup-project Involver --connection "Server=.\SQLEXPRESS;Database=Involver_<編號>;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
+   ```
+   `Tools/` 底下的工具各有自己的環境變數，預設都連共用的 `Involver`：`DevSeed` 用 `INVOLVER_DEV_CONNECTION`、`RecommendationSimulator` 用 `INVOLVER_SIM_CONNECTION`（完整連線字串），`DbSnapshot` 用 `INVOLVER_SQL_DATABASE`（資料庫名稱）。
+4. 開完 PR、不再需要時清掉，並告訴使用者已經刪除：
+   ```
+   dotnet run dbsnap.cs -- drop Involver_<編號>
+   dotnet run dbsnap.cs -- delete before-<編號>
+   ```
+   `.claude/dev-database.local` 會跟著 worktree 一起刪掉，不用另外處理。
+
+PR 合併後，共用的 `Involver` 由使用者（或主 session）從 master 執行 `dotnet ef database update` 套用。
 
 ## 用不同身分登入
 
