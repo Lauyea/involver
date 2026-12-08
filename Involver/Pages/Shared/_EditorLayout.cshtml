@@ -1,0 +1,42 @@
+@*
+    新增、編輯頁共用的版型：小說、文章、章節、意見回饋、公告、小說試閱。
+    - 頁首：h1 用 ViewData["Title"]；右邊的返回按鈕寫在頁面的 HeaderActions 區段。
+    - 表單：頁面自己寫 <form class="editor-form">，裡面放 .editor-form__main（標題與內文）、
+      .editor-form__actions（取消與送出）；有設定欄位時加 .editor-form--with-sidebar 與 .editor-form__sidebar，
+      桌面版變成左邊編輯、右邊設定的兩欄。送出列在手機版與單欄時固定在畫面底部，兩欄時固定在側欄上方。
+    - 進階設定的摘要、章節送出按鈕的文字由 editor-page.js 處理。
+    - 頁面設定 ViewData["EditorId"]、["WordCountDivId"]、["MaxLength"] 時，這裡載入 CKEditor。
+*@
+@{
+    Layout = "~/Pages/Shared/_Layout.cshtml";
+}
+
+@section Head {
+    @RenderSection("Head", required: false)
+}
+
+@section Styles {
+    @RenderSection("Styles", required: false)
+}
+
+<div class="editor-page">
+    <div class="editor-page__header">
+        <h1 class="editor-page__title">@ViewData["Title"]</h1>
+        @if (IsSectionDefined("HeaderActions"))
+        {
+            <div class="editor-page__header-actions">
+                @RenderSection("HeaderActions")
+            </div>
+        }
+    </div>
+    @RenderBody()
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/editor-page.js" asp-append-version="true"></script>
+    @RenderSection("Scripts", required: false)
+    @if (ViewData["EditorId"] is string)
+    {
+        await Html.RenderPartialAsync("_ClassicEditorPartial");
+    }
+}

@@ -91,6 +91,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Level = TagAuthorLevel,
     };
 
+    /// <summary>
+    /// 進階設定（系列與續作、付費限定）有設定值時預設展開，避免作者以為沒有設定
+    /// </summary>
+    public bool ShowAdvancedSettings =>
+        SeriesInput.SeriesId != null
+        || SeriesInput.PrequelId != null
+        || Novel?.PrimeRead == true;
+
+    /// <summary>
+    /// 進階設定收合時，沒有設定值的話標題下方列出的項目
+    /// </summary>
+    public string AdvancedSettingsHint => SeriesFields != null ? "系列與續作、付費限定" : "付費限定";
+
 
     public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
     {

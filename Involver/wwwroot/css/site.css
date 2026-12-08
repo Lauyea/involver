@@ -1818,6 +1818,255 @@ a.tag-badge {
     padding: 2px 8px;
 }
 
+/* 新增、編輯頁（_EditorLayout）：單欄時置中；有設定欄位時，桌面版左邊編輯、右邊設定。
+   送出列在手機版與單欄時固定在畫面底部（避開手機的底部導覽列），兩欄時固定在側欄上方 */
+.editor-page {
+    margin-inline: auto;
+    max-width: 960px;
+}
+
+    .editor-page:has(.editor-form--with-sidebar) {
+        max-width: none;
+    }
+
+.editor-page__header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+
+.editor-page__title {
+    font-size: 1.75rem;
+    margin-bottom: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.editor-page__header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.editor-form {
+    display: grid;
+    gap: 16px;
+    grid-template-areas:
+        "main"
+        "actions";
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.editor-form--with-sidebar {
+    grid-template-areas:
+        "main"
+        "sidebar"
+        "actions";
+}
+
+.editor-form__main {
+    grid-area: main;
+}
+
+.editor-form__sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    grid-area: sidebar;
+    min-width: 0;
+}
+
+.editor-form__actions {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    bottom: calc(var(--bottom-nav-offset) + 8px);
+    box-shadow: 0 2px 8px rgba(var(--md-shadow-rgb), 0.15);
+    color: var(--md-on-surface);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    grid-area: actions;
+    justify-content: flex-end;
+    padding: 12px 16px;
+    position: sticky;
+    z-index: 10;
+}
+
+@media (min-width: 992px) {
+    .editor-form--with-sidebar {
+        align-items: start;
+        grid-template-areas:
+            "main actions"
+            "main sidebar";
+        grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
+        grid-template-rows: auto 1fr;
+    }
+
+        .editor-form--with-sidebar .editor-form__actions {
+            bottom: auto;
+            top: calc(var(--top-head-height, 60px) + 16px);
+        }
+}
+
+/* 編輯頁的區塊：M3 的 outlined card */
+.editor-panel {
+    background-color: var(--card-bg-color);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    padding: 16px;
+}
+
+    .editor-panel > :last-child {
+        margin-bottom: 0;
+    }
+
+.editor-panel__lead {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+/* 可收合的區塊（進階設定）：整個標題列都是按鈕，收合時顯示目前設定的摘要 */
+.editor-panel--collapsible {
+    padding: 0;
+}
+
+.editor-panel__heading {
+    font-size: 1rem;
+    margin: 0;
+}
+
+.editor-panel__toggle {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 12px;
+    color: inherit;
+    display: flex;
+    gap: 12px;
+    min-height: 48px;
+    padding: 12px 16px;
+    text-align: start;
+    width: 100%;
+}
+
+    .editor-panel__toggle:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .editor-panel__toggle:focus-visible {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.editor-panel__toggle-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.editor-panel__title {
+    font-weight: 600;
+}
+
+.editor-panel__summary {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    font-weight: 400;
+    overflow-wrap: anywhere;
+}
+
+.editor-panel__chevron {
+    color: var(--md-on-surface-variant);
+    transition: transform .2s ease-out;
+}
+
+.editor-panel__toggle[aria-expanded="true"] .editor-panel__chevron {
+    transform: rotate(180deg);
+}
+
+.editor-panel__body {
+    border-top: 1px solid var(--md-outline-variant);
+    padding: 16px;
+}
+
+    .editor-panel__body > :last-child {
+        margin-bottom: 0;
+    }
+
+@media (prefers-reduced-motion: reduce) {
+    .editor-panel__chevron {
+        transition: none;
+    }
+}
+
+/* 封面網址的預覽（image-url-preview.js） */
+.cover-preview {
+    aspect-ratio: 3 / 2;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 8px;
+    display: block;
+    margin-top: 8px;
+    max-height: 200px;
+    max-width: 100%;
+    object-fit: cover;
+}
+
+    .cover-preview[hidden] {
+        display: none;
+    }
+
+/* 標籤輸入（_TagInputPartial）：標籤名稱旁的「?」按鈕在原地展開審核規則 */
+.tag-input__label-row {
+    align-items: center;
+    display: flex;
+    gap: 4px;
+    margin-bottom: 4px;
+}
+
+.tag-input__help-toggle {
+    align-items: center;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    color: var(--md-on-surface-variant);
+    display: inline-flex;
+    height: 40px;
+    justify-content: center;
+    width: 40px;
+}
+
+    .tag-input__help-toggle:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .tag-input__help-toggle:focus-visible {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+    .tag-input__help-toggle[aria-expanded="true"] {
+        color: var(--md-primary);
+    }
+
+.tag-input__help-body {
+    background-color: var(--md-surface-container-low);
+    border-radius: 8px;
+    color: var(--md-on-surface);
+    font-size: .875rem;
+    margin-top: 8px;
+    padding: 8px 12px;
+}
+
 /* Comment Section */
 .new-comment-highlight {
     animation: highlight-fade 3s ease-out;

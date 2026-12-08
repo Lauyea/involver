@@ -97,6 +97,13 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Level = TagAuthorLevel,
     };
 
+    /// <summary>
+    /// 進階設定（系列與續作）有設定值時預設展開，避免作者以為沒有設定
+    /// </summary>
+    public bool ShowAdvancedSettings =>
+        SeriesInput.SeriesId != null
+        || SeriesInput.PrequelId != null;
+
     // To protect from overposting attacks, please enable the specific properties you want to bind to, for
     // more details see https://aka.ms/RazorPagesCRUD.
     public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)

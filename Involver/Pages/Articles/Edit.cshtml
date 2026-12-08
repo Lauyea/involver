@@ -1,91 +1,106 @@
 @page
 @model Involver.Pages.Articles.EditModel
-@using Involver.Authorization
 @using Involver.Common
 
 @{
     ViewData["Title"] = "編輯文章";
-    Layout = "~/Pages/Shared/_Layout.cshtml";
+    Layout = "~/Pages/Shared/_EditorLayout.cshtml";
+    ViewData["EditorId"] = "editor";
+    ViewData["WordCountDivId"] = "word-count";
+    ViewData["MaxLength"] = Parameters.ArticleLength;
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/lib/tagify/dist/tagify.css" asp-append-version="true" />
 }
 
-<div class="row justify-content-center">
-    <div class="col-lg-8 col-md-10">
-        <div class="card">
-            <div class="card-header">
-                <div class="d-flex justify-content-between align-items-center">
-                    <h1 class="mb-0">編輯文章</h1>
-                    <div>
-                        <a asp-page="./Details" asp-route-id="@Model.Article.ArticleID" class="btn btn-sm btn-outline-info"><i class="fas fa-eye"></i> 回到文章</a>
-                        <a asp-page="./Index" class="btn btn-sm btn-outline-secondary"><i class="fas fa-list"></i> 回到清單</a>
-                    </div>
-                </div>
-            </div>
-            <div class="card-body">
-                <form method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="EditArticle">
-                    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
-                    @if (Model.ErrorMessage != null)
-                    {
-                        <div class="alert alert-danger">@Model.ErrorMessage</div>
-                    }
-                    <input type="hidden" asp-for="Article.ArticleID" />
-                    <input type="hidden" asp-for="Article.ProfileID" />
+@section HeaderActions {
+    <a asp-page="./Details" asp-route-id="@Model.Article.ArticleID" class="btn btn-sm btn-outline-secondary"><i class="fas fa-eye" aria-hidden="true"></i> 回到文章</a>
+    <a asp-page="./Index" class="btn btn-sm btn-outline-secondary"><i class="fas fa-list" aria-hidden="true"></i> 回到清單</a>
+}
 
-                    <div class="mb-3">
-                        <label asp-for="Article.Title" class="form-label"></label>
-                        <input asp-for="Article.Title" class="form-control" />
-                        <span asp-validation-for="Article.Title" class="text-danger"></span>
-                    </div>
-                    <div class="mb-3">
-                        <label asp-for="Article.Content" for="editor" class="form-label"></label>
-                        <textarea asp-for="Article.Content" id="editor" class="form-control" rows="12" placeholder="在這裡寫些東西..."></textarea>
-                        <div id="word-count" class="text-end text-body-secondary"></div>
-                        <span asp-validation-for="Article.Content" class="text-danger"></span>
-                    </div>
-                    <div class="mb-3">
-                        <label asp-for="Article.ImageUrl" class="form-label"></label>
-                        <input asp-for="Article.ImageUrl" class="form-control">
-                        <span asp-validation-for="Article.ImageUrl" class="text-danger"></span>
-                    </div>
-                    @if (Model.SeriesFields != null)
-                    {
-                        <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
-                    }
-                    <partial name="_CategoryPickerPartial" model="Model.CategoryPicker" />
-                    <partial name="_TagInputPartial" model="Model.TagInput" />
-                    <span asp-validation-for="TagString" class="text-danger"></span>
+<form method="post" class="editor-form editor-form--with-sidebar needs-recaptcha"
+      data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="EditArticle">
+    <input type="hidden" asp-for="Article.ArticleID" />
+    <input type="hidden" asp-for="Article.ProfileID" />
 
-                    @if (User.IsInRole(Authorization.Article.Articles.ArticleManagersRole) ||
-                         User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole))
-                    {
-                        <div class="mb-3 form-check">
-                            <input class="form-check-input" asp-for="Article.Block" />
-                            <label class="form-check-label" asp-for="Article.Block">@Html.DisplayNameFor(model => model.Article.Block)</label>
-                        </div>
-                    }
-
-                    <div class="mb-3 d-flex justify-content-end">
-                        <a asp-page="./Details" asp-route-id="@Model.Article.ArticleID" class="btn btn-secondary me-2">取消</a>
-                        <input type="submit" value="儲存" class="btn btn-primary" />
-                    </div>
-                </form>
-            </div>
+    <div class="editor-form__main editor-panel">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+        @if (Model.ErrorMessage != null)
+        {
+            <div class="alert alert-danger">@Model.ErrorMessage</div>
+        }
+        <div class="mb-3">
+            <label asp-for="Article.Title" class="form-label"></label>
+            <input asp-for="Article.Title" class="form-control" />
+            <span asp-validation-for="Article.Title" class="text-danger"></span>
+        </div>
+        <partial name="_CategoryPickerPartial" model="Model.CategoryPicker" />
+        <div class="mb-3">
+            <label asp-for="Article.Content" for="editor" class="form-label"></label>
+            <textarea asp-for="Article.Content" id="editor" class="form-control" rows="12" placeholder="在這裡寫些東西..."></textarea>
+            <div id="word-count" class="text-end text-body-secondary"></div>
+            <span asp-validation-for="Article.Content" class="text-danger"></span>
         </div>
     </div>
-</div>
+
+    <div class="editor-form__sidebar">
+        <div class="editor-panel">
+            <div class="mb-3">
+                <label asp-for="Article.ImageUrl" class="form-label"></label>
+                <input asp-for="Article.ImageUrl" class="form-control" type="url" placeholder="https://" data-image-preview="cover-preview" />
+                <img id="cover-preview" class="cover-preview" src="@Model.Article.ImageUrl" alt="" hidden="@string.IsNullOrEmpty(Model.Article.ImageUrl)" />
+                <span asp-validation-for="Article.ImageUrl" class="text-danger"></span>
+            </div>
+            <partial name="_TagInputPartial" model="Model.TagInput" />
+            <span asp-validation-for="TagString" class="text-danger"></span>
+        </div>
+
+        @if (Model.HasAdvancedSettings)
+        {
+            <section class="editor-panel editor-panel--collapsible" data-advanced-settings>
+                <h2 class="editor-panel__heading">
+                    <button type="button" class="editor-panel__toggle" data-bs-toggle="collapse" data-bs-target="#advanced-settings"
+                            aria-expanded="@(Model.ShowAdvancedSettings ? "true" : "false")" aria-controls="advanced-settings">
+                        <span class="editor-panel__toggle-text">
+                            <span class="editor-panel__title">進階設定</span>
+                            <span class="editor-panel__summary" data-advanced-summary data-empty-text="@Model.AdvancedSettingsHint">@Model.AdvancedSettingsHint</span>
+                        </span>
+                        <i class="fas fa-chevron-down editor-panel__chevron" aria-hidden="true"></i>
+                    </button>
+                </h2>
+                <div id="advanced-settings" class="collapse @(Model.ShowAdvancedSettings ? "show" : null)">
+                    <div class="editor-panel__body">
+                        @if (Model.SeriesFields != null)
+                        {
+                            <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
+                        }
+                        @if (Model.CanBlock)
+                        {
+                            <div class="mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" asp-for="Article.Block" data-summary="已封鎖" aria-describedby="article-block-help" />
+                                    <label class="form-check-label" asp-for="Article.Block"></label>
+                                </div>
+                                <div id="article-block-help" class="form-text">封鎖的文章不會出現在列表上。只有文章管理者看得到這個選項。</div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </section>
+        }
+    </div>
+
+    <div class="editor-form__actions">
+        <a asp-page="./Details" asp-route-id="@Model.Article.ArticleID" class="btn btn-secondary">取消</a>
+        <button class="btn btn-primary" type="submit">儲存</button>
+    </div>
+</form>
 
 @section Scripts {
     <script src="~/lib/tagify/dist/tagify.js" asp-append-version="true"></script>
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
     <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/image-url-preview.js" asp-append-version="true"></script>
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
-    @{
-        ViewData["EditorId"] = "editor";
-        ViewData["WordCountDivId"] = "word-count";
-        ViewData["MaxLength"] = Parameters.ArticleLength;
-        await Html.RenderPartialAsync("_ClassicEditorPartial");
-    }
 }

@@ -139,6 +139,10 @@ class TagInput {
     this.requestButton?.addEventListener('click', () => {
       this.requestNewTagAsync();
     });
+    // 要申請新標籤時才需要知道審核規則：點到輸入框就展開說明
+    this.requestName?.addEventListener('focus', () => {
+      this.showHelp();
+    });
     this.requestName?.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         // 避免送出整個表單
@@ -146,6 +150,16 @@ class TagInput {
         this.requestNewTagAsync();
       }
     });
+  }
+
+  /**
+   * 展開審核規則的說明（一般作者才有）
+   */
+  showHelp() {
+    const help = this.container.querySelector('.tag-input__help');
+    if (help && window.bootstrap) {
+      window.bootstrap.Collapse.getOrCreateInstance(help, { toggle: false }).show();
+    }
   }
 
   /**
@@ -268,7 +282,8 @@ class TagInput {
     }
 
     this.requestName.value = value;
-    this.showMessage('warning', `「${value}」不是現有標籤，可以按「申請新標籤」送出申請。`);
+    this.showHelp();
+    this.showMessage('warning', `「${value}」不是現有標籤，可以按「申請」送出申請。`);
   }
 
   /**
