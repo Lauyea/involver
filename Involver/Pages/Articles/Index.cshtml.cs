@@ -144,7 +144,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             var tagId = await Context.Tags
                 .Where(t => t.NormalizedName == normalizedSearch && t.Status == TagStatus.Approved)
                 .Select(t => (int?)t.TagId)
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(cancellationToken);
 
             articles = articles
                 .Where(a => a.Profile.UserName.Contains(searchString)

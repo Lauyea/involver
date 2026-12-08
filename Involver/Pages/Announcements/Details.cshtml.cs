@@ -46,7 +46,7 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
 
         Announcement = await Context.Articles
             .Include(a => a.Profile)
-            .FirstOrDefaultAsync(a => a.ArticleID == id);
+            .FirstOrDefaultAsync(a => a.ArticleID == id, cancellationToken);
 
         if (Announcement == null)
         {
@@ -54,7 +54,7 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
         }
 
         // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數；公告不計每日觀看數，與原本行為一致
-        await viewCountService.AddArticleViewAsync(Announcement, countDaily: false);
+        await viewCountService.AddArticleViewAsync(Announcement, countDaily: false, cancellationToken);
 
         var menu = new List<ContentMenuItem>();
         if ((await AuthorizationService.AuthorizeAsync(User, Announcement, ArticleOperations.Update)).Succeeded)

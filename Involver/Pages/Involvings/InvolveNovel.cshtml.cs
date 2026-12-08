@@ -97,14 +97,14 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             return NotFound();
         }
 
-        await using var transaction = await Context.Database.BeginTransactionAsync();
+        await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
 
         var spendInfo = new CoinTransactionInfo(
             CoinTransactionType.InvolveNovel,
             CoinReferenceType.Novel,
             NovelID.ToString(),
             CounterpartyProfileId: Novel.ProfileID);
-        if (!await coinService.TrySpendAsync(UserID, Involving.Value, spendInfo))
+        if (!await coinService.TrySpendAsync(UserID, Involving.Value, spendInfo, cancellationToken: cancellationToken))
         {
             ModelState.AddModelError(Involving.Value.ToString(), "帳戶餘額不足");
             return Page();
@@ -112,13 +112,13 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await coinService.AddCreatorIncomeAsync(
             Novel.ProfileID,
             Involving.Value * 0.5m,//創作直接贊助，作者得50%分潤
-            spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作直接贊助分潤" });
-        await coinService.AddNovelCoinsAsync(NovelID, Involving.Value);
+            spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作直接贊助分潤" }, cancellationToken);
+        await coinService.AddNovelCoinsAsync(NovelID, Involving.Value, cancellationToken);
 
         Involving ExistingInvolving = await Context.Involvings
             .Where(i => i.NovelID == NovelID)
             .Where(i => i.InvolverID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (ExistingInvolving != null)
         {
@@ -140,8 +140,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             };
             Context.Involvings.Add(newInvolving);
         }
-        await Context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await Context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         await ReloadAfterCoinsChangedAsync();
         StatusMessage = $"Involve成功，總共{Involving.Value:0.##} In幣，感謝以實體行動鼓勵創作";
 
@@ -180,7 +180,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             return NotFound();
         }
 
-        await using var transaction = await Context.Database.BeginTransactionAsync();
+        await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
 
         // 先扣款：扣款會鎖住付款人的資料列直到交易結束，之後讀到的 Follow 才不會因重複送出而重複扣款
         var spendInfo = new CoinTransactionInfo(
@@ -188,7 +188,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             CoinReferenceType.Novel,
             NovelID.ToString(),
             CounterpartyProfileId: Novel.ProfileID);
-        if (!await coinService.TrySpendAsync(UserID, InvolveValue, spendInfo))
+        if (!await coinService.TrySpendAsync(UserID, InvolveValue, spendInfo, cancellationToken: cancellationToken))
         {
             StatusMessage = "Error: 帳戶餘額不足";
             return Page();
@@ -197,7 +197,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         Follow existingFollow = await Context.Follows
             .Where(f => f.NovelID == NovelID)
             .Where(f => f.FollowerID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (existingFollow == null)
         {
@@ -225,13 +225,13 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await coinService.AddCreatorIncomeAsync(
             Novel.ProfileID,
             InvolveValue * 0.6m,//創作每月Involve，作者得60%分潤
-            spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作每月贊助分潤" });
-        await coinService.AddNovelCoinsAsync(NovelID, InvolveValue);
+            spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作每月贊助分潤" }, cancellationToken);
+        await coinService.AddNovelCoinsAsync(NovelID, InvolveValue, cancellationToken);
 
         Involving ExistingInvolving = await Context.Involvings
             .Where(i => i.NovelID == NovelID)
             .Where(i => i.InvolverID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (ExistingInvolving != null)
         {
@@ -254,8 +254,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             Context.Involvings.Add(newInvolving);
         }
 
-        await Context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await Context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         await ReloadAfterCoinsChangedAsync();
 
         StatusMessage = "每月Involve成功，感謝以實體行動鼓勵創作";

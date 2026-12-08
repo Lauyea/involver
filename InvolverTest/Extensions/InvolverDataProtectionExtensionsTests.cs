@@ -74,7 +74,7 @@ namespace InvolverTest.Extensions
         /// </summary>
         /// <param name="keyUri">Key Vault Key 的網址；null 表示沒有設定</param>
         /// <returns>金鑰管理設定</returns>
-        private static KeyManagementOptions BuildOptions(string keyUri)
+        private static KeyManagementOptions BuildOptions(string? keyUri)
         {
             var services = new ServiceCollection();
             services.AddLogging();
@@ -89,9 +89,9 @@ namespace InvolverTest.Extensions
         /// </summary>
         /// <param name="keyUri">Key Vault Key 的網址；null 表示沒有設定</param>
         /// <returns>設定</returns>
-        private static IConfiguration Configuration(string keyUri) =>
+        private static IConfiguration Configuration(string? keyUri) =>
             new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string>
+                .AddInMemoryCollection(new Dictionary<string, string?>
                 {
                     [InvolverDataProtectionExtensions.KeyVaultKeyUriSetting] = keyUri,
                 })

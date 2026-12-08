@@ -107,7 +107,7 @@ public class IndexModel(
         }
 
         // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數
-        await viewCountService.AddProfileViewAsync(Profile);
+        await viewCountService.AddProfileViewAsync(Profile, cancellationToken);
 
         LatestWorks = await readingService.GetLatestWorksAsync(id, LatestWorkCount, cancellationToken);
         AchievementCount = await Context.Profiles

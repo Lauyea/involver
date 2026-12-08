@@ -89,14 +89,14 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             return NotFound();
         }
 
-        await using var transaction = await Context.Database.BeginTransactionAsync();
+        await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
 
         var spendInfo = new CoinTransactionInfo(
             CoinTransactionType.InvolveArticle,
             CoinReferenceType.Article,
             ArticleID.ToString(),
             CounterpartyProfileId: Article.ProfileID);
-        if (!await coinService.TrySpendAsync(UserID, Involving.Value, spendInfo))
+        if (!await coinService.TrySpendAsync(UserID, Involving.Value, spendInfo, cancellationToken: cancellationToken))
         {
             ModelState.AddModelError(Involving.Value.ToString(), "帳戶餘額不足");
             return Page();
@@ -104,13 +104,13 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await coinService.AddCreatorIncomeAsync(
             Article.ProfileID,
             Involving.Value * 0.5m,//文章直接贊助，作者得50%分潤
-            spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "文章直接贊助分潤" });
-        await coinService.AddArticleCoinsAsync(ArticleID, Involving.Value);
+            spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "文章直接贊助分潤" }, cancellationToken);
+        await coinService.AddArticleCoinsAsync(ArticleID, Involving.Value, cancellationToken);
 
         Involving ExistingInvolving = await Context.Involvings
             .Where(i => i.ArticleID == ArticleID)
             .Where(i => i.InvolverID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (ExistingInvolving != null)
         {
@@ -132,11 +132,11 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             };
             Context.Involvings.Add(newInvolving);
         }
-        await Context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await Context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         // In 幣是直接以 SQL 更新，重新載入才會拿到最新的已使用 In 幣供成就計算
-        await Context.Entry(Involver).ReloadAsync();
+        await Context.Entry(Involver).ReloadAsync(cancellationToken);
 
         var toasts = await AchievementService.EvaluateAsync(
             Involver.ProfileID,

@@ -99,7 +99,7 @@ public class CreateModel(
             emptyEpisode.PublishAt = publishAt;
             emptyEpisode.UpdateTime = publishAt is { } scheduledAt ? EpisodePublishing.UtcToServerLocal(scheduledAt) : DateTime.Now;
             emptyEpisode.NovelID = id;
-            var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == emptyEpisode.OwnerID);
+            var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == emptyEpisode.OwnerID, cancellationToken);
             emptyEpisode.OwnerID = Episode.OwnerID;
             emptyEpisode.IsLast = true;
             emptyEpisode.Views = 0;

@@ -98,7 +98,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Novel = await Context.Novels
             .Include(n => n.Profile)
             .Include(n => n.Tags)
-            .FirstOrDefaultAsync(m => m.NovelID == id);
+            .FirstOrDefaultAsync(m => m.NovelID == id, cancellationToken);
 
         if (Novel == null)
         {
@@ -149,16 +149,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             .OrderByDescending(n => n.UpdateTime)
             .AsNoTracking();
 
-        RecommendNovels = await recommendNovels.ToListAsync();
+        RecommendNovels = await recommendNovels.ToListAsync(cancellationToken);
 
         FollowCount = await Context.Follows
             .Where(f => f.NovelID == id)
-            .CountAsync();
+            .CountAsync(cancellationToken);
 
         if (UserId != null)
         {
             Followed = await Context.Follows
-                .AnyAsync(f => f.NovelID == id && f.FollowerID == UserId);
+                .AnyAsync(f => f.NovelID == id && f.FollowerID == UserId, cancellationToken);
         }
 
         var isNewView = await AddViewRecordAsync();
@@ -171,16 +171,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         try
         {
             // 觀看紀錄與觀看數放在同一個交易，避免只寫入其中一邊
-            await using var transaction = await Context.Database.BeginTransactionAsync();
+            await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
 
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
 
             if (isNewView)
             {
-                await viewCountService.AddNovelViewAsync(Novel);
+                await viewCountService.AddNovelViewAsync(Novel, cancellationToken);
             }
 
-            await transaction.CommitAsync();
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {

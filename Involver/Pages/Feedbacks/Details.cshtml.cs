@@ -51,7 +51,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 
         Feedback = await Context.Articles
             .Include(f => f.Profile)
-            .FirstOrDefaultAsync(f => f.ArticleID == id);
+            .FirstOrDefaultAsync(f => f.ArticleID == id, cancellationToken);
 
         if (Feedback == null)
         {
@@ -141,7 +141,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public async Task<IActionResult> OnPostAcceptAsync(int id, CancellationToken cancellationToken)
     {
         var feedback = await Context.Articles
-            .FirstOrDefaultAsync(m => m.ArticleID == id);
+            .FirstOrDefaultAsync(m => m.ArticleID == id, cancellationToken);
 
         if (feedback == null)
         {
@@ -157,8 +157,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         bool alreadyAccepted = feedback.Accept == true;
         feedback.Accept = true;
 
-        await using var transaction = await Context.Database.BeginTransactionAsync();
-        await Context.SaveChangesAsync();
+        await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
+        await Context.SaveChangesAsync(cancellationToken);
 
         // 回報錯誤與採納意見獲得虛擬In幣50枚，同一則回饋只發一次
         if (!alreadyAccepted)
@@ -170,14 +170,15 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
                     CoinTransactionType.FeedbackReward,
                     CoinReferenceType.Article,
                     feedback.ArticleID.ToString(),
-                    Note: "意見回饋被採納"));
+                    Note: "意見回饋被採納"), cancellationToken);
         }
-        await transaction.CommitAsync();
+        await transaction.CommitAsync(cancellationToken);
 
         // 被採納的是意見的作者，通知透過站內通知送給作者，不顯示在管理員畫面上
         var toasts = await AchievementService.EvaluateAsync(feedback.ProfileID, [AchievementMetric.FeedbacksAccepted], cancellationToken);
 
-        await notificationSetter.ForFeedbackAcceptAsync(feedback.ArticleID, feedback.Title, feedback.ProfileID, toasts);
+        // 採納與獎勵已經提交，通知不因管理員離開頁面而中斷
+        await notificationSetter.ForFeedbackAcceptAsync(feedback.ArticleID, feedback.Title, feedback.ProfileID, toasts, CancellationToken.None);
 
         return RedirectToPage("./Index");
     }

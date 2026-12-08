@@ -166,7 +166,7 @@ public class MessagesApiController(
 
         var message = await context.Messages
             .Include(m => m.Profile) // Needed for mission check
-            .FirstOrDefaultAsync(m => m.MessageID == id);
+            .FirstOrDefaultAsync(m => m.MessageID == id, cancellationToken);
 
         if (message == null)
         {
@@ -175,13 +175,13 @@ public class MessagesApiController(
 
         // 只查自己那一筆，不載入這則回覆的全部 Agree
         var existingAgree = await context.Agrees
-            .FirstOrDefaultAsync(a => a.MessageID == id && a.ProfileID == userId);
+            .FirstOrDefaultAsync(a => a.MessageID == id && a.ProfileID == userId, cancellationToken);
 
         if (existingAgree != null)
         {
             // User has agreed, so disagree
             context.Agrees.Remove(existingAgree);
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
 
             return Ok(new { agreesCount = await CountAgreesAsync(id) });
         }
@@ -197,7 +197,7 @@ public class MessagesApiController(
 
         try
         {
-            await context.SaveChangesAsync(); // Save the agree first to get accurate count
+            await context.SaveChangesAsync(cancellationToken); // Save the agree first to get accurate count
         }
         catch (DbUpdateException)
         {
@@ -242,19 +242,20 @@ public class MessagesApiController(
 
         Profile authorProfile = await context.Profiles
             .Where(p => p.ProfileID == authorId)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (authorProfile == null) return;
 
         // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-        await missionService.CompleteAsync(authorProfile.ProfileID, MissionType.BeAgreed);
+        // 按讚已經存檔，任務與通知不因使用者離開頁面而中斷
+        await missionService.CompleteAsync(authorProfile.ProfileID, MissionType.BeAgreed, CancellationToken.None);
 
         var toasts = await achievementService.EvaluateAsync(authorProfile.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 
         // 通知留言者
-        await notificationSetter.ForReplyAgreedAsync(message, agreerId, toasts);
+        await notificationSetter.ForReplyAgreedAsync(message, agreerId, toasts, CancellationToken.None);
 
-        await context.SaveChangesAsync();
+        await context.SaveChangesAsync(cancellationToken);
     }
 
     // DELETE: api/MessagesApi/5

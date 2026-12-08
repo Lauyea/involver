@@ -62,14 +62,14 @@ public class CommentsApiController(
                 isCommentOrderFixed = await context.Articles
                     .Where(a => a.ArticleID == fromID)
                     .Select(a => a.IsCommentOrderFixed)
-                    .FirstOrDefaultAsync();
+                    .FirstOrDefaultAsync(cancellationToken);
                 commentsQuery = commentsQuery.Where(c => c.ArticleID == fromID);
                 break;
             case "novels":
                 isCommentOrderFixed = await context.Novels
                     .Where(n => n.NovelID == fromID)
                     .Select(n => n.IsCommentOrderFixed)
-                    .FirstOrDefaultAsync();
+                    .FirstOrDefaultAsync(cancellationToken);
                 involvingNovelId = fromID;
                 commentsQuery = commentsQuery.Where(c => c.NovelID == fromID);
                 break;
@@ -106,13 +106,13 @@ public class CommentsApiController(
         }
 
         // 從通知或分享連結（#comment-123）進來時，直接載入那則評論所在的頁
-        if (focusId is int targetId && await commentsQuery.AnyAsync(c => c.CommentID == targetId))
+        if (focusId is int targetId && await commentsQuery.AnyAsync(c => c.CommentID == targetId, cancellationToken))
         {
             int? before = sortBy.ToLower() switch
             {
-                "newest" => await commentsQuery.CountAsync(c => c.CommentID > targetId),
+                "newest" => await commentsQuery.CountAsync(c => c.CommentID > targetId, cancellationToken),
                 "most_agrees" => null,
-                _ => await commentsQuery.CountAsync(c => c.CommentID < targetId),
+                _ => await commentsQuery.CountAsync(c => c.CommentID < targetId, cancellationToken),
             };
 
             if (before is int count)
@@ -132,20 +132,20 @@ public class CommentsApiController(
         var commentIds = paginatedComments.Select(c => c.CommentID).ToList();
         var profileIds = paginatedComments.Select(c => c.ProfileID).Distinct().ToList();
 
-        var users = await context.Users.Where(u => profileIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id);
+        var users = await context.Users.Where(u => profileIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, cancellationToken);
 
         var messageCounts = await context.Messages
             .Where(m => commentIds.Contains(m.CommentID))
             .GroupBy(m => m.CommentID)
             .Select(g => new { CommentId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.CommentId, x => x.Count);
+            .ToDictionaryAsync(x => x.CommentId, x => x.Count, cancellationToken);
 
         // 按讚數在資料庫端計算，不載入整個 Agrees 集合
         var agreeCounts = await context.Agrees
             .Where(a => a.CommentID != null && commentIds.Contains(a.CommentID.Value))
             .GroupBy(a => a.CommentID.Value)
             .Select(g => new { CommentId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.CommentId, x => x.Count);
+            .ToDictionaryAsync(x => x.CommentId, x => x.Count, cancellationToken);
 
         var currentUserID = userManager.GetUserId(User);
 
@@ -158,7 +158,7 @@ public class CommentsApiController(
                     && a.CommentID != null
                     && commentIds.Contains(a.CommentID.Value))
                 .Select(a => a.CommentID.Value)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             agreedCommentIds = [.. agreedIds];
         }
@@ -172,7 +172,7 @@ public class CommentsApiController(
                 .Where(i => i.NovelID == involvingNovelId && profileIds.Contains(i.InvolverID))
                 .OrderBy(i => i.InvolvingID)
                 .AsNoTracking()
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             foreach (var involving in involvings)
             {
@@ -243,7 +243,7 @@ public class CommentsApiController(
         {
             return Unauthorized();
         }
-        if (await context.IsBannedAsync(user.Id))
+        if (await context.IsBannedAsync(user.Id, cancellationToken))
         {
             return Forbid();
         }
@@ -341,16 +341,17 @@ public class CommentsApiController(
 
         context.Comments.Add(comment);
 
-        await context.SaveChangesAsync();
+        await context.SaveChangesAsync(cancellationToken);
 
-        var commenterProfile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == user.Id);
+        var commenterProfile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == user.Id, cancellationToken);
 
         // Mission check：任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
         // TODO: Add a way to notify user of mission completion
-        await missionService.CompleteAsync(user.Id, MissionType.LeaveComment);
+        // 評論已經存檔，任務與通知不因使用者離開頁面而中斷
+        await missionService.CompleteAsync(user.Id, MissionType.LeaveComment, CancellationToken.None);
 
         // 通知作品作者；網址由 NotificationSetter 依評論所在的頁面組出
-        await notificationSetter.ForCommentAsync(comment);
+        await notificationSetter.ForCommentAsync(comment, CancellationToken.None);
 
         // Achievement check and get achievement toasts
         var toasts = await achievementService.EvaluateAsync(
@@ -371,7 +372,7 @@ public class CommentsApiController(
                 commentsQuery = commentsQuery.Where(c => c.EpisodeID == createDto.FromID);
                 break;
         }
-        var totalComments = await commentsQuery.CountAsync();
+        var totalComments = await commentsQuery.CountAsync(cancellationToken);
         var newTotalPages = (int)Math.Ceiling(totalComments / (double)Parameters.CommetPageSize);
 
         // Map to DTO to return
@@ -416,7 +417,7 @@ public class CommentsApiController(
     [HttpPut("{id}")]
     public async Task<IActionResult> UpdateCommentAsync(int id, [FromBody] UpdateCommentDto updateDto, CancellationToken cancellationToken)
     {
-        var comment = await context.Comments.FindAsync(id);
+        var comment = await context.Comments.FindAsync([id], cancellationToken);
 
         if (comment == null)
         {
@@ -436,7 +437,7 @@ public class CommentsApiController(
 
         try
         {
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -498,7 +499,7 @@ public class CommentsApiController(
         }
 
         var comment = await context.Comments
-            .FirstOrDefaultAsync(c => c.CommentID == id);
+            .FirstOrDefaultAsync(c => c.CommentID == id, cancellationToken);
 
         if (comment == null)
         {
@@ -507,13 +508,13 @@ public class CommentsApiController(
 
         // 只查自己那一筆，不載入這則留言的全部 Agree
         var existingAgree = await context.Agrees
-            .FirstOrDefaultAsync(a => a.CommentID == id && a.ProfileID == currentUserID);
+            .FirstOrDefaultAsync(a => a.CommentID == id && a.ProfileID == currentUserID, cancellationToken);
 
         if (existingAgree != null)
         {
             // Un-agree
             context.Agrees.Remove(existingAgree);
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
 
             return Ok(new { agreesCount = await CountAgreesAsync(id), Toasts = new List<Toast>() });
         }
@@ -529,7 +530,7 @@ public class CommentsApiController(
 
         try
         {
-            await context.SaveChangesAsync(); // Save agree first
+            await context.SaveChangesAsync(cancellationToken); // Save agree first
         }
         catch (DbUpdateException)
         {
@@ -542,24 +543,25 @@ public class CommentsApiController(
         if (comment.ProfileID != currentUserID)
         {
             var ownerExists = await context.Profiles
-                .AnyAsync(p => p.ProfileID == comment.ProfileID);
+                .AnyAsync(p => p.ProfileID == comment.ProfileID, cancellationToken);
 
             if (ownerExists)
             {
                 // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-                await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed);
+                // 按讚已經存檔，任務與通知不因使用者離開頁面而中斷
+                await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed, CancellationToken.None);
 
                 var toasts = await achievementService.EvaluateAsync(comment.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 
                 // 通知評論者
-                await notificationSetter.ForCommentAgreedAsync(comment, currentUserID, toasts);
+                await notificationSetter.ForCommentAgreedAsync(comment, currentUserID, toasts, CancellationToken.None);
             }
         }
 
         // Check achievements for user
         List<Toast> userToasts = await achievementService.EvaluateAsync(currentUserID, [AchievementMetric.AgreesGiven], cancellationToken);
 
-        await context.SaveChangesAsync();
+        await context.SaveChangesAsync(cancellationToken);
 
         return Ok(new { agreesCount = await CountAgreesAsync(id), Toasts = userToasts });
     }
