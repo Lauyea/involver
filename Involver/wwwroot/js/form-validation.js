@@ -79,15 +79,14 @@ document.addEventListener('DOMContentLoaded', function () {
             }
 
             // --- 1. CKEditor 驗證 (優先) ---
-            // 解決 "textarea not focusable" 的問題
-            if (typeof window.editor !== 'undefined' && window.editor && typeof window.editor.getData === 'function') {
-                
-                const editorTextarea = document.getElementById(window.editor.sourceElement.id);
-                if (editorTextarea) {
-                    editorTextarea.value = window.editor.getData(); // 同步內容
-                }
+            // 解決 "textarea not focusable" 的問題。
+            // 只檢查編輯器所在的表單：同一頁的其他表單（例如使用者選單的登出）不能被空白內容擋下
+            const editor = window.editor;
+            const editorTextarea = editor && typeof editor.getData === 'function' ? editor.sourceElement : null;
+            if (editorTextarea && form.contains(editorTextarea)) {
+                editorTextarea.value = editor.getData(); // 同步內容
 
-                if (!window.editor.getData().trim()) {
+                if (!editor.getData().trim()) {
                     alert('內容不能為空。');
                     return; // 驗證失敗，停止執行
                 }
