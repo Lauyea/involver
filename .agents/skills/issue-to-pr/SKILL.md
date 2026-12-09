@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
+description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、code review 條件（超過 200 行或風險 High／Critical）、commit 與開 PR 前重讀 issue 留言、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
 ---
 
 # Issue → PR
@@ -9,9 +9,9 @@ description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始
 
 - 讀 issue 的完整內容與討論：
   ```
-  gh issue view <編號> --json title,body,state,labels,comments
+  gh issue view <編號> --json title,body,state,labels,comments,updatedAt
   ```
-  用 `--json`，因為 `--comments` 在非互動的環境可能沒有輸出。
+  用 `--json`，因為 `--comments` 在非互動的環境可能沒有輸出。記住讀到的內文、留言與 `updatedAt`：做的過程中內文和留言可能被修改或新增，commit 與開 PR 前要再比對一次（見第 4 節「issue 與 PR 的留言」）。
 - 檢查 issue 是否相依其他 issue（內文提到的 `#編號`，例如「接在 #237 的創作者中心上」）。每一個都要實際查，不要從資料夾結構猜：
   ```
   gh issue view <相依編號> --json state,title
@@ -76,29 +76,56 @@ cd Tools/FrontendLint && dotnet run felint.cs      # 改到的 CSS / JS 行
 
 改動在瀏覽器看不到時（只改 `Tools/`、測試、文件），可以不截圖，但要在「驗收證據」說明原因。
 
-### 變更超過 200 行：先 code review
+### issue 與 PR 的留言
 
-程式碼變更（新增＋刪除）超過 200 行時，commit 前先做一次 code review。變更越大，越容易有自己寫的時候沒注意到的錯，而 commit 之後才發現要多一輪 PR 修改。
+做的過程中，使用者或其他人可能修改 issue 的內文、修改或新增留言。**詢問使用者是否 commit 前、開 PR 前**，都再讀一次：
+
+```
+gh issue view <編號> --json body,comments,updatedAt
+```
+
+和開始時讀到的內容逐段比對，不要只看留言數量或 `updatedAt`：留言可能是被編輯，而不是新增。內容有變時：
+
+- 只是補充、和目前做法一致：照做，並在詢問 commit 時說明看到了什麼。
+- 有新的需求、範圍改變，或和目前做法衝突：先告訴使用者有哪些變動、打算怎麼處理，等確認後再 commit 或開 PR。
+
+PR 開了之後，使用者要你回頭修改這個 PR（或你回到這個 PR 繼續做）時，先讀 PR 上的留言與 review，包括行內留言：
+
+```
+gh pr view <PR 編號> --json comments,reviews,updatedAt
+gh api repos/{owner}/{repo}/pulls/<PR 編號>/comments
+```
+
+逐則處理或回覆，沒處理的要在回報裡說明原因。這不是要你開完 PR 就去查，「開完 PR 只回報連結」的規則不變。
+
+### Code review：超過 200 行或風險 High／Critical
+
+commit 前先判斷風險等級，符合下面任一條件就先做一次 code review。變更越大、出錯的代價越高，越值得在 commit 前多看一次：commit 之後才發現要多一輪 PR 修改，而 High／Critical 的錯不容易被發現。
 
 1. 先把要 commit 的檔案 `git add`，再算行數。只算程式碼，不算 migration 的 Designer 與 snapshot、`wwwroot/lib`、文件：
    ```
    git diff --cached --numstat -- '*.cs' '*.cshtml' '*.js' '*.css' ':(exclude,glob)**/Migrations/*.Designer.cs' ':(exclude,glob)**/*ModelSnapshot.cs' ':(exclude)Involver/wwwroot/lib'
    ```
    把每一行前兩欄（新增、刪除）加總。
-2. 超過 200 行就 review：
-   - Claude Code：執行 `/code-review`。
-   - 其他 Agent：用自己的 review 功能；沒有的話，逐檔重讀 `git diff --cached`，檢查正確性、遺漏的情況、權限檢查，以及是否符合 AGENTS.md。
-3. 修掉確定是問題的項目，重跑上面的檢查。沒有修的項目，在詢問使用者是否 commit 時一併列出原因。
-4. 修正都 `git add` 之後，記錄 review（Claude Code 的 hook 會用到，其他 Agent 也可以執行）：
+2. 依第 6 節與 AGENTS.md「PR 風險等級」判斷風險等級（`<等級> - <範圍>`，有多個區塊就各自判斷）。這就是之後 PR 要寫的等級，開 PR 時沿用；commit 之後內容又改了，就重新判斷。
+3. 符合任一條件就 review：
+   - 程式碼變更超過 200 行。
+   - 有任何區塊是 `High` 或 `Critical`。例外：只改文字（`.md`）的 `Agent`、`文件` 區塊不必 review，`/code-review` 看不出措辭的問題，改在 PR 的驗收重點列出要讀的措辭。改到 hook 的程式（`.claude/hooks/*.mjs`）照樣要 review。
+
+   review 的方式：
+   - Claude Code：有 `Critical` 區塊時執行 `/code-review high`，其他情況執行 `/code-review medium`。一律寫出等級，因為不寫等級會沿用上次用過的等級。
+   - 其他 Agent：用自己的 review 功能；沒有的話，逐檔重讀 `git diff --cached`，檢查正確性、遺漏的情況、權限檢查，以及是否符合 AGENTS.md。有 `Critical` 區塊時逐行讀，特別看權限、資料寫入與不可逆的操作。
+4. 修掉確定是問題的項目，重跑上面的檢查。沒有修的項目，在詢問使用者是否 commit 時一併列出原因。
+5. 修正都 `git add` 之後，記錄 review（Claude Code 的 hook 會用到，其他 Agent 也可以執行）：
    ```
    node .claude/hooks/guard-git.mjs --mark-reviewed
    ```
-   它記下目前暫存內容的 tree hash。之後再改程式碼並 `git add`，就要重新確認、重新記錄。
-5. 詢問 commit 時，告訴使用者變更行數與 review 的結果。沒超過 200 行就寫「未達 code review 門檻」。
+   它記下目前暫存內容的 tree hash。之後再改程式碼並 `git add`，就要重新確認、重新記錄。hook 只檢查行數：沒超過 200 行的 High／Critical 變更不會被擋，要靠你自己遵守第 3 步。
+6. 詢問 commit 時，告訴使用者變更行數、風險等級與 review 的結果。兩個條件都不符合就寫「未達 code review 門檻（N 行，<等級>）」。
 
 ## 5. Commit
 
-- **commit 前要先取得使用者同意**：告訴使用者分支、要 commit 的檔案與 commit 訊息，等使用者確認。
+- **commit 前要先取得使用者同意**：告訴使用者分支、要 commit 的檔案與 commit 訊息，以及第 4 節的變更行數、風險等級、review 結果與 issue 留言的比對結果，等使用者確認。
   - 一律在對話中詢問。使用者已經明確說可以 commit（例如「commit + push」）就不用再問一次。
   - 在 Claude Code 裡，`.claude/hooks/guard-git.mjs` 不會再跳確認視窗：使用者在對話裡同意就直接 commit。程式碼變更超過 200 行時，暫存內容要和 `--mark-reviewed` 記錄的相符才放行，否則 commit 會被擋下並說明原因。
   - hook 是在整行指令執行前判斷，所以 `git add`、`--mark-reviewed` 和 `git commit` 要分成不同的指令執行，不要用 `&&` 串在同一行。超過 200 行時也不要用 `git commit -a`。
@@ -144,7 +171,7 @@ Closes #<編號>
 - `dotnet test`：<通過數>
 - 檢查工具：<FormatCheck／FrontendLint／MigrationCheck 的結果>
 - 瀏覽器（自己的 server 上截圖）：<頁面 × 身分 × 淺色／深色／375 px，各自看到什麼；UiAudit 的結果>
-- Code review：<超過 200 行時寫 review 結果，沒修的項目與原因；否則寫「未達門檻」>
+- Code review：<超過 200 行或有 High／Critical 區塊時，寫觸發的條件、review 的等級與結果，沒修的項目與原因；否則寫「未達門檻（N 行，<等級>）」>
 - 未驗證：<沒有驗證到的部分，誠實列出；不要寫「無」來帶過>
 
 ## 部署注意
@@ -152,7 +179,7 @@ Closes #<編號>
 <有 migration 時寫「部署時勾選 run_migration」；有新設定值時寫出設定名稱與預設值>
 ```
 
-- **風險等級**：依 AGENTS.md「PR 風險等級」寫成 `<等級> - <範圍>`。等級是 `None`／`Low`／`Medium`／`High`／`Critical`；範圍只用 `文件`、`外觀`、`功能`、`資料`、`安全`、`部署`、`工具`、`Agent` 這 8 個詞。判斷不了就選高一級。
+- **風險等級**：沿用第 4 節 commit 前判斷的等級，依 AGENTS.md「PR 風險等級」寫成 `<等級> - <範圍>`。寫 PR 時才發現等級比 commit 前判斷的高，而且升到 `High`／`Critical`，要先補做第 4 節的 code review 再開 PR。等級是 `None`／`Low`／`Medium`／`High`／`Critical`；範圍只用 `文件`、`外觀`、`功能`、`資料`、`安全`、`部署`、`工具`、`Agent` 這 8 個詞。判斷不了就選高一級。
   - 等級與範圍各自判斷，不必符合範圍的常見等級，例如 `Critical - 功能`、`Low - Agent` 都可以。和 AGENTS.md 表上的常見等級不同時，理由要寫出為什麼，例如在 `Areas/Identity` 只改顯示的連結，要寫出沒碰到登入或權限。
   - 程式碼變更超過 1,000 行（算法同第 4 節的 200 行門檻）至少算 `Medium`。
   - PR 有兩個以上的區塊時，每個區塊各寫一行，第一行寫整體（取最高的等級）；只有一個區塊時只寫第一行。
