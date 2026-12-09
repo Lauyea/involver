@@ -86,7 +86,9 @@ document.addEventListener('DOMContentLoaded', function () {
             if (editorTextarea && form.contains(editorTextarea)) {
                 editorTextarea.value = editor.getData(); // 同步內容
 
-                if (!editor.getData().trim()) {
+                // 必填與否跟著 Model：Html5ValidationHtmlGenerator 會把 [Required] 轉成 textarea 的 required，
+                // 選填的欄位（例如個人檔案的自我介紹）可以留空
+                if (editorTextarea.required && !editor.getData().trim()) {
                     alert('內容不能為空。');
                     return; // 驗證失敗，停止執行
                 }
