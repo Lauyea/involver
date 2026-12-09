@@ -10,7 +10,8 @@
 //   dotnet run felint.cs -- --self-test        用內建的範例驗證規則本身有沒有寫對
 //   dotnet run felint.cs -- --help             顯示說明與規則清單
 //
-// 檢查範圍：Involver/wwwroot/css/**/*.css、Involver/wwwroot/js/**/*.js（略過 *.min.*，不檢查 wwwroot/lib 的第三方套件）。
+// 檢查範圍：Involver/wwwroot/css/**/*.css、Involver/wwwroot/js/**/*.js（略過 *.min.*，不檢查 wwwroot/lib 的第三方套件），
+//           以及 Involver/**/*.cshtml（略過 Views/Emails 的信件範本）。
 // 規則：
 //   css-hardcoded-color     一般屬性寫死顏色（#hex、rgb()/rgba()/hsl()/hsla() 帶數字）；自訂屬性 --* 裡定義顏色沒關係
 //   css-property-order      同一個區塊的屬性要依字母排序（忽略 -webkit- 等前綴，--* 不檢查）
@@ -20,6 +21,9 @@
 //   js-global-vue           不要用全域 Vue（window.Vue、Vue.createApp、const { … } = Vue）
 //   js-import-map           import 套件名稱（非 ./、../、/ 開頭）必須在 import map（Involver/Helpers/ImportMapHelper.cs）裡
 //   importmap-missing-file  import map 指到的檔案要存在於 wwwroot（不論是否只檢查變更都會報）
+//   html-render-blocking    <head> 或 @section Head／Styles 裡會阻斷算繪的資源：沒有 defer／async／type="module" 的外部腳本、第三方網域的 stylesheet
+//   html-img-loading        <img> 要寫明 loading（首屏的主要圖片 eager，其他 lazy）
+// 刻意保留的寫法：在同一行或上一行的註解寫「felint-ignore <規則名稱>」並說明原因（目前只用在 .cshtml 的規則）。
 // 輸出：每個問題一行「路徑:行號  規則  訊息」，最後是各規則的數量。有問題時結束代碼為 1，沒有為 0，參數錯誤為 2。
 
 using System.Diagnostics;
@@ -97,6 +101,7 @@ if (importMap.Count == 0)
 }
 
 var files = Linter.FindFiles(wwwroot)
+    .Concat(Linter.FindRazorFiles(Path.Combine(root, "Involver")))
     .Select(f => Path.GetRelativePath(root, f).Replace('\\', '/'))
     .OrderBy(f => f, StringComparer.Ordinal)
     .ToList();
@@ -131,8 +136,8 @@ foreach (var rel in files)
 
     scanned++;
     var text = File.ReadAllText(Path.Combine(root, rel));
-    var fileFindings = rel.EndsWith(".css", StringComparison.OrdinalIgnoreCase)
-        ? Linter.LintCss(rel, text)
+    var fileFindings = rel.EndsWith(".css", StringComparison.OrdinalIgnoreCase) ? Linter.LintCss(rel, text)
+        : rel.EndsWith(".cshtml", StringComparison.OrdinalIgnoreCase) ? Linter.LintRazor(rel, text)
         : Linter.LintJs(rel, text, importMap);
     findings.AddRange(fileFindings.Where(f =>
         (onlyRule is null || f.Rule == onlyRule) && Linter.IsOnChangedLines(f, lines)));
@@ -244,6 +249,8 @@ static class Linter
         "js-global-vue",
         "js-import-map",
         "importmap-missing-file",
+        "html-render-blocking",
+        "html-img-loading",
     ];
 
     private static readonly Regex HexColor = new(@"(?<![\w-])#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})(?![\w-])", RegexOptions.Compiled);
@@ -291,6 +298,10 @@ static class Linter
               js-global-vue           不要用全域 Vue，請 import { createApp } from 'vue'
               js-import-map           import 的套件名稱必須在 Involver/Helpers/ImportMapHelper.cs 的 import map 裡
               importmap-missing-file  import map 指到的檔案要存在於 wwwroot
+              html-render-blocking    <head> 或 @section Head／Styles 裡會阻斷算繪的外部腳本與第三方 stylesheet
+              html-img-loading        <img> 要寫明 loading（首屏的主要圖片 eager，其他 lazy）
+
+            .cshtml 刻意保留的寫法：在同一行或上一行加 @* felint-ignore <規則名稱>：原因 *@
 
             結束代碼：有問題為 1，沒有為 0，參數錯誤為 2。
             """);
@@ -323,6 +334,27 @@ static class Linter
         }
     }
 
+    /// <summary>列出要檢查的 Razor 檔（略過 bin、obj 與 Views/Emails 的信件範本）。</summary>
+    /// <param name="projectDir">Involver 專案資料夾的完整路徑</param>
+    /// <returns>檔案的完整路徑</returns>
+    public static IEnumerable<string> FindRazorFiles(string projectDir)
+    {
+        if (!Directory.Exists(projectDir))
+        {
+            yield break;
+        }
+        var skipped = new[] { "bin", "obj", Path.Combine("Views", "Emails") }
+            .Select(d => Path.Combine(projectDir, d) + Path.DirectorySeparatorChar)
+            .ToArray();
+        foreach (var file in Directory.EnumerateFiles(projectDir, "*.cshtml", SearchOption.AllDirectories))
+        {
+            if (!skipped.Any(d => file.StartsWith(d, StringComparison.OrdinalIgnoreCase)))
+            {
+                yield return file;
+            }
+        }
+    }
+
     /// <summary>
     /// 取得變更的行：merge-base 到工作目錄的差異（含已提交、已暫存、未暫存），加上未追蹤的檔案（整個檔案都算）。
     /// </summary>
@@ -330,7 +362,8 @@ static class Linter
     /// <returns>路徑 → 變更的行（null 代表整個檔案）；說明文字；錯誤訊息</returns>
     public static (Dictionary<string, HashSet<int>?>? Map, string Note, string Error) GetChangedLines(string root)
     {
-        string[] scope = ["--", "Involver/wwwroot/css", "Involver/wwwroot/js"];
+        // 沒有 glob 魔術字的 "*.cshtml" 裡，* 也比對得到 /，所以涵蓋所有資料夾
+        string[] scope = ["--", "Involver/wwwroot/css", "Involver/wwwroot/js", "*.cshtml"];
 
         var baseName = "origin/master";
         var mergeBase = Git(root, "merge-base", "HEAD", baseName);
@@ -934,6 +967,144 @@ static class Linter
         _ => true,
     };
 
+    // ── Razor ──────────────────────────────
+
+    private static readonly Regex RazorOrHtmlComment = new(@"@\*.*?\*@|<!--.*?-->", RegexOptions.Compiled | RegexOptions.Singleline);
+    private static readonly Regex HeadOpen = new(@"<head(?:\s[^>]*)?>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex HeadSection = new(@"@section\s+(?:Head|Styles)\s*\{", RegexOptions.Compiled);
+    // 標籤的屬性值可以含有 >（例如 alt="@(a > b)"），所以引號內的文字整段跳過
+    private const string TagBody = @"(?:[^>""']|""[^""]*""|'[^']*')*>";
+    private static readonly Regex ScriptTag = new(@"<script\b" + TagBody, RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex LinkTag = new(@"<link\b" + TagBody, RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex ImgTag = new(@"<img\b" + TagBody, RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex QuotedValue = new(@"""[^""]*""|'[^']*'", RegexOptions.Compiled);
+    private static readonly Regex AttributeName = new(@"\s([A-Za-z][\w:-]*)(?=\s|=|/?>)", RegexOptions.Compiled);
+    private static readonly Regex ModuleType = new(@"\stype\s*=\s*[""']module[""']", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex NoscriptBlock = new(@"<noscript\b.*?</noscript>", RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.Singleline);
+    private static readonly Regex IgnoreMarker =new(@"felint-ignore\s+([\w-]+)", RegexOptions.Compiled);
+
+    /// <summary>檢查 Razor：&lt;head&gt; 裡會阻斷算繪的資源、&lt;img&gt; 的 loading。</summary>
+    /// <param name="path">相對路徑（輸出用）</param>
+    /// <param name="text">檔案內容</param>
+    /// <returns>所有行的檢查結果（不含 felint-ignore 標記的行）</returns>
+    public static List<Finding> LintRazor(string path, string text)
+    {
+        var index = new LineIndex(text);
+        var ignored = new HashSet<(int Line, string Rule)>();
+        var lines = text.Split('\n');
+        for (var i = 0; i < lines.Length; i++)
+        {
+            foreach (Match m in IgnoreMarker.Matches(lines[i]))
+            {
+                // 標記寫在同一行或上一行都算
+                ignored.Add((i + 1, m.Groups[1].Value));
+                ignored.Add((i + 2, m.Groups[1].Value));
+            }
+        }
+
+        // 註解換成空白（保留換行），位置不變
+        var s = RazorOrHtmlComment.Replace(text, m => Regex.Replace(m.Value, @"[^\r\n]", " "));
+        var findings = new List<Finding>();
+        // 跨行的標籤：改到標籤的任何一行都要回報（例如只改了第二行的 href）
+        void Add(int offset, int length, string rule, string message)
+        {
+            var line = index.LineOf(offset);
+            if (!ignored.Contains((line, rule)))
+            {
+                var lastLine = index.LineOf(offset + Math.Max(0, length - 1));
+                findings.Add(new Finding(path, line, rule, message, [.. Enumerable.Range(line, lastLine - line + 1)]));
+            }
+        }
+
+        foreach (var (start, end) in FindHeadRegions(s))
+        {
+            // <noscript> 裡的備援只在關閉 JavaScript 時使用，不算
+            var region = NoscriptBlock.Replace(s[start..end], m => new string(' ', m.Length));
+            foreach (Match tag in ScriptTag.Matches(region))
+            {
+                var names = AttributeNames(tag.Value);
+                if (names.Contains("src") && !names.Contains("async") && !names.Contains("defer") && !ModuleType.IsMatch(tag.Value))
+                {
+                    Add(start + tag.Index, tag.Length, "html-render-blocking",
+                        "<head> 裡的外部腳本會阻斷算繪：加 defer、async 或改用 type=\"module\"；必須在第一次繪製前執行的，加 felint-ignore 註解說明原因");
+                }
+            }
+            foreach (Match tag in LinkTag.Matches(region))
+            {
+                var href = AttributeValue(tag.Value, "href") ?? string.Empty;
+                var isThirdParty = href.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || href.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+                    || href.StartsWith("//", StringComparison.Ordinal);
+                var relTokens = (AttributeValue(tag.Value, "rel") ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (isThirdParty && relTokens.Contains("stylesheet", StringComparer.OrdinalIgnoreCase))
+                {
+                    Add(start + tag.Index, tag.Length, "html-render-blocking",
+                        "第三方網域的 stylesheet 會阻斷算繪：不是首屏必要的改用 rel=\"preload\" as=\"style\" 加 onload；必要的（例如 Bootstrap）加 felint-ignore 註解說明原因");
+                }
+            }
+        }
+
+        foreach (Match tag in ImgTag.Matches(s))
+        {
+            if (!AttributeNames(tag.Value).Contains("loading"))
+            {
+                Add(tag.Index, tag.Length, "html-img-loading",
+                    "<img> 請寫明 loading：首屏的主要圖片用 loading=\"eager\"（最大的那張再加 fetchpriority=\"high\"），其他用 loading=\"lazy\"");
+            }
+        }
+
+        return findings;
+    }
+
+    /// <summary>找出 &lt;head&gt;…&lt;/head&gt; 與 @section Head／Styles { … } 的範圍。</summary>
+    /// <param name="s">Razor 內容（註解已換成空白）</param>
+    /// <returns>每個範圍的起點與終點位置</returns>
+    private static IEnumerable<(int Start, int End)> FindHeadRegions(string s)
+    {
+        foreach (Match m in HeadOpen.Matches(s))
+        {
+            var close = s.IndexOf("</head>", m.Index, StringComparison.OrdinalIgnoreCase);
+            yield return (m.Index, close < 0 ? s.Length : close);
+        }
+        foreach (Match m in HeadSection.Matches(s))
+        {
+            var depth = 0;
+            var i = m.Index + m.Length - 1;
+            for (; i < s.Length; i++)
+            {
+                if (s[i] == '{')
+                {
+                    depth++;
+                }
+                else if (s[i] == '}' && --depth == 0)
+                {
+                    break;
+                }
+            }
+            yield return (m.Index, Math.Min(i, s.Length));
+        }
+    }
+
+    /// <summary>取出標籤的屬性名稱（小寫；屬性值裡的文字不算）。</summary>
+    /// <param name="tag">整個開始標籤，例如 &lt;img src="a.jpg" loading="lazy"&gt;</param>
+    /// <returns>屬性名稱</returns>
+    private static HashSet<string> AttributeNames(string tag) =>
+        [.. AttributeName.Matches(QuotedValue.Replace(tag, "\"\"")).Select(m => m.Groups[1].Value.ToLowerInvariant())];
+
+    /// <summary>取出屬性值。</summary>
+    /// <param name="tag">整個開始標籤</param>
+    /// <param name="name">屬性名稱</param>
+    /// <returns>屬性值；沒有這個屬性時為 null</returns>
+    private static string? AttributeValue(string tag, string name)
+    {
+        var m = Regex.Match(tag, $@"\s{Regex.Escape(name)}\s*=\s*(?:""([^""]*)""|'([^']*)'|([^\s>]+))", RegexOptions.IgnoreCase);
+        if (!m.Success)
+        {
+            return null;
+        }
+        return m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+    }
+
     // ── 自我測試 ──────────────────────────────
 
     private const string SampleCss = """
@@ -984,6 +1155,32 @@ static class Linter
         const lazy2 = await import('missing-pkg');
         const t = `a${`nested ${"deep"}`}b`;
         const r = (x) => x.test(/'/) ? '"' : "'";
+        """;
+
+    private const string SampleRazor = """
+        <head>
+            <link rel="stylesheet" href="https://cdn.example.com/a.css" />
+            @* felint-ignore html-render-blocking：必要的樣式 *@
+            <link rel="stylesheet" href="https://cdn.example.com/b.css" />
+            <link rel="preload" as="style" href="https://fonts.example.com/c.css" onload="this.rel='stylesheet'"><noscript><link rel="stylesheet" href="https://fonts.example.com/c.css"></noscript>
+            <link rel="stylesheet" href="~/css/site.css" />
+            <script src="~/js/theme.js"></script>
+            <script src="~/js/a.js" defer></script>
+            <script type="module" src="~/js/b.js"></script>
+            <script type="importmap"></script>
+        </head>
+        <img src="a.jpg" alt="@(count > 1 ? "多" : "少")">
+        <img src="b.jpg" alt="" loading="lazy" />
+        <img
+            src="c.jpg" alt="">
+        @* <img src="d.jpg"> *@
+        <!-- <script src="x.js"></script> -->
+        <div data-loading="lazy"><img src="e.jpg" alt="loading"></div>
+        @section Styles {
+            <link rel="stylesheet alternate" href="//cdn.example.com/d.css" />
+            <style> .a { color: red; } </style>
+        }
+        <script src="~/js/body.js"></script>
         """;
 
     private const string SampleDiff = """
@@ -1046,6 +1243,20 @@ static class Linter
             ("js-import-map", 19),
             ("js-double-quote", 20));
 
+        var razor = LintRazor("sample.cshtml", SampleRazor);
+        Expect("Razor", razor,
+            ("html-render-blocking", 2),
+            ("html-render-blocking", 7),
+            ("html-img-loading", 12),
+            ("html-img-loading", 14),
+            ("html-img-loading", 18),
+            ("html-render-blocking", 20));
+        var multiLineImg = razor.First(f => f.Rule == "html-img-loading" && f.Line == 14);
+        if (!IsOnChangedLines(multiLineImg, [15]) || IsOnChangedLines(multiLineImg, [16]))
+        {
+            failures.Add("變更行過濾：跨行的 <img> 改到第二行也要回報，改到標籤外的行不回報");
+        }
+
         var diff = ParseDiff(SampleDiff);
         var siteLines = diff.GetValueOrDefault("Involver/wwwroot/css/site.css") ?? [];
         if (diff.ContainsKey("Involver/wwwroot/js/old.js") || diff.Count != 1
@@ -1076,7 +1287,7 @@ static class Linter
             return 1;
         }
 
-        Console.WriteLine($"自我測試通過（CSS {css.Count} 個、JS {js.Count} 個預期的問題，diff 解析與變更行過濾正常）。");
+        Console.WriteLine($"自我測試通過（CSS {css.Count} 個、JS {js.Count} 個、Razor {razor.Count} 個預期的問題，diff 解析與變更行過濾正常）。");
         return 0;
     }
 }

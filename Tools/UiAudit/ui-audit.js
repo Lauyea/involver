@@ -20,6 +20,9 @@
  *   - duplicateIds：重複的 id（getElementById、querySelector 只會找到第一個）
  *   - lowContrast：文字與背景對比不足（一般文字 < 4.5、大字 < 3）；背景是圖片、漸層或半透明色時略過。
  *     顏色用 1×1 canvas 解析，所以 color-mix() 算出的 oklab()、oklch()、color(srgb …) 也能比較。
+ *   - performance：這次載入的請求數與傳輸量、阻斷算繪的資源、第三方來源、比顯示尺寸大很多的圖片、
+ *     首屏內卻 loading="lazy" 的圖片（會拖慢 LCP）。只反映這次載入，要量修改前後請先重新整理再跑；
+ *     dev server 是 Development 環境（Bootstrap 用本機檔案），所以看「改之前與改之後的差異」，不要和 PageSpeed 的分數直接比。
  *
  * 每次修改 UI 都要在淺色、深色模式與 375 px 寬度各跑一次。切換主題：
  *   localStorage.setItem('theme', 'dark'); location.reload();
@@ -226,6 +229,69 @@
     .filter(Boolean)
     .slice(0, MAX_ITEMS);
 
+  /**
+   * 縮短網址：同網域只留路徑，第三方留網域與檔名
+   * @param {string} url - 完整網址
+   * @returns {string} 縮短後的網址
+   */
+  const shortUrl = (url) => {
+    const parsed = new URL(url, location.href);
+    if (parsed.origin === location.origin) {
+      return parsed.pathname;
+    }
+
+    return `${parsed.host}/…/${parsed.pathname.split('/').pop()}`;
+  };
+
+  const toKb = (bytes) => Math.round(bytes / 1024);
+
+  // 效能：Resource Timing 只記錄這次載入。快取命中與沒有 Timing-Allow-Origin 的跨網域資源 transferSize 都是 0，
+  // 所以另外算 bodyKb（壓縮後的內容大小，不受快取影響）；比較前後請都用強制重新整理或停用快取
+  const navigation = performance.getEntriesByType('navigation')[0];
+  // data:、blob: 不是網路請求，不算
+  const resources = performance.getEntriesByType('resource').filter((entry) => /^https?:/.test(entry.name));
+  const supportsBlockingStatus = resources.length > 0 && 'renderBlockingStatus' in resources[0];
+
+  const thirdPartyOrigins = new Map();
+  resources
+    .filter((entry) => new URL(entry.name).origin !== location.origin)
+    .forEach((entry) => {
+      const host = new URL(entry.name).host;
+      const current = thirdPartyOrigins.get(host) || { requests: 0, bytes: 0 };
+      thirdPartyOrigins.set(host, { requests: current.requests + 1, bytes: current.bytes + entry.transferSize });
+    });
+
+  const firstViewportImages = [...document.images].filter((img) => {
+    const rect = img.getBoundingClientRect();
+    return isVisible(img) && rect.top + window.scrollY < window.innerHeight;
+  });
+
+  const performanceReport = {
+    requests: resources.length + 1,
+    transferKb: toKb((navigation?.transferSize || 0) + resources.reduce((sum, entry) => sum + entry.transferSize, 0)),
+    bodyKb: toKb((navigation?.encodedBodySize || 0) + resources.reduce((sum, entry) => sum + entry.encodedBodySize, 0)),
+    cachedRequests: resources.filter((entry) => entry.transferSize === 0 && entry.encodedBodySize > 0).length,
+    documentKb: toKb(navigation?.transferSize || 0),
+    // Chromium 才有 renderBlockingStatus；其他瀏覽器回傳 null
+    renderBlocking: supportsBlockingStatus
+      ? resources.filter((entry) => entry.renderBlockingStatus === 'blocking').map((entry) => shortUrl(entry.name))
+      : null,
+    thirdParty: [...thirdPartyOrigins]
+      .sort(([, a], [, b]) => b.bytes - a.bytes)
+      .map(([host, { requests, bytes }]) => `${host} ${requests} 個請求${bytes ? ` ${toKb(bytes)} KB` : '（大小未知）'}`),
+    // 原圖寬度超過顯示寬度×裝置像素比的 1.5 倍：改用縮圖（例如 ImageThumbnail）或 srcset
+    oversizedImages: [...document.images]
+      // SVG 的 naturalWidth 是向量圖的預設尺寸，和檔案大小無關
+      .filter((img) => img.complete && img.naturalWidth > 0 && isVisible(img) && !/\.svg(?:[?#]|$)|^data:image\/svg/i.test(img.currentSrc || img.src))
+      .filter((img) => img.naturalWidth > img.clientWidth * window.devicePixelRatio * 1.5)
+      .slice(0, MAX_ITEMS)
+      .map((img) => `${shortUrl(img.currentSrc || img.src)} 原圖 ${img.naturalWidth}×${img.naturalHeight}、顯示 ${img.clientWidth}×${img.clientHeight}`),
+    lazyInFirstViewport: firstViewportImages
+      .filter((img) => img.loading === 'lazy')
+      .slice(0, MAX_ITEMS)
+      .map((img) => shortUrl(img.currentSrc || img.src)),
+  };
+
   const report = {
     url: location.pathname + location.search,
     viewport: `${window.innerWidth}×${window.innerHeight}`,
@@ -239,7 +305,12 @@
     brokenLabels,
     duplicateIds,
     lowContrast,
+    performance: performanceReport,
   };
-  report.summary = `水平捲動：${report.horizontalScroll ? '有' : '無'}；超出右緣 ${overflowing.length}、缺 aria-label ${unlabeled.length}、觸控目標過小 ${smallTargets.length}、缺 alt ${missingAlt.length}、欄位缺 label ${unlabeledFields.length}、label for 對不到 ${brokenLabels.length}、重複 id ${duplicateIds.length}、對比不足 ${lowContrast.length}（每項最多列 ${MAX_ITEMS} 個）`;
+  report.summary = `水平捲動：${report.horizontalScroll ? '有' : '無'}；超出右緣 ${overflowing.length}、缺 aria-label ${unlabeled.length}、觸控目標過小 ${smallTargets.length}、缺 alt ${missingAlt.length}、欄位缺 label ${unlabeledFields.length}、label for 對不到 ${brokenLabels.length}、重複 id ${duplicateIds.length}、對比不足 ${lowContrast.length}（每項最多列 ${MAX_ITEMS} 個）。`
+    + `效能：${performanceReport.requests} 個請求、傳輸 ${performanceReport.transferKb} KB（HTML ${performanceReport.documentKb} KB，`
+    + `快取命中 ${performanceReport.cachedRequests} 個；內容 ${performanceReport.bodyKb} KB）、`
+    + `阻斷算繪 ${performanceReport.renderBlocking?.length ?? '（瀏覽器不支援）'}、第三方網域 ${performanceReport.thirdParty.length}、`
+    + `過大圖片 ${performanceReport.oversizedImages.length}、首屏 lazy 圖片 ${performanceReport.lazyInFirstViewport.length}`;
   return report;
 })();

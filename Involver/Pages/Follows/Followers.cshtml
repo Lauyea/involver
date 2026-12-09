@@ -28,7 +28,7 @@
                        asp-route-id="@follow.FollowerID">
                         @if (!string.IsNullOrEmpty(follow.Follower.ImageUrl))
                         {
-                            <img src="@follow.Follower.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
+                            <img loading="lazy" src="@follow.Follower.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
                                  asp-append-version="true"
                                  alt="讀取失敗"
                                  title="@follow.Follower.UserName"
@@ -37,7 +37,7 @@
                         else
                         {
                             var user = await userManager.FindByIdAsync(follow.FollowerID);
-                            <img src="https://www.gravatar.com/avatar/@user.Email.ToMd5()?d=retro"
+                            <img loading="lazy" src="https://www.gravatar.com/avatar/@user.Email.ToMd5()?d=retro"
                                  alt="讀取失敗"
                                  title="@follow.Follower.UserName"
                                  style="width: 25%; height: auto; display:inline; border-radius:10%">

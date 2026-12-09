@@ -6,17 +6,17 @@
     <div class="profile-header__banner">
         @if (Model.BannerUrl != null)
         {
-            <img class="profile-header__banner-img" src="@Model.BannerUrl" data-fallback-src="@Involver.Models.ViewModels.Profiles.ProfileHeaderViewModel.DefaultBannerUrl" alt="" />
+            <img loading="eager" fetchpriority="high" class="profile-header__banner-img" src="@Model.BannerUrl" data-fallback-src="@Involver.Models.ViewModels.Profiles.ProfileHeaderViewModel.DefaultBannerUrl" alt="" />
         }
         else
         {
             @* 預設橫幅疊一層主題色，和自訂橫幅區分，也讓深色模式不會太亮 *@
-            <img class="profile-header__banner-img" src="@Involver.Models.ViewModels.Profiles.ProfileHeaderViewModel.DefaultBannerUrl" alt="" />
+            <img loading="eager" fetchpriority="high" class="profile-header__banner-img" src="@Involver.Models.ViewModels.Profiles.ProfileHeaderViewModel.DefaultBannerUrl" alt="" />
             <span class="profile-header__banner-tint" aria-hidden="true"></span>
         }
     </div>
     <div class="profile-header__body">
-        <img class="profile-header__avatar" src="@Model.AvatarUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" width="112" height="112" />
+        <img loading="eager" class="profile-header__avatar" src="@Model.AvatarUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" width="112" height="112" />
         <div class="profile-header__info">
             <h1 class="profile-header__name">@Model.UserName</h1>
             @if (Model.Prime || Model.Professional || Model.Banned)

@@ -1,6 +1,6 @@
 ---
 name: ui-change
-description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed.css／home.css、Bootstrap 元件、Material Design 3 風格、深色模式、手機版、無障礙時使用。涵蓋先找現有共用元件、CSS 規範（主題變數、BEM、屬性字母排序）、Modern Web Guidance 與 Bootstrap 的取捨，以及淺色／深色／375 px 的瀏覽器驗證與自動檢查。Use for any visual or layout change to Razor pages, partials, view components or CSS.
+description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed.css／home.css、Bootstrap 元件、Material Design 3 風格、深色模式、手機版、無障礙、載入效能（PageSpeed、LCP、圖片、第三方腳本）時使用。涵蓋先找現有共用元件、CSS 規範（主題變數、BEM、屬性字母排序）、效能規則、Modern Web Guidance 與 Bootstrap 的取捨，以及淺色／深色／375 px 的瀏覽器驗證與自動檢查。Use for any visual or layout change to Razor pages, partials, view components or CSS, and for page-load performance work.
 ---
 
 # UI 修改
@@ -37,6 +37,23 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
   - 圖片要有 `alt`
   - 淺色與深色模式的對比都要足夠
 - **間距**以 4／8 px 為單位（Bootstrap 的 `gap-2`、`p-3` 等）。狀態層：滑鼠移過約 8%、焦點與按下約 12%。
+
+### 效能
+
+這些規則來自 PageSpeed Insights 對首頁的報告（#358），都是寫法造成、以後還會再犯的問題。`Tools/FrontendLint` 會檢查其中可以自動判斷的部分。
+
+- **`<head>` 不要再加會阻斷算繪的資源**（FrontendLint：`html-render-blocking`）。`_Layout.cshtml` 和 `@section Head`／`Styles` 的內容每次載入都要先下載完才會畫出畫面。
+  - 外部腳本加 `defer`、`async` 或用 `type="module"`。
+  - 第三方的 CSS 不是首屏必要的，改用 `rel="preload" as="style"` 加 `onload`，並附 `<noscript>` 備援（寫法見 `_Layout` 的 Noto Sans TC）。
+  - 真的必須在第一次繪製前載入的（Bootstrap、Font Awesome、深色模式切換），在上一行加 `@* felint-ignore html-render-blocking：原因 *@`。
+- **第三方腳本只在用到的地方載入**：不要放進每一頁都會載入的 `site.js` 或 `_Layout`。只有某些頁面用到的，放在那一頁的 `@section Scripts`（例如 Facebook SDK 只在有分享按鈕的頁面）。藏在選單裡的，等使用者打開時才載入（例如頁首的 Google 自訂搜尋，見 `site.js` 的 `initSiteSearch`）。
+- **只有部分頁面用到的 CSS、JS 不要放進 `_Layout`**，放在該頁的 `@section Styles`／`Scripts`。
+- **圖片**（FrontendLint：`html-img-loading`）：
+  - 每個 `<img>` 都寫明 `loading`。首屏的主要圖片用 `loading="eager"`，最大的那張（LCP）再加 `fetchpriority="high"`；其他用 `loading="lazy"`。
+  - 外部圖床的圖片在小尺寸位置（卡片、列表、頭像）要用縮圖：Imgur 用 `ImageThumbnail.Imgur()`。原圖寬度超過顯示寬度×裝置像素比的 1.5 倍，UiAudit 會列在 `oversizedImages`。
+  - 加上 `width`／`height` 或 CSS 的 `aspect-ratio`，避免圖片載入後版面位移（CLS）。
+- **裝飾用的文字**（浮水印、大號的步驟編號）用偽元素的 `content` 顯示，不要放成頁面文字，否則對比檢查會把淡色的裝飾當成內文。
+- **新增第三方服務前先想清楚**：每多一個網域，手機就多一次 DNS＋TLS 連線（慢速 4G 約 0.5～1 秒）。能用網站自己的檔案就不要加新網域。
 
 ### 修改範圍
 
@@ -77,10 +94,21 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
    ```
    - 回傳 `error`（viewport 是 0×0）代表瀏覽器面板被隱藏，量到的數字都不能用。先顯示面板或用 `resize_window` 設定大小，再重跑。
    - 正常時回傳水平捲動、缺 aria-label、觸控目標過小、缺 alt、表單欄位缺 label、label for 對不到、重複 id、對比不足的清單。新出現的問題要修掉；既有的問題依「修改範圍」處理。
+   - `performance` 是這次載入的請求數、傳輸量、阻斷算繪的資源、第三方網域、過大圖片、首屏內 `loading="lazy"` 的圖片。只反映重新整理後的那一次載入，而且 dev server 是 Development 環境，所以只比較修改前後的差異；前後都要停用快取或強制重新整理（`cachedRequests` 是 0），否則快取命中的請求傳輸量是 0。改到 `_Layout`、共用 partial 或新增腳本、圖片時，把前後的數字寫進 PR 的驗收證據。
 6. **截圖**：修改後的畫面，和第 3 步的修改前一起給使用者看。
-7. **前端規範檢查**（顏色寫死、屬性排序、單引號、`var`、import map）：
+7. **前端規範檢查**（顏色寫死、屬性排序、單引號、`var`、import map，以及 `.cshtml` 的阻斷算繪資源與 `<img loading>`）：
    ```
    cd Tools/FrontendLint
    dotnet run felint.cs
    ```
 8. **收尾**：停掉 dev server、關閉瀏覽器分頁、執行 `dotnet build-server shutdown`。
+
+## 5. 看 PageSpeed Insights 報告
+
+使用者給 PageSpeed 報告（`pagespeed.web.dev` 的連結）要求改善時：
+
+1. **手機與桌面都要看**：同一個連結加 `?form_factor=mobile`／`desktop`。不帶 API key 的 PageSpeed API 沒有配額，用瀏覽器開報告頁，展開各項稽核讀細節。
+2. **每一項先分類**：
+   - **一次性的設定**（HTML 壓縮、HTTP/2、快取標頭、安全標頭）：修掉就好，改在 `Program.cs` 或 `infra/` 的 Bicep，不用寫進 skill。這類變更的風險範圍是「部署」。
+   - **寫法造成、以後會再犯的**：修掉之後，把規則補進上面的「效能」；能用程式判斷的，再加進 `Tools/FrontendLint` 或 `Tools/UiAudit`。
+3. **正式站要部署後才會變**：合併 PR 不等於上線。修改前後的比較在本機用 UiAudit 的 `performance`，上線後再請使用者重跑 PageSpeed。

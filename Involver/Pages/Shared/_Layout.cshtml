@@ -30,6 +30,7 @@
         <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.css" />
     </environment>
     <environment include="Staging,Production">
+        @* felint-ignore html-render-blocking：Bootstrap 是全站版面的基礎，延後載入整頁會跳動 *@
         <link rel="stylesheet"
               href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css"
               asp-fallback-href="~/lib/bootstrap/dist/css/bootstrap.css"
@@ -40,9 +41,11 @@
     </environment>
     @* 編輯器樣式（ckeditor5-editor.css）只在建立編輯器時由 ckeditor-setup.js 載入 *@
     <link rel="stylesheet" href="~/lib/ckeditor5/dist/browser/ckeditor5-content.css" asp-append-version="true" />
+    @* felint-ignore html-render-blocking：圖示的寬度與字型由這份 CSS 決定，延後載入時按鈕與文字會位移 *@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.1.1/css/all.min.css" integrity="sha512-KfkfwYDsLkIlwQp6LFnl8zNdLGxu9YAA1QvwINks4PhcElQSvqcyVLLD9aMhXd13uQjoXtEKNosOWaZqXgel0g==" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
     <link rel="stylesheet" asp-append-version="true" href="~/css/site.css" />
+    @* felint-ignore html-render-blocking：深色模式要在第一次繪製前套用，否則畫面會先閃一下淺色 *@
     <script src="~/js/color-mode-toggler.js" asp-append-version="true"></script>
 
     @RenderSection("Styles", required: false)
