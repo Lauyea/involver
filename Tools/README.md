@@ -7,6 +7,7 @@
 | `AgentSkills` | 建立 `.claude/skills` → `.agents/skills` 的本機 junction，並檢查所有 skill 的格式與內文提到的檔案 | `dotnet run skills.cs` |
 | `DevSeed` | 開發用測試帳號（讀者、作者、特約作家、被封鎖、總管理員、管理者、新會員）與少量作品，搭配登入頁的「以使用者 ID 登入」 | `dotnet run devseed.cs -- seed` |
 | `DbSnapshot` | 本機 Involver 資料庫的備份與還原（還原成另一個資料庫或覆蓋原本的）、刪除還原出來的資料庫與快照；worktree 的資料庫副本也用它建立 | `dotnet run dbsnap.cs -- backup <名稱>` |
+| `DeployCheck` | 部署前檢查：比較上次部署（網站、排程、migration 各自找）與 origin/master，列出要勾的部署選項、新的 migration、部署相關檔案的變更，以及新增的設定 key 在 Azure 上有沒有設定（只看名稱）。`deploy-check` skill 會用到 | `dotnet run deploycheck.cs` |
 | `MigrationCheck` | 部署前模擬 deploy.yml 的 idempotent script：靜態檢查 EXEC 包裝，並在測試資料庫跑「已套用全部」與「停在前一版」兩個情境 | `dotnet run migcheck.cs` |
 | `PageInventory` | 列出所有 Razor Pages 的路由、需要的登入、policy 或角色，以及 handler | `dotnet run pages.cs -- --filter Admin` |
 | `FormatCheck` | 只檢查改到的 C# 行：空白格式、命名規則（.editorconfig）、沒傳下去的 CancellationToken（CA2016），以及新增成員缺 XML 註解（XMLDOC）、新增或修改的 `…Async` 方法缺 CancellationToken 參數（ASYNCTOKEN）。CI 也會對 PR 執行；`--all` 檢查全部（不含 XMLDOC、ASYNCTOKEN） | `dotnet run fmtcheck.cs` |
