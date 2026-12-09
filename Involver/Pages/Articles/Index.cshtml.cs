@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Involver.Pages.Articles;
 
@@ -28,7 +29,8 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ICategoryService categoryService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService,
+IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 分類篩選的選項
@@ -40,7 +42,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// </summary>
     public string CurrentType { get; set; }
 
-    public PaginatedList<Article> Articles { get; set; }
+    /// <summary>
+    /// 本頁的文章與分頁資訊（總數、總頁數）
+    /// </summary>
+    public PaginatedList<ArticleListRow> Articles { get; private set; }
+
+    /// <summary>
+    /// 做預覽時從內文開頭取多少字。預覽只顯示 <see cref="Parameters.ContentLength"/> 個字，
+    /// 但內文開頭可能是很長的標籤（例如圖片），所以多取一些再去掉標籤
+    /// </summary>
+    public const int PreviewSourceLength = 2000;
 
     /// <summary>
     /// 目前的搜尋文字
@@ -93,16 +104,6 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     public bool HasFilter => !string.IsNullOrEmpty(CurrentFilter) || !string.IsNullOrEmpty(CurrentType);
 
     /// <summary>
-    /// 本頁各文章的留言數（ArticleID → 留言數）
-    /// </summary>
-    public Dictionary<int, int> CommentCounts { get; set; } = [];
-
-    /// <summary>
-    /// 本頁各文章的純文字預覽（ArticleID → 預覽文字），已去除 HTML 標籤並截斷
-    /// </summary>
-    public Dictionary<int, string> Previews { get; set; } = [];
-
-    /// <summary>
     /// 續作串的位置（Issue #241）：作品 ID → 第幾篇；不在續作串裡的作品沒有值
     /// </summary>
     public Dictionary<int, int> SequelPositions { get; private set; } = [];
@@ -132,10 +133,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         CurrentType = searchType;
 
         var articles = Context.Articles
-            .Include(a => a.Profile)
-            .Include(a => a.Tags)
-            .Where(a => a.Type == ArticleType.General)
-            .AsQueryable();
+            .Where(a => a.Type == ArticleType.General);
 
         if (!String.IsNullOrEmpty(searchString))
         {
@@ -154,9 +152,11 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         // 分類篩選：searchType、currentType 是分類標籤 ID
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Article, cancellationToken);
+        int? categoryFilter = null;
         if (int.TryParse(searchType, out var categoryId) && Categories.Any(c => c.TagId == categoryId))
         {
             articles = articles.Where(a => a.Tags.Any(t => t.TagId == categoryId));
+            categoryFilter = categoryId;
         }
         else
         {
@@ -196,24 +196,78 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 不顯示軟刪除的資料
         articles = articles.Where(a => a.IsDeleted == false);
 
-        Articles = await PaginatedList<Article>.CreateAsync(
-            articles.AsNoTracking(), PageIndex ?? 1, Parameters.ArticlePageSize);
+        // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的文章）時每次重算
+        var countKey = ListCountCache.BuildKey("articles", searchString, categoryFilter, isAuthorized, currentUserId);
+        var count = await ListCountCache.GetOrCountAsync(cache, countKey, articles, cancellationToken);
 
-        // 只為了顯示留言數，改在資料庫端計數，不載入整個留言集合
-        var articleIds = Articles.Select(a => a.ArticleID).ToList();
-        SequelPositions = await seriesService.GetChainPositionsAsync(DataAccess.Models.Recommendation.RecommendationContentType.Article, articleIds, cancellationToken);
+        // 只取列表要顯示的欄位：不讀整篇內文，只取開頭一段來做預覽；留言數在資料庫端計算
+        var rows = articles
+            .Select(a => new ArticleListRow
+            {
+                Id = a.ArticleID,
+                Title = a.Title,
+                ImageUrl = a.ImageUrl,
+                AuthorId = a.ProfileID,
+                AuthorName = a.Profile.UserName,
+                Tags = a.Tags.ToList(),
+                UpdateTime = a.UpdateTime,
+                Views = a.TotalViews,
+                CommentCount = a.Comments.Count(),
+                ContentHead = a.Content.Substring(0, PreviewSourceLength),
+                Blocked = a.Block,
+            })
+            .AsNoTracking();
 
-        Previews = Articles.ToDictionary(
-            a => a.ArticleID,
-            a => a.Content.ToPlainTextPreview(Parameters.ContentLength));
+        Articles = await PaginatedList<ArticleListRow>.CreateAsync(
+            rows, count, PageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
 
-        CommentCounts = await Context.Comments
-            .Where(c => c.ArticleID != null && articleIds.Contains(c.ArticleID.Value))
-            .GroupBy(c => c.ArticleID.Value)
-            .Select(g => new { ArticleId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.ArticleId, x => x.Count, cancellationToken);
+        SequelPositions = await seriesService.GetChainPositionsAsync(
+            DataAccess.Models.Recommendation.RecommendationContentType.Article,
+            Articles.Select(a => a.Id),
+            cancellationToken);
+
+        _previews = await BuildPreviewsAsync(cancellationToken);
 
         BuildListView();
+    }
+
+    /// <summary>
+    /// 本頁各文章的純文字預覽（文章 ID → 預覽）
+    /// </summary>
+    private Dictionary<int, string> _previews = [];
+
+    /// <summary>
+    /// 用內文開頭一段產生預覽。開頭一段幾乎都是標籤、湊不滿預覽字數時（很少見），只為這幾篇再讀一次整篇內文
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>文章 ID → 預覽</returns>
+    private async Task<Dictionary<int, string>> BuildPreviewsAsync(CancellationToken cancellationToken)
+    {
+        var previews = Articles.ToDictionary(
+            a => a.Id,
+            a => a.ContentHead.ToPlainTextPreview(Parameters.ContentLength));
+
+        var needFullContent = Articles
+            .Where(a => a.ContentHead?.Length == PreviewSourceLength
+                && previews[a.Id].Length < Parameters.ContentLength)
+            .Select(a => a.Id)
+            .ToList();
+        if (needFullContent.Count == 0)
+        {
+            return previews;
+        }
+
+        var contents = await Context.Articles
+            .Where(a => needFullContent.Contains(a.ArticleID))
+            .Select(a => new { a.ArticleID, a.Content })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        foreach (var item in contents)
+        {
+            previews[item.ArticleID] = item.Content.ToPlainTextPreview(Parameters.ContentLength);
+        }
+
+        return previews;
     }
 
     /// <summary>
@@ -224,18 +278,18 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Items = Articles.Select(a => new WorkListItemViewModel
         {
             ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Article,
-            Id = a.ArticleID,
+            Id = a.Id,
             Title = a.Title,
             ImageUrl = a.ImageUrl,
-            AuthorId = a.ProfileID,
-            AuthorName = a.Profile?.UserName,
+            AuthorId = a.AuthorId,
+            AuthorName = a.AuthorName,
             Tags = a.Tags,
             UpdateTime = a.UpdateTime,
-            Views = a.TotalViews,
-            CommentCount = CommentCounts.GetValueOrDefault(a.ArticleID),
-            Preview = Previews.GetValueOrDefault(a.ArticleID),
-            SequelLabel = SequelPositions.TryGetValue(a.ArticleID, out var position) ? $"第 {position} 篇" : null,
-            Blocked = a.Block,
+            Views = a.Views,
+            CommentCount = a.CommentCount,
+            Preview = _previews.GetValueOrDefault(a.Id),
+            SequelLabel = SequelPositions.TryGetValue(a.Id, out var position) ? $"第 {position} 篇" : null,
+            Blocked = a.Blocked,
         }).ToList();
 
         CurrentCategoryName = Categories.FirstOrDefault(c => c.TagId.ToString() == CurrentType)?.Name;

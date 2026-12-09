@@ -101,7 +101,7 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
         await CheckMissionViewAnnouncement();
 
         Announcements = await PaginatedList<Article>.CreateAsync(
-            announcements.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize);
+            announcements.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
 
         var ids = Announcements.Select(a => a.ArticleID).ToList();
         CommentCounts = await Context.Comments

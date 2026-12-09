@@ -18,6 +18,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Involver.Pages.Novels;
 
@@ -29,7 +30,8 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ICategoryService categoryService,
 ISeriesService seriesService,
-IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IRecommendationSettingsService recommendationSettings,
+IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 分類篩選的選項
@@ -56,7 +58,10 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
     /// </summary>
     public string CurrentSort { get; set; }
 
-    public PaginatedList<Novel> Novels { get; set; }
+    /// <summary>
+    /// 本頁的作品與分頁資訊（總數、總頁數）
+    /// </summary>
+    public PaginatedList<NovelListRow> Novels { get; private set; }
 
     /// <summary>
     /// 本頁的作品（_WorkListItemPartial）
@@ -122,8 +127,7 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
         CurrentFilter = searchString;
         CurrentType = searchType;
 
-        IQueryable<Novel> NovelsIQ = from n in Context.Novels.Include("Profile").Include(n => n.Tags)
-                                     select n;
+        IQueryable<Novel> novels = Context.Novels;
 
         if (!String.IsNullOrEmpty(searchString))
         {
@@ -134,16 +138,18 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
                 .Select(t => (int?)t.TagId)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            NovelsIQ = NovelsIQ.Where(n => n.Profile.UserName.Contains(searchString)
+            novels = novels.Where(n => n.Profile.UserName.Contains(searchString)
                                    || n.Title.Contains(searchString)
                                    || (tagId != null && n.Tags.Any(t => t.TagId == tagId)));
         }
 
         // 分類篩選：searchType、currentType 是分類標籤 ID
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
+        int? categoryFilter = null;
         if (int.TryParse(searchType, out var categoryId) && Categories.Any(c => c.TagId == categoryId))
         {
-            NovelsIQ = NovelsIQ.Where(n => n.Tags.Any(t => t.TagId == categoryId));
+            novels = novels.Where(n => n.Tags.Any(t => t.TagId == categoryId));
+            categoryFilter = categoryId;
         }
         else
         {
@@ -153,23 +159,23 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
         switch (sortOrder)
         {
             case "Date":
-                NovelsIQ = NovelsIQ.OrderBy(s => s.UpdateTime);
+                novels = novels.OrderBy(s => s.UpdateTime);
                 break;
             case "Incoin_desc":
             case "Incoin":
                 // 先比月收入，同分再比總收入；不計目前不可信帳號的虛擬 In 幣票（Issue #327）
                 var trustDays = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings.TrustMinAccountAgeDays;
-                NovelsIQ = NovelsIQ.OrderByTrustedCoins(
+                novels = novels.OrderByTrustedCoins(
                     Context, trustDays, DateTime.UtcNow, DateTime.Now, descending: sortOrder == "Incoin_desc");
                 break;
             case "View_desc":
-                NovelsIQ = NovelsIQ.OrderByDescending(s => s.TotalViews);
+                novels = novels.OrderByDescending(s => s.TotalViews);
                 break;
             case "View":
-                NovelsIQ = NovelsIQ.OrderBy(s => s.TotalViews);
+                novels = novels.OrderBy(s => s.TotalViews);
                 break;
             default:
-                NovelsIQ = NovelsIQ.OrderByDescending(s => s.UpdateTime);
+                novels = novels.OrderByDescending(s => s.UpdateTime);
                 break;
         }
 
@@ -182,17 +188,40 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
         // or you are the owner.
         if (!isAuthorized)
         {
-            NovelsIQ = NovelsIQ.Where(a => a.Block == false
+            novels = novels.Where(a => a.Block == false
                                         || a.ProfileID == currentUserId);
         }
 
         // 不顯示軟刪除的資料
-        NovelsIQ = NovelsIQ.Where(n => n.IsDeleted == false);
+        novels = novels.Where(n => n.IsDeleted == false);
 
-        Novels = await PaginatedList<Novel>.CreateAsync(
-            NovelsIQ.AsNoTracking(), PageIndex ?? 1, Parameters.ArticlePageSize);
+        // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的作品）時每次重算
+        var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, isAuthorized, currentUserId);
+        var count = await ListCountCache.GetOrCountAsync(cache, countKey, novels, cancellationToken);
+
+        // 只取列表要顯示的欄位，不讀簡介與作者的完整資料
+        var rows = novels
+            .Select(n => new NovelListRow
+            {
+                Id = n.NovelID,
+                Title = n.Title,
+                ImageUrl = n.ImageUrl,
+                AuthorId = n.ProfileID,
+                AuthorName = n.Profile.UserName,
+                Tags = n.Tags.ToList(),
+                UpdateTime = n.UpdateTime,
+                Views = n.TotalViews,
+                TotalCoins = n.TotalCoins,
+                MonthlyCoins = n.MonthlyCoins,
+                Ended = n.End,
+                Blocked = n.Block,
+            })
+            .AsNoTracking();
+
+        Novels = await PaginatedList<NovelListRow>.CreateAsync(
+            rows, count, PageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
         SequelPositions = await seriesService.GetChainPositionsAsync(
-            DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.NovelID), cancellationToken);
+            DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.Id), cancellationToken);
 
         BuildListView();
     }
@@ -205,19 +234,19 @@ IRecommendationSettingsService recommendationSettings) : DI_BasePageModel(contex
         Items = Novels.Select(n => new WorkListItemViewModel
         {
             ContentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel,
-            Id = n.NovelID,
+            Id = n.Id,
             Title = n.Title,
             ImageUrl = n.ImageUrl,
-            AuthorId = n.ProfileID,
-            AuthorName = n.Profile?.UserName,
+            AuthorId = n.AuthorId,
+            AuthorName = n.AuthorName,
             Tags = n.Tags,
             UpdateTime = n.UpdateTime,
-            Views = n.TotalViews,
+            Views = n.Views,
             TotalCoins = n.TotalCoins,
             MonthlyCoins = n.MonthlyCoins,
-            SequelLabel = SequelPositions.TryGetValue(n.NovelID, out var position) ? $"第 {position} 部" : null,
-            Ended = n.End,
-            Blocked = n.Block,
+            SequelLabel = SequelPositions.TryGetValue(n.Id, out var position) ? $"第 {position} 部" : null,
+            Ended = n.Ended,
+            Blocked = n.Blocked,
         }).ToList();
 
         CurrentCategoryName = Categories.FirstOrDefault(c => c.TagId.ToString() == CurrentType)?.Name;

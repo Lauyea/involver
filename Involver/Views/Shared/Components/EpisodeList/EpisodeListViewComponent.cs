@@ -54,7 +54,7 @@ namespace Involver.Views.Shared.Components.EpisodeList
                 })
                 .AsNoTracking();
 
-            var paginatedEpisodes = await PaginatedList<EpisodeListItemViewModel>.CreateAsync(episodes, pageIndex, pageSize);
+            var paginatedEpisodes = await PaginatedList<EpisodeListItemViewModel>.CreateAsync(episodes, pageIndex, pageSize, token);
 
             await MarkReadAsync(paginatedEpisodes, token);
 
