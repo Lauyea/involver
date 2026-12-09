@@ -78,8 +78,10 @@
                             aria-label="搜尋" title="搜尋">
                         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
                     </button>
-                    <div class="dropdown-menu dropdown-menu-end site-search__menu">
-                        <script async src="https://cse.google.com/cse.js?cx=015953285050252692815:vji0k9v7dio"></script>
+                    @* Google 自訂搜尋的腳本約 200 KB，滑鼠移到、聚焦或打開搜尋按鈕時才由 site.js 載入（data-cse-src） *@
+                    <div class="dropdown-menu dropdown-menu-end site-search__menu"
+                         data-cse-src="https://cse.google.com/cse.js?cx=015953285050252692815:vji0k9v7dio">
+                        <p class="site-search__loading" role="status">載入搜尋中…</p>
                         <div class="gcse-search"></div>
                     </div>
                 </li>

@@ -696,6 +696,18 @@ a.navbar-brand {
     padding: .5rem;
 }
 
+/* Google 自訂搜尋載入前的提示，搜尋框出現後隱藏 */
+.site-search__loading {
+    color: var(--bs-secondary-color);
+    font-size: .875rem;
+    margin: 0;
+    padding: .5rem;
+}
+
+.site-search__menu:has(.gsc-control-cse) .site-search__loading {
+    display: none;
+}
+
 /* 手機寬度時，比較寬的選單（搜尋、通知）的按鈕右邊還有其他按鈕，靠按鈕右緣對齊會超出畫面左邊；
    改成以整條頁首（.navbar 是 position: relative）為基準，對齊頁首右緣 */
 @media (max-width: 767.98px) {
@@ -1446,6 +1458,12 @@ button.accept-policy {
     --bs-alert-link-color: var(--md-primary);
 }
 
+/* 文字中的連結要有底線，不只靠顏色區分 */
+.consent-banner a {
+    color: var(--bs-alert-link-color);
+    text-decoration: underline;
+}
+
 /* Content Card：作品卡片（_ContentCardPartial），首頁 Feed 與作品列表共用 */
 .content-card {
     background-color: var(--card-bg-color);
@@ -1549,6 +1567,16 @@ button.accept-policy {
     color: var(--primary-accent);
 }
 
+/* 作者連結至少 24 px 高（WCAG 2.5.8 觸控目標），名字太長時連結自己顯示刪節號 */
+.content-card__author a {
+    display: inline-block;
+    line-height: 24px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: top;
+}
+
     .content-card__episode i {
         margin-right: .35rem;
     }
@@ -1560,11 +1588,14 @@ button.accept-policy {
 }
 
 .content-card__tag {
+    align-items: center;
     background-color: var(--tag-item-bg);
     border-radius: 999px;
     color: var(--text-color);
+    display: inline-flex;
     font-size: .75rem;
-    padding: .05rem .5rem;
+    min-height: 24px;
+    padding: 0 .5rem;
     text-decoration: none;
 }
 

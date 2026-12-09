@@ -264,15 +264,58 @@ const initAchievementGiveaway = () => {
 
 document.addEventListener('DOMContentLoaded', initAchievementGiveaway);
 
-/*FB's share function*/
-(function (d, s, id) {
-    const fjs = d.getElementsByTagName(s)[0];
-    if (d.getElementById(id)) return;
-    const js = d.createElement(s);
-    js.id = id;
-    js.src = 'https://connect.facebook.net/en_US/sdk.js#xfbml=1&version=v3.0';
-    fjs.parentNode.insertBefore(js, fjs);
-}(document, 'script', 'facebook-jssdk'));
+// Facebook SDK 只在有分享按鈕（.fb-share-button）的頁面由該頁自行載入，不在每一頁都下載
+
+/**
+ * 頁首的搜尋選單：Google 自訂搜尋的腳本約 200 KB，滑鼠移到搜尋按鈕、取得焦點或打開選單時才載入。
+ * 腳本載入後會把選單裡的 .gcse-search 換成搜尋框，完成後把焦點移到輸入框
+ */
+const initSiteSearch = () => {
+    const menu = document.querySelector('.site-search__menu[data-cse-src]');
+    const toggle = menu?.parentElement.querySelector('[data-bs-toggle="dropdown"]');
+    if (!menu || !toggle) {
+        return;
+    }
+
+    let isLoaded = false;
+    const loadSearch = () => {
+        if (isLoaded) {
+            return;
+        }
+        isLoaded = true;
+        const hint = menu.querySelector('.site-search__loading');
+        if (hint) {
+            hint.textContent = '載入搜尋中…';
+        }
+
+        window.__gcse = {
+            callback: () => {
+                if (menu.classList.contains('show')) {
+                    menu.querySelector('input.gsc-input')?.focus();
+                }
+            },
+        };
+        const script = document.createElement('script');
+        script.async = true;
+        script.src = menu.dataset.cseSrc;
+        // 被廣告阻擋器擋下或網路失敗時告訴使用者，下次打開選單再試一次
+        script.addEventListener('error', () => {
+            script.remove();
+            isLoaded = false;
+            if (hint) {
+                hint.textContent = '搜尋暫時無法使用，請稍後再試';
+            }
+            toggle.addEventListener('show.bs.dropdown', loadSearch, { once: true });
+        });
+        document.head.append(script);
+    };
+
+    toggle.addEventListener('pointerenter', loadSearch, { once: true });
+    toggle.addEventListener('focus', loadSearch, { once: true });
+    toggle.addEventListener('show.bs.dropdown', loadSearch, { once: true });
+};
+
+document.addEventListener('DOMContentLoaded', initSiteSearch);
 
 
 /** 分享連結的來源參數值（?ref=share），和 ShareTrackingService.RefQueryValue 一致 */

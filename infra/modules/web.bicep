@@ -98,7 +98,8 @@ resource webAppConfig 'Microsoft.Web/sites/config@2024-11-01' = {
     acrUseManagedIdentityCreds: false
     alwaysOn: false
     ftpsState: 'FtpsOnly'
-    http20Enabled: false
+    // 瀏覽器到 App Service 前端改用 HTTP/2：同一條連線並行下載 CSS、JS（PageSpeed「新式 HTTP」）。前端到容器仍是 HTTP/1.1
+    http20Enabled: true
     minTlsVersion: '1.2'
     scmMinTlsVersion: '1.2'
     websiteTimeZone: 'Taipei Standard Time'

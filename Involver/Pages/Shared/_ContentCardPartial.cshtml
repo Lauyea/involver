@@ -15,7 +15,8 @@
     var detailsId = Model.EpisodeId ?? Model.ContentId;
     var tagPage = isNovel ? "/Novels/Index" : "/Articles/Index";
     var cardClass = Model.Compact ? "content-card content-card--compact" : "content-card";
-    var coverUrl = ImagePlaceholder.CoverOrDefault(Model.ImageUrl, isNovel, Model.ContentId);
+    // 卡片封面只有約 300 px 寬，Imgur 的圖片改用縮圖，不下載原圖
+    var coverUrl = ImagePlaceholder.CoverOrDefault(ImageThumbnail.Imgur(Model.ImageUrl), isNovel, Model.ContentId);
     // 已在稍後觀看的作品，按鈕一開始就是按下的狀態；同一頁的卡片共用一次查詢
     var watchLater = await WatchLaterLookup.FindAsync(
         User.FindFirstValue(ClaimTypes.NameIdentifier), Model.ContentType, Model.ContentId, Context.RequestAborted);
