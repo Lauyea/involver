@@ -372,13 +372,19 @@ requests
 | where toint(resultCode) >= 500
 "@
 
-    Set-InvolverLogAlert -Name 'involver-sql-failure' -Severity 1 -Description '#4 資料庫連線失敗或逾時' `
+    Set-InvolverLogAlert -Name 'involver-sql-failure' -Severity 1 -Description '#4 資料庫連線失敗或逾時（不含讀者離開、請求 499 時被取消的查詢）' `
         -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 5) -Operator GreaterThanOrEqual -Threshold 3 `
         -Mute (New-TimeSpan -Minutes 30) -Query @"
 dependencies
 | where cloud_RoleName == "$WebRoleName"
 | where type == "SQL"
 | where success == false
+| join kind=leftanti (
+    requests
+    | where cloud_RoleName == "$WebRoleName"
+    | where resultCode == "499"
+    | project operation_Id
+) on operation_Id
 "@
 
     Set-InvolverLogAlert -Name 'involver-routine-failure' -Severity 2 -Description '#5 每日、每週、每月排程失敗' `

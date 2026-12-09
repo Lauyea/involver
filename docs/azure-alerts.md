@@ -133,7 +133,15 @@ dependencies
 | where cloud_RoleName == "<網站角色名稱>"
 | where type == "SQL"
 | where success == false
+| join kind=leftanti (
+    requests
+    | where cloud_RoleName == "<網站角色名稱>"
+    | where resultCode == "499"
+    | project operation_Id
+) on operation_Id
 ```
+
+排除回 499 的請求裡的查詢：讀者（或爬蟲）等不及關掉連線時，`RequestAborted` 會取消正在跑的查詢，SqlClient 丟出 `SqlException: Operation cancelled by user.`，dependency 一樣記成失敗，但資料庫其實沒事。這種情況通常是頁面變慢引起的，由 #10「回應變慢」負責；大量爬蟲由 #12 抓。請求的紀錄以開始時間為準，開始時間早於 5 分鐘查詢範圍的請求不會被排除，偶爾還是可能誤報。
 
 ### 5. 每日、每週、每月排程失敗
 
