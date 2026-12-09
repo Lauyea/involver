@@ -9,7 +9,8 @@
                 <a asp-page="./Details" asp-route-id="@item.NovelID">
                     @if (!string.IsNullOrEmpty(item.ImageUrl))
                     {
-                        <img loading="lazy" src="@item.ImageUrl" data-fallback-src="@ImagePlaceholder.Cover(true, item.NovelID, 600, 300)"
+                        @* 推薦卡片只有約 250 px 寬，Imgur 的圖片改用縮圖，不下載原圖 *@
+                        <img loading="lazy" src="@ImageThumbnail.Imgur(item.ImageUrl)" data-fallback-src="@ImagePlaceholder.Cover(true, item.NovelID, 600, 300)"
                      asp-append-version="true"
                      alt="讀取失敗"
                      title="@item.Title"
