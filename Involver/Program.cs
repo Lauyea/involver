@@ -175,6 +175,8 @@ services.AddScoped<ISitemapService, SitemapService>();
 services.AddScoped<IRecommendationSettingsService, RecommendationSettingsService>();
 services.AddScoped<IRecommendationAnomalyService, RecommendationAnomalyService>();
 services.AddHttpContextAccessor();
+// 讀者離開造成的查詢取消回 499，不轉錯誤頁、不記成例外（UseExceptionHandler 只認得 OperationCanceledException，SqlClient 丟的是 SqlException）
+services.AddExceptionHandler<ClientAbortedExceptionHandler>();
 services.AddSingleton<IPasswordHasher<DataAccess.Models.Preview>, PasswordHasher<DataAccess.Models.Preview>>();
 
 services.AddRateLimiter(options =>

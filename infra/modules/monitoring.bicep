@@ -505,7 +505,7 @@ resource involver_sql_failure 'microsoft.insights/scheduledQueryRules@2023-12-01
   location: location
   properties: {
     displayName: 'involver-sql-failure'
-    description: '#4 資料庫連線失敗或逾時'
+    description: '#4 資料庫連線失敗或逾時（不含讀者離開、請求 499 時被取消的查詢）'
     severity: 1
     enabled: true
     evaluationFrequency: 'PT5M'
@@ -516,7 +516,7 @@ resource involver_sql_failure 'microsoft.insights/scheduledQueryRules@2023-12-01
     criteria: {
       allOf: [
         {
-          query: 'dependencies\r\n| where cloud_RoleName == "involver-docker"\r\n| where type == "SQL"\r\n| where success == false'
+          query: 'dependencies\r\n| where cloud_RoleName == "involver-docker"\r\n| where type == "SQL"\r\n| where success == false\r\n| join kind=leftanti (\r\n    requests\r\n    | where cloud_RoleName == "involver-docker"\r\n    | where resultCode == "499"\r\n    | project operation_Id\r\n) on operation_Id'
           timeAggregation: 'Count'
           operator: 'GreaterThanOrEqual'
           threshold: 3
