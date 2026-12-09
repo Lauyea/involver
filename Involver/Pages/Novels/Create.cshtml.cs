@@ -99,6 +99,15 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Level = TagAuthorLevel,
     };
 
+    /// <summary>
+    /// 進階設定（系列與續作、付費限定、私人房間）有設定值時預設展開，避免作者以為沒有設定
+    /// </summary>
+    public bool ShowAdvancedSettings =>
+        SeriesInput.SeriesId != null
+        || SeriesInput.PrequelId != null
+        || Novel?.PrimeRead == true
+        || Novel?.Block == true;
+
     // Use for upload file
     //[BindProperty]
     //public BufferedSingleFileUploadDb FileUpload { get; set; }

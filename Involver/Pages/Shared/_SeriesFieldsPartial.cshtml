@@ -4,7 +4,7 @@
 @using Involver.Services
 
 @*
-    文章與小說新增、編輯頁的「系列」與「這是續作嗎？」（Issue #241）。
+    文章與小說新增、編輯頁的「系列」與「這是續作嗎？」（Issue #241），放在進階設定的側欄裡，兩個欄位上下排列。
     series-fields.js：選「新增系列」時顯示名稱欄位；前作只列出和所選系列相同的作品（目前存檔的前作一律保留）。
 *@
 @if (Model != null)
@@ -14,16 +14,16 @@
     var isNew = Model.Input.SeriesId == SeriesFieldsInput.NewSeriesValue;
     <fieldset class="series-fields mb-3" data-series-fields>
         <legend class="form-label fs-6 mb-2">系列與續作</legend>
-        <div class="row g-3">
-            <div class="col-md-6">
+        <div class="d-grid gap-3">
+            <div>
                 <label for="series-select" class="form-label small text-body-secondary">系列</label>
-                <select id="series-select" name="SeriesInput.SeriesId" class="form-select" data-series-select aria-describedby="series-help">
+                <select id="series-select" name="SeriesInput.SeriesId" class="form-select" data-series-select data-summary="系列" aria-describedby="series-help">
                     <option value="">不屬於任何系列</option>
                     @foreach (var series in Model.Series)
                     {
                         <option value="@series.SeriesId" selected="@(series.SeriesId == Model.Input.SeriesId)">@series.Title</option>
                     }
-                    <option value="@SeriesFieldsInput.NewSeriesValue" selected="@isNew">＋ 新增系列…</option>
+                    <option value="@SeriesFieldsInput.NewSeriesValue" selected="@isNew" data-summary-text="新系列">＋ 新增系列…</option>
                 </select>
                 <div class="mt-2" data-new-series hidden="@(!isNew)">
                     <label for="new-series-title" class="visually-hidden">新系列的名稱</label>
@@ -32,10 +32,10 @@
                 </div>
                 <div id="series-help" class="form-text">同一個世界或主題的作品，類型不同也可以放在一起。</div>
             </div>
-            <div class="col-md-6">
+            <div>
                 <label for="prequel-select" class="form-label small text-body-secondary">這是續作嗎？</label>
                 <select id="prequel-select" name="SeriesInput.PrequelId" class="form-select" data-prequel-select
-                        data-current-prequel="@Model.CurrentPrequelId" aria-describedby="prequel-empty prequel-help">
+                        data-current-prequel="@Model.CurrentPrequelId" data-summary="接續" aria-describedby="prequel-empty prequel-help">
                     <option value="">不是續作</option>
                     @foreach (var prequel in Model.Prequels)
                     {

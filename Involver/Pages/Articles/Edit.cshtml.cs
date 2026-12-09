@@ -88,6 +88,32 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Level = TagAuthorLevel,
     };
 
+    /// <summary>
+    /// 目前的使用者可以封鎖文章（文章管理者、管理員）；只有他們看得到封鎖選項
+    /// </summary>
+    public bool CanBlock =>
+        User.IsInRole(Involver.Authorization.Article.Articles.ArticleManagersRole)
+        || User.IsInRole(Involver.Authorization.Article.Articles.ArticleAdministratorsRole);
+
+    /// <summary>
+    /// 是否顯示進階設定：有系列欄位或可以封鎖時才有內容
+    /// </summary>
+    public bool HasAdvancedSettings => SeriesFields != null || CanBlock;
+
+    /// <summary>
+    /// 進階設定收合時，沒有設定值的話標題下方列出的項目
+    /// </summary>
+    public string AdvancedSettingsHint =>
+        string.Join("、", new[] { SeriesFields != null ? "系列與續作" : null, CanBlock ? "封鎖" : null }.Where(t => t != null));
+
+    /// <summary>
+    /// 進階設定（系列與續作、封鎖）有設定值時預設展開，避免作者以為沒有設定；封鎖只在看得到選項時才算
+    /// </summary>
+    public bool ShowAdvancedSettings =>
+        SeriesInput.SeriesId != null
+        || SeriesInput.PrequelId != null
+        || (CanBlock && Article?.Block == true);
+
     public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
     {
         if (id == null)

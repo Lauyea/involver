@@ -3,83 +3,99 @@
 
 @{
     ViewData["Title"] = "新創作";
-    Layout = "~/Pages/Shared/_Layout.cshtml";
+    Layout = "~/Pages/Shared/_EditorLayout.cshtml";
+    ViewData["EditorId"] = "editor";
+    ViewData["WordCountDivId"] = "word-count";
+    ViewData["MaxLength"] = Parameters.NovelIntroLength;
 }
 
 @section Styles {
     <link rel="stylesheet" href="~/lib/tagify/dist/tagify.css" asp-append-version="true" />
 }
 
-<div class="row justify-content-center">
-    <div class="col-lg-8 col-md-10">
-        <div class="card">
-            <div class="card-header">
-                <div class="d-flex justify-content-between align-items-center">
-                    <h1 class="mb-0">新創作</h1>
-                    <a asp-page="Index" class="btn btn-sm btn-outline-secondary"><i class="fas fa-list"></i> 回到清單</a>
-                </div>
-            </div>
-            <div class="card-body">
-                <form enctype="multipart/form-data" method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="CreateNovel">
-                    <div class="alert alert-danger" role="alert">
-                        <strong>注意！</strong> 使用被版權保護的二次創作不能獲得收益，平台不負任何侵權責任。
-                    </div>
-                    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
-                    @if (Model.ErrorMessage != null)
-                    {
-                        <div class="alert alert-danger">@Model.ErrorMessage</div>
-                    }
-                    <div class="mb-3">
-                        <label asp-for="Novel.Title" class="form-label"></label>
-                        <input asp-for="Novel.Title" class="form-control" />
-                        <span asp-validation-for="Novel.Title" class="text-danger"></span>
-                        <small class="form-text text-warning"><strong>作品名稱一旦設定便無法更改。</strong></small>
-                    </div>
-                    <div class="mb-3">
-                        <label asp-for="Novel.Introduction" for="editor" class="form-label"></label>
-                        <textarea asp-for="Novel.Introduction" id="editor" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
-                        <div id="word-count" class="text-end text-body-secondary"></div>
-                        <span asp-validation-for="Novel.Introduction" class="text-danger"></span>
-                    </div>
-                    <div class="mb-3">
-                        <label asp-for="Novel.ImageUrl" class="form-label"></label>
-                        <input asp-for="Novel.ImageUrl" class="form-control" />
-                        <span asp-validation-for="Novel.ImageUrl" class="text-danger"></span>
-                    </div>
-                    <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
-                    <partial name="_CategoryPickerPartial" model="Model.CategoryPicker" />
-                    <partial name="_TagInputPartial" model="Model.TagInput" />
-                    <span asp-validation-for="TagString" class="text-danger"></span>
-                    <div class="mb-3">
-                        <div class="form-check">
-                            <input class="form-check-input" asp-for="Novel.PrimeRead" />
-                            <label class="form-check-label" asp-for="Novel.PrimeRead" title="只有付費會員才能閱讀最新章節">@Html.DisplayNameFor(model => model.Novel.PrimeRead)</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" asp-for="Novel.Block" />
-                            <label class="form-check-label" asp-for="Novel.Block" title="封鎖的創作會在列表上隱藏，但可以分享連結用作私人房間。如要解封請提出申請">@Html.DisplayNameFor(model => model.Novel.Block)</label>
-                        </div>
-                    </div>
+@section HeaderActions {
+    <a asp-page="Index" class="btn btn-sm btn-outline-secondary"><i class="fas fa-list" aria-hidden="true"></i> 回到清單</a>
+}
 
-                    <div class="mb-3 d-flex justify-content-end">
-                        <a asp-page="Index" class="btn btn-secondary me-2">取消</a>
-                        <button class="btn btn-primary" type="submit">建立</button>
-                    </div>
-                </form>
-            </div>
+<form enctype="multipart/form-data" method="post" class="editor-form editor-form--with-sidebar needs-recaptcha"
+      data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="CreateNovel"
+      data-confirm="作品名稱設定後就不能更改，確定要建立嗎？">
+    <div class="editor-form__main editor-panel">
+        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+        @if (Model.ErrorMessage != null)
+        {
+            <div class="alert alert-danger">@Model.ErrorMessage</div>
+        }
+        <div class="mb-3">
+            <label asp-for="Novel.Title" class="form-label"></label>
+            <input asp-for="Novel.Title" class="form-control" aria-describedby="novel-title-help" />
+            <div id="novel-title-help" class="form-text">作品名稱設定後就不能更改。使用受版權保護的二次創作不能獲得收益，平台不負任何侵權責任。</div>
+            <span asp-validation-for="Novel.Title" class="text-danger"></span>
+        </div>
+        <partial name="_CategoryPickerPartial" model="Model.CategoryPicker" />
+        <div class="mb-3">
+            <label asp-for="Novel.Introduction" for="editor" class="form-label"></label>
+            <textarea asp-for="Novel.Introduction" id="editor" class="form-control" rows="6" placeholder="在這裡寫些東西..."></textarea>
+            <div id="word-count" class="text-end text-body-secondary"></div>
+            <span asp-validation-for="Novel.Introduction" class="text-danger"></span>
         </div>
     </div>
-</div>
+
+    <div class="editor-form__sidebar">
+        <div class="editor-panel">
+            <div class="mb-3">
+                <label asp-for="Novel.ImageUrl" class="form-label"></label>
+                <input asp-for="Novel.ImageUrl" class="form-control" type="url" placeholder="https://" data-image-preview="cover-preview" />
+                <img id="cover-preview" class="cover-preview" src="@Model.Novel?.ImageUrl" alt="" hidden="@string.IsNullOrEmpty(Model.Novel?.ImageUrl)" />
+                <span asp-validation-for="Novel.ImageUrl" class="text-danger"></span>
+            </div>
+            <partial name="_TagInputPartial" model="Model.TagInput" />
+            <span asp-validation-for="TagString" class="text-danger"></span>
+        </div>
+
+        <section class="editor-panel editor-panel--collapsible" data-advanced-settings>
+            <h2 class="editor-panel__heading">
+                <button type="button" class="editor-panel__toggle" data-bs-toggle="collapse" data-bs-target="#advanced-settings"
+                        aria-expanded="@(Model.ShowAdvancedSettings ? "true" : "false")" aria-controls="advanced-settings">
+                    <span class="editor-panel__toggle-text">
+                        <span class="editor-panel__title">進階設定</span>
+                        <span class="editor-panel__summary" data-advanced-summary data-empty-text="系列與續作、付費限定、私人房間">系列與續作、付費限定、私人房間</span>
+                    </span>
+                    <i class="fas fa-chevron-down editor-panel__chevron" aria-hidden="true"></i>
+                </button>
+            </h2>
+            <div id="advanced-settings" class="collapse @(Model.ShowAdvancedSettings ? "show" : null)">
+                <div class="editor-panel__body">
+                    <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" asp-for="Novel.PrimeRead" data-summary="付費限定" aria-describedby="prime-read-help" />
+                            <label class="form-check-label" asp-for="Novel.PrimeRead"></label>
+                        </div>
+                        <div id="prime-read-help" class="form-text">只有付費會員才能閱讀最新章節。</div>
+                    </div>
+                    <div class="mb-3">
+                        <div class="form-check">
+                            <input class="form-check-input" asp-for="Novel.Block" data-summary="私人房間" aria-describedby="private-room-help" />
+                            <label class="form-check-label" asp-for="Novel.Block">私人房間</label>
+                        </div>
+                        <div id="private-room-help" class="form-text">不在列表顯示，只有拿到連結的人看得到。開啟後要提出申請才能取消。</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <div class="editor-form__actions">
+        <a asp-page="Index" class="btn btn-secondary">取消</a>
+        <button class="btn btn-primary" type="submit">建立</button>
+    </div>
+</form>
 
 @section Scripts {
     <script src="~/lib/tagify/dist/tagify.js" asp-append-version="true"></script>
     <script type="module" src="~/js/components/tag-input.js" asp-append-version="true"></script>
     <script type="module" src="~/js/series-fields.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/image-url-preview.js" asp-append-version="true"></script>
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
-    @{
-        ViewData["EditorId"] = "editor";
-        ViewData["WordCountDivId"] = "word-count";
-        ViewData["MaxLength"] = Parameters.NovelIntroLength;
-        await Html.RenderPartialAsync("_ClassicEditorPartial");
-    }
 }

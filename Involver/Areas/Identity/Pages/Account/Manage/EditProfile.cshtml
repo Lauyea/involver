@@ -24,13 +24,13 @@
         </div>
         <div class="mb-3">
             <label asp-for="Input.ImageUrl" class="form-label"></label>
-            <input asp-for="Input.ImageUrl" class="form-control" type="url" placeholder="https://" data-preview="avatar-preview" aria-describedby="image-url-help" />
+            <input asp-for="Input.ImageUrl" class="form-control" type="url" placeholder="https://" data-image-preview="avatar-preview" aria-describedby="image-url-help" />
             <div id="image-url-help" class="form-text">沒有設定時使用 Gravatar 的頭像。</div>
             <span asp-validation-for="Input.ImageUrl" class="text-danger"></span>
         </div>
         <div class="mb-3">
             <label asp-for="Input.BannerImageUrl" class="form-label"></label>
-            <input asp-for="Input.BannerImageUrl" class="form-control" type="url" placeholder="https://" data-preview="banner-preview" aria-describedby="banner-url-help" />
+            <input asp-for="Input.BannerImageUrl" class="form-control" type="url" placeholder="https://" data-image-preview="banner-preview" aria-describedby="banner-url-help" />
             <div id="banner-url-help" class="form-text">建議使用寬 4：高 1 左右的圖片。沒有設定時使用網站的預設橫幅。</div>
             <span asp-validation-for="Input.BannerImageUrl" class="text-danger"></span>
         </div>
@@ -50,35 +50,7 @@
 </form>
 
 @section Scripts {
-    <script type="module">
-      /**
-       * 是否為完整的 http(s) 網址；打到一半的字串不預覽，避免對網站送出相對路徑的請求
-       * @@param {string} value - 輸入的文字
-       * @@returns {boolean} 是完整網址時為 true
-       */
-      const isHttpUrl = (value) => {
-        try {
-          return ['http:', 'https:'].includes(new URL(value).protocol);
-        } catch {
-          return false;
-        }
-      };
-
-      // 輸入圖片網址時即時預覽；清空或不是完整網址時頭像隱藏、橫幅回到預設
-      for (const input of document.querySelectorAll('[data-preview]')) {
-        const preview = document.getElementById(input.dataset.preview);
-        input.addEventListener('input', () => {
-          const value = input.value.trim();
-          const url = isHttpUrl(value) ? value : '';
-          if (preview.dataset.defaultSrc) {
-            preview.src = url || preview.dataset.defaultSrc;
-          } else {
-            preview.hidden = !url;
-            preview.src = url;
-          }
-        });
-      }
-    </script>
+    <script type="module" src="~/js/image-url-preview.js" asp-append-version="true"></script>
     @{
         ViewData["EditorId"] = "editor";
         ViewData["WordCountDivId"] = "word-count";

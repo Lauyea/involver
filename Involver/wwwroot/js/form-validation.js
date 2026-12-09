@@ -99,6 +99,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 return; // 驗證失敗，停止執行
             }
 
+            // 表單有 data-confirm 時，驗證通過後再確認一次（例如作品名稱設定後不能更改）
+            const confirmMessage = form.dataset.confirm;
+            if (confirmMessage && !window.confirm(confirmMessage)) {
+                return;
+            }
+
             // --- 3. 提交處理 ---
             // 此時，所有前端驗證都已通過
 

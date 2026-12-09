@@ -5,39 +5,58 @@
     小說、文章 Create/Edit 共用的標籤輸入框。
     頁面需要在 Scripts 區段載入 Tagify（~/lib/tagify/dist/tagify.js，由 LibMan 安裝）與 ~/js/components/tag-input.js，
     並在 Styles 區段載入 ~/lib/tagify/dist/tagify.css。
+    說明平常只顯示一行；一般作者的審核規則收在「?」按鈕的說明裡，點到「申請新標籤」時 tag-input.js 會自動展開。
 *@
+@{
+    var helpId = $"{Model.FieldName}-help";
+    var hintId = $"{Model.FieldName}-hint";
+}
 <div class="mb-3 tag-input"
      data-tag-type="@Model.TargetName"
      data-max-tags="@Model.MaxTags"
      data-can-create="@(Model.CanCreateDirectly ? "true" : "false")">
-    <label for="@Model.FieldName" class="form-label">標籤</label>
-    <input id="@Model.FieldName" name="@Model.FieldName" value="@Model.Value" class="form-control tag-input__field" @(Model.Level == TagAuthorLevel.Banned ? "readonly" : null) />
+    <div class="tag-input__label-row">
+        <label for="@Model.FieldName" class="form-label mb-0">標籤</label>
+        @if (Model.Level == TagAuthorLevel.Author)
+        {
+            <button type="button" class="tag-input__help-toggle" data-bs-toggle="collapse" data-bs-target="#@helpId"
+                    aria-expanded="false" aria-controls="@helpId" aria-label="標籤怎麼審核？" title="標籤怎麼審核？">
+                <i class="fas fa-question-circle" aria-hidden="true"></i>
+            </button>
+        }
+    </div>
+    <input id="@Model.FieldName" name="@Model.FieldName" value="@Model.Value" class="form-control tag-input__field" aria-describedby="@hintId" @(Model.Level == TagAuthorLevel.Banned ? "readonly" : null) />
+
+    <div id="@hintId" class="form-text">
+        @switch (Model.Level)
+        {
+            case TagAuthorLevel.Trusted:
+                <text>按 Enter 新增，或貼上以逗號分隔的標籤。最多 @Model.MaxTags 個，每個不超過 @Parameters.TagNameMaxLength 個字。</text>
+                break;
+            case TagAuthorLevel.Author:
+                <text>從建議清單選擇，最多 @Model.MaxTags 個。</text>
+                break;
+            default:
+                <text>帳號已被封鎖，不能變更標籤。</text>
+                break;
+        }
+    </div>
 
     @if (Model.Level == TagAuthorLevel.Author)
     {
+        <div id="@helpId" class="collapse tag-input__help">
+            <div class="tag-input__help-body">
+                找不到合適的標籤時，可以在下方申請新標籤，每個不超過 @Parameters.TagNameMaxLength 個字。
+                新標籤會先成為「待審」：會顯示在作品上，但要被 @Parameters.TagAutoApproveAuthorCount 位作者使用或經管理員核准後，才會出現在建議清單與標籤雲。
+            </div>
+        </div>
         <div class="input-group input-group-sm mt-2 tag-input__request">
-            <input type="text" class="form-control tag-input__request-name" maxlength="@Parameters.TagNameMaxLength" placeholder="找不到合適的標籤？輸入新標籤名稱" aria-label="新標籤名稱" />
+            <input type="text" class="form-control tag-input__request-name" maxlength="@Parameters.TagNameMaxLength" placeholder="找不到合適的標籤？輸入新標籤" aria-label="新標籤名稱" />
             <button type="button" class="btn btn-outline-secondary tag-input__request-button">
-                <i class="fas fa-plus"></i> 申請新標籤
+                <i class="fas fa-plus" aria-hidden="true"></i> 申請
             </button>
         </div>
     }
 
     <div class="tag-input__hint mt-2" aria-live="polite"></div>
-
-    <small class="form-text text-body-secondary">
-        @switch (Model.Level)
-        {
-            case TagAuthorLevel.Trusted:
-                <text>新增標籤請按 Enter，或貼上以逗號分隔的標籤。<br /></text>
-                break;
-            case TagAuthorLevel.Author:
-                <text>請從現有標籤中選擇。找不到合適的標籤時可以申請新標籤，新標籤會先成為「待審」：會顯示在作品上，但要被 @Parameters.TagAutoApproveAuthorCount 位作者使用或經管理員核准後，才會出現在建議清單與標籤雲。<br /></text>
-                break;
-            default:
-                <text>帳號已被封鎖，不能變更標籤。<br /></text>
-                break;
-        }
-        最多 @Model.MaxTags 個標籤，每個標籤長度不超過 @Parameters.TagNameMaxLength 個字。
-    </small>
 </div>
