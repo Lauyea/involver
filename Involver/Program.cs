@@ -21,11 +21,13 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using OpenTelemetry.Instrumentation.AspNetCore;
 
+using System.IO.Compression;
 using System.Threading.RateLimiting;
 using SendGrid;
 
@@ -132,6 +134,18 @@ services.AddAuthorization(AdminPolicies.Configure);
 services.AddSingleton<IHtmlGenerator, Html5ValidationHtmlGenerator>();
 
 services.AddResponseCaching();
+
+// 動態產生的 HTML、JSON 也壓縮（App Service 的前端不會幫忙壓縮；靜態檔案已由 MapStaticAssets 在建置時壓縮好，不會重複壓縮）。
+// HTTPS 壓縮的 BREACH 風險：表單的 antiforgery token 每次回應都重新加密、內容不同，攻擊者無法從壓縮後的大小逐字猜出
+services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+});
+// 每個請求都要即時壓縮，用最快的等級：壓縮率和最佳等級差不多，CPU 時間少很多
+services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
+services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Fastest);
 
 //宣告 AJAX POST 使用的 Header 名稱
 services.AddAntiforgery(o => o.HeaderName = "X-CSRF-TOKEN");
@@ -335,6 +349,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+
+// 放在產生回應的 middleware（錯誤頁、轉址、Razor Pages、API）之前，它們的回應才會被壓縮
+app.UseResponseCompression();
 
 // 放在靜態檔案之前，壞掉的圖片連結也記得到
 app.UseMiddleware<BrokenLinkLoggingMiddleware>();

@@ -235,8 +235,12 @@
     transform: translateY(-4px);
 }
 
-.home-step__number {
+/* 步驟編號是裝飾用的浮水印：用偽元素顯示，不算頁面文字（對比檢查不把淡色的浮水印當成內文）。
+   第二個 content 的「/ ""」讓螢幕閱讀器不讀；不支援的瀏覽器用第一個，只是多讀一次編號 */
+.home-step::before {
     color: var(--primary-accent);
+    content: attr(data-step);
+    content: attr(data-step) / "";
     font-size: 3.5rem;
     font-weight: 700;
     line-height: 1;
