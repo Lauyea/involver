@@ -16,10 +16,10 @@
         <h2 id="appearance-heading" class="account-section__title">頭像與橫幅</h2>
         <div class="account-preview" aria-hidden="true">
             <div class="account-preview__banner">
-                <img id="banner-preview" src="@(string.IsNullOrEmpty(Model.Input.BannerImageUrl) ? ProfileHeaderViewModel.DefaultBannerUrl : Model.Input.BannerImageUrl)"
+                <img loading="eager" id="banner-preview" src="@(string.IsNullOrEmpty(Model.Input.BannerImageUrl) ? ProfileHeaderViewModel.DefaultBannerUrl : Model.Input.BannerImageUrl)"
                      data-default-src="@ProfileHeaderViewModel.DefaultBannerUrl" alt="" />
             </div>
-            <img id="avatar-preview" class="account-preview__avatar" src="@Model.Input.ImageUrl" alt=""
+            <img loading="eager" id="avatar-preview" class="account-preview__avatar" src="@Model.Input.ImageUrl" alt=""
                  hidden="@string.IsNullOrEmpty(Model.Input.ImageUrl)" />
         </div>
         <div class="mb-3">

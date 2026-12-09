@@ -10,7 +10,7 @@
             <section class="form-signin w-100 m-auto">
                 <form id="account" method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Login">
                     <h2 class="fw-normal">
-                        <img class="m-2 align-middle" src="/favicon.ico" alt="" height="36" />
+                        <img loading="eager" class="m-2 align-middle" src="/favicon.ico" alt="" height="36" />
                         <span class="align-middle">@ViewData["Title"]</span>
                     </h2>
                     <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>

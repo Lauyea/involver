@@ -11,7 +11,7 @@
                asp-route-id="@involving.LinkID">
                 @if (!string.IsNullOrEmpty(involving.ImageUrl))
                 {
-                    <img src="@involving.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
+                    <img loading="lazy" src="@involving.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
                          alt="Image"
                          title="@involving.Title"
                          style="width: 25%; height: auto; display:inline; border-radius:10%">

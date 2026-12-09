@@ -9,7 +9,7 @@
                 <a asp-page="./Details" asp-route-id="@item.NovelID">
                     @if (!string.IsNullOrEmpty(item.ImageUrl))
                     {
-                        <img src="@item.ImageUrl" data-fallback-src="@ImagePlaceholder.Cover(true, item.NovelID, 600, 300)"
+                        <img loading="lazy" src="@item.ImageUrl" data-fallback-src="@ImagePlaceholder.Cover(true, item.NovelID, 600, 300)"
                      asp-append-version="true"
                      alt="讀取失敗"
                      title="@item.Title"
@@ -18,7 +18,7 @@
                     }
                     else
                     {
-                        <img src="@ImagePlaceholder.Cover(true, item.NovelID, 600, 300)"
+                        <img loading="lazy" src="@ImagePlaceholder.Cover(true, item.NovelID, 600, 300)"
                      asp-append-version="true"
                      alt="讀取失敗"
                      title="主題圖片"

@@ -81,7 +81,7 @@
                                                class="text-decoration-none d-flex align-items-center">
                                                 @if (!string.IsNullOrEmpty(involving.Involver.ImageUrl))
                                                 {
-                                                    <img src="@involving.Involver.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
+                                                    <img loading="lazy" src="@involving.Involver.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
                                                          asp-append-version="true"
                                                          alt="Avatar"
                                                          class="rounded-circle me-2"
@@ -90,7 +90,7 @@
                                                 else
                                                 {
                                                     var user = await userManager.FindByIdAsync(involving.Involver.ProfileID);
-                                                    <img src="https://www.gravatar.com/avatar/@user.Email.ToMd5()?d=retro"
+                                                    <img loading="lazy" src="https://www.gravatar.com/avatar/@user.Email.ToMd5()?d=retro"
                                                          alt="Avatar"
                                                          class="rounded-circle me-2"
                                                          style="width: 40px; height: 40px; object-fit: cover;">

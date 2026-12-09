@@ -43,7 +43,7 @@
             <div class="mb-3">
                 <label asp-for="Novel.ImageUrl" class="form-label"></label>
                 <input asp-for="Novel.ImageUrl" class="form-control" type="url" placeholder="https://" data-image-preview="cover-preview" />
-                <img id="cover-preview" class="cover-preview" src="@Model.Novel.ImageUrl" alt="" hidden="@string.IsNullOrEmpty(Model.Novel.ImageUrl)" />
+                <img loading="lazy" id="cover-preview" class="cover-preview" src="@Model.Novel.ImageUrl" alt="" hidden="@string.IsNullOrEmpty(Model.Novel.ImageUrl)" />
                 <span asp-validation-for="Novel.ImageUrl" class="text-danger"></span>
             </div>
             <partial name="_TagInputPartial" model="Model.TagInput" />
