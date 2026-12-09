@@ -127,7 +127,7 @@ public class CommentsApiController(
             "most_agrees" => commentsQuery.OrderByDescending(c => c.Agrees.Count).ThenBy(c => c.CommentID),
             _ => commentsQuery.OrderBy(c => c.CommentID),
         };
-        var paginatedComments = await PaginatedList<Comment>.CreateAsync(commentsQuery.AsNoTracking(), page, Parameters.CommetPageSize);
+        var paginatedComments = await PaginatedList<Comment>.CreateAsync(commentsQuery.AsNoTracking(), page, Parameters.CommetPageSize, cancellationToken);
 
         var commentIds = paginatedComments.Select(c => c.CommentID).ToList();
         var profileIds = paginatedComments.Select(c => c.ProfileID).Distinct().ToList();

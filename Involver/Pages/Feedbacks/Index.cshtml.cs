@@ -115,7 +115,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         }
 
         Feedbacks = await PaginatedList<Article>.CreateAsync(
-            feedbacks.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize);
+            feedbacks.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
 
         var ids = Feedbacks.Select(f => f.ArticleID).ToList();
         CommentCounts = await Context.Comments
