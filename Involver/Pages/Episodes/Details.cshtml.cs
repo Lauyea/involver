@@ -40,7 +40,6 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-IViewCountService viewCountService,
 IMissionService missionService,
 IEpisodeReadService episodeReadService,
 ISeriesService seriesService,
@@ -214,9 +213,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             return Page();
         }
 
-        // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數
-        await viewCountService.AddEpisodeViewAsync(Episode, cancellationToken);
-
+        // 觀看數由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         await CheckMissionWatchArticle();
 
         try

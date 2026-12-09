@@ -27,8 +27,7 @@ public class DetailsModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
-IAchievementService achievementService,
-IViewCountService viewCountService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public Article Announcement { get; set; }
 
@@ -53,9 +52,7 @@ IViewCountService viewCountService) : DI_BasePageModel(context, authorizationSer
             return NotFound();
         }
 
-        // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數；公告不計每日觀看數，與原本行為一致
-        await viewCountService.AddArticleViewAsync(Announcement, countDaily: false, cancellationToken);
-
+        // 觀看數由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         var menu = new List<ContentMenuItem>();
         if ((await AuthorizationService.AuthorizeAsync(User, Announcement, ArticleOperations.Update)).Succeeded)
         {

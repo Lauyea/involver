@@ -25,7 +25,6 @@ public class IndexModel(
     IAuthorizationService authorizationService,
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService,
-    IViewCountService viewCountService,
     IProfileReadingService readingService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
@@ -106,9 +105,7 @@ public class IndexModel(
             return NotFound();
         }
 
-        // 觀看數以原子更新累加，避免併發時「讀出、改值、存回」掉計數
-        await viewCountService.AddProfileViewAsync(Profile, cancellationToken);
-
+        // 觀看數由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         LatestWorks = await readingService.GetLatestWorksAsync(id, LatestWorkCount, cancellationToken);
         AchievementCount = await Context.Profiles
             .Where(p => p.ProfileID == id)

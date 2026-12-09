@@ -1,0 +1,6 @@
+@model Involver.Models.ViewModels.ViewTrackerViewModel
+@* 觀看數由前端回報（Issue #357 方向 F）：讀者停留一段時間後 view-tracker.js 才送出，不執行 JS 的爬蟲不會算進來 *@
+<div class="view-tracker" data-content-type="@Model.ContentType" data-content-id="@Model.ContentId" hidden>
+    @Html.AntiForgeryToken()
+</div>
+<script type="module" src="~/js/view-tracker.js" asp-append-version="true"></script>

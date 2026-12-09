@@ -192,6 +192,8 @@
     </div>
 </div>
 
+<partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Novel, Model.Novel.NovelID.ToString())" />
+
 @section Scripts {
     <script src="~/js/social-actions.js" asp-append-version="true"></script>
     <script type="module" src="~/js/charts/view-record-modal.js" asp-append-version="true"></script>
