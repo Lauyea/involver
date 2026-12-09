@@ -303,6 +303,7 @@
 | `dependency-upgrade` | 升級 NuGet、LibMan 套件或修弱點 |
 | `dev-tool` | 在 `Tools/` 新增開發工具 |
 | `run-involver` | 啟動網站、用不同身分登入、在瀏覽器驗證 |
+| `deploy-check` | 部署到正式環境前：上次部署之後的 migration、infra、設定值，以及要勾的部署選項 |
 
 另外安裝在各 Agent 的使用者層級（不放進 repo）：
 
@@ -312,7 +313,7 @@
 本機需要的命令列工具：
 
   * GitHub CLI（`gh`）：issue、PR 與 GitHub API（`issue-to-pr` skill、`Tools/OpsReport`）。
-  * Azure CLI（`az`）：查詢正式環境的 Azure 資源與設定。`docs/*.ps1` 用的是 Az PowerShell 模組（`Connect-AzAccount`），安裝方式見各腳本開頭。
+  * Azure CLI（`az`）：查詢正式環境的 Azure 資源與設定（`deploy-check` skill、`Tools/DeployCheck`）。`docs/*.ps1` 用的是 Az PowerShell 模組（`Connect-AzAccount`），安裝方式見各腳本開頭。
   * Bicep CLI（`winget install -e --id Microsoft.Bicep`）：`infra/` 的 Azure 基礎設施宣告。Portal 改了設定要同步改 Bicep，並用 `infra/whatif.ps1` 確認沒有差異（見 `infra/README.md`）。
 
 ### 開發工具
@@ -322,6 +323,7 @@
   * 開發用測試帳號：`Tools/DevSeed`
   * 本機資料庫快照：`Tools/DbSnapshot`
   * migration 部署前檢查：`Tools/MigrationCheck`
+  * 部署前檢查（上次部署之後的 migration、部署相關檔案、新設定在 Azure 有沒有設）：`Tools/DeployCheck`
   * 頁面路由與權限清單：`Tools/PageInventory`
   * C# 格式、命名、CancellationToken 與 XML 註解檢查：`Tools/FormatCheck`（CI 也會檢查 PR 改到的行）
   * 前端規範檢查：`Tools/FrontendLint`
