@@ -249,7 +249,7 @@
 
   * **master 只能透過 PR 修改**：commit 前確認目前分支（`git rev-parse --abbrev-ref HEAD`）；在 master 上要先建立 `feature/`、`fix/`、`debug/`、`refactor/` 分支。
   * **commit 前要先取得使用者同意**：告訴使用者分支、檔案與 commit 訊息，等確認後才 commit。
-  * **程式碼變更超過 200 行，commit 前先 code review**：只算 `.cs`、`.cshtml`、`.js`、`.css` 的新增＋刪除行數；算法與 review 方式見 `issue-to-pr` skill。
+  * **程式碼變更超過 200 行，或風險等級有 `High`／`Critical` 的區塊，commit 前先 code review**：行數只算 `.cs`、`.cshtml`、`.js`、`.css` 的新增＋刪除；風險等級在 commit 前就要判斷（見下一節），只改文字（`.md`）的 `Agent`、`文件` 區塊不必 review。算法、review 等級與方式見 `issue-to-pr` skill。
   * **開完 PR 只回報連結**：CI 跑得慢，不要第一時間查詢或回報 CI 狀態。
   * **用繁體中文回覆**；程式碼識別名稱維持原樣。
   * **驗證完要釋放資源**：停掉 dev server、關閉瀏覽器分頁、執行 `dotnet build-server shutdown`。不認得的 `dotnet`／`VBCSCompiler` 行程可能是使用者 IDE 的，不要擅自結束。
@@ -330,4 +330,4 @@
   * 開發維運報告：`Tools/OpsReport`（`.github/workflows/ops-*.yml` 每週執行，issue「開發維運排程報告」的內文是最新結果，有要處理的事才留言）
   * 推薦演算法模擬：`Tools/RecommendationSimulator`（在本機資料庫灌入模擬的作品與讀者行為，比較推薦權重、測試防灌設定）
 
-Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可）；回合結束時若這個 session 所在 worktree 的 dev server 還在執行，會提醒停掉。dev server 一律用 `.claude/dev-server.mjs` 啟動（`preview_start` 的 `involver` 也是），port 被占用時自動換一個，多個 worktree 可以同時跑；連哪個資料庫也由它決定（預設 `Involver`，worktree 的 `.claude/dev-database.local` 可以指定副本）。
+Claude Code 另有專案 hooks（`.claude/settings.json`）：在 master 上 commit 或 push 到 master 會被擋下；commit 的程式碼變更超過 200 行時，要先 code review 並執行 `node .claude/hooks/guard-git.mjs --mark-reviewed` 記錄，暫存內容與記錄相符才放行，否則擋下（不會跳確認視窗，使用者在對話裡同意即可；hook 只看行數，`High`／`Critical` 的 review 要 Agent 自己遵守）；回合結束時若這個 session 所在 worktree 的 dev server 還在執行，會提醒停掉。dev server 一律用 `.claude/dev-server.mjs` 啟動（`preview_start` 的 `involver` 也是），port 被占用時自動換一個，多個 worktree 可以同時跑；連哪個資料庫也由它決定（預設 `Involver`，worktree 的 `.claude/dev-database.local` 可以指定副本）。
