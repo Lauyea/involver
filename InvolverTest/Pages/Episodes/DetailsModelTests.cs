@@ -163,7 +163,6 @@ namespace InvolverTest.Pages.Episodes
                 authorizationService,
                 _userManager,
                 _achievementService,
-                Substitute.For<IViewCountService>(),
                 Substitute.For<IMissionService>(),
                 Substitute.For<IEpisodeReadService>(),
                 Substitute.For<ISeriesService>(),

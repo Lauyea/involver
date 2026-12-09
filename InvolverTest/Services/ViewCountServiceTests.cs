@@ -78,35 +78,16 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task AddNovelViewAsync_WithTrackedNovel_IncrementsDatabaseAndMemory()
+        public async Task AddNovelViewAsync_WithExistingNovel_IncrementsTotalAndDailyViews()
         {
             using var context = CreateContext();
-            var novel = await context.Novels.SingleAsync(n => n.NovelID == NovelId);
             var service = new ViewCountService(context);
 
-            await service.AddNovelViewAsync(novel);
+            await service.AddNovelViewAsync(NovelId);
 
             var saved = await GetNovelAsync();
             Assert.That(saved.TotalViews, Is.EqualTo(11));
             Assert.That(saved.DailyView, Is.EqualTo(4));
-            Assert.That(novel.TotalViews, Is.EqualTo(11));
-            Assert.That(novel.DailyView, Is.EqualTo(4));
-        }
-
-        [Test]
-        public async Task AddNovelViewAsync_WithTrackedNovel_DoesNotMarkCountersModified()
-        {
-            using var context = CreateContext();
-            var novel = await context.Novels.SingleAsync(n => n.NovelID == NovelId);
-            var service = new ViewCountService(context);
-
-            await service.AddNovelViewAsync(novel);
-            context.ChangeTracker.DetectChanges();
-
-            var entry = context.Entry(novel);
-            Assert.That(entry.State, Is.EqualTo(EntityState.Unchanged));
-            Assert.That(entry.Property(n => n.TotalViews).IsModified, Is.False);
-            Assert.That(entry.Property(n => n.DailyView).IsModified, Is.False);
         }
 
         [Test]
@@ -116,10 +97,10 @@ namespace InvolverTest.Services
             using var first = CreateContext();
             using var second = CreateContext();
             var novelInFirst = await first.Novels.SingleAsync(n => n.NovelID == NovelId);
-            var novelInSecond = await second.Novels.SingleAsync(n => n.NovelID == NovelId);
+            await second.Novels.SingleAsync(n => n.NovelID == NovelId);
 
-            await new ViewCountService(first).AddNovelViewAsync(novelInFirst);
-            await new ViewCountService(second).AddNovelViewAsync(novelInSecond);
+            await new ViewCountService(first).AddNovelViewAsync(NovelId);
+            await new ViewCountService(second).AddNovelViewAsync(NovelId);
 
             novelInFirst.Block = true;
             await first.SaveChangesAsync();
@@ -132,48 +113,29 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task AddNovelViewAsync_WithDetachedNovel_IncrementsDatabaseAndMemory()
-        {
-            using var context = CreateContext();
-            var novel = await context.Novels.AsNoTracking().SingleAsync(n => n.NovelID == NovelId);
-            var service = new ViewCountService(context);
-
-            await service.AddNovelViewAsync(novel);
-
-            var saved = await GetNovelAsync();
-            Assert.That(saved.TotalViews, Is.EqualTo(11));
-            Assert.That(novel.TotalViews, Is.EqualTo(11));
-            Assert.That(context.Entry(novel).State, Is.EqualTo(EntityState.Detached));
-        }
-
-        [Test]
         public async Task AddArticleViewAsync_WithCountDaily_IncrementsTotalAndDailyViews()
         {
             using var context = CreateContext();
-            var article = await context.Articles.SingleAsync(a => a.ArticleID == ArticleId);
             var service = new ViewCountService(context);
 
-            await service.AddArticleViewAsync(article);
+            await service.AddArticleViewAsync(ArticleId);
 
             var saved = await GetArticleAsync();
             Assert.That(saved.TotalViews, Is.EqualTo(11));
             Assert.That(saved.DailyView, Is.EqualTo(4));
-            Assert.That(article.TotalViews, Is.EqualTo(11));
         }
 
         [Test]
         public async Task AddArticleViewAsync_WithoutCountDaily_IncrementsTotalViewsOnly()
         {
             using var context = CreateContext();
-            var article = await context.Articles.SingleAsync(a => a.ArticleID == ArticleId);
             var service = new ViewCountService(context);
 
-            await service.AddArticleViewAsync(article, countDaily: false);
+            await service.AddArticleViewAsync(ArticleId, countDaily: false);
 
             var saved = await GetArticleAsync();
             Assert.That(saved.TotalViews, Is.EqualTo(11));
             Assert.That(saved.DailyView, Is.EqualTo(3));
-            Assert.That(article.DailyView, Is.EqualTo(3));
         }
 
         [Test]
@@ -185,11 +147,10 @@ namespace InvolverTest.Services
             // 其他請求在這之間累加了觀看數
             using (var other = CreateContext())
             {
-                var otherEpisode = await other.Episodes.SingleAsync(e => e.EpisodeID == EpisodeId);
-                await new ViewCountService(other).AddEpisodeViewAsync(otherEpisode);
+                await new ViewCountService(other).AddEpisodeViewAsync(EpisodeId);
             }
 
-            await new ViewCountService(context).AddEpisodeViewAsync(episode);
+            await new ViewCountService(context).AddEpisodeViewAsync(EpisodeId);
             episode.Title = "改過的標題";
             await context.SaveChangesAsync();
 
@@ -200,18 +161,16 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task AddProfileViewAsync_WithTrackedProfile_IncrementsViews()
+        public async Task AddProfileViewAsync_WithExistingProfile_IncrementsViews()
         {
             using var context = CreateContext();
-            var profile = await context.Profiles.SingleAsync(p => p.ProfileID == CreatorId);
             var service = new ViewCountService(context);
 
-            await service.AddProfileViewAsync(profile);
+            await service.AddProfileViewAsync(CreatorId);
 
             using var verify = CreateContext();
             var saved = await verify.Profiles.AsNoTracking().SingleAsync(p => p.ProfileID == CreatorId);
             Assert.That(saved.Views, Is.EqualTo(11));
-            Assert.That(profile.Views, Is.EqualTo(11));
         }
     }
 }

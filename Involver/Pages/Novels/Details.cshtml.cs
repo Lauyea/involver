@@ -33,7 +33,6 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-IViewCountService viewCountService,
 ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
@@ -185,8 +184,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 .AnyAsync(f => f.NovelID == id && f.FollowerID == UserId, cancellationToken);
         }
 
-        var isNewView = await AddViewRecordAsync();
-
+        // 觀看數與觀看紀錄由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         if (UserId != null)
         {
             await AddViewer();
@@ -194,17 +192,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         try
         {
-            // 觀看紀錄與觀看數放在同一個交易，避免只寫入其中一邊
-            await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
-
             await Context.SaveChangesAsync(cancellationToken);
-
-            if (isNewView)
-            {
-                await viewCountService.AddNovelViewAsync(Novel, cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -221,13 +209,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
         await BuildToolbarAsync(cancellationToken);
 
-        var toasts = await AchievementService.EvaluateAsync(UserId, [AchievementMetric.NovelsOpened], cancellationToken);
-
-        if (toasts.Count > 0)
-        {
-            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-        }
-
+        // 「打開過的創作」成就依觀看紀錄計算，改由回報觀看的 API 檢查
         return Page();
     }
 
@@ -391,61 +373,6 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 ViewDate = DateTime.Now
             });
         }
-    }
-
-    /// <summary>
-    /// 新增一筆觀看紀錄到 DbContext（尚未存檔）。一小時內同一使用者或工作階段已看過則不新增。
-    /// </summary>
-    /// <returns>有新增觀看紀錄回傳 true</returns>
-    private async Task<bool> AddViewRecordAsync()
-    {
-        var sessionCookie = Request.Cookies["ViewSession"];
-        var sessionId = "";
-
-        if (sessionCookie == null)
-        {
-            sessionId = Guid.NewGuid().ToString();
-            var cookieOptions = new CookieOptions
-            {
-                Expires = DateTime.Now.AddDays(1),
-                HttpOnly = false, // 若要讓 JS 也能存取，設為 false
-                Secure = true,    // 若只允許 HTTPS，設為 true
-                SameSite = SameSiteMode.Lax
-            };
-            Response.Cookies.Append("ViewSession", sessionId, cookieOptions);
-        }
-        else
-        {
-            sessionId = sessionCookie;
-        }
-
-        var userId = UserManager.GetUserId(User);
-
-        // Check if a view has been recorded recently (e.g., in the last hour) to prevent spamming views by refreshing.
-        // This timespan can be adjusted.
-        var recentViewExists = await Context.Views
-            .Where(v => v.NovelId == Novel.NovelID)
-            .Where(v => (v.UserId != null && v.UserId == userId) || (v.SessionId == sessionId))
-            .Where(v => v.CreateTime > DateTime.Now.AddHours(-1))
-            .AnyAsync();
-
-        if (recentViewExists)
-        {
-            return false; // A recent view was found, so don't record another one.
-        }
-
-        var view = new DataAccess.Models.View
-        {
-            NovelId = Novel.NovelID,
-            UserId = userId,
-            SessionId = sessionId,
-            CreateTime = DateTime.Now
-        };
-
-        Context.Views.Add(view);
-
-        // 觀看數在存檔後由 IViewCountService 原子累加，避免併發時「讀出、改值、存回」掉計數
-        return true;
     }
 
     private bool NovelExists(int id)
