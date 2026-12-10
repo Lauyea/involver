@@ -4160,6 +4160,243 @@ h6:hover .anchor-link {
     padding: .125rem .5rem;
 }
 
+/* 判定助手（Functions/JudgeHelper，judge-helper.js） */
+.judge-helper[v-cloak] {
+    display: none;
+}
+
+.judge-helper__icon {
+    color: var(--primary-accent);
+}
+
+/* 小尺寸按鈕也維持 40px 的觸控目標（用 px：手機的根字級是 14px） */
+.judge-helper .btn {
+    align-items: center;
+    display: inline-flex;
+    gap: .375rem;
+    justify-content: center;
+    min-height: 40px;
+}
+
+.judge-helper .category-chip,
+.judge-helper .form-control,
+.judge-helper .form-select {
+    min-height: 40px;
+}
+
+    .judge-helper__tabs .nav-link {
+        min-height: 44px;
+        white-space: nowrap;
+    }
+
+    .judge-helper__tabs .nav-link:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.judge-helper__scroll {
+    max-height: 18rem;
+}
+
+.judge-stats {
+    display: grid;
+    gap: .75rem;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.judge-stat {
+    background-color: var(--md-surface-container);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    padding: .75rem 1rem;
+}
+
+.judge-stat--primary {
+    background-color: var(--md-primary-container);
+    border-color: transparent;
+    color: var(--md-on-primary-container);
+}
+
+.judge-stat__label {
+    font-size: .875rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.judge-stat__value {
+    font-size: 1.75rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 1.3;
+}
+
+.judge-stat__hint {
+    font-size: .8125rem;
+}
+
+.judge-chart {
+    margin: 0;
+}
+
+.judge-chart__bars {
+    align-items: flex-end;
+    border-bottom: 1px solid var(--md-outline);
+    display: flex;
+    gap: 2px;
+    height: 10rem;
+}
+
+.judge-chart__bar {
+    background-color: var(--md-outline);
+    border-radius: 2px 2px 0 0;
+    flex: 1 1 0;
+    min-width: 1px;
+}
+
+.judge-chart__bar--hit {
+    background-color: var(--md-primary);
+}
+
+.judge-chart__axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: .25rem;
+}
+
+.judge-meter {
+    background-color: var(--md-surface-container-high);
+    border-radius: 999px;
+    height: .375rem;
+    margin-top: .25rem;
+    overflow: hidden;
+}
+
+.judge-meter__fill {
+    background-color: var(--md-primary);
+    height: 100%;
+}
+
+.judge-option {
+    align-items: center;
+    display: flex;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.judge-option__weight {
+    flex: 0 0 5rem;
+}
+
+.judge-icon-button {
+    flex: 0 0 40px;
+    padding: 0;
+    width: 40px;
+}
+
+.judge-helper summary {
+    min-height: 40px;
+    padding: .5rem 0;
+}
+
+.judge-skill {
+    border-top: 1px solid var(--md-outline-variant);
+    margin-bottom: .5rem;
+    padding-top: .5rem;
+}
+
+.judge-snippet {
+    background-color: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    padding: .75rem;
+}
+
+.judge-snippet__header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: space-between;
+    margin-bottom: .5rem;
+}
+
+.judge-snippet__text {
+    color: var(--md-on-surface);
+    font-family: var(--font-main);
+    font-size: .875rem;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* 給讀者的規則說明：引擎產生的 HTML（標題、步驟、表格），表格太寬時在框內橫向捲動 */
+.judge-rule-card {
+    color: var(--md-on-surface);
+    font-size: .875rem;
+    overflow-x: auto;
+}
+
+.judge-rule-card h3 {
+    font-size: 1rem;
+    margin-bottom: .5rem;
+}
+
+.judge-rule-card p {
+    margin-bottom: .5rem;
+}
+
+.judge-rule-card ol {
+    margin-bottom: .75rem;
+    padding-left: 1.5rem;
+}
+
+.judge-rule-card table {
+    border-collapse: collapse;
+    margin-bottom: .75rem;
+    min-width: 100%;
+}
+
+.judge-rule-card th,
+.judge-rule-card td {
+    border: 1px solid var(--md-outline-variant);
+    padding: .25rem .5rem;
+    text-align: left;
+    vertical-align: top;
+}
+
+.judge-rule-card th {
+    background-color: var(--md-surface-container-high);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.judge-copy {
+    align-items: center;
+    display: inline-flex;
+    gap: .5rem;
+}
+
+.judge-copy__tip {
+    color: var(--md-on-surface-variant);
+    font-size: .8125rem;
+}
+
+.judge-log {
+    background-color: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    list-style: none;
+    max-height: 28rem;
+    overflow-y: auto;
+    padding: .75rem 1rem;
+}
+
+.judge-log__round {
+    font-weight: 700;
+    margin-top: .5rem;
+}
+
 /* 排版整理與字數統計（Functions/TextFormatter，text-formatter.js）：
    手機依「原文 → 字數 → 規則 → 結果」排成一欄；桌面左邊原文與結果，右邊字數與規則 */
 .text-formatter[v-cloak] {

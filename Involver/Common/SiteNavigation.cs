@@ -33,6 +33,7 @@ public static class SiteNavigation
         new("建立小說試閱", "設定閱讀密碼與期限，產生受保護的試閱連結。", "/Functions/Preview", "fa-solid fa-lock"),
         new("賽程表產生器", "建立單淘汰賽程，支援種子排位、比分與季軍戰。", "/Functions/BracketBuilder", "fa-solid fa-trophy"),
         new("排版整理與字數統計", "整理中文標點、引號、空格與段首縮排，並計算字數。", "/Functions/TextFormatter", "fa-solid fa-spell-check"),
+        new("判定助手", "寫安科、安價前先算判定機率、排結果表、模擬戰鬥勝率。", "/Functions/JudgeHelper", "fa-solid fa-dice-d20"),
         new("時間軸檢視器", "開啟時間軸 Markdown，看人物的地點、勢力變化與世界大事，並匯出 HTML。", "/Functions/Timeline", "fa-solid fa-timeline"),
     ];
 }
