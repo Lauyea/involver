@@ -566,6 +566,35 @@ namespace DataAccess.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DataAccess.Models.CoreReader", b =>
+                {
+                    b.Property<int>("CoreReaderId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CoreReaderId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CoreReaderId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("SeriesId", "ProfileId")
+                        .IsUnique();
+
+                    b.ToTable("CoreReaders");
+                });
+
             modelBuilder.Entity("DataAccess.Models.Dashboard.AdminAuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -2774,6 +2803,25 @@ namespace DataAccess.Migrations
                     b.Navigation("ContentList");
 
                     b.Navigation("Novel");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CoreReader", b =>
+                {
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.Series", "Series")
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("Series");
                 });
 
             modelBuilder.Entity("DataAccess.Models.Dashboard.CreatorPayout", b =>

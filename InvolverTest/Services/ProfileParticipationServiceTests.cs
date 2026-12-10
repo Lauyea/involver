@@ -10,9 +10,13 @@ using DataAccess.Models.NovelModel;
 using DataAccess.Services;
 
 using Involver.Models.ViewModels.Profiles;
+using Involver.Services;
+using Involver.Services.NotificationSetterService;
 using Involver.Services.Profiles;
 
 using InvolverTest.Infrastructure;
+
+using NSubstitute;
 
 using NUnit.Framework;
 
@@ -122,7 +126,7 @@ namespace InvolverTest.Services
             MarkBasedOn(episodeId: 4, votingId: 1);
 
             await using var context = _database.CreateContext();
-            var rows = await new ProfileParticipationService(context).GetVotesAsync(ReaderId, 1);
+            var rows = await new ProfileParticipationService(context, new CoreReaderService(context, Substitute.For<INotificationSetter>())).GetVotesAsync(ReaderId, 1);
 
             var row = rows.Single();
             Assert.That(row.NovelTitle, Is.EqualTo("作品"));
@@ -140,7 +144,7 @@ namespace InvolverTest.Services
             MarkBasedOn(episodeId: 4, votingId: 1);
 
             await using var context = _database.CreateContext();
-            var row = (await new ProfileParticipationService(context).GetVotesAsync(ReaderId, 1)).Single();
+            var row = (await new ProfileParticipationService(context, new CoreReaderService(context, Substitute.For<INotificationSetter>())).GetVotesAsync(ReaderId, 1)).Single();
 
             Assert.That(row.Outcome, Is.EqualTo(ParticipationOutcome.OtherPossibility));
             Assert.That(row.Trail.Select(s => s.Text), Is.EqualTo(new[] { "故事接在第 3 集" }));
@@ -152,7 +156,7 @@ namespace InvolverTest.Services
             AddVoting(2, episodeId: 1, end: true, ("留下", [(ReaderId, 0m)]), ("離開", []));
 
             await using var context = _database.CreateContext();
-            var row = (await new ProfileParticipationService(context).GetVotesAsync(ReaderId, 1)).Single();
+            var row = (await new ProfileParticipationService(context, new CoreReaderService(context, Substitute.For<INotificationSetter>())).GetVotesAsync(ReaderId, 1)).Single();
 
             Assert.That(row.Outcome, Is.EqualTo(ParticipationOutcome.Chosen));
             Assert.That(row.Trail, Is.Empty);
@@ -172,7 +176,7 @@ namespace InvolverTest.Services
             }
 
             await using var query = _database.CreateContext();
-            var rows = await new ProfileParticipationService(query).GetVotesAsync(ReaderId, 1);
+            var rows = await new ProfileParticipationService(query, new CoreReaderService(query, Substitute.For<INotificationSetter>())).GetVotesAsync(ReaderId, 1);
 
             Assert.That(rows.Select(r => r.VotingId), Is.EqualTo(new[] { 1 }));
             Assert.That(rows[0].Outcome, Is.EqualTo(ParticipationOutcome.InProgress));
@@ -185,7 +189,7 @@ namespace InvolverTest.Services
             AddVoting(1, episodeId: 3, end: true, ("向左走", [(OtherId, 0m)]), ("向右走", [(AuthorId, 0m)]));
 
             await using var context = _database.CreateContext();
-            var rows = await new ProfileParticipationService(context).GetVotesAsync(ReaderId, 1);
+            var rows = await new ProfileParticipationService(context, new CoreReaderService(context, Substitute.For<INotificationSetter>())).GetVotesAsync(ReaderId, 1);
 
             Assert.That(rows, Is.Empty);
         }

@@ -1,0 +1,9 @@
+@model Involver.Services.CoreReaderMetrics
+@* 核心讀者與候選讀者在系列裡的參與指標（Issue #340） *@
+
+<ul class="core-readers__metrics" aria-label="在這個系列的參與">
+    <li><i class="fas fa-square-poll-horizontal" aria-hidden="true"></i>投票 @Model.Votes 次</li>
+    <li><i class="fas fa-comment" aria-hidden="true"></i>評論 @Model.Comments 則</li>
+    <li><i class="fas fa-bookmark" aria-hidden="true"></i>追蹤 @Model.FollowDays 天</li>
+    <li><i class="fas fa-coins" aria-hidden="true"></i>Involve @Model.Involving.ToString("N0") In 幣</li>
+</ul>

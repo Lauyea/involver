@@ -247,6 +247,7 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
         NotificationType.VotingResult => ("fa-square-poll-horizontal", "voting"),
         NotificationType.NewEpisode => ("fa-book-open", "update"),
         NotificationType.NewArticle => ("fa-newspaper", "update"),
+        NotificationType.CoreReader => ("fa-star", "success"),
         _ => ("fa-bell", "general"),
     };
 

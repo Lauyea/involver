@@ -28,7 +28,8 @@ public class CommentsApiController(
     IAuthorizationService authorizationService,
     INotificationSetter notificationSetter,
     IAchievementService achievementService,
-    IMissionService missionService) : ControllerBase
+    IMissionService missionService,
+    ICoreReaderService coreReaderService) : ControllerBase
 {
 
     /// <summary>
@@ -55,28 +56,35 @@ public class CommentsApiController(
         // 留言所屬小說，用來查留言作者對這部小說的 Involve 資訊（文章留言不顯示）
         int? involvingNovelId = null;
 
+        // 作品所屬的系列，用來標示系列的核心讀者（Issue #340）
+        int? seriesId = null;
+
         // 只取需要的欄位，不載入文章或章節全文
         switch (from.ToLower())
         {
             case "articles":
-                isCommentOrderFixed = await context.Articles
+                var article = await context.Articles
                     .Where(a => a.ArticleID == fromID)
-                    .Select(a => a.IsCommentOrderFixed)
+                    .Select(a => new { a.IsCommentOrderFixed, a.SeriesId })
                     .FirstOrDefaultAsync(cancellationToken);
+                isCommentOrderFixed = article?.IsCommentOrderFixed ?? false;
+                seriesId = article?.SeriesId;
                 commentsQuery = commentsQuery.Where(c => c.ArticleID == fromID);
                 break;
             case "novels":
-                isCommentOrderFixed = await context.Novels
+                var novel = await context.Novels
                     .Where(n => n.NovelID == fromID)
-                    .Select(n => n.IsCommentOrderFixed)
+                    .Select(n => new { n.IsCommentOrderFixed, n.SeriesId })
                     .FirstOrDefaultAsync(cancellationToken);
+                isCommentOrderFixed = novel?.IsCommentOrderFixed ?? false;
+                seriesId = novel?.SeriesId;
                 involvingNovelId = fromID;
                 commentsQuery = commentsQuery.Where(c => c.NovelID == fromID);
                 break;
             case "episodes":
                 var episode = await context.Episodes
                     .Where(e => e.EpisodeID == fromID)
-                    .Select(e => new { e.IsCommentOrderFixed, e.NovelID, e.PublishAt, AuthorId = e.Novel!.ProfileID })
+                    .Select(e => new { e.IsCommentOrderFixed, e.NovelID, e.PublishAt, AuthorId = e.Novel!.ProfileID, e.Novel.SeriesId })
                     .AsNoTracking()
                     .FirstOrDefaultAsync(cancellationToken);
                 // 排定中、尚未發布的章節只有作者看得到評論（Issue #270）
@@ -88,6 +96,7 @@ public class CommentsApiController(
                 {
                     isCommentOrderFixed = episode.IsCommentOrderFixed;
                     involvingNovelId = episode.NovelID;
+                    seriesId = episode.SeriesId;
                 }
                 commentsQuery = commentsQuery.Where(c => c.EpisodeID == fromID);
                 break;
@@ -180,6 +189,11 @@ public class CommentsApiController(
             }
         }
 
+        var coreReaderLabel = await GetCoreReaderLabelAsync(seriesId, cancellationToken);
+        var coreReaderIds = coreReaderLabel == null
+            ? []
+            : await coreReaderService.FilterCoreReadersAsync(seriesId!.Value, profileIds, cancellationToken);
+
         var commentDtos = new List<CommentDto>();
 
         foreach (var comment in paginatedComments)
@@ -210,6 +224,7 @@ public class CommentsApiController(
                     ? comment.Profile.ImageUrl
                     : $"https://www.gravatar.com/avatar/{StringExtensions.ToMd5(user.Email)}?d=retro",
                 InvolverInfo = involverInfoString,
+                CoreReaderLabel = coreReaderIds.Contains(comment.ProfileID) ? coreReaderLabel : null,
                 Dices = comment.Dices?.Select(d => new { d.Value, d.Sides }).ToList<object>() ?? [],
                 MessagesCount = messageCounts.TryGetValue(comment.CommentID, out var count) ? count : 0,
                 AgreesCount = agreeCounts.TryGetValue(comment.CommentID, out var agreeCount) ? agreeCount : 0,
@@ -388,6 +403,7 @@ public class CommentsApiController(
                 ? commenterProfile.ImageUrl
                 : $"https://www.gravatar.com/avatar/{StringExtensions.ToMd5(user.Email)}?d=retro",
             InvolverInfo = null, // To be implemented
+            CoreReaderLabel = await GetNewCommentCoreReaderLabelAsync(comment, cancellationToken),
             Dices = comment.Dices?.Select(d => new { d.Value, d.Sides }).ToList<object>() ?? [],
             MessagesCount = 0, // New comment has no messages
             AgreesCount = 0,
@@ -574,6 +590,60 @@ public class CommentsApiController(
     private Task<int> CountAgreesAsync(int commentId)
     {
         return context.Agrees.CountAsync(a => a.CommentID == commentId);
+    }
+
+    /// <summary>
+    /// 系列的核心讀者標記文字（Issue #340），例如「《北方王國》的核心讀者」
+    /// </summary>
+    /// <param name="seriesId">作品所屬的系列；不在系列裡時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>標記文字；作品不在系列裡或系列已刪除時為 null</returns>
+    private async Task<string> GetCoreReaderLabelAsync(int? seriesId, CancellationToken cancellationToken)
+    {
+        if (seriesId == null)
+        {
+            return null;
+        }
+
+        var title = await context.Series
+            .Where(s => s.SeriesId == seriesId && !s.IsDeleted)
+            .Select(s => s.Title)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return title == null ? null : $"《{title}》的核心讀者";
+    }
+
+    /// <summary>
+    /// 剛送出的評論：留言者是作品所屬系列的核心讀者時，回傳標記文字
+    /// </summary>
+    /// <param name="comment">剛建立的評論</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>標記文字；不是核心讀者時為 null</returns>
+    private async Task<string> GetNewCommentCoreReaderLabelAsync(Comment comment, CancellationToken cancellationToken)
+    {
+        int? seriesId = comment switch
+        {
+            { ArticleID: int articleId } => await context.Articles
+                .Where(a => a.ArticleID == articleId)
+                .Select(a => a.SeriesId)
+                .FirstOrDefaultAsync(cancellationToken),
+            { NovelID: int novelId } => await context.Novels
+                .Where(n => n.NovelID == novelId)
+                .Select(n => n.SeriesId)
+                .FirstOrDefaultAsync(cancellationToken),
+            { EpisodeID: int episodeId } => await context.Episodes
+                .Where(e => e.EpisodeID == episodeId)
+                .Select(e => e.Novel!.SeriesId)
+                .FirstOrDefaultAsync(cancellationToken),
+            _ => null,
+        };
+
+        if (seriesId == null || !await coreReaderService.IsCoreReaderAsync(seriesId.Value, comment.ProfileID, cancellationToken))
+        {
+            return null;
+        }
+
+        return await GetCoreReaderLabelAsync(seriesId, cancellationToken);
     }
 
     [HttpPost("{id}/block")]

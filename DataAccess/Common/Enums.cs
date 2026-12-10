@@ -93,7 +93,11 @@ public enum NotificationType
 
     /// <summary>追蹤的作者發表了新文章（Issue #295）</summary>
     [Display(Name = "新文章")]
-    NewArticle = 10
+    NewArticle = 10,
+
+    /// <summary>作者把你設為系列的核心讀者，或調整了核心讀者名單（Issue #340）</summary>
+    [Display(Name = "核心讀者")]
+    CoreReader = 11
 }
 
 // 標籤 Enums

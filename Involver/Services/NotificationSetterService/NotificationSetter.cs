@@ -193,6 +193,42 @@ namespace Involver.Services.NotificationSetterService
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task ForCoreReaderAddedAsync(string readerId, string authorId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId) || readerId == authorId)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CoreReader,
+                $"把你設為《{Encode(seriesTitle)}》的核心讀者，你在系列裡的評論會顯示核心讀者標記。",
+                null,
+                $"/Series/{seriesId}",
+                authorId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCoreReaderRemovedAsync(string readerId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId))
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CoreReader,
+                $"《{Encode(seriesTitle)}》的核心讀者名單有了調整，謝謝你一路以來的參與。已經送出的投稿與提案，作者會照常處理。",
+                null,
+                $"/Series/{seriesId}",
+                null));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
         /// </summary>

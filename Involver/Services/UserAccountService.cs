@@ -139,6 +139,11 @@ public class UserAccountService(
             .Where(l => l.ProfileId == user.Id)
             .ExecuteDeleteAsync(cancellationToken);
 
+        // 核心讀者身分（Issue #340）：帳號刪除後留言不再顯示核心讀者標記
+        await context.CoreReaders
+            .Where(c => c.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
         await transaction.CommitAsync(cancellationToken);
     }
 }

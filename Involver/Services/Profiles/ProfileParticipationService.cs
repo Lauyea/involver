@@ -23,7 +23,7 @@ public interface IProfileParticipationService
     Task<List<ParticipationRowViewModel>> GetVotesAsync(string profileId, int pageIndex, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 頁面頂部的身分說明（例如核心讀者）。目前還沒有任何身分，回傳空清單
+    /// 頁面頂部的身分說明：「你是《系列》的核心讀者」（Issue #340）
     /// </summary>
     /// <param name="profileId">讀者</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -33,7 +33,8 @@ public interface IProfileParticipationService
 
 /// <inheritdoc />
 /// <param name="context">資料庫內容</param>
-public class ProfileParticipationService(ApplicationDbContext context) : IProfileParticipationService
+/// <param name="coreReaderService">核心讀者</param>
+public class ProfileParticipationService(ApplicationDbContext context, ICoreReaderService coreReaderService) : IProfileParticipationService
 {
     /// <summary>
     /// 一頁的筆數
@@ -81,12 +82,14 @@ public class ProfileParticipationService(ApplicationDbContext context) : IProfil
     }
 
     /// <inheritdoc />
-    public Task<List<ParticipationIdentityViewModel>> GetIdentitiesAsync(string profileId, CancellationToken cancellationToken = default)
+    public async Task<List<ParticipationIdentityViewModel>> GetIdentitiesAsync(string profileId, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
 
-        // 擴充點：#340 的核心讀者身分（「你是《系列》的核心讀者」）在這裡查詢後加入
-        return Task.FromResult(new List<ParticipationIdentityViewModel>());
+        var series = await coreReaderService.GetSeriesOfReaderAsync(profileId, cancellationToken);
+        return series
+            .Select(s => new ParticipationIdentityViewModel($"你是《{s.SeriesTitle}》的核心讀者", "fa-star", $"/Series/{s.SeriesId}"))
+            .ToList();
     }
 
     /// <inheritdoc />

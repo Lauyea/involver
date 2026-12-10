@@ -18,9 +18,14 @@
     <a asp-page="./Series" class="btn btn-sm btn-outline-secondary">
         <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>所有系列
     </a>
-    <a asp-page="/Series/Details" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-primary">
-        <i class="fas fa-eye me-1" aria-hidden="true"></i>查看系列頁
-    </a>
+    <div class="d-flex flex-wrap gap-2">
+        <a asp-page="./SeriesReaders" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-primary">
+            <i class="fas fa-star me-1" aria-hidden="true"></i>核心讀者
+        </a>
+        <a asp-page="/Series/Details" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-primary">
+            <i class="fas fa-eye me-1" aria-hidden="true"></i>查看系列頁
+        </a>
+    </div>
 </div>
 
 <div class="row g-3">

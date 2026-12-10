@@ -149,6 +149,11 @@ namespace DataAccess.Data
         public DbSet<Series> Series { get; set; }
 
         /// <summary>
+        /// 系列的核心讀者（Issue #340）
+        /// </summary>
+        public DbSet<CoreReader> CoreReaders { get; set; }
+
+        /// <summary>
         /// 清單：稍後觀看與自訂清單（Issue #286）
         /// </summary>
         public DbSet<ContentList> ContentLists { get; set; }
@@ -709,6 +714,21 @@ namespace DataAccess.Data
                 // 創作者中心與編輯頁列出自己的系列
                 s.HasIndex(e => new { e.ProfileId, e.IsDeleted });
                 s.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<CoreReader>(c =>
+            {
+                // 每個系列每位讀者只有一列；「我的參與」用 ProfileId 查自己是哪些系列的核心讀者
+                c.HasIndex(e => new { e.SeriesId, e.ProfileId }).IsUnique();
+                c.HasIndex(e => e.ProfileId);
+                c.HasOne(e => e.Series)
+                    .WithMany()
+                    .HasForeignKey(e => e.SeriesId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                c.HasOne(e => e.Profile)
                     .WithMany()
                     .HasForeignKey(e => e.ProfileId)
                     .OnDelete(DeleteBehavior.NoAction);

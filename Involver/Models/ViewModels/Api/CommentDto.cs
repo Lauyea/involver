@@ -12,6 +12,11 @@ namespace Involver.Models.ViewModels.Api
         public string UserName { get; set; }
         public string UserImageUrl { get; set; }
         public string InvolverInfo { get; set; }
+
+        /// <summary>
+        /// 留言者是作品所屬系列的核心讀者時的標記文字，例如「《北方王國》的核心讀者」（Issue #340）；不是時為 null
+        /// </summary>
+        public string CoreReaderLabel { get; set; }
         public List<object> Dices { get; set; }
         public int MessagesCount { get; set; }
         public int AgreesCount { get; set; }

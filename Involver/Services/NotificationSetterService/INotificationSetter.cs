@@ -69,5 +69,25 @@ namespace Involver.Services.NotificationSetterService
         /// <param name="restored">true 為恢復，false 為撤銷</param>
         /// <param name="cancellationToken">取消權杖</param>
         Task ForVotesRevokedAsync(string ownerId, string votingTitle, int count, bool restored, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者把讀者設為系列的核心讀者時，通知讀者（Issue #340）
+        /// </summary>
+        /// <param name="readerId">成為核心讀者的讀者</param>
+        /// <param name="authorId">系列的作者</param>
+        /// <param name="seriesId">系列 ID</param>
+        /// <param name="seriesTitle">系列標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCoreReaderAddedAsync(string readerId, string authorId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者撤銷讀者的核心讀者身分時，用溫和的說法通知讀者，並說明已送出的投稿與提案仍會照常處理（Issue #340）。
+        /// 不顯示是誰調整的，避免讀者覺得被點名
+        /// </summary>
+        /// <param name="readerId">被撤銷的讀者</param>
+        /// <param name="seriesId">系列 ID</param>
+        /// <param name="seriesTitle">系列標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCoreReaderRemovedAsync(string readerId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default);
     }
 }

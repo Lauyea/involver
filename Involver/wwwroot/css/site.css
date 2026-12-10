@@ -2204,6 +2204,21 @@ a.tag-badge {
     font-weight: 600;
 }
 
+/* Issue #340：系列的核心讀者標記 */
+.core-reader-badge {
+    align-items: center;
+    background-color: var(--md-tertiary-container);
+    border-radius: 999px;
+    color: var(--md-on-tertiary-container);
+    cursor: help;
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 600;
+    gap: 4px;
+    line-height: 1;
+    padding: 4px 8px;
+}
+
 .comment-meta__time {
     color: var(--md-on-surface-variant);
     font-size: .8125rem;
@@ -4793,6 +4808,76 @@ h6:hover .anchor-link {
 .side-story-guide__text {
     color: var(--md-on-surface-variant);
     font-size: .875rem;
+}
+
+/* 核心讀者（Issue #340）：創作者中心的核心讀者與候選名單 */
+.core-readers {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.core-readers__item {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    display: flex;
+    gap: 12px;
+    padding: 8px 12px;
+}
+
+.core-readers__main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.core-readers__name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.core-readers__check {
+    flex: 0 0 auto;
+    height: 1.25rem;
+    margin: 0;
+    width: 1.25rem;
+}
+
+.core-readers__remove {
+    flex: 0 0 auto;
+}
+
+.core-readers__action {
+    min-height: 40px;
+    min-width: 56px;
+    white-space: nowrap;
+}
+
+.core-readers__metrics {
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .8125rem;
+    gap: 4px 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+    .core-readers__metrics i {
+        margin-inline-end: 4px;
+    }
+
+.core-readers__sorts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
 }
 
 /* 清單（Issue #286）：作品頁的「喜歡」與「加入清單」（ContentListActions） */
