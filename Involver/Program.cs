@@ -69,6 +69,9 @@ services.Configure<CookiePolicyOptions>(options =>
     options.CheckConsentNeeded = context => true;
     // requires using Microsoft.AspNetCore.Http;
     options.MinimumSameSitePolicy = SameSiteMode.None;
+    // 同意 cookie 預設是 SameSite=None 但沒有 Secure，瀏覽器會拒收，提示列每頁都會再出現。
+    // 這個 cookie 只在本站讀取，用 Lax 就好。
+    options.ConsentCookie.SameSite = SameSiteMode.Lax;
 });
 
 // Add services to the container.
