@@ -1,0 +1,39 @@
+@model Involver.Models.ViewModels.Profiles.ParticipationRowViewModel
+@using Involver.Models.ViewModels.Profiles
+@*
+    我的參與一列的結果：狀態（進行中／被選中／另一種可能）後面用「→」接著 Trail 的連結（例如「寫進了第 N 集」）。
+    投票是讀者一起決定故事往哪走，不是比賽，所以不用勝負的說法（Issue #299「用語」）。
+    擴充點：影響回流的其他連結加進 ParticipationRowViewModel.Trail 就會依序顯示，不用改這裡
+*@
+@{
+    var unit = Model.Policy == PolicyType.Liberty ? " In 幣" : " 票";
+    var (modifier, icon, text) = Model.Outcome switch
+    {
+        ParticipationOutcome.Chosen => ("chosen", "fa-circle-check", "被選中"),
+        ParticipationOutcome.Tied => ("tied", "fa-equals", "和其他選項一樣多票"),
+        ParticipationOutcome.OtherPossibility => ("other", "fa-code-branch", "另一種可能"),
+        _ => ("progress", "fa-hourglass-half", Model.Standing switch
+        {
+            ParticipationStanding.Most => "進行中・目前最多人選",
+            ParticipationStanding.Behind => $"進行中・還差 {Model.Gap:0.##}{unit}",
+            _ => Model.Policy == PolicyType.Liberty ? "進行中・和其他選項一樣多 In 幣" : "進行中・和其他選項一樣多票",
+        }),
+    };
+}
+
+<div class="participation-outcome">
+    <span class="participation-outcome__status participation-outcome__status--@modifier">
+        <i class="fas @icon" aria-hidden="true"></i>@text
+    </span>
+    @foreach (var step in Model.Trail)
+    {
+        <i class="fas fa-arrow-right participation-outcome__arrow" aria-hidden="true"></i>
+        <a class="participation-outcome__step" href="@Url.Content($"~{step.Url}")">
+            @if (step.Icon != null)
+            {
+                <i class="fas @step.Icon" aria-hidden="true"></i>
+            }
+            @step.Text
+        </a>
+    }
+</div>

@@ -557,3 +557,151 @@ nav.profile-subnav {
         white-space: normal;
     }
 }
+
+/* 我的參與（Issue #299）：投過的投票與結果，只有本人看得到。結果用「被選中／另一種可能」，不用勝負的顏色 */
+.participation-intro {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    margin-bottom: 1rem;
+}
+
+.participation-identities {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    margin-bottom: 1rem;
+}
+
+.participation-identity {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: .75rem;
+    color: var(--md-on-secondary-container);
+    display: flex;
+    gap: .75rem;
+    margin: 0;
+    padding: .75rem 1rem;
+}
+
+    .participation-identity a {
+        color: inherit;
+    }
+
+.participation-list {
+    display: flex;
+    flex-direction: column;
+    gap: .75rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.participation-row {
+    background-color: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    padding: 1rem 1.25rem;
+}
+
+.participation-row__source {
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .875rem;
+    gap: .25rem .5rem;
+}
+
+    .participation-row__source a {
+        color: inherit;
+        overflow-wrap: anywhere;
+    }
+
+.participation-row__title {
+    font-size: 1rem;
+    font-weight: 600;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.participation-row__choice {
+    align-items: baseline;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .75rem;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.participation-row__coins,
+.participation-row__time {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+    .participation-row__coins i {
+        margin-right: .25rem;
+    }
+
+.participation-outcome {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.participation-outcome__status {
+    align-items: center;
+    border-radius: .5rem;
+    display: inline-flex;
+    font-size: .875rem;
+    font-weight: 600;
+    gap: .375rem;
+    padding: .25rem .75rem;
+}
+
+.participation-outcome__status--chosen {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+
+.participation-outcome__status--tied {
+    background-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+.participation-outcome__status--other {
+    background-color: var(--md-surface-container-highest);
+    color: var(--md-on-surface);
+}
+
+.participation-outcome__status--progress {
+    background-color: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
+.participation-outcome__arrow {
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+}
+
+.participation-outcome__step {
+    align-items: center;
+    border-radius: .5rem;
+    display: inline-flex;
+    font-size: .875rem;
+    gap: .375rem;
+    min-height: 2.5rem;
+    padding: 0 .5rem;
+}
+
+    .participation-outcome__step:hover {
+        background-color: color-mix(in oklab, var(--md-primary) 8%, transparent);
+    }
+
+    .participation-outcome__step:focus-visible {
+        background-color: color-mix(in oklab, var(--md-primary) 12%, transparent);
+    }

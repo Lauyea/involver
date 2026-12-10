@@ -14,6 +14,7 @@ using DataAccess.Services;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Helpers;
 using Involver.Models.ViewModels;
 using Involver.Models.ViewModels.Lists;
@@ -98,6 +99,25 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// </summary>
     public NovelOpenVotingViewModel OpenVoting { get; private set; }
 
+    /// <summary>
+    /// 作品頁顯示的 Involvers 人數（Issue #299）
+    /// </summary>
+    public const int TopInvolverCount = 5;
+
+    /// <summary>
+    /// 作品頁上的一位 Involver
+    /// </summary>
+    /// <param name="ProfileId">支持者</param>
+    /// <param name="UserName">用戶名</param>
+    /// <param name="ImageUrl">頭像</param>
+    /// <param name="TotalValue">累計支持的 In 幣</param>
+    public sealed record TopInvolver(string ProfileId, string UserName, string ImageUrl, decimal TotalValue);
+
+    /// <summary>
+    /// 累計支持最多的 Involvers（Issue #299：從下拉選單移到作品頁上看得到的位置）
+    /// </summary>
+    public List<TopInvolver> TopInvolvers { get; private set; } = [];
+
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, int? pageIndexEpisode, CancellationToken cancellationToken)
     {
         if (id == null)
@@ -152,6 +172,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         await SetReadButtonAsync(visibleEpisodes, cancellationToken);
         await SetOpenVotingAsync(cancellationToken);
+        await SetTopInvolversAsync(Novel.NovelID, cancellationToken);
 
         var tagIds = Novel.Tags.Select(t => t.TagId).ToList();
 
@@ -261,6 +282,46 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         ReadEpisodeId = first.EpisodeID;
         ReadEpisodeTitle = first.Title;
         ReadLabel = "開始閱讀";
+    }
+
+    /// <summary>
+    /// 累計支持最多的 Involvers；沒有設定頭像的人和評論區一樣用 Gravatar
+    /// </summary>
+    /// <param name="novelId">作品 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task SetTopInvolversAsync(int novelId, CancellationToken cancellationToken)
+    {
+        var involvers = await Context.Involvings
+            .Where(i => i.NovelID == novelId && i.TotalValue > 0)
+            .OrderByDescending(i => i.TotalValue)
+            .Take(TopInvolverCount)
+            .Select(i => new { i.InvolverID, i.Involver!.UserName, i.Involver.ImageUrl, i.TotalValue })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        if (involvers.Count == 0)
+        {
+            return;
+        }
+
+        var missingImageIds = involvers
+            .Where(i => string.IsNullOrEmpty(i.ImageUrl))
+            .Select(i => i.InvolverID)
+            .ToList();
+        var emails = await Context.Users
+            .Where(u => missingImageIds.Contains(u.Id))
+            .Select(u => new { u.Id, u.Email })
+            .AsNoTracking()
+            .ToDictionaryAsync(u => u.Id, u => u.Email, cancellationToken);
+
+        TopInvolvers = involvers
+            .Select(i => new TopInvolver(
+                i.InvolverID,
+                i.UserName,
+                !string.IsNullOrEmpty(i.ImageUrl)
+                    ? i.ImageUrl
+                    : $"https://www.gravatar.com/avatar/{(emails.GetValueOrDefault(i.InvolverID) ?? string.Empty).ToMd5()}?d=retro",
+                i.TotalValue))
+            .ToList();
     }
 
     /// <summary>

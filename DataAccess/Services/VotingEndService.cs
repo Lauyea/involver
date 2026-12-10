@@ -169,8 +169,9 @@ namespace DataAccess.Services
         }
 
         /// <summary>
-        /// 通知每位投票者自己的選項是否勝出，連到章節的投票區塊。作品的作者自己投的票不通知；
-        /// 章節或作品已刪除時不通知
+        /// 通知每位投票者自己的選項是否被選中，連到章節的投票區塊。作品的作者自己投的票不通知；
+        /// 章節或作品已刪除時不通知。投票是讀者一起決定故事往哪走，不是比賽，
+        /// 所以用「被選中／另一種可能」，不用勝負的說法（Issue #299）
         /// </summary>
         private async Task AddResultNotificationsAsync(int votingId, DateTime nowUtc, CancellationToken cancellationToken)
         {
@@ -221,8 +222,8 @@ namespace DataAccess.Services
                 voting.Options.Select(o => new OptionTally(o.NormalOptionID, o.Content, o.Votes, o.TotalCoins)));
             var leaderIds = leaders.Select(o => o.OptionId).ToHashSet();
             var excerpt = leaders.Count == 1
-                ? $"《{voting.Title}》勝出的是「{leaders[0].Content}」"
-                : $"《{voting.Title}》平手：{string.Join("、", leaders.Select(o => $"「{o.Content}」"))}";
+                ? $"《{voting.Title}》選中的是「{leaders[0].Content}」"
+                : $"《{voting.Title}》{string.Join("、", leaders.Select(o => $"「{o.Content}」"))}一樣多票";
             var url = $"/Episodes/Details?id={voting.EpisodeID}#voting-{votingId}";
             var createdLocal = ToLocal(nowUtc);
 
@@ -230,8 +231,8 @@ namespace DataAccess.Services
             foreach (var vote in votes.DistinctBy(v => v.OwnerID))
             {
                 var outcome = !leaderIds.Contains(vote.OptionId)
-                    ? "沒有勝出"
-                    : leaders.Count == 1 ? "勝出了" : "和其他選項平手";
+                    ? "成了另一種可能"
+                    : leaders.Count == 1 ? "被選中了" : "和其他選項一樣多票";
                 var title = $"你在《{NotificationBuilder.Encode(voting.NovelTitle)}》第 {episodeNumber} 集投的「{NotificationBuilder.Encode(options.GetValueOrDefault(vote.OptionId))}」{outcome}";
                 context.Notifications.Add(NotificationBuilder.Create(
                     vote.OwnerID, NotificationType.VotingResult, title, excerpt, url, null, createdLocal));

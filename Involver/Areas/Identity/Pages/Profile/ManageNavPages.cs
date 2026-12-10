@@ -33,7 +33,8 @@ public static class ManageNavPages
     public static string Interaction => "Interaction";
 
     /// <summary>
-    /// Involving（Involving、Involvers）；刻意用英文，和網站名稱 Involver 呼應
+    /// Involving（Involving、Involvers）；刻意用英文，和網站名稱 Involver 呼應。
+    /// 本人看時是「我的參與」，多一個只有本人看得到的投票紀錄（Issue #299）
     /// </summary>
     public static string Involving => "Involving";
 
@@ -56,7 +57,8 @@ public static class ManageNavPages
     /// <param name="Icon">Font Awesome 圖示</param>
     /// <param name="OwnerOnly">是否只有本人看得到</param>
     /// <param name="OwnerLabel">本人看時的顯示文字（頁面上有只給本人看的內容時用）；null 時和 <paramref name="Label"/> 相同</param>
-    public record ProfileTab(string Key, string Page, string Label, string Icon, bool OwnerOnly = false, string OwnerLabel = null)
+    /// <param name="OwnerPage">本人看時連到的頁面（第一個子分頁只給本人看時用）；null 時和 <paramref name="Page"/> 相同</param>
+    public record ProfileTab(string Key, string Page, string Label, string Icon, bool OwnerOnly = false, string OwnerLabel = null, string OwnerPage = null)
     {
         /// <summary>
         /// 依觀看者決定顯示文字
@@ -64,6 +66,13 @@ public static class ManageNavPages
         /// <param name="isOwner">觀看者是否為本人</param>
         /// <returns>本人看時用 <see cref="OwnerLabel"/>（有設定時），其他人看時用 <see cref="Label"/></returns>
         public string LabelFor(bool isOwner) => isOwner && OwnerLabel is not null ? OwnerLabel : Label;
+
+        /// <summary>
+        /// 依觀看者決定連到的頁面
+        /// </summary>
+        /// <param name="isOwner">觀看者是否為本人</param>
+        /// <returns>本人看時用 <see cref="OwnerPage"/>（有設定時），其他人看時用 <see cref="Page"/></returns>
+        public string PageFor(bool isOwner) => isOwner && OwnerPage is not null ? OwnerPage : Page;
     }
 
     /// <summary>
@@ -84,7 +93,7 @@ public static class ManageNavPages
         new(ContentLists, "/Profile/ContentLists", "清單", "fa-list-ul"),
         new(Follow, "/Profile/Follow", "追蹤", "fa-user-check"),
         new(Interaction, "/Profile/Interaction", "互動", "fa-comments"),
-        new(Involving, "/Profile/Involving", "Involving", "fa-hand-holding-heart"),
+        new(Involving, "/Profile/Involving", "Involving", "fa-hand-holding-heart", OwnerLabel: "我的參與", OwnerPage: "/Profile/Participation"),
         new(Achievements, "/Profile/Achievements", "成就", "fa-trophy", OwnerLabel: "成就與任務"),
         new(Bookshelf, "/Profile/Bookshelf", "我的書房", "fa-book-open-reader", OwnerOnly: true),
     ];
@@ -117,6 +126,7 @@ public static class ManageNavPages
         ],
         "Involving" =>
         [
+            new("/Profile/Participation", "投票紀錄", OwnerOnly: true),
             new("/Profile/Involving", "Involving"),
             new("/Profile/Involvers", "Involvers"),
         ],

@@ -180,7 +180,7 @@ namespace InvolverTest.Services
         [Test]
         public async Task EndIfDueAsync_WhenVotingEnds_TellsEachVoterWhetherTheirOptionWon()
         {
-            // 選項 0 三票勝出，選項 1 一票；作者的票照算，但不通知作者
+            // 選項 0 三票被選中，選項 1 一票；作者的票照算，但不通知作者
             await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0),
                 votes: [(ReaderId, 0), (Reader2Id, 0), (Reader3Id, 1), (AuthorId, 0)]);
 
@@ -190,9 +190,9 @@ namespace InvolverTest.Services
             var notifications = await context.Notifications.AsNoTracking().ToDictionaryAsync(n => n.ProfileID);
             Assert.That(notifications.Keys, Is.EquivalentTo(new[] { ReaderId, Reader2Id, Reader3Id }));
             Assert.That(notifications[ReaderId].Type, Is.EqualTo(NotificationType.VotingResult));
-            Assert.That(notifications[ReaderId].Title, Is.EqualTo("你在《作品》第 2 集投的「向左走」勝出了"));
-            Assert.That(notifications[Reader3Id].Title, Is.EqualTo("你在《作品》第 2 集投的「向右走」沒有勝出"));
-            Assert.That(notifications[ReaderId].Excerpt, Is.EqualTo("《下一步》勝出的是「向左走」"));
+            Assert.That(notifications[ReaderId].Title, Is.EqualTo("你在《作品》第 2 集投的「向左走」被選中了"));
+            Assert.That(notifications[Reader3Id].Title, Is.EqualTo("你在《作品》第 2 集投的「向右走」成了另一種可能"));
+            Assert.That(notifications[ReaderId].Excerpt, Is.EqualTo("《下一步》選中的是「向左走」"));
             Assert.That(notifications[ReaderId].Url, Is.EqualTo($"/Episodes/Details?id=2#voting-{VotingId}"));
         }
 
@@ -222,8 +222,8 @@ namespace InvolverTest.Services
             await CreateService(context).EndIfDueAsync(VotingId, Now);
 
             var notification = await context.Notifications.AsNoTracking().SingleAsync(n => n.ProfileID == ReaderId);
-            Assert.That(notification.Title, Is.EqualTo("你在《作品》第 2 集投的「向左走」和其他選項平手"));
-            Assert.That(notification.Excerpt, Is.EqualTo("《下一步》平手：「向左走」、「向右走」"));
+            Assert.That(notification.Title, Is.EqualTo("你在《作品》第 2 集投的「向左走」和其他選項一樣多票"));
+            Assert.That(notification.Excerpt, Is.EqualTo("《下一步》「向左走」、「向右走」一樣多票"));
         }
 
         [Test]

@@ -1,0 +1,25 @@
+@model List<Involver.Models.ViewModels.Profiles.ParticipationIdentityViewModel>
+@*
+    我的參與頂部的身分說明，例如「你是《系列》的核心讀者」。沒有任何身分時不顯示。
+    擴充點：IProfileParticipationService.GetIdentitiesAsync 回傳的項目會依序顯示在這裡
+*@
+
+@if (Model.Count > 0)
+{
+    <section class="participation-identities" aria-label="你的身分">
+        @foreach (var identity in Model)
+        {
+            <p class="participation-identity">
+                <i class="fas @identity.Icon participation-identity__icon" aria-hidden="true"></i>
+                @if (identity.Url != null)
+                {
+                    <a href="@identity.Url">@identity.Text</a>
+                }
+                else
+                {
+                    @identity.Text
+                }
+            </p>
+        }
+    </section>
+}

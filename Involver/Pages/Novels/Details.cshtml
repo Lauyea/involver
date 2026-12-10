@@ -127,6 +127,29 @@
                 </div>
             </dl>
 
+            @if (Model.TopInvolvers.Count > 0)
+            {
+                @* Involvers 榜單從下拉選單移到這裡（Issue #299）：累計支持最多的前幾位，完整榜單在贊助者頁 *@
+                <section class="novel-involvers" aria-labelledby="novel-involvers-title">
+                    <div class="novel-involvers__head">
+                        <h2 id="novel-involvers-title" class="novel-involvers__title"><i class="fas fa-hand-holding-heart" aria-hidden="true"></i>Involvers</h2>
+                        <a class="novel-involvers__more" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID" asp-route-TimeSpan="TotalTime">完整榜單</a>
+                    </div>
+                    <ol class="novel-involvers__list">
+                        @foreach (var involver in Model.TopInvolvers)
+                        {
+                            <li>
+                                <a class="novel-involvers__item" asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@involver.ProfileId">
+                                    <img class="novel-involvers__avatar" loading="lazy" src="@involver.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar" alt="" width="40" height="40" />
+                                    <span class="novel-involvers__name">@involver.UserName</span>
+                                    <span class="novel-involvers__value">@involver.TotalValue.ToString("N0") In 幣</span>
+                                </a>
+                            </li>
+                        }
+                    </ol>
+                </section>
+            }
+
             @if (!Model.Novel.Block)
             {
                 <div class="novel-hero__list-actions">
