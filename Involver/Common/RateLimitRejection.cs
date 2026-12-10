@@ -35,7 +35,7 @@ public static class RateLimitRejection
         }
 
         // 爬蟲試探的路徑（.env、wp-login.php 等）被擋是預期的，不記；先判斷才不會占掉這個 IP 一分鐘一次的記錄
-        if (!ScannerPaths.IsScannerPath(httpContext.Request.Path) && ShouldLog(httpContext))
+        if (!ScannerPaths.IsScannerOrSecretProbePath(httpContext.Request.Path) && ShouldLog(httpContext))
         {
             httpContext.RequestServices.GetRequiredService<ILoggerFactory>()
                 .CreateLogger("Involver.RateLimiting")

@@ -199,6 +199,41 @@ namespace InvolverTest.Services
             Assert.That(ScannerPaths.IsScannerPath(new PathString(path)), Is.EqualTo(expected));
         }
 
+        [TestCase("/Env", true)]
+        [TestCase("/_env", true)]
+        [TestCase("/assets/env", true)]
+        [TestCase("/config/env/production.js", true)]
+        [TestCase("/env.backup", true)]
+        [TestCase("/env.txt", true)]
+        [TestCase("/product/.env.staging", true)]
+        [TestCase("/appsettings.Production.json", true)]
+        [TestCase("/backend/API/appsettings.json", true)]
+        [TestCase("/root/.aws/credentials", true)]
+        [TestCase("/.s3cfg", true)]
+        [TestCase("/.mcp.json", true)]
+        [TestCase("/phpinfo", true)]
+        [TestCase("/config.json", true)]
+        [TestCase("/aws.json", true)]
+        [TestCase("/.well-known/assetlinks.json", false)]
+        [TestCase("/Envelope", false)]
+        [TestCase("/Tags/environment", false)]
+        [TestCase("/js/site.d938oslv5e.js", false)]
+        [TestCase("/wp-login.php", true)]
+        [TestCase("/Novels/Details", false)]
+        public void IsScannerOrSecretProbePath_Path_ReturnsExpected(string path, bool expected)
+        {
+            Assert.That(ScannerPaths.IsScannerOrSecretProbePath(new PathString(path)), Is.EqualTo(expected));
+        }
+
+        [TestCase("/Env")]
+        [TestCase("/appsettings.Production.json")]
+        [TestCase("/root/.aws/credentials")]
+        public void IsScannerPath_SecretProbe_ReturnsFalse(string path)
+        {
+            // 秘密設定的試探要留在 Application Insights，萬一回 200 才查得到
+            Assert.That(ScannerPaths.IsScannerPath(new PathString(path)), Is.False);
+        }
+
         [TestCase("GET", "/Novels/Details", 404, "https://involver.tw/Novels", true)]
         [TestCase("GET", "/Novels/Details", 200, "https://involver.tw/Novels", false)]
         [TestCase("POST", "/Novels/Details", 404, "https://involver.tw/Novels", false)]
@@ -213,6 +248,10 @@ namespace InvolverTest.Services
         [TestCase("GET", "/null", 404, "https://involver.tw/Novels", false)]
         [TestCase("GET", "/Episodes/undefined", 404, "https://involver.tw/Episodes/Details?id=3", false)]
         [TestCase("GET", "/Novels/nullable", 404, "https://involver.tw/Novels", true)]
+        [TestCase("GET", "/true", 404, "https://involver.tw/", false)]
+        [TestCase("GET", "/Novels/Details/true", 404, "https://involver.tw/", false)]
+        [TestCase("GET", "/Identity/Profile/false", 404, "https://involver.tw/", false)]
+        [TestCase("GET", "/Novels/trueStory", 404, "https://involver.tw/Novels", true)]
         [TestCase("GET", "/Tags/奇幻", 404, "https://involver.tw/Tags/%E5%A5%87%E5%B9%BB/Novels", false)]
         public void IsBrokenInternalLink_Request_ReturnsExpected(string method, string path, int status, string referer, bool expected)
         {
@@ -240,6 +279,9 @@ namespace InvolverTest.Services
         [TestCase("/ckeditor5/translations/zh.js", "document", false)]
         [TestCase("/css/missing.css", "", false)]
         [TestCase("/js/missing.js", "script", true)]
+        [TestCase("/js/site.fo8bhc9vz4.js", "script", false)]
+        [TestCase("/css/site.wrokrqyxvt.css", "style", false)]
+        [TestCase("/lib/chart.js/dist/chart.x4hns5na1p.js", "script", false)]
         [TestCase("/css/missing.css", "style", true)]
         [TestCase("/webfonts/fa-solid-900.woff2", "font", true)]
         [TestCase("/Novels/Details", null, true)]

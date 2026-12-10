@@ -107,8 +107,10 @@ IHomeFeedService homeFeedService) : DI_BasePageModel(context, authorizationServi
 
         if (UserProfile != null)
         {
-            // 每日登入任務：旗標與獎勵由任務服務原子更新
-            bool rewarded = await missionService.CompleteAsync(UserProfile.ProfileID, MissionType.DailyLogin, cancellationToken);
+            // 每日登入任務：旗標與獎勵由任務服務原子更新。
+            // 不傳 RequestAborted：讀者在交易提交時離開，EF 會另外記一筆 TransactionError（不經過 ClientAbortedExceptionHandler），
+            // 而且旗標與獎勵是一起提交的，做完也不會多發
+            bool rewarded = await missionService.CompleteAsync(UserProfile.ProfileID, MissionType.DailyLogin, CancellationToken.None);
             if (rewarded)
             {
                 UserProfile.LastTimeLogin = DateTime.Now;//登入時間
