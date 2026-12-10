@@ -31,3 +31,7 @@ jobs:
       run: dotnet run fmtcheck.cs -- --base origin/${{ github.base_ref }}
     - name: Test
       run: dotnet test --no-build --verbosity normal
+    - name: JS tests (judge engine)
+      # 判定助手對戰模擬引擎（Involver/wwwroot/js/tools/judge-engine.js）的測試，用 runner 內建的 node 執行，不需要安裝套件
+      working-directory: Tools/JudgeTrial
+      run: node --test
