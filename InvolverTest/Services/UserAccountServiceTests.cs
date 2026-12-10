@@ -220,7 +220,7 @@ namespace InvolverTest.Services
                 context.Series.Add(series);
                 await context.SaveChangesAsync();
                 context.Novels.Add(new Novel { NovelID = 1, Title = "支線", Introduction = "介紹介紹介紹", ProfileID = OtherId, SeriesId = series.SeriesId, SeriesRole = NovelSeriesRole.CanonSideStory });
-                var recruitment = new CharacterRecruitment { NovelId = 1, Needs = "嚮導", FieldsJson = "[]", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+                var recruitment = new CharacterRecruitment { NovelId = 1, Needs = "嚮導", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
                 recruitment.Submissions =
                 [
                     new CharacterSubmission { ProfileId = UserId, CharacterName = "採用的", ValuesJson = "[]", Status = CharacterSubmissionStatus.Adopted, CreatedAt = DateTime.UtcNow },

@@ -241,10 +241,22 @@ public sealed class RecruitmentInput
 
     /// <summary>是否開放投稿</summary>
     public bool IsOpen { get; set; } = true;
-
-    /// <summary>角色卡的欄位</summary>
-    public List<CharacterFieldInput> Fields { get; set; } = [];
 }
+
+/// <summary>
+/// 作者編輯系列角色卡格式的頁面資料
+/// </summary>
+/// <param name="SeriesId">系列 ID</param>
+/// <param name="SeriesTitle">系列標題</param>
+/// <param name="IsCustom">作者改過格式；false 時是預設範本</param>
+/// <param name="Fields">目前的欄位</param>
+/// <param name="RecruitmentCount">系列裡已經建立的角色募集數</param>
+public sealed record CharacterCardEditor(
+    int SeriesId,
+    string SeriesTitle,
+    bool IsCustom,
+    IReadOnlyList<CharacterField> Fields,
+    int RecruitmentCount);
 
 /// <summary>
 /// 一則投稿（作者或投稿人看到的內容）
@@ -293,7 +305,9 @@ public sealed record AppearanceEpisodeOption(int EpisodeId, string NovelTitle, s
 /// <param name="SeriesId">系列 ID</param>
 /// <param name="SeriesTitle">系列標題</param>
 /// <param name="Exists">是否已經建立募集</param>
-/// <param name="Input">目前的設定；還沒建立時為預設範本</param>
+/// <param name="Input">目前的設定</param>
+/// <param name="CardFields">系列的角色卡格式</param>
+/// <param name="CardIsCustom">作者改過系列的角色卡格式；false 時是預設範本</param>
 /// <param name="Submissions">收到的投稿，等待回覆的在前</param>
 /// <param name="EpisodeOptions">可以標記角色出場的已發布章節（同一個系列）</param>
 public sealed record RecruitmentEditor(
@@ -303,6 +317,8 @@ public sealed record RecruitmentEditor(
     string SeriesTitle,
     bool Exists,
     RecruitmentInput Input,
+    IReadOnlyList<CharacterField> CardFields,
+    bool CardIsCustom,
     IReadOnlyList<CharacterSubmissionView> Submissions,
     IReadOnlyList<AppearanceEpisodeOption> EpisodeOptions);
 
@@ -317,7 +333,7 @@ public sealed record RecruitmentEditor(
 /// <param name="Needs">需要什麼角色</param>
 /// <param name="Constraints">世界的限制</param>
 /// <param name="IsOpen">是否開放投稿</param>
-/// <param name="FieldsVersion">角色卡欄位的版本（最後修改時間），送出時用來確認欄位沒有變動</param>
+/// <param name="FieldsVersion">系列角色卡格式的版本（最後修改時間的 Ticks，沒改過是 0），送出時用來確認格式沒有變動</param>
 /// <param name="Fields">角色卡欄位</param>
 /// <param name="IsAuthor">登入者是作者</param>
 /// <param name="IsCoreReader">登入者是系列的核心讀者</param>

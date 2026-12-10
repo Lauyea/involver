@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace DataAccess.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261210033417_EpisodeCitations")]
-    partial class EpisodeCitations
+    [Migration("20261210055431_CharacterRecruitments")]
+    partial class CharacterRecruitments
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -396,10 +396,6 @@ namespace DataAccess.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
-
-                    b.Property<string>("FieldsJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
 
                     b.Property<bool>("IsOpen")
                         .HasColumnType("bit");
@@ -1495,46 +1491,6 @@ namespace DataAccess.Migrations
                     b.ToTable("Episodes");
                 });
 
-            modelBuilder.Entity("DataAccess.Models.NovelModel.EpisodeCitation", b =>
-                {
-                    b.Property<int>("EpisodeCitationId")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EpisodeCitationId"));
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("datetime2");
-
-                    b.Property<int>("EpisodeId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("NovelId")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("VotingId")
-                        .HasColumnType("int");
-
-                    b.HasKey("EpisodeCitationId");
-
-                    b.HasIndex("NovelId");
-
-                    b.HasIndex("VotingId");
-
-                    b.HasIndex("EpisodeId", "NovelId")
-                        .IsUnique()
-                        .HasFilter("[NovelId] IS NOT NULL");
-
-                    b.HasIndex("EpisodeId", "VotingId")
-                        .IsUnique()
-                        .HasFilter("[VotingId] IS NOT NULL");
-
-                    b.ToTable("EpisodeCitations", t =>
-                        {
-                            t.HasCheckConstraint("CK_EpisodeCitations_VotingOrNovel", "([VotingId] IS NOT NULL AND [NovelId] IS NULL) OR ([VotingId] IS NULL AND [NovelId] IS NOT NULL)");
-                        });
-                });
-
             modelBuilder.Entity("DataAccess.Models.NovelModel.NormalOption", b =>
                 {
                     b.Property<int>("NormalOptionID")
@@ -2166,6 +2122,12 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SeriesId"));
+
+                    b.Property<string>("CharacterCardFieldsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CharacterCardUpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime2");
@@ -3174,31 +3136,6 @@ namespace DataAccess.Migrations
                     b.Navigation("BasedOnVoting");
 
                     b.Navigation("Novel");
-                });
-
-            modelBuilder.Entity("DataAccess.Models.NovelModel.EpisodeCitation", b =>
-                {
-                    b.HasOne("DataAccess.Models.NovelModel.Episode", "Episode")
-                        .WithMany()
-                        .HasForeignKey("EpisodeId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
-
-                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
-                        .WithMany()
-                        .HasForeignKey("NovelId")
-                        .OnDelete(DeleteBehavior.NoAction);
-
-                    b.HasOne("DataAccess.Models.NovelModel.Voting", "Voting")
-                        .WithMany()
-                        .HasForeignKey("VotingId")
-                        .OnDelete(DeleteBehavior.NoAction);
-
-                    b.Navigation("Episode");
-
-                    b.Navigation("Novel");
-
-                    b.Navigation("Voting");
                 });
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.NormalOption", b =>

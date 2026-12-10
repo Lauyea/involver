@@ -45,49 +45,19 @@
                     <label asp-for="Input.IsOpen" class="form-check-label">開放投稿</label>
                 </div>
 
-                <fieldset class="mb-3">
-                    <legend class="form-label fs-6 mb-1">角色卡的欄位</legend>
+                <div class="recruitment-card-summary mb-3">
+                    <p class="form-label fs-6 mb-1">角色卡格式</p>
                     <p class="small text-body-secondary mb-2">
-                        提示文字就是給投稿人的範本。名稱留空的欄位不會儲存；最多 @CharacterCard.MaxFields 個欄位，需要更多空白列時先儲存一次。角色名稱一定會有，不用另外加。
+                        角色卡格式是〈@Model.Editor.SeriesTitle〉系列共用的@(Model.Editor.CardIsCustom ? "" : "（目前是預設範本）")，系列裡每條支線的募集都用這一份。
+                        <a asp-page="./SeriesCharacterCard" asp-route-id="@Model.Editor.SeriesId">修改系列的角色卡格式</a>
                     </p>
-                    <ol class="recruitment-fields">
-                        @for (var i = 0; i < Model.Input.Fields.Count; i++)
+                    <ul class="recruitment-card-summary__groups">
+                        @foreach (var group in Model.Editor.CardFields.GroupBy(f => f.Group))
                         {
-                            <li class="recruitment-fields__item">
-                                <div class="row g-2">
-                                    <div class="col-6">
-                                        <label class="form-label small mb-1" for="field-group-@i">分組</label>
-                                        <input id="field-group-@i" name="Input.Fields[@i].Group" value="@Model.Input.Fields[i].Group" class="form-control" maxlength="@CharacterCard.LabelLength" />
-                                    </div>
-                                    <div class="col-6">
-                                        <label class="form-label small mb-1" for="field-label-@i">欄位名稱</label>
-                                        <input id="field-label-@i" name="Input.Fields[@i].Label" value="@Model.Input.Fields[i].Label" class="form-control" maxlength="@CharacterCard.LabelLength" />
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label small mb-1" for="field-hint-@i">提示文字</label>
-                                        <input id="field-hint-@i" name="Input.Fields[@i].Hint" value="@Model.Input.Fields[i].Hint" class="form-control" maxlength="@CharacterCard.HintLength" />
-                                    </div>
-                                    <div class="col-12 d-flex flex-wrap align-items-center gap-3">
-                                        <div>
-                                            <label class="visually-hidden" for="field-long-@i">欄位長度</label>
-                                            <select id="field-long-@i" name="Input.Fields[@i].Long" class="form-select">
-                                                <option value="false" selected="@(!Model.Input.Fields[i].Long)">短文字（一行）</option>
-                                                <option value="true" selected="@Model.Input.Fields[i].Long">長文字（多行）</option>
-                                            </select>
-                                        </div>
-                                        @if (!string.IsNullOrWhiteSpace(Model.Input.Fields[i].Label))
-                                        {
-                                            <div class="form-check mb-0">
-                                                <input class="form-check-input" type="checkbox" id="field-remove-@i" name="Input.Fields[@i].Remove" value="true" />
-                                                <label class="form-check-label small" for="field-remove-@i">刪除這個欄位</label>
-                                            </div>
-                                        }
-                                    </div>
-                                </div>
-                            </li>
+                            <li><span class="recruitment-card-summary__group">@(string.IsNullOrEmpty(group.Key) ? "其他" : group.Key)</span>：@string.Join("、", group.Select(f => f.Label))</li>
                         }
-                    </ol>
-                </fieldset>
+                    </ul>
+                </div>
 
                 <button type="submit" class="btn btn-primary">
                     <i class="fas fa-floppy-disk me-1" aria-hidden="true"></i>@(Model.Editor.Exists ? "儲存" : "開始募集")

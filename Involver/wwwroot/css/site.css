@@ -4966,6 +4966,16 @@ h6:hover .anchor-link {
         white-space: nowrap;
     }
 
+.recruitment-card-summary__groups {
+    font-size: .875rem;
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.recruitment-card-summary__group {
+    font-weight: 600;
+}
+
 .recruitment-page__text {
     white-space: pre-line;
 }

@@ -11,11 +11,30 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Services;
 
 /// <summary>
-/// 支線的角色募集與投稿（Issue #340）：作者自訂角色卡並寫清楚需要的角色與世界的限制；
+/// 支線的角色募集與投稿（Issue #340）：作者為系列設定固定的角色卡格式，每條支線寫清楚需要的角色與世界的限制；
 /// 只有系列的核心讀者能投稿，投稿只有作者與投稿人看得到，不收 In 幣；作者採用或退回，採用的角色出場時標明原創者
 /// </summary>
 public interface ICharacterRecruitmentService
 {
+    /// <summary>
+    /// 作者編輯系列角色卡格式的頁面
+    /// </summary>
+    /// <param name="ownerId">登入的作者</param>
+    /// <param name="seriesId">系列 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>頁面資料；不是自己沒有刪除的系列時為 null</returns>
+    Task<CharacterCardEditor> GetCardEditorAsync(string ownerId, int seriesId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 儲存系列的角色卡格式。已經送出的投稿連同欄位名稱一起存，不受影響
+    /// </summary>
+    /// <param name="ownerId">登入的作者</param>
+    /// <param name="seriesId">系列 ID</param>
+    /// <param name="fields">欄位</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>結果</returns>
+    Task<RecruitmentResult> SaveCardAsync(string ownerId, int seriesId, IReadOnlyList<CharacterFieldInput> fields, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// 作者的募集管理頁。小說要是作者自己的、在沒有刪除的系列裡；還沒建立募集時，小說要是支線
     /// </summary>
@@ -113,6 +132,53 @@ public class CharacterRecruitmentService(
     INotificationSetter notificationSetter) : ICharacterRecruitmentService
 {
     /// <inheritdoc />
+    public async Task<CharacterCardEditor> GetCardEditorAsync(string ownerId, int seriesId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(ownerId))
+        {
+            return null;
+        }
+
+        var series = await context.Series
+            .Where(s => s.SeriesId == seriesId && s.ProfileId == ownerId && !s.IsDeleted)
+            .Select(s => new
+            {
+                s.SeriesId,
+                s.Title,
+                s.CharacterCardFieldsJson,
+                RecruitmentCount = context.CharacterRecruitments.Count(r => r.Novel!.SeriesId == s.SeriesId && !r.Novel.IsDeleted),
+            })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        return series == null
+            ? null
+            : new CharacterCardEditor(series.SeriesId, series.Title, series.CharacterCardFieldsJson != null, GetCardFields(series.CharacterCardFieldsJson), series.RecruitmentCount);
+    }
+
+    /// <inheritdoc />
+    public async Task<RecruitmentResult> SaveCardAsync(string ownerId, int seriesId, IReadOnlyList<CharacterFieldInput> fields, CancellationToken cancellationToken = default)
+    {
+        var series = string.IsNullOrEmpty(ownerId)
+            ? null
+            : await context.Series.FirstOrDefaultAsync(s => s.SeriesId == seriesId && s.ProfileId == ownerId && !s.IsDeleted, cancellationToken);
+        if (series == null)
+        {
+            return new RecruitmentResult("找不到這個系列。");
+        }
+
+        var normalized = CharacterCard.Normalize(fields ?? []);
+        if (normalized.Count == 0)
+        {
+            return new RecruitmentResult("角色卡至少要有一個欄位。");
+        }
+
+        series.CharacterCardFieldsJson = CharacterCard.Serialize(normalized);
+        series.CharacterCardUpdatedAt = DateTime.UtcNow;
+        await context.SaveChangesAsync(cancellationToken);
+        return RecruitmentResult.Ok;
+    }
+
+    /// <inheritdoc />
     public async Task<RecruitmentEditor> GetEditorAsync(string ownerId, int novelId, CancellationToken cancellationToken = default)
     {
         var novel = await FindOwnedNovelAsync(ownerId, novelId, cancellationToken);
@@ -130,14 +196,16 @@ public class CharacterRecruitmentService(
             return null;
         }
 
-        var fields = recruitment == null ? CharacterCard.Default : CharacterCard.ParseFields(recruitment.FieldsJson);
         var input = new RecruitmentInput
         {
             Needs = recruitment?.Needs,
             Constraints = recruitment?.Constraints,
             IsOpen = recruitment?.IsOpen ?? true,
-            Fields = [.. fields.Select(f => new CharacterFieldInput { Group = f.Group, Label = f.Label, Long = f.Long, Hint = f.Hint })],
         };
+        var cardJson = await context.Series
+            .Where(s => s.SeriesId == novel.SeriesId)
+            .Select(s => s.CharacterCardFieldsJson)
+            .FirstOrDefaultAsync(cancellationToken);
 
         var submissions = recruitment == null
             ? []
@@ -160,6 +228,8 @@ public class CharacterRecruitmentService(
             novel.SeriesTitle,
             recruitment != null,
             input,
+            GetCardFields(cardJson),
+            cardJson != null,
             [.. submissions.OrderBy(s => s.Status == CharacterSubmissionStatus.Pending ? 0 : 1).ThenByDescending(s => s.CreatedAt)],
             episodeOptions);
     }
@@ -179,12 +249,6 @@ public class CharacterRecruitmentService(
             return new RecruitmentResult("請寫下需要什麼角色。");
         }
 
-        var fields = CharacterCard.Normalize(input.Fields ?? []);
-        if (fields.Count == 0)
-        {
-            return new RecruitmentResult("角色卡至少要有一個欄位。");
-        }
-
         var recruitment = await context.CharacterRecruitments
             .FirstOrDefaultAsync(r => r.NovelId == novelId, cancellationToken);
         var nowUtc = DateTime.UtcNow;
@@ -199,7 +263,6 @@ public class CharacterRecruitmentService(
             {
                 NovelId = novelId,
                 Needs = needs,
-                FieldsJson = string.Empty,
                 CreatedAt = nowUtc,
             };
             context.CharacterRecruitments.Add(recruitment);
@@ -208,7 +271,6 @@ public class CharacterRecruitmentService(
         recruitment.Needs = needs;
         var constraints = CharacterCard.Truncate(input.Constraints, Parameters.RecruitmentTextLength);
         recruitment.Constraints = constraints.Length == 0 ? null : constraints;
-        recruitment.FieldsJson = CharacterCard.Serialize(fields);
         recruitment.IsOpen = input.IsOpen;
         recruitment.UpdatedAt = nowUtc;
         await context.SaveChangesAsync(cancellationToken);
@@ -231,8 +293,8 @@ public class CharacterRecruitmentService(
                 r.Needs,
                 r.Constraints,
                 r.IsOpen,
-                r.FieldsJson,
-                r.UpdatedAt,
+                r.Novel!.Series!.CharacterCardFieldsJson,
+                r.Novel!.Series!.CharacterCardUpdatedAt,
                 NovelTitle = r.Novel!.Title,
                 SeriesId = r.Novel.SeriesId!.Value,
                 SeriesTitle = r.Novel.Series!.Title,
@@ -262,8 +324,8 @@ public class CharacterRecruitmentService(
             data.Needs,
             data.Constraints,
             data.IsOpen,
-            data.UpdatedAt.Ticks,
-            CharacterCard.ParseFields(data.FieldsJson),
+            data.CharacterCardUpdatedAt?.Ticks ?? 0,
+            GetCardFields(data.CharacterCardFieldsJson),
             isAuthor,
             isCoreReader,
             mine.Count(s => s.Status == CharacterSubmissionStatus.Pending),
@@ -301,7 +363,7 @@ public class CharacterRecruitmentService(
 
         if (view.FieldsVersion != fieldsVersion)
         {
-            return new RecruitmentResult("作者剛更新了角色卡的欄位，請確認內容後再送出一次。");
+            return new RecruitmentResult("作者剛更新了系列的角色卡格式，請確認內容後再送出一次。");
         }
 
         var name = CharacterCard.Truncate(characterName, Parameters.CharacterNameLength);
@@ -485,6 +547,14 @@ public class CharacterRecruitmentService(
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// 系列的角色卡格式
+    /// </summary>
+    /// <param name="json">系列存的格式；null 時用預設範本</param>
+    /// <returns>欄位</returns>
+    private static IReadOnlyList<CharacterField> GetCardFields(string json)
+        => json == null ? CharacterCard.Default : CharacterCard.ParseFields(json);
 
     /// <summary>
     /// 作者自己的小說收到的投稿（追蹤變更）

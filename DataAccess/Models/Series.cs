@@ -60,6 +60,17 @@ namespace DataAccess.Models
         public bool IsDeleted { get; set; }
 
         /// <summary>
+        /// 系列的角色卡格式（Issue #340），JSON 陣列（分組、名稱、短文字或長文字、提示文字）。
+        /// 同一個系列的角色募集都用這一份；null 時用預設範本
+        /// </summary>
+        public string? CharacterCardFieldsJson { get; set; }
+
+        /// <summary>
+        /// 角色卡格式最後修改的時間（UTC）。讀者送出投稿時用來確認格式沒有變動；沒有改過時為 null
+        /// </summary>
+        public DateTime? CharacterCardUpdatedAt { get; set; }
+
+        /// <summary>
         /// Collection navigation to 系列中的文章
         /// </summary>
         public ICollection<Article>? Articles { get; set; }

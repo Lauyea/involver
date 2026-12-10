@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,6 +43,7 @@ namespace InvolverTest.Services
 
         private SqliteTestDatabase _database = null!;
         private INotificationSetter _notifications = null!;
+        private int _seriesId;
 
         [SetUp]
         public async Task SetUp()
@@ -56,6 +58,7 @@ namespace InvolverTest.Services
             var otherSeries = new Series { ProfileId = AuthorId, Title = "另一個世界", CreateTime = DateTime.Now, UpdateTime = DateTime.Now };
             context.Series.AddRange(series, otherSeries);
             await context.SaveChangesAsync();
+            _seriesId = series.SeriesId;
 
             AddNovel(context, MainLineId, series.SeriesId, NovelSeriesRole.MainLine);
             AddNovel(context, SideId, series.SeriesId, NovelSeriesRole.CanonSideStory);
@@ -95,21 +98,63 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task SaveAsync_WithFields_DropsBlankAndRemovedFields()
+        public async Task SaveCardAsync_WithFields_DropsBlankAndRemovedFields()
         {
             using (var context = _database.CreateContext())
             {
-                var input = Input();
-                input.Fields.Add(new CharacterFieldInput { Group = "額外", Label = "  " });
-                input.Fields.Add(new CharacterFieldInput { Group = "額外", Label = "要刪掉", Remove = true });
-                var result = await CreateService(context).SaveAsync(AuthorId, SideId, input);
-                Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
+                var fields = CardFields();
+                fields.Add(new CharacterFieldInput { Group = "額外", Label = "  " });
+                fields.Add(new CharacterFieldInput { Group = "額外", Label = "要刪掉", Remove = true });
+                var service = CreateService(context);
+                Assert.That((await service.SaveCardAsync(AuthorId, _seriesId, fields)).Succeeded, Is.True);
+                Assert.That((await service.SaveAsync(AuthorId, SideId, Input())).Succeeded, Is.True);
             }
 
             using var check = _database.CreateContext();
             var view = await CreateService(check).GetPublicAsync(SideId, null);
             Assert.That(view!.Fields.Select(f => f.Label), Is.EqualTo(new[] { "年齡", "過去" }));
             Assert.That(view.Fields[1].Long, Is.True);
+            Assert.That(view.FieldsVersion, Is.Not.Zero);
+        }
+
+        [Test]
+        public async Task SaveCardAsync_WhenNotOwnerOrEmpty_ReturnsError()
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            Assert.That((await service.SaveCardAsync(OtherId, _seriesId, CardFields())).Succeeded, Is.False, "不是作者");
+            Assert.That((await service.SaveCardAsync(AuthorId, _seriesId, [new CharacterFieldInput { Label = " " }])).Succeeded, Is.False, "沒有欄位");
+            Assert.That(await service.GetCardEditorAsync(OtherId, _seriesId), Is.Null);
+        }
+
+        [Test]
+        public async Task GetPublicAsync_WithoutSeriesCard_UsesDefaultTemplate()
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            await service.SaveAsync(AuthorId, SideId, Input());
+
+            var view = await service.GetPublicAsync(SideId, CoreId);
+            var editor = await service.GetEditorAsync(AuthorId, SideId);
+
+            Assert.That(view!.Fields, Is.EqualTo(CharacterCard.Default));
+            Assert.That(view.FieldsVersion, Is.Zero);
+            Assert.That(editor!.CardIsCustom, Is.False);
+        }
+
+        [Test]
+        public async Task SaveCardAsync_AfterSubmission_KeepsSubmittedFieldNames()
+        {
+            await CreateSubmissionAsync();
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            await service.SaveCardAsync(AuthorId, _seriesId, [new CharacterFieldInput { Group = "新分組", Label = "身高" }]);
+
+            var submission = (await service.GetEditorAsync(AuthorId, SideId))!.Submissions.Single();
+            Assert.That(submission.Values.Select(v => v.Label), Is.EqualTo(new[] { "年齡", "過去" }));
+            Assert.That((await service.GetPublicAsync(SideId, CoreId))!.Fields.Select(f => f.Label), Is.EqualTo(new[] { "身高" }));
         }
 
         [Test]
@@ -286,27 +331,32 @@ namespace InvolverTest.Services
             => new(context, new CoreReaderService(context, _notifications), _notifications);
 
         /// <summary>
-        /// 兩個欄位的募集表單：短文字「年齡」、長文字「過去」
+        /// 募集表單
         /// </summary>
         private static RecruitmentInput Input(bool isOpen = true) => new()
         {
             Needs = "一位熟悉山路的嚮導",
             IsOpen = isOpen,
-            Fields =
-            [
-                new CharacterFieldInput { Group = "基本資訊", Label = "年齡", Hint = "角色年齡" },
-                new CharacterFieldInput { Group = "背景", Label = "過去", Long = true, Hint = "成長經歷" },
-            ],
         };
 
         /// <summary>
-        /// 在支線建立募集
+        /// 兩個欄位的角色卡格式：短文字「年齡」、長文字「過去」
+        /// </summary>
+        private static List<CharacterFieldInput> CardFields() =>
+        [
+            new CharacterFieldInput { Group = "基本資訊", Label = "年齡", Hint = "角色年齡" },
+            new CharacterFieldInput { Group = "背景", Label = "過去", Long = true, Hint = "成長經歷" },
+        ];
+
+        /// <summary>
+        /// 設定系列的角色卡格式（兩個欄位），在支線建立募集
         /// </summary>
         /// <returns>角色卡的版本</returns>
         private async Task<long> CreateRecruitmentAsync(bool isOpen = true)
         {
             using var context = _database.CreateContext();
             var service = CreateService(context);
+            Assert.That((await service.SaveCardAsync(AuthorId, _seriesId, CardFields())).Succeeded, Is.True);
             var result = await service.SaveAsync(AuthorId, SideId, Input(isOpen));
             Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
             return (await service.GetPublicAsync(SideId, CoreId))!.FieldsVersion;

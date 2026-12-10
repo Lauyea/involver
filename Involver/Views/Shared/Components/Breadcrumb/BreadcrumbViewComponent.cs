@@ -110,6 +110,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "SeriesNovel", "作品定位" },
         { "SeriesReaders", "核心讀者" },
         { "Recruitment", "角色募集" },
+        { "SeriesCharacterCard", "角色卡格式" },
         { "Citations", "引用支線結果" },
         // 清單（Issue #286）
         { "Lists", "我的清單" },

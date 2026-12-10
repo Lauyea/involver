@@ -11,6 +11,18 @@ namespace DataAccess.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<string>(
+                name: "CharacterCardFieldsJson",
+                table: "Series",
+                type: "nvarchar(max)",
+                nullable: true);
+
+            migrationBuilder.AddColumn<DateTime>(
+                name: "CharacterCardUpdatedAt",
+                table: "Series",
+                type: "datetime2",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "CharacterRecruitments",
                 columns: table => new
@@ -20,7 +32,6 @@ namespace DataAccess.Migrations
                     NovelId = table.Column<int>(type: "int", nullable: false),
                     Needs = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: false),
                     Constraints = table.Column<string>(type: "nvarchar(2000)", maxLength: 2000, nullable: true),
-                    FieldsJson = table.Column<string>(type: "nvarchar(max)", nullable: false),
                     IsOpen = table.Column<bool>(type: "bit", nullable: false),
                     CreatedAt = table.Column<DateTime>(type: "datetime2", nullable: false),
                     UpdatedAt = table.Column<DateTime>(type: "datetime2", nullable: false)
@@ -132,6 +143,14 @@ namespace DataAccess.Migrations
 
             migrationBuilder.DropTable(
                 name: "CharacterRecruitments");
+
+            migrationBuilder.DropColumn(
+                name: "CharacterCardFieldsJson",
+                table: "Series");
+
+            migrationBuilder.DropColumn(
+                name: "CharacterCardUpdatedAt",
+                table: "Series");
         }
     }
 }

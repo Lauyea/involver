@@ -8,18 +8,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Involver.Pages.Creator;
 
 /// <summary>
-/// 創作者中心的角色募集（Issue #340）：設定需要的角色、世界的限制與角色卡欄位，
+/// 創作者中心的角色募集（Issue #340）：設定需要的角色與世界的限制（角色卡格式是系列共用的），
 /// 採用或退回核心讀者的投稿，並標記採用的角色在哪一章出場
 /// </summary>
 /// <param name="recruitmentService">角色募集服務</param>
 /// <param name="userManager">帳號管理</param>
 public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, UserManager<InvolverUser> userManager) : CreatorPageModel(userManager)
 {
-    /// <summary>
-    /// 新增欄位時多顯示的空白列數
-    /// </summary>
-    public const int BlankFieldRows = 3;
-
     /// <summary>
     /// 支線小說 ID
     /// </summary>
@@ -57,7 +52,6 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
         }
 
         Input = Editor.Input;
-        AddBlankRows();
         return Page();
     }
 
@@ -128,16 +122,5 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
         var result = await recruitmentService.RemoveAppearanceAsync(UserId, appearanceId, cancellationToken);
         StatusMessage = result.Succeeded ? "已取消出場標記。" : result.ErrorMessage;
         return RedirectToPage(null, null, new { novelId = NovelId }, $"submission-{submissionId}");
-    }
-
-    /// <summary>
-    /// 欄位清單後面加上空白列，讓作者新增欄位
-    /// </summary>
-    private void AddBlankRows()
-    {
-        for (var i = 0; i < BlankFieldRows && Input.Fields.Count < CharacterCard.MaxFields; i++)
-        {
-            Input.Fields.Add(new CharacterFieldInput { Group = Input.Fields.LastOrDefault()?.Group });
-        }
     }
 }

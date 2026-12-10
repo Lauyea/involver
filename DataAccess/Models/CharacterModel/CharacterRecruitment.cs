@@ -6,8 +6,8 @@ using DataAccess.Models.NovelModel;
 namespace DataAccess.Models.CharacterModel
 {
     /// <summary>
-    /// 支線的角色募集（Issue #340）：作者寫清楚需要什麼角色、世界有哪些限制，並自訂角色卡的欄位。
-    /// 每部支線小說最多一個募集；只有系列的核心讀者能投稿
+    /// 支線的角色募集（Issue #340）：作者寫清楚需要什麼角色、世界有哪些限制。
+    /// 角色卡格式是系列共用的（<see cref="Series.CharacterCardFieldsJson"/>）；每部支線小說最多一個募集，只有系列的核心讀者能投稿
     /// </summary>
     public class CharacterRecruitment
     {
@@ -38,12 +38,6 @@ namespace DataAccess.Models.CharacterModel
         /// </summary>
         [StringLength(Parameters.RecruitmentTextLength)]
         public string? Constraints { get; set; }
-
-        /// <summary>
-        /// 角色卡的欄位，JSON 陣列（分組、名稱、短文字或長文字、提示文字）
-        /// </summary>
-        [Required]
-        public required string FieldsJson { get; set; }
 
         /// <summary>
         /// 是否開放投稿

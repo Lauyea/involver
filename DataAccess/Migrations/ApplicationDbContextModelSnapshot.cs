@@ -394,10 +394,6 @@ namespace DataAccess.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<string>("FieldsJson")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<bool>("IsOpen")
                         .HasColumnType("bit");
 
@@ -2163,6 +2159,12 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SeriesId"));
+
+                    b.Property<string>("CharacterCardFieldsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CharacterCardUpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime2");
