@@ -229,6 +229,63 @@ namespace Involver.Services.NotificationSetterService
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task ForCharacterSubmittedAsync(string authorId, string readerId, int novelId, string novelTitle, string characterName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(authorId) || authorId == readerId)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                authorId,
+                NotificationType.CharacterSubmission,
+                $"投稿了角色〈{Encode(characterName)}〉到《{Encode(novelTitle)}》的角色募集。",
+                null,
+                $"/Creator/Recruitment?novelId={novelId}",
+                readerId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCharacterReviewedAsync(string readerId, string authorId, int novelId, string novelTitle, string characterName, bool adopted, string note, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId) || readerId == authorId)
+            {
+                return;
+            }
+
+            var title = adopted
+                ? $"採用了你為《{Encode(novelTitle)}》設計的角色〈{Encode(characterName)}〉。角色出場時，章節會標明你是原創者。"
+                : $"這次《{Encode(novelTitle)}》沒有採用你設計的角色〈{Encode(characterName)}〉。謝謝你的投稿，期待你下次的點子。";
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CharacterSubmission,
+                title,
+                ToExcerpt(note),
+                $"/Novels/Recruitment/{novelId}",
+                authorId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCharacterAppearedAsync(string readerId, string authorId, int episodeId, string episodeTitle, string characterName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId) || readerId == authorId)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CharacterSubmission,
+                $"你原創的角色〈{Encode(characterName)}〉在〈{Encode(episodeTitle)}〉出場了。",
+                null,
+                $"/Episodes/Details?id={episodeId}",
+                authorId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
         /// </summary>

@@ -1,9 +1,13 @@
 using System;
+using System.Linq;
 using System.Threading.Tasks;
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.CharacterModel;
+using DataAccess.Models.NovelModel;
 using DataAccess.Models.ContentListModel;
 using Involver.Services;
 using Microsoft.AspNetCore.Identity;
@@ -204,6 +208,39 @@ namespace InvolverTest.Services
                     Assert.That(await context.ContentListItems.CountAsync(), Is.EqualTo(1));
                     Assert.That(await context.ContentLikes.CountAsync(l => l.ProfileId == OtherId), Is.EqualTo(1));
                 });
+            }
+        }
+
+        [Test]
+        public async Task AnonymizeAsync_WithCharacterSubmissions_KeepsOnlyAdoptedOnes()
+        {
+            using (var context = CreateContext())
+            {
+                var series = new Series { ProfileId = OtherId, Title = "系列", CreateTime = DateTime.Now, UpdateTime = DateTime.Now };
+                context.Series.Add(series);
+                await context.SaveChangesAsync();
+                context.Novels.Add(new Novel { NovelID = 1, Title = "支線", Introduction = "介紹介紹介紹", ProfileID = OtherId, SeriesId = series.SeriesId, SeriesRole = NovelSeriesRole.CanonSideStory });
+                var recruitment = new CharacterRecruitment { NovelId = 1, Needs = "嚮導", FieldsJson = "[]", CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow };
+                recruitment.Submissions =
+                [
+                    new CharacterSubmission { ProfileId = UserId, CharacterName = "採用的", ValuesJson = "[]", Status = CharacterSubmissionStatus.Adopted, CreatedAt = DateTime.UtcNow },
+                    new CharacterSubmission { ProfileId = UserId, CharacterName = "等待中", ValuesJson = "[]", Status = CharacterSubmissionStatus.Pending, CreatedAt = DateTime.UtcNow },
+                    new CharacterSubmission { ProfileId = UserId, CharacterName = "退回的", ValuesJson = "[]", Status = CharacterSubmissionStatus.Returned, CreatedAt = DateTime.UtcNow },
+                ];
+                context.CharacterRecruitments.Add(recruitment);
+                await context.SaveChangesAsync();
+            }
+
+            using (var context = CreateContext())
+            {
+                var userManager = CreateUserManager(context);
+                await new UserAccountService(context, userManager).AnonymizeAsync((await userManager.FindByIdAsync(UserId))!);
+            }
+
+            using (var context = CreateContext())
+            {
+                var names = await context.CharacterSubmissions.Select(s => s.CharacterName).ToListAsync();
+                Assert.That(names, Is.EqualTo(new[] { "採用的" }));
             }
         }
 

@@ -1,0 +1,57 @@
+@model Involver.Services.CharacterSubmissionView
+@using DataAccess.Common
+@using Involver.Extensions
+@*
+    一則角色投稿（Issue #340）：作者的審閱頁與投稿人的募集頁共用。內容存檔前已消毒，欄位內容用 AntiXssRaw 顯示，角色名稱當成純文字。
+*@
+@{
+    var statusClass = Model.Status switch
+    {
+        CharacterSubmissionStatus.Adopted => "submission-status--adopted",
+        CharacterSubmissionStatus.Returned => "submission-status--returned",
+        _ => "submission-status--pending",
+    };
+}
+
+<div class="character-submission">
+    <div class="character-submission__header">
+        <span class="character-submission__name">@Model.CharacterName</span>
+        <span class="submission-status @statusClass">@Model.Status.GetDisplayName()</span>
+    </div>
+    <p class="small text-body-secondary mb-2">
+        <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.ProfileId">@Model.UserName</a>
+        · @Model.CreatedAt.ToLocalTime().ToString("yyyy/MM/dd HH:mm") 投稿
+    </p>
+    @if (!string.IsNullOrWhiteSpace(Model.ReviewNote))
+    {
+        <p class="character-submission__note"><i class="fas fa-quote-left me-1" aria-hidden="true"></i>@Model.ReviewNote</p>
+    }
+    <details class="character-submission__card">
+        <summary>角色卡（@Model.Values.Count 個欄位）</summary>
+        @foreach (var group in Model.Values.GroupBy(v => v.Group))
+        {
+            @if (!string.IsNullOrWhiteSpace(group.Key))
+            {
+                <h3 class="character-submission__group">@group.Key</h3>
+            }
+            <dl class="character-submission__values">
+                @foreach (var value in group)
+                {
+                    <dt>@value.Label</dt>
+                    <dd class="@(value.Long ? "character-submission__long" : null)">@Html.AntiXssRaw(value.Value)</dd>
+                }
+            </dl>
+        }
+    </details>
+    @if (Model.Appearances.Count > 0 && ViewData["ShowAppearances"] is true)
+    {
+        <p class="small mt-2 mb-0">
+            出場：
+            @for (var i = 0; i < Model.Appearances.Count; i++)
+            {
+                var appearance = Model.Appearances[i];
+                <a asp-page="/Episodes/Details" asp-route-id="@appearance.EpisodeId">@appearance.Label</a>@(i < Model.Appearances.Count - 1 ? "、" : null)
+            }
+        </p>
+    }
+</div>

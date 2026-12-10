@@ -87,6 +87,21 @@ namespace DataAccess.Common
         public const int CoreReaderMinInvolving = 100;
 
         /// <summary>
+        /// 角色募集的「需要什麼角色」「世界的限制」最多的字數（Issue #340）
+        /// </summary>
+        public const int RecruitmentTextLength = 2000;
+
+        /// <summary>
+        /// 投稿角色名稱最多的字數（Issue #340）
+        /// </summary>
+        public const int CharacterNameLength = 50;
+
+        /// <summary>
+        /// 作者採用或退回投稿時的留言最多的字數（Issue #340）
+        /// </summary>
+        public const int ReviewNoteLength = 500;
+
+        /// <summary>
         /// 清單說明最多的字數（Issue #286）
         /// </summary>
         public const int ContentListDescriptionLength = 1000;

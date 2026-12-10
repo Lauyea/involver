@@ -1,0 +1,127 @@
+@page "{id:int}"
+@model Involver.Pages.Novels.RecruitmentModel
+@using DataAccess.Common
+@using Involver.Services
+@{
+    ViewData["Title"] = $"角色募集：{Model.View.NovelTitle}";
+    var view = Model.View;
+}
+
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+
+<article class="recruitment-page">
+    <header class="mb-3">
+        <p class="small text-body-secondary mb-1">
+            <a asp-page="/Series/Details" asp-route-id="@view.SeriesId">〈@view.SeriesTitle〉系列</a>的支線
+        </p>
+        <h1 class="h3 text-break">《<a asp-page="/Novels/Details" asp-route-id="@view.NovelId">@view.NovelTitle</a>》角色募集</h1>
+        <span class="submission-status @(view.IsOpen ? "submission-status--adopted" : "submission-status--returned")">@(view.IsOpen ? "開放投稿中" : "已截止")</span>
+    </header>
+
+    <div class="row g-3">
+        <div class="col-lg-7">
+            <section class="dashboard__card p-3 mb-3" aria-labelledby="needs-heading">
+                <h2 id="needs-heading" class="h6">需要什麼角色</h2>
+                <p class="recruitment-page__text mb-0">@view.Needs</p>
+                @if (!string.IsNullOrWhiteSpace(view.Constraints))
+                {
+                    <h2 class="h6 mt-3">世界的限制</h2>
+                    <p class="recruitment-page__text mb-0">@view.Constraints</p>
+                }
+            </section>
+
+            <section class="dashboard__card p-3 mb-3" aria-labelledby="submit-heading">
+                <h2 id="submit-heading" class="h6">投稿角色</h2>
+                @if (!User.Identity.IsAuthenticated)
+                {
+                    <p class="mb-0">只有這個系列的核心讀者可以投稿。<a asp-area="Identity" asp-page="/Account/Login" asp-route-returnUrl="@Request.Path">登入</a>後就能確認你是不是核心讀者。</p>
+                }
+                else if (view.IsAuthor)
+                {
+                    <p class="mb-0">這是你的支線。到<a asp-page="/Creator/Recruitment" asp-route-novelId="@view.NovelId">創作者中心</a>修改募集或回覆投稿。</p>
+                }
+                else if (!view.IsCoreReader)
+                {
+                    <p class="mb-0">只有這個系列的核心讀者可以投稿。核心讀者由作者從常在系列裡投票、評論、追蹤或 Involve 的讀者中邀請。</p>
+                }
+                else if (!view.IsOpen)
+                {
+                    <p class="mb-0">這個募集目前不開放投稿。</p>
+                }
+                else if (!view.CanSubmit)
+                {
+                    <p class="mb-0">你已經有 @CharacterCard.MaxPendingPerReader 個角色在等待作者回覆，等作者回覆後再投稿。</p>
+                }
+                else
+                {
+                    <p class="small text-body-secondary">
+                        投稿只有作者和你看得到，不收 In 幣。作者採用後，角色出場的章節會標明你是原創者；送出前請先讀<a asp-page="/Descriptions/Terms" asp-fragment="character-submission">角色投稿的授權</a>。沒有想法的欄位可以留空。
+                    </p>
+                    <form method="post" asp-route-id="@view.NovelId" class="recruitment-card">
+                        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+                        <input type="hidden" asp-for="FieldsVersion" value="@view.FieldsVersion" />
+                        <div class="mb-3">
+                            <label asp-for="CharacterName" class="form-label">角色名稱</label>
+                            <input asp-for="CharacterName" class="form-control" maxlength="@Parameters.CharacterNameLength" required />
+                        </div>
+                        @{ var index = 0; }
+                        @foreach (var group in view.Fields.GroupBy(f => f.Group))
+                        {
+                            <fieldset class="recruitment-card__group">
+                                @if (!string.IsNullOrWhiteSpace(group.Key))
+                                {
+                                    <legend class="recruitment-card__legend">@group.Key</legend>
+                                }
+                                @foreach (var field in group)
+                                {
+                                    var inputId = $"value-{index}";
+                                    var value = index < Model.Values.Count ? Model.Values[index] : null;
+                                    <div class="mb-3">
+                                        <label class="form-label" for="@inputId">@field.Label</label>
+                                        @if (field.Long)
+                                        {
+                                            <textarea id="@inputId" name="Values[@index]" class="form-control" rows="3" maxlength="@CharacterCard.LongValueLength" placeholder="@field.Hint">@value</textarea>
+                                        }
+                                        else
+                                        {
+                                            <input id="@inputId" name="Values[@index]" value="@value" class="form-control" maxlength="@CharacterCard.ShortValueLength" placeholder="@field.Hint" />
+                                        }
+                                    </div>
+                                    index++;
+                                }
+                            </fieldset>
+                        }
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-paper-plane me-1" aria-hidden="true"></i>送出投稿
+                        </button>
+                    </form>
+                }
+            </section>
+        </div>
+
+        <div class="col-lg-5">
+            @if (view.MySubmissions.Count > 0)
+            {
+                <section class="dashboard__card p-3 mb-3" aria-labelledby="mine-heading">
+                    <h2 id="mine-heading" class="h6">你的投稿（@view.MySubmissions.Count）</h2>
+                    <ul class="recruitment-submissions">
+                        @foreach (var submission in view.MySubmissions)
+                        {
+                            <li class="recruitment-submissions__item">
+                                <partial name="_CharacterSubmissionPartial" model="submission" view-data="@(new ViewDataDictionary(ViewData) { ["ShowAppearances"] = true })" />
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+            <aside class="dashboard__card p-3" aria-labelledby="how-heading">
+                <h2 id="how-heading" class="h6">角色募集怎麼進行</h2>
+                <ul class="small mb-0 ps-3">
+                    <li class="mb-2">作者寫下支線需要的角色和世界的限制，系列的核心讀者照角色卡投稿。</li>
+                    <li class="mb-2">作者會採用或回覆投稿；沒有採用不代表角色不好，可能只是和這條支線的方向不同。</li>
+                    <li>採用的角色出場時，章節末尾會標明原創者，你也會收到通知。</li>
+                </ul>
+            </aside>
+        </div>
+    </div>
+</article>

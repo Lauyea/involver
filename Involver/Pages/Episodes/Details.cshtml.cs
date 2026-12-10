@@ -44,6 +44,7 @@ IMissionService missionService,
 IEpisodeReadService episodeReadService,
 ISeriesService seriesService,
 ISideStoryService sideStoryService,
+ICharacterRecruitmentService recruitmentService,
 VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
@@ -81,6 +82,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// 主線章節末尾「這段時間發生的支線」（Issue #340）
     /// </summary>
     public List<SideStoryLink> SideStories { get; private set; } = [];
+
+    /// <summary>
+    /// 這一章出場的讀者原創角色（Issue #340）
+    /// </summary>
+    public List<EpisodeCharacterCredit> CharacterCredits { get; private set; } = [];
 
     public List<Voting> Votings { get; set; }
 
@@ -189,6 +195,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         await BuildToolbarAsync(canSeeScheduled, cancellationToken);
 
         SideStories = await sideStoryService.GetEpisodeSideStoriesAsync(Episode.EpisodeID, cancellationToken);
+        CharacterCredits = await recruitmentService.GetEpisodeCreditsAsync(Episode.EpisodeID, cancellationToken);
 
         var isLastEpisode = NextEpisode == null;
         if (isLastEpisode)

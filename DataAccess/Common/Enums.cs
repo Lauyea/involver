@@ -97,7 +97,29 @@ public enum NotificationType
 
     /// <summary>作者把你設為系列的核心讀者，或調整了核心讀者名單（Issue #340）</summary>
     [Display(Name = "核心讀者")]
-    CoreReader = 11
+    CoreReader = 11,
+
+    /// <summary>角色投稿：收到投稿、投稿被採用或沒有採用、投稿的角色出場（Issue #340）</summary>
+    [Display(Name = "角色投稿")]
+    CharacterSubmission = 12
+}
+
+/// <summary>
+/// 投稿角色的審閱狀態（Issue #340）
+/// </summary>
+public enum CharacterSubmissionStatus
+{
+    /// <summary>等待作者處理</summary>
+    [Display(Name = "等待作者回覆")]
+    Pending = 0,
+
+    /// <summary>作者採用</summary>
+    [Display(Name = "已採用")]
+    Adopted = 1,
+
+    /// <summary>作者這次沒有採用</summary>
+    [Display(Name = "這次沒有採用")]
+    Returned = 2
 }
 
 // 標籤 Enums

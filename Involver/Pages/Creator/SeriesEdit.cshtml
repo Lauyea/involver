@@ -69,6 +69,11 @@
                                 {
                                     <a asp-page="./SeriesNovel" asp-route-id="@Model.Id" asp-route-novelId="@work.Id"
                                        class="btn btn-outline-primary text-nowrap flex-shrink-0" aria-label="設定《@work.Title》的定位">定位</a>
+                                    @if (work.Role.IsSideStory())
+                                    {
+                                        <a asp-page="./Recruitment" asp-route-novelId="@work.Id" class="btn btn-outline-primary flex-shrink-0"
+                                           aria-label="《@work.Title》的角色募集" title="角色募集"><i class="fas fa-user-pen" aria-hidden="true"></i></a>
+                                    }
                                 }
                                 <form method="post" asp-page-handler="Remove" asp-route-id="@Model.Id" class="flex-shrink-0">
                                     <input type="hidden" name="type" value="@group.Type" />

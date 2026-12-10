@@ -4880,6 +4880,184 @@ h6:hover .anchor-link {
     gap: 8px;
 }
 
+/* 角色募集與投稿（Issue #340） */
+.recruitment-link {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: 12px;
+    margin-top: 12px;
+    min-height: 48px;
+    padding: 8px 16px;
+    text-decoration: none;
+}
+
+    .recruitment-link:hover {
+        background-color: var(--md-surface-container-high);
+        color: var(--md-on-surface);
+    }
+
+    .recruitment-link:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.recruitment-link--open {
+    background-color: var(--md-tertiary-container);
+    border-color: transparent;
+    color: var(--md-on-tertiary-container);
+}
+
+    .recruitment-link--open:hover {
+        background-color: var(--md-tertiary-container);
+        color: var(--md-on-tertiary-container);
+        filter: brightness(.96);
+    }
+
+.recruitment-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recruitment-fields__item {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    padding: 8px 12px;
+}
+
+.recruitment-submissions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recruitment-submissions__item {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    padding: 12px;
+    scroll-margin-top: 80px;
+}
+
+.recruitment-appearances {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.recruitment-appearances__item {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+}
+
+    .recruitment-appearances__item .btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
+.recruitment-page__text {
+    white-space: pre-line;
+}
+
+.recruitment-card__group {
+    border-top: 1px solid var(--md-outline-variant);
+    margin-bottom: 8px;
+    padding-top: 12px;
+}
+
+.recruitment-card__legend {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.character-submission__header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.character-submission__name {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.character-submission__note {
+    background-color: var(--md-surface-container);
+    border-radius: 8px;
+    color: var(--md-on-surface);
+    padding: 8px 12px;
+    white-space: pre-line;
+}
+
+.character-submission__card summary {
+    cursor: pointer;
+    min-height: 40px;
+    padding: 8px 0;
+}
+
+.character-submission__group {
+    font-size: .875rem;
+    font-weight: 600;
+    margin: 12px 0 4px;
+}
+
+.character-submission__values {
+    display: grid;
+    gap: 4px 12px;
+    grid-template-columns: minmax(6rem, max-content) 1fr;
+    margin-bottom: 0;
+}
+
+    .character-submission__values dt {
+        color: var(--md-on-surface-variant);
+        font-weight: 500;
+    }
+
+    .character-submission__values dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+.character-submission__long {
+    white-space: pre-line;
+}
+
+.submission-status {
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 600;
+    padding: 2px 8px;
+}
+
+.submission-status--pending {
+    color: var(--md-tertiary);
+}
+
+.submission-status--adopted {
+    background-color: var(--md-primary-container);
+    border-color: transparent;
+    color: var(--md-on-primary-container);
+}
+
+.submission-status--returned {
+    color: var(--md-on-surface-variant);
+}
+
 /* 清單（Issue #286）：作品頁的「喜歡」與「加入清單」（ContentListActions） */
 .content-list-actions {
     align-items: center;

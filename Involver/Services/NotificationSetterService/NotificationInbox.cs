@@ -248,6 +248,7 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
         NotificationType.NewEpisode => ("fa-book-open", "update"),
         NotificationType.NewArticle => ("fa-newspaper", "update"),
         NotificationType.CoreReader => ("fa-star", "success"),
+        NotificationType.CharacterSubmission => ("fa-user-pen", "success"),
         _ => ("fa-bell", "general"),
     };
 

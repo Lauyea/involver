@@ -89,5 +89,40 @@ namespace Involver.Services.NotificationSetterService
         /// <param name="seriesTitle">系列標題</param>
         /// <param name="cancellationToken">取消權杖</param>
         Task ForCoreReaderRemovedAsync(string readerId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 核心讀者投稿角色時，通知作者（Issue #340）
+        /// </summary>
+        /// <param name="authorId">支線的作者</param>
+        /// <param name="readerId">投稿人</param>
+        /// <param name="novelId">支線小說 ID</param>
+        /// <param name="novelTitle">支線小說標題</param>
+        /// <param name="characterName">角色名稱</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCharacterSubmittedAsync(string authorId, string readerId, int novelId, string novelTitle, string characterName, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者採用或沒有採用投稿時，用溫和的說法通知投稿人（Issue #340）
+        /// </summary>
+        /// <param name="readerId">投稿人</param>
+        /// <param name="authorId">支線的作者</param>
+        /// <param name="novelId">支線小說 ID</param>
+        /// <param name="novelTitle">支線小說標題</param>
+        /// <param name="characterName">角色名稱</param>
+        /// <param name="adopted">true 為採用</param>
+        /// <param name="note">作者的話（選填）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCharacterReviewedAsync(string readerId, string authorId, int novelId, string novelTitle, string characterName, bool adopted, string note, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 採用的角色在章節出場時，通知投稿人（Issue #340）
+        /// </summary>
+        /// <param name="readerId">投稿人</param>
+        /// <param name="authorId">作者</param>
+        /// <param name="episodeId">章節 ID</param>
+        /// <param name="episodeTitle">章節標題</param>
+        /// <param name="characterName">角色名稱</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCharacterAppearedAsync(string readerId, string authorId, int episodeId, string episodeTitle, string characterName, CancellationToken cancellationToken = default);
     }
 }

@@ -6,6 +6,7 @@ using DataAccess.Common;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.CharacterModel;
 using DataAccess.Models.ContentListModel;
 using DataAccess.Models.Dashboard;
 using DataAccess.Models.Monitoring;
@@ -152,6 +153,21 @@ namespace DataAccess.Data
         /// 系列的核心讀者（Issue #340）
         /// </summary>
         public DbSet<CoreReader> CoreReaders { get; set; }
+
+        /// <summary>
+        /// 支線的角色募集（Issue #340）
+        /// </summary>
+        public DbSet<CharacterRecruitment> CharacterRecruitments { get; set; }
+
+        /// <summary>
+        /// 核心讀者投稿的角色（Issue #340）
+        /// </summary>
+        public DbSet<CharacterSubmission> CharacterSubmissions { get; set; }
+
+        /// <summary>
+        /// 投稿角色出場的章節（Issue #340）
+        /// </summary>
+        public DbSet<EpisodeCharacter> EpisodeCharacters { get; set; }
 
         /// <summary>
         /// 清單：稍後觀看與自訂清單（Issue #286）
@@ -732,6 +748,46 @@ namespace DataAccess.Data
                     .WithMany()
                     .HasForeignKey(e => e.ProfileId)
                     .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<CharacterRecruitment>(r =>
+            {
+                r.HasIndex(e => e.NovelId).IsUnique();
+                r.HasOne(e => e.Novel)
+                    .WithMany()
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CharacterSubmission>(s =>
+            {
+                // 作者的審閱頁依募集列出；投稿人看自己的投稿
+                s.HasIndex(e => new { e.CharacterRecruitmentId, e.Status });
+                s.HasIndex(e => e.ProfileId);
+                s.HasOne(e => e.Recruitment)
+                    .WithMany(r => r.Submissions)
+                    .HasForeignKey(e => e.CharacterRecruitmentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                s.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<EpisodeCharacter>(c =>
+            {
+                c.HasIndex(e => new { e.EpisodeId, e.CharacterSubmissionId }).IsUnique();
+                c.HasIndex(e => e.CharacterSubmissionId);
+
+                // 小說到章節、小說到募集再到投稿，兩條串聯刪除的路徑在這裡交會；章節只會軟刪除，這一側不串聯
+                c.HasOne(e => e.Episode)
+                    .WithMany()
+                    .HasForeignKey(e => e.EpisodeId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                c.HasOne(e => e.Submission)
+                    .WithMany(s => s.Appearances)
+                    .HasForeignKey(e => e.CharacterSubmissionId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<Article>(a =>

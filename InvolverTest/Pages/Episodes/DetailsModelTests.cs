@@ -167,6 +167,7 @@ namespace InvolverTest.Pages.Episodes
                 Substitute.For<IEpisodeReadService>(),
                 Substitute.For<ISeriesService>(),
                 new SideStoryService(context),
+                Substitute.For<ICharacterRecruitmentService>(),
                 new VotingEndService(context, TimeZoneInfo.Local))
             {
                 PageContext = new PageContext(actionContext),
