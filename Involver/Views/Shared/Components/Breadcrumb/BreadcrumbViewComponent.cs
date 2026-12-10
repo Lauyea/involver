@@ -107,6 +107,11 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Readers", "讀者與互動" },
         { "Series", "系列" },
         { "SeriesEdit", "編輯系列" },
+        { "SeriesNovel", "作品定位" },
+        { "SeriesReaders", "核心讀者" },
+        { "Recruitment", "角色募集" },
+        { "SeriesCharacterCard", "角色卡格式" },
+        { "Citations", "引用支線結果" },
         // 清單（Issue #286）
         { "Lists", "我的清單" },
         { "WatchLater", "稍後觀看" },
@@ -159,6 +164,31 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
             if (seriesTitle != null)
             {
                 breadcrumbs.Add(new BreadcrumbItemViewModel { Text = $"〈{seriesTitle}〉系列", Url = null, IsActive = true });
+                return View(breadcrumbs);
+            }
+        }
+
+        // 支線的角色募集頁（Issue #340）：首頁 / 創作 / 系列 / 小說名稱 / 角色募集
+        if (path.Length == 3
+            && path[0].Equals("Novels", StringComparison.OrdinalIgnoreCase)
+            && path[1].Equals("Recruitment", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(path[2], out var recruitmentNovelId))
+        {
+            var novel = await context.Novels
+                .Where(n => n.NovelID == recruitmentNovelId && !n.IsDeleted)
+                .Select(n => new { n.Title, n.SeriesId, SeriesTitle = n.Series!.IsDeleted ? null : n.Series.Title })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(token);
+            if (novel != null)
+            {
+                breadcrumbs.Add(new BreadcrumbItemViewModel { Text = _pathTranslations["Novels"], Url = "/Novels/" });
+                if (SeriesCrumb(novel.SeriesId, novel.SeriesTitle) is { } seriesCrumb)
+                {
+                    breadcrumbs.Add(seriesCrumb);
+                }
+
+                breadcrumbs.Add(new BreadcrumbItemViewModel { Text = novel.Title, Url = $"/Novels/Details/{recruitmentNovelId}" });
+                breadcrumbs.Add(new BreadcrumbItemViewModel { Text = _pathTranslations["Recruitment"], Url = null, IsActive = true });
                 return View(breadcrumbs);
             }
         }

@@ -1,7 +1,7 @@
 @model Involver.Services.WorkSeriesInfo
 
 @*
-    作品頁標題下方：系列連結與續作串的位置（Issue #241）
+    作品頁標題下方：系列連結與續作串的位置（Issue #241）、小說在系列裡的定位（Issue #340）
 *@
 @if (Model?.HasAny == true)
 {
@@ -12,6 +12,11 @@
                 <i class="fas fa-layer-group" aria-hidden="true"></i>
                 <span><span class="visually-hidden">系列：</span>〈@Model.Series.Title〉系列</span>
             </a>
+        }
+        @if (Model.ShowsRole)
+        {
+            @* 系列裡的小說才顯示定位（Issue #340） *@
+            <partial name="_SeriesRoleFlagsPartial" model="new Involver.Services.SeriesRoleFlags(Model.Role, Model.Status)" />
         }
         @if (Model.Position > 0)
         {

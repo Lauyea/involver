@@ -1,5 +1,6 @@
 #nullable enable
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
@@ -137,6 +138,16 @@ public class UserAccountService(
 
         await context.ContentLikes
             .Where(l => l.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // 核心讀者身分（Issue #340）：帳號刪除後留言不再顯示核心讀者標記
+        await context.CoreReaders
+            .Where(c => c.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // 角色投稿（Issue #340）：沒有採用的投稿作者不能使用，跟著帳號刪除；採用的角色依授權保留，原創者顯示匿名化後的名稱
+        await context.CharacterSubmissions
+            .Where(s => s.ProfileId == user.Id && s.Status != CharacterSubmissionStatus.Adopted)
             .ExecuteDeleteAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);

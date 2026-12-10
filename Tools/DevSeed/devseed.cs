@@ -270,6 +270,13 @@ async Task CleanAsync()
         DELETE FROM EpisodeReads WHERE EpisodeId IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels));
         DELETE FROM NovelTaggings WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM ArticleTaggings WHERE ArticleID IN (SELECT Id FROM @articles);
+        -- 支線指定的主線章節與角色出場紀錄參照章節（外鍵是 NoAction，Issue #340），要在刪章節之前清掉
+        UPDATE Novels SET AnchorEpisodeID = NULL
+            WHERE AnchorEpisodeID IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels));
+        DELETE FROM EpisodeCharacters WHERE EpisodeId IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels));
+        DELETE FROM EpisodeCitations WHERE NovelId IN (SELECT Id FROM @novels)
+            OR EpisodeId IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
+            OR VotingId IN (SELECT v.VotingID FROM Votings v JOIN Episodes e ON e.EpisodeID = v.EpisodeID WHERE e.NovelID IN (SELECT Id FROM @novels));
         DELETE FROM Episodes WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM Novels WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM Articles WHERE ArticleID IN (SELECT Id FROM @articles);

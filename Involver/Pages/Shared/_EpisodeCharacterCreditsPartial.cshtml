@@ -1,0 +1,22 @@
+@model IReadOnlyList<Involver.Services.EpisodeCharacterCredit>
+
+@*
+    章節末尾「這一章出場的讀者原創角色」（Issue #340）：作者採用並標記出場的投稿角色，標明原創者。
+*@
+@if (Model?.Count > 0)
+{
+    <section class="side-stories" aria-labelledby="character-credits-heading">
+        <h2 id="character-credits-heading" class="side-stories__title"><i class="fas fa-user-pen" aria-hidden="true"></i>這一章出場的讀者原創角色</h2>
+        <ul class="side-stories__list">
+            @foreach (var credit in Model)
+            {
+                <li class="side-stories__item">
+                    <span class="fw-semibold">@credit.CharacterName</span>
+                    <span class="side-stories__note">
+                        原創：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@credit.CreatorId">@credit.CreatorName</a>
+                    </span>
+                </li>
+            }
+        </ul>
+    </section>
+}

@@ -99,6 +99,36 @@ namespace DataAccess.Models.NovelModel
         public Novel? PrequelNovel { get; set; }
 
         /// <summary>
+        /// 在系列裡的定位（Issue #340）：主線、正典支線、IF／番外。不在系列裡的小說不顯示
+        /// </summary>
+        [Display(Name = "定位")]
+        public NovelSeriesRole SeriesRole { get; set; } = NovelSeriesRole.MainLine;
+
+        /// <summary>
+        /// 支線的狀態（Issue #340）：招募中、進行中、已完結。只有定位是支線時才顯示
+        /// </summary>
+        [Display(Name = "支線狀態")]
+        public SideStoryStatus SideStoryStatus { get; set; } = SideStoryStatus.InProgress;
+
+        /// <summary>
+        /// 支線掛在主線的哪一章之後（Issue #340），也是「建議先讀到」的章節；選填。
+        /// 只有指定章節的支線才會列在主線章節末尾。主線章節刪除時由程式設回 null，保留 <see cref="AnchorNote"/>
+        /// </summary>
+        public int? AnchorEpisodeID { get; set; }
+
+        /// <summary>
+        /// Reference navigation to 支線掛的主線章節
+        /// </summary>
+        public Episode? AnchorEpisode { get; set; }
+
+        /// <summary>
+        /// 支線發生的時間點的文字說明（Issue #340），例如「第一部結束後三年」；選填
+        /// </summary>
+        [StringLength(Parameters.AnchorNoteLength, ErrorMessage = "{0} 最多只能有 {1} 個字元")]
+        [Display(Name = "時間點說明")]
+        public string? AnchorNote { get; set; }
+
+        /// <summary>
         /// Collection navigation to Episodes
         /// </summary>
         public ICollection<Episode>? Episodes { get; set; }

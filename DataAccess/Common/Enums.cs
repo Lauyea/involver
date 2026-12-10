@@ -93,7 +93,37 @@ public enum NotificationType
 
     /// <summary>追蹤的作者發表了新文章（Issue #295）</summary>
     [Display(Name = "新文章")]
-    NewArticle = 10
+    NewArticle = 10,
+
+    /// <summary>作者把你設為系列的核心讀者，或調整了核心讀者名單（Issue #340）</summary>
+    [Display(Name = "核心讀者")]
+    CoreReader = 11,
+
+    /// <summary>角色投稿：收到投稿、投稿被採用或沒有採用、投稿的角色出場（Issue #340）</summary>
+    [Display(Name = "角色投稿")]
+    CharacterSubmission = 12,
+
+    /// <summary>影響回流：參與過的支線結果被主線引用（Issue #340）</summary>
+    [Display(Name = "影響回流")]
+    ResultCited = 13
+}
+
+/// <summary>
+/// 投稿角色的審閱狀態（Issue #340）
+/// </summary>
+public enum CharacterSubmissionStatus
+{
+    /// <summary>等待作者處理</summary>
+    [Display(Name = "等待作者回覆")]
+    Pending = 0,
+
+    /// <summary>作者採用</summary>
+    [Display(Name = "已採用")]
+    Adopted = 1,
+
+    /// <summary>作者這次沒有採用</summary>
+    [Display(Name = "這次沒有採用")]
+    Returned = 2
 }
 
 // 標籤 Enums
@@ -175,4 +205,94 @@ public static class CategoryScopeExtensions
     /// <returns>分類範圍</returns>
     public static CategoryScope ToCategoryScope(this TagTarget target) =>
         target == TagTarget.Novel ? CategoryScope.Novel : CategoryScope.Article;
+}
+/// <summary>
+/// 小說在系列裡的定位（Issue #340）。不在系列裡的小說不顯示定位。
+/// </summary>
+/// <remarks>
+/// 數值會存進資料庫，只能往後新增，不要改既有的數值。
+/// </remarks>
+public enum NovelSeriesRole
+{
+    /// <summary>
+    /// 主線：作者完全掌控
+    /// </summary>
+    [Display(Name = "主線")]
+    MainLine = 0,
+
+    /// <summary>
+    /// 正典支線：互動結果成為正式設定，主線可以引用
+    /// </summary>
+    [Display(Name = "正典支線")]
+    CanonSideStory = 1,
+
+    /// <summary>
+    /// IF／番外：結果不影響世界
+    /// </summary>
+    [Display(Name = "IF／番外")]
+    IfStory = 2
+}
+
+/// <summary>
+/// 支線的狀態（Issue #340）。只有定位是支線的小說才顯示。
+/// </summary>
+/// <remarks>
+/// 數值會存進資料庫，只能往後新增，不要改既有的數值。預設的「進行中」是 0，既有資料不用回填。
+/// </remarks>
+public enum SideStoryStatus
+{
+    /// <summary>
+    /// 進行中
+    /// </summary>
+    [Display(Name = "進行中")]
+    InProgress = 0,
+
+    /// <summary>
+    /// 招募中：還在募集角色或讀者，故事還沒開始
+    /// </summary>
+    [Display(Name = "招募中")]
+    Recruiting = 1,
+
+    /// <summary>
+    /// 已完結
+    /// </summary>
+    [Display(Name = "已完結")]
+    Completed = 2
+}
+
+/// <summary>
+/// <see cref="NovelSeriesRole"/> 與 <see cref="SideStoryStatus"/> 的輔助方法
+/// </summary>
+public static class NovelSeriesRoleExtensions
+{
+    /// <summary>
+    /// 是否為支線（正典支線或 IF／番外）
+    /// </summary>
+    /// <param name="role">定位</param>
+    /// <returns>是支線時為 true</returns>
+    public static bool IsSideStory(this NovelSeriesRole role) => role != NovelSeriesRole.MainLine;
+
+    /// <summary>
+    /// 定位的顯示名稱
+    /// </summary>
+    /// <param name="role">定位</param>
+    /// <returns>主線、正典支線或 IF／番外</returns>
+    public static string ToLabel(this NovelSeriesRole role) => role switch
+    {
+        NovelSeriesRole.CanonSideStory => "正典支線",
+        NovelSeriesRole.IfStory => "IF／番外",
+        _ => "主線",
+    };
+
+    /// <summary>
+    /// 支線狀態的顯示名稱
+    /// </summary>
+    /// <param name="status">狀態</param>
+    /// <returns>招募中、進行中或已完結</returns>
+    public static string ToLabel(this SideStoryStatus status) => status switch
+    {
+        SideStoryStatus.Recruiting => "招募中",
+        SideStoryStatus.Completed => "已完結",
+        _ => "進行中",
+    };
 }

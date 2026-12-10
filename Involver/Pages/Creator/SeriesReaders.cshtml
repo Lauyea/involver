@@ -1,0 +1,124 @@
+@page
+@model Involver.Pages.Creator.SeriesReadersModel
+@using DataAccess.Common
+@using Involver.Services
+@{
+    ViewData["Title"] = $"核心讀者：{Model.Data.SeriesTitle}";
+    var sorts = new (CoreReaderSort Sort, string Label)[]
+    {
+        (CoreReaderSort.Votes, "投票次數"),
+        (CoreReaderSort.Comments, "評論數"),
+        (CoreReaderSort.FollowDays, "追蹤天數"),
+        (CoreReaderSort.Involving, "Involve In 幣"),
+    };
+}
+
+<partial name="_CreatorNav" />
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a asp-page="./SeriesEdit" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-secondary">
+        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>〈@Model.Data.SeriesTitle〉系列
+    </a>
+    <a asp-page="/Series/Details" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-primary">
+        <i class="fas fa-eye me-1" aria-hidden="true"></i>查看系列頁
+    </a>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <section class="dashboard__card p-3 mb-3" aria-labelledby="members-heading">
+            <h2 id="members-heading" class="h6 mb-1">目前的核心讀者（@Model.Data.Members.Count）</h2>
+            <p class="small text-body-secondary mb-3">核心讀者在系列裡的評論會顯示標記；支線開放角色募集時，只有核心讀者能投稿。</p>
+            @if (Model.Data.Members.Count == 0)
+            {
+                <div class="feed-empty py-3">
+                    <div class="feed-empty__icon"><i class="fas fa-star" aria-hidden="true"></i></div>
+                    <p class="feed-empty__title">還沒有核心讀者</p>
+                    <p class="feed-empty__text">從下方的候選名單勾選讀者，他們會直接成為核心讀者並收到通知。</p>
+                </div>
+            }
+            else
+            {
+                <ul class="core-readers">
+                    @foreach (var member in Model.Data.Members)
+                    {
+                        <li class="core-readers__item">
+                            <div class="core-readers__main">
+                                <a class="core-readers__name" asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@member.ProfileId">@member.UserName</a>
+                                <span class="small text-body-secondary">@member.CreatedAt.ToLocalTime().ToString("yyyy/MM/dd") 起</span>
+                                <partial name="_CoreReaderMetricsPartial" model="member.Metrics" />
+                            </div>
+                            <form method="post" class="core-readers__remove" asp-page-handler="Remove" asp-route-id="@Model.Id" asp-route-sort="@Model.Sort"
+                                  data-confirm="要撤銷「@member.UserName」的核心讀者身分嗎？對方會收到溫和的通知，已送出的投稿與提案仍會留給你處理。">
+                                <input type="hidden" name="profileId" value="@member.ProfileId" />
+                                <button type="submit" class="btn btn-sm btn-outline-secondary core-readers__action" aria-label="撤銷 @member.UserName 的核心讀者身分">撤銷</button>
+                            </form>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+
+        <section class="dashboard__card p-3 mb-3" aria-labelledby="candidates-heading">
+            <h2 id="candidates-heading" class="h6 mb-1">候選名單（@Model.Data.Candidates.Count）</h2>
+            <p class="small text-body-secondary mb-3">
+                只有你看得到。在這個系列投票 @Parameters.CoreReaderMinVotes 次、評論 @Parameters.CoreReaderMinComments 則、追蹤 @Parameters.CoreReaderMinFollowDays 天，或 Involve @Parameters.CoreReaderMinInvolving In 幣，達到任一個就會列入。勾選後讀者直接成為核心讀者，不需要對方接受。
+            </p>
+            <nav class="core-readers__sorts mb-3" aria-label="候選名單的排序">
+                @foreach (var (sort, label) in sorts)
+                {
+                    var selected = Model.Sort == sort;
+                    <a class="category-chip @(selected ? "category-chip--selected" : null)" asp-route-id="@Model.Id" asp-route-sort="@sort"
+                       aria-current="@(selected ? "true" : null)">
+                        @if (selected)
+                        {
+                            <i class="fa-solid fa-check" aria-hidden="true"></i>
+                        }
+                        @label
+                    </a>
+                }
+            </nav>
+            @if (Model.Data.Candidates.Count == 0)
+            {
+                <div class="feed-empty py-3">
+                    <div class="feed-empty__icon"><i class="fas fa-users" aria-hidden="true"></i></div>
+                    <p class="feed-empty__title">目前沒有候選讀者</p>
+                    <p class="feed-empty__text">讀者在系列裡投票、評論、追蹤或 Involve 達到門檻後，會出現在這裡。</p>
+                </div>
+            }
+            else
+            {
+                <form method="post" asp-page-handler="Add" asp-route-id="@Model.Id" asp-route-sort="@Model.Sort">
+                    <ul class="core-readers">
+                        @foreach (var candidate in Model.Data.Candidates)
+                        {
+                            var inputId = $"candidate-{candidate.ProfileId}";
+                            <li class="core-readers__item">
+                                <input class="form-check-input core-readers__check" type="checkbox" name="SelectedIds" value="@candidate.ProfileId" id="@inputId" />
+                                <div class="core-readers__main">
+                                    <label class="core-readers__name" for="@inputId">@candidate.UserName</label>
+                                    <partial name="_CoreReaderMetricsPartial" model="candidate" />
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                    <button type="submit" class="btn btn-primary mt-3">
+                        <i class="fas fa-star me-1" aria-hidden="true"></i>設為核心讀者
+                    </button>
+                </form>
+            }
+        </section>
+    </div>
+    <div class="col-lg-5">
+        <aside class="dashboard__card p-3" aria-labelledby="core-guide-heading">
+            <h2 id="core-guide-heading" class="h6">核心讀者是什麼</h2>
+            <ul class="small mb-0 ps-3">
+                <li class="mb-2">是你信任、願意一起推進支線的讀者。名單由你決定，讀者不能自己申請。</li>
+                <li class="mb-2">成為核心讀者時，對方會收到通知；在系列的小說、章節與文章留言時，名稱旁會顯示核心讀者標記。</li>
+                <li class="mb-2">撤銷時，對方會收到溫和的通知，不會顯示是你調整的。已送出、還沒處理的投稿與提案仍會留給你處理。</li>
+                <li>候選名單的數字只算這個系列裡沒有刪除的作品。</li>
+            </ul>
+        </aside>
+    </div>
+</div>

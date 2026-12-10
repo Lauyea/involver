@@ -69,5 +69,71 @@ namespace Involver.Services.NotificationSetterService
         /// <param name="restored">true 為恢復，false 為撤銷</param>
         /// <param name="cancellationToken">取消權杖</param>
         Task ForVotesRevokedAsync(string ownerId, string votingTitle, int count, bool restored, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者把讀者設為系列的核心讀者時，通知讀者（Issue #340）
+        /// </summary>
+        /// <param name="readerId">成為核心讀者的讀者</param>
+        /// <param name="authorId">系列的作者</param>
+        /// <param name="seriesId">系列 ID</param>
+        /// <param name="seriesTitle">系列標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCoreReaderAddedAsync(string readerId, string authorId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者撤銷讀者的核心讀者身分時，用溫和的說法通知讀者，並說明已送出的投稿與提案仍會照常處理（Issue #340）。
+        /// 不顯示是誰調整的，避免讀者覺得被點名
+        /// </summary>
+        /// <param name="readerId">被撤銷的讀者</param>
+        /// <param name="seriesId">系列 ID</param>
+        /// <param name="seriesTitle">系列標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCoreReaderRemovedAsync(string readerId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 核心讀者投稿角色時，通知作者（Issue #340）
+        /// </summary>
+        /// <param name="authorId">支線的作者</param>
+        /// <param name="readerId">投稿人</param>
+        /// <param name="novelId">支線小說 ID</param>
+        /// <param name="novelTitle">支線小說標題</param>
+        /// <param name="characterName">角色名稱</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCharacterSubmittedAsync(string authorId, string readerId, int novelId, string novelTitle, string characterName, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者採用或沒有採用投稿時，用溫和的說法通知投稿人（Issue #340）
+        /// </summary>
+        /// <param name="readerId">投稿人</param>
+        /// <param name="authorId">支線的作者</param>
+        /// <param name="novelId">支線小說 ID</param>
+        /// <param name="novelTitle">支線小說標題</param>
+        /// <param name="characterName">角色名稱</param>
+        /// <param name="adopted">true 為採用</param>
+        /// <param name="note">作者的話（選填）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCharacterReviewedAsync(string readerId, string authorId, int novelId, string novelTitle, string characterName, bool adopted, string note, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 採用的角色在章節出場時，通知投稿人（Issue #340）
+        /// </summary>
+        /// <param name="readerId">投稿人</param>
+        /// <param name="authorId">作者</param>
+        /// <param name="episodeId">章節 ID</param>
+        /// <param name="episodeTitle">章節標題</param>
+        /// <param name="characterName">角色名稱</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForCharacterAppearedAsync(string readerId, string authorId, int episodeId, string episodeTitle, string characterName, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 影響回流（Issue #340）：主線章節引用支線的結果時，通知選了被選中選項的讀者與 Involve 過支線的讀者
+        /// </summary>
+        /// <param name="notices">每位讀者一則：投過的選項，或只有 Involve 過</param>
+        /// <param name="authorId">作者</param>
+        /// <param name="episodeId">引用結果的主線章節 ID</param>
+        /// <param name="episodeTitle">主線章節標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次新通知的讀者人數（不含作者，也不含已經收過同一則的讀者）</returns>
+        Task<int> ForResultCitedAsync(IReadOnlyCollection<Involver.Services.CitationNotice> notices, string authorId, int episodeId, string episodeTitle, CancellationToken cancellationToken = default);
     }
 }

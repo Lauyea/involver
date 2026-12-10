@@ -1,0 +1,36 @@
+@model Involver.Services.SideStoryNotice
+@using DataAccess.Common
+
+@*
+    支線頁的劇透提醒（Issue #340）：連到建議先讀到的主線章節，並說明這條支線的結果會不會成為正式設定。
+*@
+@if (Model != null)
+{
+    <aside class="side-story-notice" aria-labelledby="side-story-notice-title">
+        <i class="fas fa-book-open-reader side-story-notice__icon" aria-hidden="true"></i>
+        <div class="side-story-notice__body">
+            <p id="side-story-notice-title" class="side-story-notice__title">這是支線，可能提到主線的劇情</p>
+            @if (Model.Anchor is { } anchor)
+            {
+                <p class="side-story-notice__text">
+                    故事發生在主線《@anchor.NovelTitle》第 @anchor.Number 章之後，建議先讀到
+                    <a asp-area="" asp-page="/Episodes/Details" asp-route-id="@anchor.EpisodeId">第 @anchor.Number 章〈@anchor.EpisodeTitle〉</a>。
+                </p>
+            }
+            @if (!string.IsNullOrWhiteSpace(Model.AnchorNote))
+            {
+                <p class="side-story-notice__text"><span class="fw-semibold">時間點：</span>@Model.AnchorNote</p>
+            }
+            <p class="side-story-notice__text side-story-notice__text--muted">
+                @if (Model.Role == NovelSeriesRole.CanonSideStory)
+                {
+                    @:正典支線：這裡的互動結果會成為正式設定，主線之後可能引用。
+                }
+                else
+                {
+                    @:IF／番外：這裡的結果不影響主線的世界，可以放心選擇。
+                }
+            </p>
+        </div>
+    </aside>
+}

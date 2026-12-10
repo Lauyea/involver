@@ -1,0 +1,26 @@
+@model Involver.Services.SeriesRoleFlags
+@using DataAccess.Common
+
+@*
+    小說在系列裡的定位與支線狀態（Issue #340）。主線只顯示「主線」，支線再加上狀態。
+*@
+@if (Model != null)
+{
+    var (roleClass, roleIcon) = Model.Role switch
+    {
+        NovelSeriesRole.CanonSideStory => ("story-flag--canon", "fa-code-branch"),
+        NovelSeriesRole.IfStory => ("story-flag--if", "fa-wand-magic-sparkles"),
+        _ => ("story-flag--main", "fa-road"),
+    };
+    <span class="story-flag @roleClass"><i class="fas @roleIcon" aria-hidden="true"></i>@Model.Role.ToLabel()</span>
+    @if (Model.Role.IsSideStory())
+    {
+        var (statusClass, statusIcon) = Model.Status switch
+        {
+            SideStoryStatus.Recruiting => ("story-flag--recruiting", "fa-bullhorn"),
+            SideStoryStatus.Completed => ("story-flag--completed", "fa-flag-checkered"),
+            _ => ("story-flag--ongoing", "fa-pen-nib"),
+        };
+        <span class="story-flag @statusClass"><span class="visually-hidden">支線狀態：</span><i class="fas @statusIcon" aria-hidden="true"></i>@Model.Status.ToLabel()</span>
+    }
+}

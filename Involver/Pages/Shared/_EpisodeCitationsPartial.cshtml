@@ -1,0 +1,19 @@
+@model IReadOnlyList<Involver.Services.EpisodeCitationLink>
+
+@*
+    主線章節末尾「這一章引用的支線結果」（Issue #340 影響回流）：作者標記主線用到了哪場投票或哪條正典支線的結果。
+*@
+@if (Model?.Count > 0)
+{
+    <section class="side-stories" aria-labelledby="citations-heading">
+        <h2 id="citations-heading" class="side-stories__title"><i class="fas fa-quote-left" aria-hidden="true"></i>這一章引用的支線結果</h2>
+        <ul class="side-stories__list">
+            @foreach (var citation in Model)
+            {
+                <li class="side-stories__item">
+                    <a class="side-stories__link" href="@citation.Url">《@citation.SideStoryTitle》@citation.Label</a>
+                </li>
+            }
+        </ul>
+    </section>
+}

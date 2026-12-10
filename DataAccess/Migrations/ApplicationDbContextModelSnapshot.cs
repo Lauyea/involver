@@ -379,6 +379,117 @@ namespace DataAccess.Migrations
                     b.ToTable("ArticleViewer");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.CharacterRecruitment", b =>
+                {
+                    b.Property<int>("CharacterRecruitmentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CharacterRecruitmentId"));
+
+                    b.Property<string>("Constraints")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Needs")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int>("NovelId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("CharacterRecruitmentId");
+
+                    b.HasIndex("NovelId")
+                        .IsUnique();
+
+                    b.ToTable("CharacterRecruitments");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.CharacterSubmission", b =>
+                {
+                    b.Property<int>("CharacterSubmissionId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CharacterSubmissionId"));
+
+                    b.Property<string>("CharacterName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("CharacterRecruitmentId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ValuesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("CharacterSubmissionId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("CharacterRecruitmentId", "Status");
+
+                    b.ToTable("CharacterSubmissions");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.EpisodeCharacter", b =>
+                {
+                    b.Property<int>("EpisodeCharacterId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EpisodeCharacterId"));
+
+                    b.Property<int>("CharacterSubmissionId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EpisodeId")
+                        .HasColumnType("int");
+
+                    b.HasKey("EpisodeCharacterId");
+
+                    b.HasIndex("CharacterSubmissionId");
+
+                    b.HasIndex("EpisodeId", "CharacterSubmissionId")
+                        .IsUnique();
+
+                    b.ToTable("EpisodeCharacters");
+                });
+
             modelBuilder.Entity("DataAccess.Models.Comment", b =>
                 {
                     b.Property<int>("CommentID")
@@ -564,6 +675,35 @@ namespace DataAccess.Migrations
                         {
                             t.HasCheckConstraint("CK_ContentListItems_ExactlyOneTarget", "(CASE WHEN [ArticleId] IS NULL THEN 0 ELSE 1 END + CASE WHEN [NovelId] IS NULL THEN 0 ELSE 1 END) = 1");
                         });
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CoreReader", b =>
+                {
+                    b.Property<int>("CoreReaderId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CoreReaderId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("int");
+
+                    b.HasKey("CoreReaderId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("SeriesId", "ProfileId")
+                        .IsUnique();
+
+                    b.ToTable("CoreReaders");
                 });
 
             modelBuilder.Entity("DataAccess.Models.Dashboard.AdminAuditLog", b =>
@@ -1348,6 +1488,46 @@ namespace DataAccess.Migrations
                     b.ToTable("Episodes");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.NovelModel.EpisodeCitation", b =>
+                {
+                    b.Property<int>("EpisodeCitationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("EpisodeCitationId"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EpisodeId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("NovelId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("VotingId")
+                        .HasColumnType("int");
+
+                    b.HasKey("EpisodeCitationId");
+
+                    b.HasIndex("NovelId");
+
+                    b.HasIndex("VotingId");
+
+                    b.HasIndex("EpisodeId", "NovelId")
+                        .IsUnique()
+                        .HasFilter("[NovelId] IS NOT NULL");
+
+                    b.HasIndex("EpisodeId", "VotingId")
+                        .IsUnique()
+                        .HasFilter("[VotingId] IS NOT NULL");
+
+                    b.ToTable("EpisodeCitations", t =>
+                        {
+                            t.HasCheckConstraint("CK_EpisodeCitations_VotingOrNovel", "([VotingId] IS NOT NULL AND [NovelId] IS NULL) OR ([VotingId] IS NULL AND [NovelId] IS NOT NULL)");
+                        });
+                });
+
             modelBuilder.Entity("DataAccess.Models.NovelModel.NormalOption", b =>
                 {
                     b.Property<int>("NormalOptionID")
@@ -1383,6 +1563,13 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("NovelID"));
+
+                    b.Property<int?>("AnchorEpisodeID")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AnchorNote")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<bool>("Block")
                         .HasColumnType("bit");
@@ -1427,6 +1614,12 @@ namespace DataAccess.Migrations
                     b.Property<int?>("SeriesId")
                         .HasColumnType("int");
 
+                    b.Property<int>("SeriesRole")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SideStoryStatus")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1442,6 +1635,9 @@ namespace DataAccess.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("NovelID");
+
+                    b.HasIndex("AnchorEpisodeID")
+                        .HasFilter("[AnchorEpisodeID] IS NOT NULL");
 
                     b.HasIndex("MonthlyCoins");
 
@@ -1963,6 +2159,12 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("SeriesId"));
+
+                    b.Property<string>("CharacterCardFieldsJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("CharacterCardUpdatedAt")
+                        .HasColumnType("datetime2");
 
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime2");
@@ -2670,6 +2872,55 @@ namespace DataAccess.Migrations
                     b.Navigation("Profile");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.CharacterRecruitment", b =>
+                {
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
+                        .WithMany()
+                        .HasForeignKey("NovelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Novel");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.CharacterSubmission", b =>
+                {
+                    b.HasOne("DataAccess.Models.CharacterModel.CharacterRecruitment", "Recruitment")
+                        .WithMany("Submissions")
+                        .HasForeignKey("CharacterRecruitmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("Recruitment");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.EpisodeCharacter", b =>
+                {
+                    b.HasOne("DataAccess.Models.CharacterModel.CharacterSubmission", "Submission")
+                        .WithMany("Appearances")
+                        .HasForeignKey("CharacterSubmissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.NovelModel.Episode", "Episode")
+                        .WithMany()
+                        .HasForeignKey("EpisodeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Episode");
+
+                    b.Navigation("Submission");
+                });
+
             modelBuilder.Entity("DataAccess.Models.Comment", b =>
                 {
                     b.HasOne("DataAccess.Models.ArticleModel.Article", "Article")
@@ -2758,6 +3009,25 @@ namespace DataAccess.Migrations
                     b.Navigation("ContentList");
 
                     b.Navigation("Novel");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CoreReader", b =>
+                {
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.Series", "Series")
+                        .WithMany()
+                        .HasForeignKey("SeriesId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Profile");
+
+                    b.Navigation("Series");
                 });
 
             modelBuilder.Entity("DataAccess.Models.Dashboard.CreatorPayout", b =>
@@ -2905,6 +3175,31 @@ namespace DataAccess.Migrations
                     b.Navigation("Novel");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.NovelModel.EpisodeCitation", b =>
+                {
+                    b.HasOne("DataAccess.Models.NovelModel.Episode", "Episode")
+                        .WithMany()
+                        .HasForeignKey("EpisodeId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
+                        .WithMany()
+                        .HasForeignKey("NovelId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("DataAccess.Models.NovelModel.Voting", "Voting")
+                        .WithMany()
+                        .HasForeignKey("VotingId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("Episode");
+
+                    b.Navigation("Novel");
+
+                    b.Navigation("Voting");
+                });
+
             modelBuilder.Entity("DataAccess.Models.NovelModel.NormalOption", b =>
                 {
                     b.HasOne("DataAccess.Models.NovelModel.Voting", "Voting")
@@ -2918,6 +3213,11 @@ namespace DataAccess.Migrations
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.Novel", b =>
                 {
+                    b.HasOne("DataAccess.Models.NovelModel.Episode", "AnchorEpisode")
+                        .WithMany()
+                        .HasForeignKey("AnchorEpisodeID")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DataAccess.Models.NovelModel.Novel", "PrequelNovel")
                         .WithMany()
                         .HasForeignKey("PrequelNovelId")
@@ -2933,6 +3233,8 @@ namespace DataAccess.Migrations
                         .WithMany("Novels")
                         .HasForeignKey("SeriesId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("AnchorEpisode");
 
                     b.Navigation("PrequelNovel");
 
@@ -3188,6 +3490,16 @@ namespace DataAccess.Migrations
                     b.Navigation("Involvers");
 
                     b.Navigation("Views");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.CharacterRecruitment", b =>
+                {
+                    b.Navigation("Submissions");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.CharacterModel.CharacterSubmission", b =>
+                {
+                    b.Navigation("Appearances");
                 });
 
             modelBuilder.Entity("DataAccess.Models.Comment", b =>

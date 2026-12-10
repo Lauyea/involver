@@ -1,0 +1,26 @@
+@model IReadOnlyList<Involver.Services.SideStoryLink>
+
+@*
+    主線章節末尾「這段時間發生的支線」（Issue #340）：只列出作者指定了這一章的支線。
+*@
+@if (Model?.Count > 0)
+{
+    <section class="side-stories" aria-labelledby="side-stories-heading">
+        <h2 id="side-stories-heading" class="side-stories__title"><i class="fas fa-code-branch" aria-hidden="true"></i>這段時間發生的支線</h2>
+        <ul class="side-stories__list">
+            @foreach (var story in Model)
+            {
+                <li class="side-stories__item">
+                    <a class="side-stories__link" asp-area="" asp-page="/Novels/Details" asp-route-id="@story.NovelId">@story.Title</a>
+                    <span class="side-stories__flags">
+                        <partial name="_SeriesRoleFlagsPartial" model="new Involver.Services.SeriesRoleFlags(story.Role, story.Status)" />
+                    </span>
+                    @if (!string.IsNullOrWhiteSpace(story.AnchorNote))
+                    {
+                        <span class="side-stories__note">@story.AnchorNote</span>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}

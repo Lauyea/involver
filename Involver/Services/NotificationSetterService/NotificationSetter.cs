@@ -193,6 +193,139 @@ namespace Involver.Services.NotificationSetterService
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task ForCoreReaderAddedAsync(string readerId, string authorId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId) || readerId == authorId)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CoreReader,
+                $"把你設為《{Encode(seriesTitle)}》的核心讀者，你在系列裡的評論會顯示核心讀者標記。",
+                null,
+                $"/Series/{seriesId}",
+                authorId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCoreReaderRemovedAsync(string readerId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId))
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CoreReader,
+                $"《{Encode(seriesTitle)}》的核心讀者名單有了調整，謝謝你一路以來的參與。已經送出的投稿與提案，作者會照常處理。",
+                null,
+                $"/Series/{seriesId}",
+                null));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCharacterSubmittedAsync(string authorId, string readerId, int novelId, string novelTitle, string characterName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(authorId) || authorId == readerId)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                authorId,
+                NotificationType.CharacterSubmission,
+                $"投稿了角色〈{Encode(characterName)}〉到《{Encode(novelTitle)}》的角色募集。",
+                null,
+                $"/Creator/Recruitment?novelId={novelId}",
+                readerId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCharacterReviewedAsync(string readerId, string authorId, int novelId, string novelTitle, string characterName, bool adopted, string note, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId) || readerId == authorId)
+            {
+                return;
+            }
+
+            var title = adopted
+                ? $"採用了你為《{Encode(novelTitle)}》設計的角色〈{Encode(characterName)}〉。角色出場時，章節會標明你是原創者。"
+                : $"這次《{Encode(novelTitle)}》沒有採用你設計的角色〈{Encode(characterName)}〉。謝謝你的投稿，期待你下次的點子。";
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CharacterSubmission,
+                title,
+                ToExcerpt(note),
+                $"/Novels/Recruitment/{novelId}",
+                authorId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForCharacterAppearedAsync(string readerId, string authorId, int episodeId, string episodeTitle, string characterName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrEmpty(readerId) || readerId == authorId)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                readerId,
+                NotificationType.CharacterSubmission,
+                $"你原創的角色〈{Encode(characterName)}〉在〈{Encode(episodeTitle)}〉出場了。",
+                null,
+                $"/Episodes/Details?id={episodeId}",
+                authorId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task<int> ForResultCitedAsync(IReadOnlyCollection<CitationNotice> notices, string authorId, int episodeId, string episodeTitle, CancellationToken cancellationToken = default)
+        {
+            var url = $"/Episodes/Details?id={episodeId}";
+            var pending = notices
+                .Where(n => !string.IsNullOrEmpty(n.ReaderId) && n.ReaderId != authorId)
+                .Select(n => (n.ReaderId, Title: n.OptionContent == null
+                    ? $"你 Involve 過的支線《{Encode(n.SideStoryTitle)}》，被主線〈{Encode(episodeTitle)}〉引用了。"
+                    : $"你在《{Encode(n.SideStoryTitle)}》的〈{Encode(n.VotingTitle)}〉選的「{Encode(n.OptionContent)}」寫進了故事，主線〈{Encode(episodeTitle)}〉引用了這個結果。"))
+                .ToList();
+            if (pending.Count == 0)
+            {
+                return 0;
+            }
+
+            // 作者取消引用後再引用同一個結果時，已經收過同一則通知的讀者不再通知
+            var readerIds = pending.Select(p => p.ReaderId).ToList();
+            var received = (await context.Notifications
+                    .Where(n => n.Type == NotificationType.ResultCited && n.Url == url && readerIds.Contains(n.ProfileID))
+                    .Select(n => new { n.ProfileID, n.Title })
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .Select(n => (n.ProfileID, n.Title))
+                .ToHashSet();
+
+            var added = 0;
+            foreach (var (readerId, title) in pending.Where(p => !received.Contains(p)))
+            {
+                context.Notifications.Add(Create(readerId, NotificationType.ResultCited, title, null, url, authorId));
+                added++;
+            }
+
+            if (added > 0)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            return added;
+        }
+
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
         /// </summary>

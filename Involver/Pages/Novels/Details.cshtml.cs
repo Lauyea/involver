@@ -34,7 +34,9 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+ISeriesService seriesService,
+ISideStoryService sideStoryService,
+ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
 
@@ -48,6 +50,16 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// 系列與前作、續作（Issue #241）
     /// </summary>
     public WorkSeriesInfo SeriesInfo { get; set; }
+
+    /// <summary>
+    /// 支線的劇透提醒與建議先讀到的主線章節（Issue #340）；不是系列裡的支線時為 null
+    /// </summary>
+    public SideStoryNotice SideStory { get; private set; }
+
+    /// <summary>
+    /// 支線的角色募集（Issue #340）：開放投稿為 true、已截止為 false，沒有募集時為 null
+    /// </summary>
+    public bool? RecruitmentOpen { get; private set; }
 
     /// <summary>
     /// 章節總頁數，供前端分頁使用（章節列表本身由 EpisodeList View Component 載入）
@@ -228,6 +240,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
+        SideStory = await sideStoryService.GetNoticeAsync(Novel.NovelID, cancellationToken);
+        RecruitmentOpen = SideStory == null ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
         await BuildToolbarAsync(cancellationToken);
 
         // 「打開過的創作」成就依觀看紀錄計算，改由回報觀看的 API 檢查

@@ -82,6 +82,9 @@
                 <div class="flex-grow-1 ms-3 media-body">
                     <div class="comment-meta">
                         <a class="comment-meta__name" :href="'/Identity/Profile?id=' + comment.profileID">{{ comment.userName }}</a>
+                        <span v-if="comment.coreReaderLabel" class="core-reader-badge" :title="comment.coreReaderLabel">
+                            <i class="fas fa-star" aria-hidden="true"></i><span aria-hidden="true">核心讀者</span><span class="visually-hidden">{{ comment.coreReaderLabel }}</span>
+                        </span>
                         <a class="comment-meta__time" :href="'#comment-' + comment.commentID" :title="comment.fullUpdateTime">{{ comment.updateTime }}</a>
                     </div>
                     <!-- Involver Info -->

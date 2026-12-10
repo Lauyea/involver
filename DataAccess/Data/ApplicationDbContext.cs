@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -6,6 +6,7 @@ using DataAccess.Common;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.CharacterModel;
 using DataAccess.Models.ContentListModel;
 using DataAccess.Models.Dashboard;
 using DataAccess.Models.Monitoring;
@@ -147,6 +148,31 @@ namespace DataAccess.Data
         /// 系列（Issue #241）
         /// </summary>
         public DbSet<Series> Series { get; set; }
+
+        /// <summary>
+        /// 系列的核心讀者（Issue #340）
+        /// </summary>
+        public DbSet<CoreReader> CoreReaders { get; set; }
+
+        /// <summary>
+        /// 支線的角色募集（Issue #340）
+        /// </summary>
+        public DbSet<CharacterRecruitment> CharacterRecruitments { get; set; }
+
+        /// <summary>
+        /// 核心讀者投稿的角色（Issue #340）
+        /// </summary>
+        public DbSet<CharacterSubmission> CharacterSubmissions { get; set; }
+
+        /// <summary>
+        /// 投稿角色出場的章節（Issue #340）
+        /// </summary>
+        public DbSet<EpisodeCharacter> EpisodeCharacters { get; set; }
+
+        /// <summary>
+        /// 主線章節引用的支線結果（Issue #340 影響回流）
+        /// </summary>
+        public DbSet<EpisodeCitation> EpisodeCitations { get; set; }
 
         /// <summary>
         /// 清單：稍後觀看與自訂清單（Issue #286）
@@ -714,6 +740,90 @@ namespace DataAccess.Data
                     .OnDelete(DeleteBehavior.NoAction);
             });
 
+            modelBuilder.Entity<CoreReader>(c =>
+            {
+                // 每個系列每位讀者只有一列；「我的參與」用 ProfileId 查自己是哪些系列的核心讀者
+                c.HasIndex(e => new { e.SeriesId, e.ProfileId }).IsUnique();
+                c.HasIndex(e => e.ProfileId);
+                c.HasOne(e => e.Series)
+                    .WithMany()
+                    .HasForeignKey(e => e.SeriesId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                c.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<CharacterRecruitment>(r =>
+            {
+                r.HasIndex(e => e.NovelId).IsUnique();
+                r.HasOne(e => e.Novel)
+                    .WithMany()
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CharacterSubmission>(s =>
+            {
+                // 作者的審閱頁依募集列出；投稿人看自己的投稿
+                s.HasIndex(e => new { e.CharacterRecruitmentId, e.Status });
+                s.HasIndex(e => e.ProfileId);
+                s.HasOne(e => e.Recruitment)
+                    .WithMany(r => r.Submissions)
+                    .HasForeignKey(e => e.CharacterRecruitmentId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                s.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<EpisodeCharacter>(c =>
+            {
+                c.HasIndex(e => new { e.EpisodeId, e.CharacterSubmissionId }).IsUnique();
+                c.HasIndex(e => e.CharacterSubmissionId);
+
+                // 小說到章節、小說到募集再到投稿，兩條串聯刪除的路徑在這裡交會；章節只會軟刪除，這一側不串聯
+                c.HasOne(e => e.Episode)
+                    .WithMany()
+                    .HasForeignKey(e => e.EpisodeId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                c.HasOne(e => e.Submission)
+                    .WithMany(s => s.Appearances)
+                    .HasForeignKey(e => e.CharacterSubmissionId)
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<EpisodeCitation>(c =>
+            {
+                c.ToTable(t => t.HasCheckConstraint(
+                    "CK_EpisodeCitations_VotingOrNovel",
+                    "([VotingId] IS NOT NULL AND [NovelId] IS NULL) OR ([VotingId] IS NULL AND [NovelId] IS NOT NULL)"));
+                c.HasIndex(e => new { e.EpisodeId, e.VotingId })
+                    .IsUnique()
+                    .HasFilter("[VotingId] IS NOT NULL");
+                c.HasIndex(e => new { e.EpisodeId, e.NovelId })
+                    .IsUnique()
+                    .HasFilter("[NovelId] IS NOT NULL");
+                c.HasIndex(e => e.VotingId);
+                c.HasIndex(e => e.NovelId);
+
+                // 章節、投票與小說都只會軟刪除；三條外鍵都連回小說，串聯刪除會有多條路徑，全部不串聯
+                c.HasOne(e => e.Episode)
+                    .WithMany()
+                    .HasForeignKey(e => e.EpisodeId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                c.HasOne(e => e.Voting)
+                    .WithMany()
+                    .HasForeignKey(e => e.VotingId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                c.HasOne(e => e.Novel)
+                    .WithMany()
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
             modelBuilder.Entity<Article>(a =>
             {
                 a.HasOne(e => e.Series)
@@ -748,6 +858,16 @@ namespace DataAccess.Data
                 n.HasIndex(e => e.PrequelNovelId)
                     .IsUnique()
                     .HasFilter("[PrequelNovelId] IS NOT NULL");
+
+                // Issue #340：支線掛到主線的章節。小說已經透過 Episodes 連帶刪除章節，這條外鍵再連帶會形成循環，
+                // 所以不連帶刪除；章節與小說都是軟刪除，刪除時由程式把 AnchorEpisodeID 設回 null
+                n.HasOne(e => e.AnchorEpisode)
+                    .WithMany()
+                    .HasForeignKey(e => e.AnchorEpisodeID)
+                    .OnDelete(DeleteBehavior.NoAction);
+                n.HasIndex(e => e.AnchorEpisodeID)
+                    .HasFilter("[AnchorEpisodeID] IS NOT NULL");
+                n.Property(e => e.AnchorNote).HasMaxLength(Parameters.AnchorNoteLength);
             });
         }
 

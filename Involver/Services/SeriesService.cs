@@ -159,12 +159,12 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         var work = type == RecommendationContentType.Novel
             ? await context.Novels
                 .Where(n => n.NovelID == workId)
-                .Select(n => new { n.ProfileID, n.SeriesId })
+                .Select(n => new { n.ProfileID, n.SeriesId, n.SeriesRole, n.SideStoryStatus })
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken)
             : await context.Articles
                 .Where(a => a.ArticleID == workId && a.Type == ArticleType.General)
-                .Select(a => new { a.ProfileID, a.SeriesId })
+                .Select(a => new { a.ProfileID, a.SeriesId, SeriesRole = NovelSeriesRole.MainLine, SideStoryStatus = SideStoryStatus.InProgress })
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken);
         if (work == null)
@@ -202,6 +202,8 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         {
             Type = type,
             Series = series,
+            Role = work.SeriesRole,
+            Status = work.SideStoryStatus,
             Position = inChain ? index + 1 : 0,
             ChainLength = inChain ? chain.Count : 0,
             Prequel = inChain && index > 0 ? Link(byId[chain[index - 1]]) : null,
@@ -495,7 +497,9 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         bool IsDeleted,
         bool Blocked,
         DateTime CreateTime,
-        int TotalViews)
+        int TotalViews,
+        NovelSeriesRole Role = NovelSeriesRole.MainLine,
+        SideStoryStatus Status = SideStoryStatus.InProgress)
     {
         /// <summary>
         /// 前作關係
@@ -521,7 +525,17 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         {
             return await context.Novels
                 .Where(n => ownerIds.Contains(n.ProfileID))
-                .Select(n => new WorkNode(n.NovelID, n.PrequelNovelId, n.Title, n.SeriesId, n.IsDeleted, n.Block, n.CreateTime, n.TotalViews))
+                .Select(n => new WorkNode(
+                    n.NovelID,
+                    n.PrequelNovelId,
+                    n.Title,
+                    n.SeriesId,
+                    n.IsDeleted,
+                    n.Block,
+                    n.CreateTime,
+                    n.TotalViews,
+                    n.SeriesRole,
+                    n.SideStoryStatus))
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
         }
@@ -583,6 +597,8 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
                 TotalViews = n.TotalViews,
                 ChainPosition = positions.TryGetValue(n.Id, out var p) ? p.Position : 0,
                 Blocked = n.Blocked,
+                Role = n.Role,
+                Status = n.Status,
             })
             .ToList();
     }

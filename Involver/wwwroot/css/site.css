@@ -2204,6 +2204,21 @@ a.tag-badge {
     font-weight: 600;
 }
 
+/* Issue #340：系列的核心讀者標記 */
+.core-reader-badge {
+    align-items: center;
+    background-color: var(--md-tertiary-container);
+    border-radius: 999px;
+    color: var(--md-on-tertiary-container);
+    cursor: help;
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 600;
+    gap: 4px;
+    line-height: 1;
+    padding: 4px 8px;
+}
+
 .comment-meta__time {
     color: var(--md-on-surface-variant);
     font-size: .8125rem;
@@ -4583,6 +4598,510 @@ h6:hover .anchor-link {
     list-style: none;
     margin: 0 0 .5rem;
     padding: 0;
+}
+
+/* 主線與支線（Issue #340）：定位與支線狀態的標籤、系列頁分區、支線頁的劇透提醒、主線章節末尾的支線、作品定位表單 */
+.story-flag {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: .5rem;
+    color: var(--md-on-secondary-container);
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 500;
+    gap: .25rem;
+    line-height: 1.5;
+    padding: .125rem .5rem;
+    white-space: nowrap;
+}
+
+.story-flag--main {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+
+.story-flag--canon {
+    background-color: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
+/* 支線狀態用外框，和填滿的定位標籤區分 */
+.story-flag--ongoing,
+.story-flag--recruiting {
+    background-color: transparent;
+    border: 1px solid var(--md-outline);
+    color: var(--md-on-surface-variant);
+    padding: .0625rem .4375rem;
+}
+
+.story-flag--recruiting {
+    border-color: var(--md-tertiary);
+    color: var(--md-tertiary);
+}
+
+.story-flag--completed {
+    background-color: var(--md-success-container);
+    color: var(--md-on-success-container);
+}
+
+.series-work__flags,
+.side-stories__flags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-inline-start: .25rem;
+    vertical-align: middle;
+}
+
+.series-section__title {
+    align-items: center;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 600;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.side-story-notice {
+    background-color: var(--md-surface-container-high);
+    border-inline-start: 4px solid var(--md-tertiary);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: .75rem;
+    margin-bottom: 1rem;
+    padding: .75rem 1rem;
+}
+
+.side-story-notice__icon {
+    color: var(--md-tertiary);
+    font-size: 1.25rem;
+    margin-top: .125rem;
+}
+
+.side-story-notice__body {
+    min-width: 0;
+}
+
+.side-story-notice__title {
+    font-weight: 600;
+    margin-bottom: .25rem;
+}
+
+.side-story-notice__text {
+    font-size: .875rem;
+    margin-bottom: .25rem;
+    overflow-wrap: anywhere;
+}
+
+.side-story-notice__text:last-child {
+    margin-bottom: 0;
+}
+
+.side-story-notice__text--muted {
+    color: var(--md-on-surface-variant);
+}
+
+.side-stories {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    margin-bottom: 1rem;
+    padding: .75rem 1rem;
+}
+
+.side-stories__title {
+    align-items: center;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 600;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.side-stories__list {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.side-stories__item {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .5rem;
+}
+
+.side-stories__link {
+    align-items: center;
+    display: inline-flex;
+    font-weight: 600;
+    min-height: 2.5rem;
+    overflow-wrap: anywhere;
+}
+
+.side-stories__flags {
+    margin-inline-start: 0;
+}
+
+.side-stories__note {
+    color: var(--md-on-surface-variant);
+    flex-basis: 100%;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+
+.placement-form__roles {
+    display: grid;
+    gap: .5rem;
+}
+
+.placement-form__role {
+    align-items: flex-start;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    display: flex;
+    gap: .75rem;
+    padding: .75rem 1rem;
+}
+
+.placement-form__role:has(input:checked) {
+    background-color: var(--md-secondary-container);
+    border-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+.placement-form__role:has(input:checked) .text-body-secondary {
+    color: var(--md-on-secondary-container) !important;
+}
+
+.placement-form__role .form-check-input {
+    flex-shrink: 0;
+    margin-top: .25rem;
+}
+
+.placement-form__role-label {
+    cursor: pointer;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: .125rem;
+}
+
+/* 定位是主線時不需要支線的欄位 */
+.placement-form:has(input[name="Input.Role"][value="MainLine"]:checked) .placement-form__side {
+    display: none;
+}
+
+.side-story-guide__list {
+    margin-bottom: 0;
+    padding-inline-start: 1.25rem;
+}
+
+.side-story-guide__rule {
+    font-weight: 600;
+    margin-bottom: .125rem;
+}
+
+.side-story-guide__text {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+/* 核心讀者（Issue #340）：創作者中心的核心讀者與候選名單 */
+.core-readers {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.core-readers__item {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    display: flex;
+    gap: 12px;
+    padding: 8px 12px;
+}
+
+.core-readers__main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.core-readers__name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.core-readers__check {
+    flex: 0 0 auto;
+    height: 1.25rem;
+    margin: 0;
+    width: 1.25rem;
+}
+
+.core-readers__remove {
+    flex: 0 0 auto;
+}
+
+.core-readers__action {
+    min-height: 40px;
+    min-width: 56px;
+    white-space: nowrap;
+}
+
+.core-readers__metrics {
+    color: var(--md-on-surface-variant);
+    display: flex;
+    flex-wrap: wrap;
+    font-size: .8125rem;
+    gap: 4px 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+    .core-readers__metrics i {
+        margin-inline-end: 4px;
+    }
+
+.core-readers__sorts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* 角色募集與投稿（Issue #340） */
+.recruitment-link {
+    align-items: center;
+    background-color: var(--md-surface-container);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: 12px;
+    margin-top: 12px;
+    min-height: 48px;
+    padding: 8px 16px;
+    text-decoration: none;
+}
+
+    .recruitment-link:hover {
+        background-color: var(--md-surface-container-high);
+        color: var(--md-on-surface);
+    }
+
+    .recruitment-link:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.recruitment-link--open {
+    background-color: var(--md-tertiary-container);
+    border-color: transparent;
+    color: var(--md-on-tertiary-container);
+}
+
+    .recruitment-link--open:hover {
+        background-color: var(--md-tertiary-container);
+        color: var(--md-on-tertiary-container);
+        filter: brightness(.96);
+    }
+
+.recruitment-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recruitment-fields__item {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    padding: 8px 12px;
+}
+
+.recruitment-submissions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.recruitment-submissions__item {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    padding: 12px;
+    scroll-margin-top: 80px;
+}
+
+.recruitment-appearances {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.recruitment-appearances__item {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+}
+
+    .recruitment-appearances__item .btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
+.recruitment-card-summary__groups {
+    font-size: .875rem;
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.recruitment-card-summary__group {
+    font-weight: 600;
+}
+
+.recruitment-page__text {
+    white-space: pre-line;
+}
+
+.recruitment-card__group {
+    border-top: 1px solid var(--md-outline-variant);
+    margin-bottom: 8px;
+    padding-top: 12px;
+}
+
+.recruitment-card__legend {
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.character-submission__header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.character-submission__name {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.character-submission__note {
+    background-color: var(--md-surface-container);
+    border-radius: 8px;
+    color: var(--md-on-surface);
+    padding: 8px 12px;
+    white-space: pre-line;
+}
+
+.character-submission__card summary {
+    cursor: pointer;
+    min-height: 40px;
+    padding: 8px 0;
+}
+
+.character-submission__group {
+    font-size: .875rem;
+    font-weight: 600;
+    margin: 12px 0 4px;
+}
+
+.character-submission__values {
+    display: grid;
+    gap: 4px 12px;
+    grid-template-columns: minmax(6rem, max-content) 1fr;
+    margin-bottom: 0;
+}
+
+    .character-submission__values dt {
+        color: var(--md-on-surface-variant);
+        font-weight: 500;
+    }
+
+    .character-submission__values dd {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+.character-submission__long {
+    white-space: pre-line;
+}
+
+.submission-status {
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 600;
+    padding: 2px 8px;
+}
+
+.submission-status--pending {
+    color: var(--md-tertiary);
+}
+
+.submission-status--adopted {
+    background-color: var(--md-primary-container);
+    border-color: transparent;
+    color: var(--md-on-primary-container);
+}
+
+.submission-status--returned {
+    color: var(--md-on-surface-variant);
+}
+
+/* 主線引用的支線結果（Issue #340 影響回流） */
+.citation-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 0;
+}
+
+.citation-list__item {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    padding: 8px 12px;
+}
+
+.citation-list__main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.citation-list__story {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+.citation-list__remove {
+    flex: 0 0 auto;
+    white-space: nowrap;
 }
 
 /* 清單（Issue #286）：作品頁的「喜歡」與「加入清單」（ContentListActions） */

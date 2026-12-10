@@ -56,6 +56,15 @@
                 {
                     <partial name="_SeriesHeaderPartial" model="Model.SeriesInfo" />
                 }
+                <partial name="_SideStoryNoticePartial" model="Model.SideStory" />
+                @if (Model.RecruitmentOpen is bool recruitmentOpen)
+                {
+                    <a class="recruitment-link @(recruitmentOpen ? "recruitment-link--open" : null)" asp-page="/Novels/Recruitment" asp-route-id="@Model.Novel.NovelID">
+                        <i class="fas fa-user-pen" aria-hidden="true"></i>
+                        <span>@(recruitmentOpen ? "角色募集中：看看作者需要什麼角色" : "角色募集已截止：看看募集的內容")</span>
+                        <i class="fas fa-chevron-right ms-auto" aria-hidden="true"></i>
+                    </a>
+                }
                 @if (Model.OpenVoting is { } openVoting)
                 {
                     @* 投票是 Involver 最有特色的互動：從推薦或搜尋進來的讀者，在標題區就看得到這部作品正在投票（Issue #296） *@

@@ -1,0 +1,85 @@
+@page
+@model Involver.Pages.Creator.CitationsModel
+@{
+    ViewData["Title"] = $"引用支線結果：{Model.Editor.EpisodeTitle}";
+    var hasOptions = Model.Editor.SideStories.Count > 0;
+}
+
+<partial name="_CreatorNav" />
+<partial name="_StatusMessage" model="Model.StatusMessage" />
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a asp-page="./SeriesEdit" asp-route-id="@Model.Editor.SeriesId" class="btn btn-outline-secondary">
+        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>〈@Model.Editor.SeriesTitle〉系列
+    </a>
+    <a asp-page="/Episodes/Details" asp-route-id="@Model.EpisodeId" class="btn btn-outline-primary">
+        <i class="fas fa-eye me-1" aria-hidden="true"></i>查看章節
+    </a>
+</div>
+
+<section class="dashboard__card p-3 mb-3" aria-labelledby="citations-heading">
+    <h2 id="citations-heading" class="h5 mb-1 text-break">〈@Model.Editor.EpisodeTitle〉引用的支線結果</h2>
+    <p class="small text-body-secondary">
+        《@Model.Editor.NovelTitle》是主線。主線用到正典支線的結果時在這裡標記：章節末尾會列出引用的支線，當初選了被選中選項的讀者會收到通知；引用整條支線時，Involve 過這條支線的讀者也會收到。讀者的「我的參與」會接著顯示「主線引用了這個結果」。
+    </p>
+
+    @if (Model.Editor.Citations.Count > 0)
+    {
+        <ul class="citation-list">
+            @foreach (var citation in Model.Editor.Citations)
+            {
+                <li class="citation-list__item">
+                    <div class="citation-list__main">
+                        <span class="citation-list__story">《@citation.SideStoryTitle》</span>
+                        <a href="@citation.Option.Url" class="text-break">@citation.Option.Label</a>
+                    </div>
+                    <form method="post" asp-page-handler="Remove" asp-route-episodeId="@Model.EpisodeId"
+                          data-confirm="取消這筆引用？已經送出的通知不會收回。">
+                        <input type="hidden" name="citationId" value="@citation.CitationId" />
+                        <button type="submit" class="btn btn-outline-secondary citation-list__remove" aria-label="取消引用 @citation.Option.Label">取消</button>
+                    </form>
+                </li>
+            }
+        </ul>
+    }
+    else
+    {
+        <p class="mb-3">這一章還沒有引用支線的結果。</p>
+    }
+
+    @if (hasOptions)
+    {
+        <form method="post" asp-page-handler="Add" asp-route-episodeId="@Model.EpisodeId" class="d-flex flex-wrap gap-2 align-items-end"
+              data-confirm="標記後會通知參與過的讀者，確定要引用這個結果嗎？">
+            <div class="flex-grow-1">
+                <label asp-for="Target" class="form-label">要引用的結果</label>
+                <select asp-for="Target" class="form-select" required>
+                    @foreach (var story in Model.Editor.SideStories)
+                    {
+                        <optgroup label="《@story.Title》">
+                            @foreach (var option in story.Options)
+                            {
+                                <option value="@option.Value">@option.Label</option>
+                            }
+                        </optgroup>
+                    }
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-quote-left me-1" aria-hidden="true"></i>標記引用</button>
+        </form>
+        <p class="small text-body-secondary mt-2 mb-0">只列出正典支線已發布章節裡已結束、有人投票的投票。IF／番外的結果不影響世界，不能引用。</p>
+    }
+    else if (Model.Editor.Citations.Count > 0)
+    {
+        <p class="small text-body-secondary mb-0">這個系列可以引用的結果都已經引用了。</p>
+    }
+    else
+    {
+        <div class="feed-empty py-3">
+            <div class="feed-empty__icon"><i class="fas fa-code-branch" aria-hidden="true"></i></div>
+            <p class="feed-empty__title">這個系列還沒有正典支線</p>
+            <p class="feed-empty__text">先在系列裡把一部小說的定位設為正典支線，它的結果才能被主線引用。</p>
+            <a asp-page="./SeriesEdit" asp-route-id="@Model.Editor.SeriesId" class="btn btn-outline-primary">前往系列</a>
+        </div>
+    }
+</section>
