@@ -189,6 +189,7 @@ services.AddMemoryCache();
 services.AddScoped<IEpisodeReadService, EpisodeReadService>();
 services.AddScoped<IHomeFeedService, HomeFeedService>();
 services.AddScoped<IProfileReadingService, ProfileReadingService>();
+services.AddScoped<IProfileParticipationService, ProfileParticipationService>();
 services.AddScoped<ISitemapService, SitemapService>();
 services.AddScoped<IRecommendationSettingsService, RecommendationSettingsService>();
 services.AddScoped<IRecommendationAnomalyService, RecommendationAnomalyService>();

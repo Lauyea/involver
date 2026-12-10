@@ -1,0 +1,37 @@
+@model List<Involver.Models.ViewModels.Profiles.ParticipationRowViewModel>
+@*
+    我的參與的列（第一頁與往下捲動載入的下一頁共用）。結果欄在 _ParticipationOutcomePartial
+*@
+
+@foreach (var row in Model)
+{
+    <li class="participation-row">
+        <div class="participation-row__source">
+            <a asp-area="" asp-page="/Novels/Details" asp-route-id="@row.NovelId">《@row.NovelTitle》</a>
+            <span aria-hidden="true">·</span>
+            <a asp-area="" asp-page="/Episodes/Details" asp-route-id="@row.EpisodeId" asp-fragment="voting-@row.VotingId">
+                @(row.EpisodeNumber > 0 ? $"第 {row.EpisodeNumber} 集 " : null)@row.EpisodeTitle
+            </a>
+        </div>
+        <h2 class="participation-row__title">@row.VotingTitle</h2>
+        <p class="participation-row__choice">
+            <span>你選了<strong>「@row.OptionContent」</strong></span>
+            <span class="participation-row__coins">
+                @if (row.Coins > 0)
+                {
+                    <i class="fas fa-coins" aria-hidden="true"></i>@($"{row.Coins:N0} In 幣")
+                }
+                else
+                {
+                    <text>免費投票</text>
+                }
+            </span>
+            @if (row.VotedAt is { } votedAt)
+            {
+                var local = votedAt.ToLocalTime();
+                <time class="participation-row__time" datetime="@votedAt.ToString("o")" title="@local.ToString("yyyy/MM/dd HH:mm")">@Involver.Helpers.TimePeriodHelper.Get(local)</time>
+            }
+        </p>
+        <partial name="_ParticipationOutcomePartial" model="row" />
+    </li>
+}

@@ -1067,6 +1067,100 @@ nav.list-pager {
     grid-column: 1 / -1;
 }
 
+/* 作品頁的 Involvers 榜單（Issue #299）：累計支持最多的前幾位，手機上橫向捲動 */
+.novel-involvers {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+.novel-involvers__head {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.novel-involvers__title {
+    align-items: center;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 600;
+    gap: 8px;
+    margin: 0;
+}
+
+    .novel-involvers__title i {
+        color: var(--md-primary);
+    }
+
+.novel-involvers__more {
+    align-items: center;
+    border-radius: 8px;
+    display: inline-flex;
+    font-size: .875rem;
+    min-height: 40px;
+    padding: 0 8px;
+}
+
+    .novel-involvers__more:hover {
+        background-color: color-mix(in oklab, var(--md-primary) 8%, transparent);
+    }
+
+.novel-involvers__list {
+    display: flex;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    overflow-x: auto;
+    padding: 0 0 4px;
+    scrollbar-width: thin;
+}
+
+.novel-involvers__item {
+    align-items: center;
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    text-align: center;
+    text-decoration: none;
+    width: 6rem;
+}
+
+    .novel-involvers__item:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+    .novel-involvers__item:focus-visible {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, transparent);
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.novel-involvers__avatar {
+    border-radius: 50%;
+    height: 40px;
+    object-fit: cover;
+    width: 40px;
+}
+
+.novel-involvers__name {
+    font-size: .875rem;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.novel-involvers__value {
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+}
+
 /* 標題區的「投票進行中」卡片（Issue #296）：整張是連結，用 tonal 底色和開始閱讀的實心按鈕區分 */
 .novel-voting {
     align-items: center;

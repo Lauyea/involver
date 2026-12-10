@@ -1,0 +1,44 @@
+@page
+@model Involver.Areas.Identity.Pages.Profile.ParticipationModel
+@{
+    ViewData["Title"] = "我的參與";
+    ViewData["ActivePage"] = ManageNavPages.Involving;
+    ViewData["ProfileID"] = Model.Profile.ProfileID;
+}
+
+<partial name="_ParticipationIdentitiesPartial" model="Model.PageViewModel.Identities" />
+
+<p class="participation-intro">
+    <i class="fas fa-lock me-1" aria-hidden="true"></i>你投過的選項只有你自己看得到。
+</p>
+
+@if (Model.PageViewModel.Rows.Count == 0)
+{
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-check-to-slot" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">還沒有投過票</p>
+        <p class="feed-empty__text">作者會在章節裡設下投票，讓讀者決定故事的下一步。投過的選項和結果會記在這裡。</p>
+        <a class="btn btn-primary py-2" asp-area="" asp-page="/Index" asp-fragment="feed-votings">找正在投票的作品</a>
+    </div>
+}
+else
+{
+    <ul id="participation-list" class="participation-list">
+        <partial name="_ParticipationListPartial" model="Model.PageViewModel.Rows" />
+    </ul>
+    <div id="infinite-scroll-loading" class="text-center text-body-secondary" style="display: none;">
+        <p>正在載入更多...</p>
+    </div>
+}
+
+@section Scripts {
+    @if (Model.PageViewModel.Rows.Count >= Involver.Services.Profiles.ProfileParticipationService.PageSize)
+    {
+        <script src="~/js/utils.js" asp-append-version="true"></script>
+        <script>
+          document.addEventListener('DOMContentLoaded', () => {
+            setupInfiniteScroll('#participation-list', '#infinite-scroll-loading', 'LoadMore');
+          });
+        </script>
+    }
+}

@@ -382,7 +382,7 @@ const app = createApp({
             return url.href;
         },
         /**
-         * 產生預設的分享文字。投過票時帶上自己的選擇與目前情勢，例如「我投了 B，目前落後 3 票，剩 2 天」
+         * 產生預設的分享文字。投過票時帶上自己的選擇與目前情勢，例如「我投了 B，還差 3 票，剩 2 天」
          * @param {Object} voting - 投票
          * @returns {string} 分享文字
          */
@@ -404,10 +404,11 @@ const app = createApp({
             return `我在${source}投了「${mine.content}」，${this.getStandingText(voting, mine)}${remaining}，快來幫忙投票！`;
         },
         /**
-         * 自己的選項目前的情勢：領先、平手或落後多少（平等投票比票數，自由投票比 In 幣）
+         * 自己的選項目前的情勢（平等投票比票數，自由投票比 In 幣）。投票是一起決定故事往哪走，不是比賽，
+         * 所以不用領先／落後的說法（Issue #299）
          * @param {Object} voting - 投票
          * @param {Object} mine - 自己投的選項
-         * @returns {string} 例如「目前落後 3 票」
+         * @returns {string} 「目前最多人選」「和其他選項一樣多票」或「還差 3 票」
          */
         getStandingText(voting, mine) {
             const valueOf = option => (voting.policy === 1 ? option.totalCoins : option.votesCount);
@@ -417,10 +418,14 @@ const app = createApp({
             const diff = valueOf(mine) - best;
 
             if (diff > 0) {
-                return `目前領先 ${diff}${unit}`;
+                return '目前最多人選';
             }
 
-            return diff === 0 ? '目前平手' : `目前落後 ${-diff}${unit}`;
+            if (diff === 0) {
+                return voting.policy === 1 ? '和其他選項一樣多 In 幣' : '和其他選項一樣多票';
+            }
+
+            return `還差 ${-diff}${unit}`;
         },
         /**
          * 投票還剩多少：限時投票是剩餘時間，限量是剩餘票數，限值是還差多少 In 幣
