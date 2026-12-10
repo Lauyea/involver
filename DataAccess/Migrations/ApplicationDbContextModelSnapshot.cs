@@ -1384,6 +1384,13 @@ namespace DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("NovelID"));
 
+                    b.Property<int?>("AnchorEpisodeID")
+                        .HasColumnType("int");
+
+                    b.Property<string>("AnchorNote")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<bool>("Block")
                         .HasColumnType("bit");
 
@@ -1427,6 +1434,12 @@ namespace DataAccess.Migrations
                     b.Property<int?>("SeriesId")
                         .HasColumnType("int");
 
+                    b.Property<int>("SeriesRole")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SideStoryStatus")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1442,6 +1455,9 @@ namespace DataAccess.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("NovelID");
+
+                    b.HasIndex("AnchorEpisodeID")
+                        .HasFilter("[AnchorEpisodeID] IS NOT NULL");
 
                     b.HasIndex("MonthlyCoins");
 
@@ -2918,6 +2934,11 @@ namespace DataAccess.Migrations
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.Novel", b =>
                 {
+                    b.HasOne("DataAccess.Models.NovelModel.Episode", "AnchorEpisode")
+                        .WithMany()
+                        .HasForeignKey("AnchorEpisodeID")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DataAccess.Models.NovelModel.Novel", "PrequelNovel")
                         .WithMany()
                         .HasForeignKey("PrequelNovelId")
@@ -2933,6 +2954,8 @@ namespace DataAccess.Migrations
                         .WithMany("Novels")
                         .HasForeignKey("SeriesId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("AnchorEpisode");
 
                     b.Navigation("PrequelNovel");
 

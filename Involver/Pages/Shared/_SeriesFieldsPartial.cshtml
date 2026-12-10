@@ -30,7 +30,13 @@
                     <input id="new-series-title" name="SeriesInput.NewSeriesTitle" class="form-control" value="@Model.Input.NewSeriesTitle"
                            maxlength="@Parameters.ArticleTitleLength" placeholder="新系列的名稱，例如：中土世界" />
                 </div>
-                <div id="series-help" class="form-text">同一個世界或主題的作品，類型不同也可以放在一起。</div>
+                <div id="series-help" class="form-text">
+                    同一個世界或主題的作品，類型不同也可以放在一起。
+                    @if (isNovel)
+                    {
+                        @:加入系列後，到創作者中心的系列頁設定這部是主線還是支線。
+                    }
+                </div>
             </div>
             <div>
                 <label for="prequel-select" class="form-label small text-body-secondary">這是續作嗎？</label>

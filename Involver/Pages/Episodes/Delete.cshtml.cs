@@ -20,7 +20,8 @@ public class DeleteModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
-IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IAchievementService achievementService,
+ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Episode Episode { get; set; }
@@ -51,7 +52,13 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(int? id)
+    /// <summary>
+    /// 刪除章節（軟刪除），並解除掛在這一章的支線
+    /// </summary>
+    /// <param name="id">章節 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回到小說頁</returns>
+    public async Task<IActionResult> OnPostAsync(int? id, CancellationToken cancellationToken)
     {
         if (id == null)
         {
@@ -59,7 +66,12 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         }
 
         Episode = await Context.Episodes
-            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id);
+            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id, cancellationToken);
+
+        if (Episode == null)
+        {
+            return NotFound();
+        }
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                              User, Episode.Novel,
@@ -84,7 +96,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
             Episode.IsDeleted = true;
 
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
+
+            // 掛在這一章的支線保留文字說明，章節設回 null（Issue #340）
+            await sideStoryService.ClearAnchorsForEpisodeAsync(Episode.EpisodeID, cancellationToken);
         }
 
         //return RedirectToPage("./Index");

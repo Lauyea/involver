@@ -28,7 +28,11 @@
         @foreach (var group in groups)
         {
             <section class="dashboard__card p-3 mb-3" aria-labelledby="works-@group.Type">
-                <h2 id="works-@group.Type" class="h6 mb-3">@group.Name（@group.Items.Count）</h2>
+                <h2 id="works-@group.Type" class="h6 @(group.Type == RecommendationContentType.Novel ? "mb-1" : "mb-3")">@group.Name（@group.Items.Count）</h2>
+                @if (group.Type == RecommendationContentType.Novel)
+                {
+                    <p class="small text-body-secondary mb-3">在「定位」設定主線、正典支線或 IF／番外；支線可以再設定狀態與發生在主線的哪一章之後。</p>
+                }
                 @if (group.Items.Count == 0)
                 {
                     <p class="text-body-secondary small mb-0">這個系列還沒有@(group.Name)。</p>
@@ -49,7 +53,18 @@
                                     {
                                         <span class="badge text-bg-warning ms-1">已封鎖</span>
                                     }
+                                    @if (group.Type == RecommendationContentType.Novel)
+                                    {
+                                        <span class="series-work__flags">
+                                            <partial name="_SeriesRoleFlagsPartial" model="new Involver.Services.SeriesRoleFlags(work.Role, work.Status)" />
+                                        </span>
+                                    }
                                 </div>
+                                @if (group.Type == RecommendationContentType.Novel)
+                                {
+                                    <a asp-page="./SeriesNovel" asp-route-id="@Model.Id" asp-route-novelId="@work.Id"
+                                       class="btn btn-outline-primary text-nowrap flex-shrink-0" aria-label="設定《@work.Title》的定位">定位</a>
+                                }
                                 <form method="post" asp-page-handler="Remove" asp-route-id="@Model.Id" class="flex-shrink-0">
                                     <input type="hidden" name="type" value="@group.Type" />
                                     <input type="hidden" name="workId" value="@work.Id" />

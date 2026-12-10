@@ -43,6 +43,7 @@ IAchievementService achievementService,
 IMissionService missionService,
 IEpisodeReadService episodeReadService,
 ISeriesService seriesService,
+ISideStoryService sideStoryService,
 VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
@@ -75,6 +76,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// 最後一章才有：小說的續作與同系列的其他作品（Issue #241）
     /// </summary>
     public WorkSeriesInfo SeriesInfo { get; set; }
+
+    /// <summary>
+    /// 主線章節末尾「這段時間發生的支線」（Issue #340）
+    /// </summary>
+    public List<SideStoryLink> SideStories { get; private set; } = [];
 
     public List<Voting> Votings { get; set; }
 
@@ -181,6 +187,8 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         EpisodeNumber = await visibleEpisodes.CountAsync(e => e.EpisodeID <= id, cancellationToken);
         ReadingMinutes = ReadingTimeHelper.GetMinutes(Episode.Content);
         await BuildToolbarAsync(canSeeScheduled, cancellationToken);
+
+        SideStories = await sideStoryService.GetEpisodeSideStoriesAsync(Episode.EpisodeID, cancellationToken);
 
         var isLastEpisode = NextEpisode == null;
         if (isLastEpisode)

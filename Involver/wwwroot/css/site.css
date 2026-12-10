@@ -4585,6 +4585,216 @@ h6:hover .anchor-link {
     padding: 0;
 }
 
+/* 主線與支線（Issue #340）：定位與支線狀態的標籤、系列頁分區、支線頁的劇透提醒、主線章節末尾的支線、作品定位表單 */
+.story-flag {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: .5rem;
+    color: var(--md-on-secondary-container);
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 500;
+    gap: .25rem;
+    line-height: 1.5;
+    padding: .125rem .5rem;
+    white-space: nowrap;
+}
+
+.story-flag--main {
+    background-color: var(--md-primary-container);
+    color: var(--md-on-primary-container);
+}
+
+.story-flag--canon {
+    background-color: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
+/* 支線狀態用外框，和填滿的定位標籤區分 */
+.story-flag--ongoing,
+.story-flag--recruiting {
+    background-color: transparent;
+    border: 1px solid var(--md-outline);
+    color: var(--md-on-surface-variant);
+    padding: .0625rem .4375rem;
+}
+
+.story-flag--recruiting {
+    border-color: var(--md-tertiary);
+    color: var(--md-tertiary);
+}
+
+.story-flag--completed {
+    background-color: var(--md-success-container);
+    color: var(--md-on-success-container);
+}
+
+.series-work__flags,
+.side-stories__flags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+    margin-inline-start: .25rem;
+    vertical-align: middle;
+}
+
+.series-section__title {
+    align-items: center;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 600;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.side-story-notice {
+    background-color: var(--md-surface-container-high);
+    border-inline-start: 4px solid var(--md-tertiary);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: .75rem;
+    margin-bottom: 1rem;
+    padding: .75rem 1rem;
+}
+
+.side-story-notice__icon {
+    color: var(--md-tertiary);
+    font-size: 1.25rem;
+    margin-top: .125rem;
+}
+
+.side-story-notice__body {
+    min-width: 0;
+}
+
+.side-story-notice__title {
+    font-weight: 600;
+    margin-bottom: .25rem;
+}
+
+.side-story-notice__text {
+    font-size: .875rem;
+    margin-bottom: .25rem;
+    overflow-wrap: anywhere;
+}
+
+.side-story-notice__text:last-child {
+    margin-bottom: 0;
+}
+
+.side-story-notice__text--muted {
+    color: var(--md-on-surface-variant);
+}
+
+.side-stories {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    margin-bottom: 1rem;
+    padding: .75rem 1rem;
+}
+
+.side-stories__title {
+    align-items: center;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 600;
+    gap: .5rem;
+    margin-bottom: .5rem;
+}
+
+.side-stories__list {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.side-stories__item {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .5rem;
+}
+
+.side-stories__link {
+    align-items: center;
+    display: inline-flex;
+    font-weight: 600;
+    min-height: 2.5rem;
+    overflow-wrap: anywhere;
+}
+
+.side-stories__flags {
+    margin-inline-start: 0;
+}
+
+.side-stories__note {
+    color: var(--md-on-surface-variant);
+    flex-basis: 100%;
+    font-size: .875rem;
+    overflow-wrap: anywhere;
+}
+
+.placement-form__roles {
+    display: grid;
+    gap: .5rem;
+}
+
+.placement-form__role {
+    align-items: flex-start;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    display: flex;
+    gap: .75rem;
+    padding: .75rem 1rem;
+}
+
+.placement-form__role:has(input:checked) {
+    background-color: var(--md-secondary-container);
+    border-color: var(--md-secondary-container);
+    color: var(--md-on-secondary-container);
+}
+
+.placement-form__role:has(input:checked) .text-body-secondary {
+    color: var(--md-on-secondary-container) !important;
+}
+
+.placement-form__role .form-check-input {
+    flex-shrink: 0;
+    margin-top: .25rem;
+}
+
+.placement-form__role-label {
+    cursor: pointer;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: .125rem;
+}
+
+/* 定位是主線時不需要支線的欄位 */
+.placement-form:has(input[name="Input.Role"][value="MainLine"]:checked) .placement-form__side {
+    display: none;
+}
+
+.side-story-guide__list {
+    margin-bottom: 0;
+    padding-inline-start: 1.25rem;
+}
+
+.side-story-guide__rule {
+    font-weight: 600;
+    margin-bottom: .125rem;
+}
+
+.side-story-guide__text {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
 /* 清單（Issue #286）：作品頁的「喜歡」與「加入清單」（ContentListActions） */
 .content-list-actions {
     align-items: center;

@@ -20,7 +20,8 @@ public class DeleteModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
-IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IAchievementService achievementService,
+ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Novel Novel { get; set; }
@@ -49,7 +50,13 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         return !isAuthorized.Succeeded ? Forbid() : Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(int? id)
+    /// <summary>
+    /// 刪除小說（軟刪除），並解除掛在這部小說章節上的支線
+    /// </summary>
+    /// <param name="id">小說 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回到小說列表</returns>
+    public async Task<IActionResult> OnPostAsync(int? id, CancellationToken cancellationToken)
     {
         if (id == null)
         {
@@ -98,7 +105,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
             Novel.IsDeleted = true;
 
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
+
+            // 掛在這部小說任何一章的支線保留文字說明，章節設回 null（Issue #340）
+            await sideStoryService.ClearAnchorsForNovelAsync(Novel.NovelID, cancellationToken);
         }
 
         return RedirectToPage("./Index");

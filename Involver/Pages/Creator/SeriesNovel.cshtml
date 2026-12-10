@@ -1,0 +1,109 @@
+@page
+@model Involver.Pages.Creator.SeriesNovelModel
+@using DataAccess.Common
+@{
+    ViewData["Title"] = $"作品定位：{Model.Form.NovelTitle}";
+    var roles = new (NovelSeriesRole Role, string Icon, string Description)[]
+    {
+        (NovelSeriesRole.MainLine, "fa-road", "由你完全掌握的故事。系列頁把主線放在最上面。"),
+        (NovelSeriesRole.CanonSideStory, "fa-code-branch", "和讀者互動推進，結果會成為正式設定，主線之後可以引用。"),
+        (NovelSeriesRole.IfStory, "fa-wand-magic-sparkles", "和讀者互動推進，結果不影響主線的世界。"),
+    };
+    var statuses = new[] { SideStoryStatus.Recruiting, SideStoryStatus.InProgress, SideStoryStatus.Completed };
+}
+
+<partial name="_CreatorNav" />
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <a asp-page="./SeriesEdit" asp-route-id="@Model.Id" class="btn btn-sm btn-outline-secondary">
+        <i class="fas fa-arrow-left me-1" aria-hidden="true"></i>〈@Model.Form.SeriesTitle〉系列
+    </a>
+    <a asp-page="/Novels/Details" asp-route-id="@Model.NovelId" class="btn btn-sm btn-outline-primary">
+        <i class="fas fa-eye me-1" aria-hidden="true"></i>查看小說
+    </a>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-7">
+        <section class="dashboard__card p-3 mb-3" aria-labelledby="placement-heading">
+            <h2 id="placement-heading" class="h5 mb-1 text-break">《@Model.Form.NovelTitle》的定位</h2>
+            <p class="small text-body-secondary">只有系列裡的小說會顯示定位。</p>
+            <form method="post" asp-route-id="@Model.Id" asp-route-novelId="@Model.NovelId" class="placement-form">
+                <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+
+                <fieldset class="mb-3">
+                    <legend class="form-label fs-6 mb-2">定位</legend>
+                    <div class="placement-form__roles">
+                        @foreach (var role in roles)
+                        {
+                            var inputId = $"role-{role.Role}";
+                            <div class="placement-form__role">
+                                <input class="form-check-input" type="radio" id="@inputId" name="Input.Role" value="@role.Role"
+                                       checked="@(Model.Input.Role == role.Role)" />
+                                <label class="placement-form__role-label" for="@inputId">
+                                    <span class="fw-semibold"><i class="fas @role.Icon me-1" aria-hidden="true"></i>@role.Role.ToLabel()</span>
+                                    <span class="small text-body-secondary">@role.Description</span>
+                                </label>
+                            </div>
+                        }
+                    </div>
+                </fieldset>
+
+                @* 定位是主線時用 CSS 隱藏（:has），送出時伺服器也會忽略這些欄位 *@
+                <div class="placement-form__side">
+                    <div class="mb-3">
+                        <label for="side-status" class="form-label">支線狀態</label>
+                        <select id="side-status" name="Input.Status" class="form-select">
+                            @foreach (var status in statuses)
+                            {
+                                <option value="@status" selected="@(Model.Input.Status == status)">@status.ToLabel()</option>
+                            }
+                        </select>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="anchor-episode" class="form-label">發生在主線的哪一章之後（選填）</label>
+                        <select id="anchor-episode" name="Input.AnchorEpisodeId" class="form-select" aria-describedby="anchor-episode-help">
+                            <option value="">不指定章節</option>
+                            @if (Model.Form.KeptAnchorLabel != null && Model.Input.AnchorEpisodeId is { } keptId)
+                            {
+                                <option value="@keptId" selected>保留目前的設定：@Model.Form.KeptAnchorLabel（這部小說目前不是主線）</option>
+                            }
+                            @foreach (var mainLine in Model.Form.MainLines)
+                            {
+                                <optgroup label="@mainLine.Title">
+                                    @foreach (var episode in mainLine.Episodes)
+                                    {
+                                        <option value="@episode.EpisodeId" selected="@(Model.Input.AnchorEpisodeId == episode.EpisodeId)">第 @episode.Number 章　@episode.Title@(episode.IsScheduled ? "（排定中）" : null)</option>
+                                    }
+                                </optgroup>
+                            }
+                        </select>
+                        <div id="anchor-episode-help" class="form-text">
+                            只有指定章節的支線，才會列在主線章節末尾的「這段時間發生的支線」。支線頁也會建議讀者先讀到這一章。
+                            @if (Model.Form.MainLines.Count == 0)
+                            {
+                                <span class="d-block mt-1">這個系列還沒有其他主線小說的章節可以選。</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label for="anchor-note" class="form-label">時間點說明（選填）</label>
+                        <input id="anchor-note" name="Input.AnchorNote" class="form-control" value="@Model.Input.AnchorNote"
+                               maxlength="@Parameters.AnchorNoteLength" placeholder="例如：第一部結束後三年，主角離開王都的那個冬天" aria-describedby="anchor-note-help" />
+                        <div id="anchor-note-help" class="form-text">顯示在支線頁與主線章節末尾。主線章節刪除時，這段說明會保留。</div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary">儲存</button>
+            </form>
+        </section>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="dashboard__card p-3">
+            <partial name="_SideStoryGuidePartial" />
+        </div>
+    </div>
+</div>

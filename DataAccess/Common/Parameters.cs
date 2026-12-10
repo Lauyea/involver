@@ -62,6 +62,11 @@ namespace DataAccess.Common
         public const int SeriesDescriptionLength = 1000;
 
         /// <summary>
+        /// 支線掛到主線的文字說明最多的字數（Issue #340）
+        /// </summary>
+        public const int AnchorNoteLength = 200;
+
+        /// <summary>
         /// 清單說明最多的字數（Issue #286）
         /// </summary>
         public const int ContentListDescriptionLength = 1000;

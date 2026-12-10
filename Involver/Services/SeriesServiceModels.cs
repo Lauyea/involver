@@ -1,3 +1,4 @@
+using DataAccess.Common;
 using DataAccess.Models;
 using DataAccess.Models.Recommendation;
 
@@ -136,6 +137,21 @@ public sealed class WorkSeriesInfo
     public SeriesOption Series { get; init; }
 
     /// <summary>
+    /// 小說在系列裡的定位（Issue #340）；文章一律是主線。只有在系列裡才顯示
+    /// </summary>
+    public NovelSeriesRole Role { get; init; }
+
+    /// <summary>
+    /// 支線的狀態（Issue #340）；只有支線才顯示
+    /// </summary>
+    public SideStoryStatus Status { get; init; }
+
+    /// <summary>
+    /// 是否顯示定位：系列裡的小說
+    /// </summary>
+    public bool ShowsRole => Type == RecommendationContentType.Novel && Series != null;
+
+    /// <summary>
     /// 續作串中的位置（從 1 開始）；不在續作串裡（或串裡只剩自己）時為 0
     /// </summary>
     public int Position { get; init; }
@@ -219,6 +235,16 @@ public sealed class SeriesWorkItem
     public bool Blocked { get; init; }
 
     /// <summary>
+    /// 小說在系列裡的定位（Issue #340）；文章一律是主線，不顯示
+    /// </summary>
+    public NovelSeriesRole Role { get; init; }
+
+    /// <summary>
+    /// 支線的狀態（Issue #340）；只有支線才顯示
+    /// </summary>
+    public SideStoryStatus Status { get; init; }
+
+    /// <summary>
     /// 作品頁
     /// </summary>
     public string Page => Type == RecommendationContentType.Novel ? "/Novels/Details" : "/Articles/Details";
@@ -263,6 +289,16 @@ public sealed class SeriesPageData
     /// 文章：依發布時間排序，同一串續作排在一起
     /// </summary>
     public IReadOnlyList<SeriesWorkItem> Articles { get; init; } = [];
+
+    /// <summary>
+    /// 主線小說（Issue #340），順序同 <see cref="Novels"/>
+    /// </summary>
+    public IReadOnlyList<SeriesWorkItem> MainLineNovels => [.. Novels.Where(n => !n.Role.IsSideStory())];
+
+    /// <summary>
+    /// 支線小說（正典支線與 IF／番外，Issue #340），順序同 <see cref="Novels"/>
+    /// </summary>
+    public IReadOnlyList<SeriesWorkItem> SideStories => [.. Novels.Where(n => n.Role.IsSideStory())];
 }
 
 /// <summary>

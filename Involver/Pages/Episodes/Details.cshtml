@@ -134,6 +134,8 @@
     </div>
 </article>
 
+<partial name="_EpisodeSideStoriesPartial" model="Model.SideStories" />
+
 @if (Model.SeriesInfo != null)
 {
     <partial name="_SeriesFooterPartial" model="new Involver.Services.SeriesFooterViewModel(Model.SeriesInfo, SequelOnly: true)" />

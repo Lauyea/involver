@@ -5,7 +5,9 @@
     ViewData["Title"] = $"〈{Model.Series.Title}〉系列";
     var isNovel = Model.ActiveType == RecommendationContentType.Novel;
     var unit = isNovel ? "部" : "篇";
-    var first = Model.Works.FirstOrDefault();
+    // 小說從主線的第一部開始讀；整個系列只有支線時才從支線開始（Issue #340）
+    var first = isNovel ? Model.Series.MainLineNovels.FirstOrDefault() ?? Model.Works.FirstOrDefault() : Model.Works.FirstOrDefault();
+    var splitNovels = isNovel && Model.Series.SideStories.Count > 0;
     var tabs = new (RecommendationContentType Type, string Key, string Icon, string Label, int Count)[]
     {
         (RecommendationContentType.Novel, "novels", "fa-book", "小說", Model.Series.Novels.Count),
@@ -60,24 +62,26 @@
 }
 else
 {
-    <ol class="list-group mb-4">
-        @foreach (var work in Model.Works)
+    @if (splitNovels)
+    {
+        @* 主線在最上面，支線另外一區並顯示狀態（Issue #340） *@
+        @if (Model.Series.MainLineNovels.Count > 0)
         {
-            <li class="list-group-item d-flex flex-column flex-sm-row gap-1 justify-content-between align-items-sm-center">
-                <div class="text-break">
-                    @if (work.ChainPosition > 0)
-                    {
-                        <span class="badge text-bg-secondary me-1">第 @work.ChainPosition @unit</span>
-                    }
-                    <a asp-page="@work.Page" asp-route-id="@work.Id" class="fw-semibold">@work.Title</a>
-                </div>
-                <div class="small text-body-secondary text-nowrap">
-                    <span title="@work.CreateTime">@work.CreateTime.ToString("yyyy/MM/dd")</span>
-                    <span class="ms-2"><i class="fas fa-eye me-1" aria-hidden="true"></i><span class="visually-hidden">觀看數</span>@work.TotalViews.ToString("N0")</span>
-                </div>
-            </li>
+            <section aria-labelledby="series-mainline-heading">
+                <h2 id="series-mainline-heading" class="series-section__title"><i class="fas fa-road" aria-hidden="true"></i>主線</h2>
+                <partial name="_SeriesWorkListPartial" model="new Involver.Services.SeriesWorkListViewModel(Model.Series.MainLineNovels, unit, false)" />
+            </section>
         }
-    </ol>
+        <section aria-labelledby="series-side-heading">
+            <h2 id="series-side-heading" class="series-section__title"><i class="fas fa-code-branch" aria-hidden="true"></i>支線</h2>
+            <p class="small text-body-secondary">支線用讀者投票等互動推進。正典支線的結果會成為正式設定，IF／番外的結果不影響主線。</p>
+            <partial name="_SeriesWorkListPartial" model="new Involver.Services.SeriesWorkListViewModel(Model.Series.SideStories, unit, true)" />
+        </section>
+    }
+    else
+    {
+        <partial name="_SeriesWorkListPartial" model="new Involver.Services.SeriesWorkListViewModel(Model.Works, unit, false)" />
+    }
 }
 
 @section Styles {

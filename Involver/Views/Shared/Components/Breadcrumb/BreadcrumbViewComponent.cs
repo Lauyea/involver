@@ -107,6 +107,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Readers", "讀者與互動" },
         { "Series", "系列" },
         { "SeriesEdit", "編輯系列" },
+        { "SeriesNovel", "作品定位" },
         // 清單（Issue #286）
         { "Lists", "我的清單" },
         { "WatchLater", "稍後觀看" },

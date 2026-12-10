@@ -748,6 +748,16 @@ namespace DataAccess.Data
                 n.HasIndex(e => e.PrequelNovelId)
                     .IsUnique()
                     .HasFilter("[PrequelNovelId] IS NOT NULL");
+
+                // Issue #340：支線掛到主線的章節。小說已經透過 Episodes 連帶刪除章節，這條外鍵再連帶會形成循環，
+                // 所以不連帶刪除；章節與小說都是軟刪除，刪除時由程式把 AnchorEpisodeID 設回 null
+                n.HasOne(e => e.AnchorEpisode)
+                    .WithMany()
+                    .HasForeignKey(e => e.AnchorEpisodeID)
+                    .OnDelete(DeleteBehavior.NoAction);
+                n.HasIndex(e => e.AnchorEpisodeID)
+                    .HasFilter("[AnchorEpisodeID] IS NOT NULL");
+                n.Property(e => e.AnchorNote).HasMaxLength(Parameters.AnchorNoteLength);
             });
         }
 

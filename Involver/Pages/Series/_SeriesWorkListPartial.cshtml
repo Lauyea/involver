@@ -1,0 +1,29 @@
+@model Involver.Services.SeriesWorkListViewModel
+
+@*
+    系列頁的作品清單（Issue #241）；小說分成主線與支線時，支線加上定位與狀態（Issue #340）
+*@
+<ol class="list-group mb-4">
+    @foreach (var work in Model.Works)
+    {
+        <li class="list-group-item d-flex flex-column flex-sm-row gap-1 justify-content-between align-items-sm-center">
+            <div class="text-break">
+                @if (work.ChainPosition > 0)
+                {
+                    <span class="badge text-bg-secondary me-1">第 @work.ChainPosition @Model.Unit</span>
+                }
+                <a asp-page="@work.Page" asp-route-id="@work.Id" class="fw-semibold">@work.Title</a>
+                @if (Model.ShowRoles)
+                {
+                    <span class="series-work__flags">
+                        <partial name="_SeriesRoleFlagsPartial" model="new Involver.Services.SeriesRoleFlags(work.Role, work.Status)" />
+                    </span>
+                }
+            </div>
+            <div class="small text-body-secondary text-nowrap">
+                <span title="@work.CreateTime">@work.CreateTime.ToString("yyyy/MM/dd")</span>
+                <span class="ms-2"><i class="fas fa-eye me-1" aria-hidden="true"></i><span class="visually-hidden">觀看數</span>@work.TotalViews.ToString("N0")</span>
+            </div>
+        </li>
+    }
+</ol>
