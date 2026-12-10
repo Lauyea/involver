@@ -1,0 +1,285 @@
+// 試跑劇本：騎士對狼王，「用小的數字」（2D6、體力十幾點）。每一次試算記下改了什麼與結論，最後一次用來實際打一場。
+{
+  "title": "騎士與狼王",
+  "battleTitle": "第一戰：森林裡的狼王",
+  "intro": "【測試資料】騎士在森林深處遇上了狼王。\n每回合雙方各擲一次戰鬥，輸的人擲傷害-迴避表；作者在下一則留言公布結果。\n以下留言都是試跑工具用網站的留言擲骰（DiceXXDYY）實際擲出來的。",
+  "attempts": [
+    {
+      "note": "初版：騎士戰鬥 2D6+2、傷害 1D6、體力 20；狼王戰鬥 2D6+1、傷害 1D6+1、體力 30。傷害-迴避表用 1D6（1 迴避、6 大成功／大失敗）。",
+      "decision": "騎士只有 35% 勝率，平均要打 12 回合，還有 4% 打到第 20 回合都沒分出勝負。每回合至少兩則留言（戰鬥判定、傷害-迴避表），12 回合就是二十幾則留言，太長。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 20,
+            "combat": "2D6+2",
+            "damage": "1D6",
+            "skills": []
+          },
+          {
+            "name": "狼王",
+            "hp": 30,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": []
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    },
+    {
+      "note": "狼王體力 30 → 24。",
+      "decision": "勝率變成五五波，但還是要打 11 回合。體力相對傷害太多，問題在長度不在強弱。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 20,
+            "combat": "2D6+2",
+            "damage": "1D6",
+            "skills": []
+          },
+          {
+            "name": "狼王",
+            "hp": 24,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": []
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    },
+    {
+      "note": "用小的數字：體力縮成騎士 12、狼王 14，騎士傷害 1D6 → 1D6+1。",
+      "decision": "平均 5.6 回合，長度剛好；騎士 62%。但只是互擲骰子，沒有劇情上的轉折。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 12,
+            "combat": "2D6+2",
+            "damage": "1D6+1",
+            "skills": []
+          },
+          {
+            "name": "狼王",
+            "hp": 14,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": []
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    },
+    {
+      "note": "加技能：騎士戰鬥改回 2D6+1，第 4 回合起「誓約之劍」2 回合（戰鬥 +3、傷害 +1D6）；狼王第 2 回合起「嚎叫」到戰鬥結束（戰鬥 +1），體力 16。",
+      "decision": "騎士掉到 48%。看「戰鬥 +1 時」：2D6 的 +1 大約值 15 個百分點，狼王嚎叫的 +1 比想像中重。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 12,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": [
+              {
+                "name": "誓約之劍",
+                "startRound": 4,
+                "duration": 2,
+                "combatBonus": 3,
+                "damageBonus": "1D6"
+              }
+            ]
+          },
+          {
+            "name": "狼王",
+            "hp": 16,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": [
+              {
+                "name": "嚎叫",
+                "startRound": 2,
+                "duration": 0,
+                "combatBonus": 1
+              }
+            ]
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    },
+    {
+      "note": "騎士傷害 1D6+1 → 1D6+2。",
+      "decision": "騎士 55%，但最常在第 4 回合就分出勝負：誓約之劍第 4 回合才發動，很多場來不及用就結束了。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 12,
+            "combat": "2D6+1",
+            "damage": "1D6+2",
+            "skills": [
+              {
+                "name": "誓約之劍",
+                "startRound": 4,
+                "duration": 2,
+                "combatBonus": 3,
+                "damageBonus": "1D6"
+              }
+            ]
+          },
+          {
+            "name": "狼王",
+            "hp": 16,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": [
+              {
+                "name": "嚎叫",
+                "startRound": 2,
+                "duration": 0,
+                "combatBonus": 1
+              }
+            ]
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    },
+    {
+      "note": "誓約之劍提早到第 3 回合。",
+      "decision": "騎士 58%，大多數場次都看得到誓約之劍。主角還想再穩一點。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 12,
+            "combat": "2D6+1",
+            "damage": "1D6+2",
+            "skills": [
+              {
+                "name": "誓約之劍",
+                "startRound": 3,
+                "duration": 2,
+                "combatBonus": 3,
+                "damageBonus": "1D6"
+              }
+            ]
+          },
+          {
+            "name": "狼王",
+            "hp": 16,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": [
+              {
+                "name": "嚎叫",
+                "startRound": 2,
+                "duration": 0,
+                "combatBonus": 1
+              }
+            ]
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    },
+    {
+      "note": "騎士體力 12 → 14（定案）。",
+      "decision": "騎士約 63%、平均 5 回合：主角佔優勢，但三場還是會輸一場，讀者有理由緊張。用這個版本實際打一場。",
+      "request": {
+        "combatants": [
+          {
+            "name": "騎士",
+            "hp": 14,
+            "combat": "2D6+1",
+            "damage": "1D6+2",
+            "skills": [
+              {
+                "name": "誓約之劍",
+                "startRound": 3,
+                "duration": 2,
+                "combatBonus": 3,
+                "damageBonus": "1D6"
+              }
+            ]
+          },
+          {
+            "name": "狼王",
+            "hp": 16,
+            "combat": "2D6+1",
+            "damage": "1D6+1",
+            "skills": [
+              {
+                "name": "嚎叫",
+                "startRound": 2,
+                "duration": 0,
+                "combatBonus": 1
+              }
+            ]
+          }
+        ],
+        "table": {
+          "sides": 6,
+          "evadeFaces": 1,
+          "criticalFaces": 1
+        },
+        "tieRule": "NoDamage",
+        "maxRounds": 20,
+        "iterations": 5000,
+        "seed": 340
+      }
+    }
+  ]
+}

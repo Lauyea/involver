@@ -41,6 +41,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "CreateCover", "製作小說封面" },
         { "BracketBuilder", "賽程表產生器" },
         { "TextFormatter", "排版整理與字數統計" },
+        { "JudgeHelper", "判定助手" },
         { "Timeline", "時間軸檢視器" },
         { "Descriptions", "說明中心" },
         { "Privacy", "隱私權政策" },

@@ -1,0 +1,477 @@
+@page
+@model Involver.Pages.Functions.JudgeHelperModel
+@{
+    ViewData["Title"] = "判定助手";
+}
+
+@* 整個工具由 wwwroot/js/tools/judge-helper.js（Vue）掛載。判定機率與結果表由 /api/v1/judge 計算，
+   對戰模擬在使用者的瀏覽器執行（judge-worker.js、judge-engine.js），不經過伺服器 *@
+<div id="judge-helper" class="judge-helper" v-cloak>
+    @Html.AntiForgeryToken()
+
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+        <h1 class="h3 mb-0"><i class="fa-solid fa-dice-d20 judge-helper__icon me-2" aria-hidden="true"></i>@ViewData["Title"]</h1>
+        <a asp-page="./Index" class="btn btn-sm btn-outline-secondary">
+            <i class="fa-solid fa-toolbox" aria-hidden="true"></i> 工具箱
+        </a>
+    </div>
+    <p class="text-body-secondary mb-3">
+        寫安科、安價之前先算好機率：判定成功的機會有多大、結果表怎麼排、戰鬥大概打幾回合、誰比較容易贏。
+        正式的擲骰照舊在章節留言裡由網站擲，這裡只負責事前試算，並產生可以直接貼到留言的文字。
+    </p>
+    <p class="small text-body-secondary mb-4">
+        輸入的內容只存在這台裝置的瀏覽器，換裝置請用「匯出設定」下載檔案。
+    </p>
+
+    <div class="judge-helper__tabs nav nav-tabs mb-3" role="tablist" aria-label="判定助手的功能">
+        <button v-for="tab in tabs" :key="tab.key" type="button" role="tab" class="nav-link"
+                :id="'judge-tab-' + tab.key" :aria-controls="'judge-panel-' + tab.key"
+                :aria-selected="String(activeTab === tab.key)" :tabindex="activeTab === tab.key ? 0 : -1"
+                :class="{ active: activeTab === tab.key }"
+                @@click="selectTab(tab.key)" @@keydown="onTabKeydown($event, tab.key)">
+            <i :class="tab.icon" aria-hidden="true"></i> {{ tab.label }}
+        </button>
+    </div>
+
+    <div v-if="notice" class="alert alert-dismissible" :class="notice.isError ? 'alert-danger' : 'alert-success'" role="status">
+        {{ notice.text }}
+        <button type="button" class="btn-close" aria-label="關閉" @@click="notice = null"></button>
+    </div>
+
+    @* ---------- 判定機率 ---------- *@
+    <section v-show="activeTab === 'check'" id="judge-panel-check" role="tabpanel" aria-labelledby="judge-tab-check" class="judge-helper__panel">
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <form class="card" data-js-submit @@submit.prevent="calculateCheckAsync">
+                    <div class="card-body">
+                        <h2 class="h5">判定機率</h2>
+                        <p class="small text-body-secondary">骰子用 <code>2D6</code> 的寫法，可以加減數字與其他骰子，最後可以接倍率（<code>×2</code>、<code>×150%</code>）。</p>
+                        <div class="mb-3">
+                            <label for="judge-check-expression" class="form-label fw-bold">算式</label>
+                            <input id="judge-check-expression" v-model.trim="check.expression" class="form-control" maxlength="60" placeholder="例如：2D6+3" autocomplete="off" required />
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <label for="judge-check-comparison" class="form-label fw-bold">成功條件</label>
+                                <select id="judge-check-comparison" v-model="check.comparison" class="form-select">
+                                    <option value="AtLeast">大於等於門檻</option>
+                                    <option value="AtMost">小於等於門檻</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label for="judge-check-target" class="form-label fw-bold">門檻（選填）</label>
+                                <input id="judge-check-target" v-model.number="check.target" type="number" class="form-control" inputmode="numeric" placeholder="例如：8" />
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label for="judge-check-opponent" class="form-label fw-bold">對抗判定的對手（選填）</label>
+                            <input id="judge-check-opponent" v-model.trim="check.opponent" class="form-control" maxlength="60" placeholder="例如：2D6+1" autocomplete="off" aria-describedby="judge-check-opponent-help" />
+                            <div id="judge-check-opponent-help" class="form-text">雙方各擲一次比大小，算出贏、平手、輸的機率。</div>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                            <span class="small text-body-secondary">範例：</span>
+                            <button v-for="preset in checkPresets" :key="preset.label" type="button" class="category-chip bg-transparent" @@click="applyCheckPreset(preset)">{{ preset.label }}</button>
+                        </div>
+                        <button type="submit" class="btn btn-primary" :disabled="isBusy">
+                            <i class="fa-solid fa-calculator" aria-hidden="true"></i> 計算
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="col-lg-7" aria-live="polite">
+                <div v-if="!checkResult" class="feed-empty">
+                    <div class="feed-empty__icon"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i></div>
+                    <p class="feed-empty__title">還沒有計算</p>
+                    <p class="feed-empty__text mb-0">輸入算式與門檻，按「計算」看機率；也可以先點一個範例。</p>
+                </div>
+                <template v-else>
+                    <div class="judge-stats mb-3">
+                        <div v-if="checkResult.successProbability !== null" class="judge-stat judge-stat--primary">
+                            <div class="judge-stat__label">成功機率</div>
+                            <div class="judge-stat__value">{{ formatPercent(checkResult.successProbability) }}</div>
+                            <div class="judge-stat__hint">擲出的數值 +1 時：{{ formatPercent(checkResult.plusOneSuccessProbability) }}</div>
+                        </div>
+                        <div v-if="checkResult.opposed" class="judge-stat judge-stat--primary">
+                            <div class="judge-stat__label">對抗勝率</div>
+                            <div class="judge-stat__value">{{ formatPercent(checkResult.opposed.winProbability) }}</div>
+                            <div class="judge-stat__hint">平手 {{ formatPercent(checkResult.opposed.tieProbability) }}・輸 {{ formatPercent(checkResult.opposed.loseProbability) }}・+1 時贏 {{ formatPercent(checkResult.opposed.plusOneWinProbability) }}</div>
+                        </div>
+                        <div class="judge-stat">
+                            <div class="judge-stat__label">{{ checkResult.expression }}</div>
+                            <div class="judge-stat__value">{{ checkResult.min }}～{{ checkResult.max }}</div>
+                            <div class="judge-stat__hint">平均 {{ formatNumber(checkResult.mean) }}・標準差 {{ formatNumber(checkResult.standardDeviation) }}</div>
+                        </div>
+                    </div>
+
+                    <div v-for="warning in checkResult.warnings" :key="warning" class="alert alert-warning small py-2" role="note">{{ warning }}</div>
+
+                    <figure class="judge-chart mb-3">
+                        <figcaption class="small text-body-secondary mb-2">機率分布<span v-if="checkResult.successProbability !== null">（深色是成功的範圍）</span></figcaption>
+                        <div class="judge-chart__bars" role="img" :aria-label="chartLabel">
+                            <div v-for="bar in checkResult.bars" :key="bar.from" class="judge-chart__bar"
+                                 :class="{ 'judge-chart__bar--hit': isBarSuccess(bar) }"
+                                 :style="{ height: barHeight(bar.probability) }" :title="barTitle(bar)"></div>
+                        </div>
+                        <div class="judge-chart__axis small text-body-secondary" aria-hidden="true">
+                            <span>{{ checkResult.min }}</span><span>{{ checkResult.max }}</span>
+                        </div>
+                    </figure>
+
+                    <details class="mb-3">
+                        <summary class="small">看每個數值的機率</summary>
+                        <div class="table-responsive judge-helper__scroll">
+                            <table class="table table-sm small mb-0">
+                                <thead><tr><th scope="col">點數</th><th scope="col">機率</th></tr></thead>
+                                <tbody>
+                                    <tr v-for="bar in checkResult.bars" :key="bar.from">
+                                        <td>{{ bar.from === bar.to ? bar.from : bar.from + '～' + bar.to }}</td>
+                                        <td>{{ formatPercent(bar.probability) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </details>
+
+                    <div class="judge-snippet">
+                        <div class="judge-snippet__header">
+                            <span class="fw-bold small">貼到留言的擲骰指令</span>
+                            <span class="judge-copy">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @@click="copyTextAsync($event, checkResult.commentText)">
+                                    <i class="fa-regular fa-copy" aria-hidden="true"></i> 複製
+                                </button>
+                                <span class="judge-copy__tip" role="status"></span>
+                            </span>
+                        </div>
+                        <pre class="judge-snippet__text">{{ checkResult.commentText }}</pre>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </section>
+
+    @* ---------- 結果表 ---------- *@
+    <section v-show="activeTab === 'table'" id="judge-panel-table" role="tabpanel" aria-labelledby="judge-tab-table" class="judge-helper__panel">
+        <div class="row g-4">
+            <div class="col-lg-6">
+                <form class="card" data-js-submit @@submit.prevent="buildTableAsync">
+                    <div class="card-body">
+                        <h2 class="h5">結果表</h2>
+                        <p class="small text-body-secondary">寫下可能的結果與權重（越大越容易出現），自動排成 1D10 之類的表，不必再手動重複列同一個結果。</p>
+                        <div class="row g-2 mb-3">
+                            <div class="col-sm-6">
+                                <label for="judge-table-title" class="form-label fw-bold">標題（選填）</label>
+                                <input id="judge-table-title" v-model.trim="table.title" class="form-control" maxlength="60" placeholder="例如：結果呢？" />
+                            </div>
+                            <div class="col-6 col-sm-3">
+                                <label for="judge-table-sides" class="form-label fw-bold">骰子</label>
+                                <select id="judge-table-sides" v-model.number="table.sides" class="form-select">
+                                    <option v-for="sides in tableSides" :key="sides" :value="sides">1D{{ sides }}</option>
+                                </select>
+                            </div>
+                            <div class="col-6 col-sm-3 d-flex align-items-end">
+                                <div class="form-check form-switch mb-2">
+                                    <input id="judge-table-critical" v-model="table.includeCritical" class="form-check-input" type="checkbox" role="switch" />
+                                    <label for="judge-table-critical" class="form-check-label">大成功／大失敗</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <fieldset class="mb-3">
+                            <legend class="form-label fw-bold fs-6">結果與權重</legend>
+                            <div v-for="(option, index) in table.options" :key="option.id" class="judge-option">
+                                <label :for="'judge-option-label-' + option.id" class="visually-hidden">第 {{ index + 1 }} 個結果</label>
+                                <input :id="'judge-option-label-' + option.id" v-model="option.label" class="form-control" maxlength="60" :placeholder="'結果 ' + (index + 1)" />
+                                <label :for="'judge-option-weight-' + option.id" class="visually-hidden">第 {{ index + 1 }} 個結果的權重</label>
+                                <input :id="'judge-option-weight-' + option.id" v-model.number="option.weight" type="number" min="1" max="100" class="form-control judge-option__weight" inputmode="numeric" />
+                                <button type="button" class="btn btn-outline-secondary judge-icon-button" :aria-label="'刪除第 ' + (index + 1) + ' 個結果'" :disabled="table.options.length <= 1" @@click="removeOption(index)">
+                                    <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+                                </button>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-1" :disabled="table.options.length >= 20" @@click="addOption">
+                                <i class="fa-solid fa-plus" aria-hidden="true"></i> 新增結果
+                            </button>
+                        </fieldset>
+
+                        <button type="submit" class="btn btn-primary" :disabled="isBusy">
+                            <i class="fa-solid fa-table-list" aria-hidden="true"></i> 產生結果表
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="col-lg-6" aria-live="polite">
+                <div v-if="!tableResult" class="feed-empty">
+                    <div class="feed-empty__icon"><i class="fa-solid fa-table-list" aria-hidden="true"></i></div>
+                    <p class="feed-empty__title">還沒有結果表</p>
+                    <p class="feed-empty__text mb-0">填好結果與權重，按「產生結果表」。</p>
+                </div>
+                <template v-else>
+                    <div v-for="warning in tableResult.warnings" :key="warning" class="alert alert-warning small py-2" role="note">{{ warning }}</div>
+                    <table class="table table-sm align-middle">
+                        <caption class="caption-top small">1D{{ tableResult.sides }} 的結果表</caption>
+                        <thead><tr><th scope="col">點數</th><th scope="col">結果</th><th scope="col" class="text-end">機率</th></tr></thead>
+                        <tbody>
+                            <tr v-for="row in tableResult.rows" :key="row.from">
+                                <td class="text-nowrap">{{ row.from === row.to ? row.from : row.from + '–' + row.to }}</td>
+                                <td>
+                                    <div>{{ row.label }}</div>
+                                    <div class="judge-meter" aria-hidden="true"><div class="judge-meter__fill" :style="{ width: formatPercent(row.probability, 2) }"></div></div>
+                                </td>
+                                <td class="text-end text-nowrap">{{ formatPercent(row.probability) }}</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <p v-if="table.includeCritical" class="small text-body-secondary">擲到大成功／大失敗時再擲 1D2，各佔 {{ formatPercent(1 / tableResult.sides / 2) }}。</p>
+                    <div class="judge-snippet">
+                        <div class="judge-snippet__header">
+                            <span class="fw-bold small">貼到留言的文字</span>
+                            <span class="judge-copy">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @@click="copyTextAsync($event, tableResult.commentText)">
+                                    <i class="fa-regular fa-copy" aria-hidden="true"></i> 複製
+                                </button>
+                                <span class="judge-copy__tip" role="status"></span>
+                            </span>
+                        </div>
+                        <pre class="judge-snippet__text">{{ tableResult.commentText }}</pre>
+                    </div>
+                </template>
+            </div>
+        </div>
+    </section>
+
+    @* ---------- 對戰模擬 ---------- *@
+    <section v-show="activeTab === 'battle'" id="judge-panel-battle" role="tabpanel" aria-labelledby="judge-tab-battle" class="judge-helper__panel">
+        <form data-js-submit @@submit.prevent="simulateBattleAsync">
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                <span class="small text-body-secondary">範本：</span>
+                <button v-for="preset in battlePresets" :key="preset.key" type="button" class="category-chip bg-transparent" @@click="applyBattlePreset(preset.key)">{{ preset.label }}</button>
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div v-for="(combatant, side) in battle.combatants" :key="side" class="col-lg-6">
+                    <fieldset class="card h-100">
+                        <div class="card-body">
+                            <legend class="h5">{{ side === 0 ? '第一方' : '第二方' }}</legend>
+                            <div class="row g-2 mb-2">
+                                <div class="col-sm-6">
+                                    <label :for="'judge-name-' + side" class="form-label small fw-bold">名稱</label>
+                                    <input :id="'judge-name-' + side" v-model.trim="combatant.name" class="form-control" maxlength="30" />
+                                </div>
+                                <div class="col-sm-6">
+                                    <label :for="'judge-hp-' + side" class="form-label small fw-bold">體力</label>
+                                    <input :id="'judge-hp-' + side" v-model.number="combatant.hp" type="number" min="1" class="form-control" inputmode="numeric" />
+                                </div>
+                                <div class="col-sm-6">
+                                    <label :for="'judge-combat-' + side" class="form-label small fw-bold">戰鬥（每回合比大小）</label>
+                                    <input :id="'judge-combat-' + side" v-model.trim="combatant.combat" class="form-control" maxlength="60" placeholder="例如：2D6+2" autocomplete="off" />
+                                </div>
+                                <div class="col-sm-6">
+                                    <label :for="'judge-damage-' + side" class="form-label small fw-bold">傷害</label>
+                                    <input :id="'judge-damage-' + side" v-model.trim="combatant.damage" class="form-control" maxlength="60" placeholder="例如：1D6" autocomplete="off" />
+                                </div>
+                            </div>
+
+                            <details class="judge-skills" :open="combatant.skills.length > 0">
+                                <summary class="small fw-bold">技能與寶具（{{ combatant.skills.length }}）</summary>
+                                <p class="small text-body-secondary mt-2 mb-2">寫下預定在第幾回合使用、持續幾回合（0 表示到戰鬥結束）。傷害加成與額外判定次數可以寫算式。</p>
+                                <div v-for="(skill, index) in combatant.skills" :key="skill.id" class="judge-skill">
+                                    <div class="row g-2">
+                                        <div class="col-12 col-sm-6">
+                                            <label :for="'judge-skill-name-' + skill.id" class="form-label small">名稱</label>
+                                            <input :id="'judge-skill-name-' + skill.id" v-model.trim="skill.name" class="form-control form-control-sm" maxlength="30" />
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label :for="'judge-skill-start-' + skill.id" class="form-label small">第幾回合</label>
+                                            <input :id="'judge-skill-start-' + skill.id" v-model.number="skill.startRound" type="number" min="1" class="form-control form-control-sm" inputmode="numeric" />
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label :for="'judge-skill-duration-' + skill.id" class="form-label small">持續回合</label>
+                                            <input :id="'judge-skill-duration-' + skill.id" v-model.number="skill.duration" type="number" min="0" class="form-control form-control-sm" inputmode="numeric" />
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label :for="'judge-skill-bonus-' + skill.id" class="form-label small">戰鬥 +</label>
+                                            <input :id="'judge-skill-bonus-' + skill.id" v-model.number="skill.combatBonus" type="number" class="form-control form-control-sm" inputmode="numeric" />
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label :for="'judge-skill-percent-' + skill.id" class="form-label small">戰鬥倍率 %</label>
+                                            <input :id="'judge-skill-percent-' + skill.id" v-model.number="skill.combatPercent" type="number" min="1" class="form-control form-control-sm" inputmode="numeric" />
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label :for="'judge-skill-damage-' + skill.id" class="form-label small">傷害 +</label>
+                                            <input :id="'judge-skill-damage-' + skill.id" v-model.trim="skill.damageBonus" class="form-control form-control-sm" maxlength="60" placeholder="1D6" autocomplete="off" />
+                                        </div>
+                                        <div class="col-6 col-sm-3">
+                                            <label :for="'judge-skill-hits-' + skill.id" class="form-label small">額外判定</label>
+                                            <input :id="'judge-skill-hits-' + skill.id" v-model.trim="skill.extraHits" class="form-control form-control-sm" maxlength="60" placeholder="1D3" autocomplete="off" />
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn btn-sm btn-link text-danger px-0 mt-1" @@click="removeSkill(side, index)">刪除「{{ skill.name || '技能' }}」</button>
+                                </div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" :disabled="combatant.skills.length >= 8" @@click="addSkill(side)">
+                                    <i class="fa-solid fa-plus" aria-hidden="true"></i> 新增技能
+                                </button>
+                            </details>
+                        </div>
+                    </fieldset>
+                </div>
+            </div>
+
+            <fieldset class="card mb-3">
+                <div class="card-body">
+                    <legend class="h5">傷害-迴避表與模擬設定</legend>
+                    <p class="small text-body-secondary">戰鬥輸的一方擲傷害-迴避表：前幾面迴避、最後幾面再擲 1D2，大成功反擊、大失敗傷害加倍，其餘受到傷害。</p>
+                    <div class="row g-2 align-items-end">
+                        <div class="col-6 col-md-2">
+                            <label for="judge-table-rule-sides" class="form-label small fw-bold">表的骰子</label>
+                            <select id="judge-table-rule-sides" v-model.number="battle.table.sides" class="form-select">
+                                <option v-for="sides in tableSides" :key="sides" :value="sides">1D{{ sides }}</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="judge-table-rule-evade" class="form-label small fw-bold">迴避幾面</label>
+                            <input id="judge-table-rule-evade" v-model.number="battle.table.evadeFaces" type="number" min="0" class="form-control" inputmode="numeric" />
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="judge-table-rule-critical" class="form-label small fw-bold">大成功／失敗幾面</label>
+                            <input id="judge-table-rule-critical" v-model.number="battle.table.criticalFaces" type="number" min="0" class="form-control" inputmode="numeric" />
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="judge-tie-rule" class="form-label small fw-bold">戰鬥平手</label>
+                            <select id="judge-tie-rule" v-model="battle.tieRule" class="form-select">
+                                <option value="NoDamage">都不受傷</option>
+                                <option value="Reroll">重擲</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="judge-max-rounds" class="form-label small fw-bold">回合上限</label>
+                            <input id="judge-max-rounds" v-model.number="battle.maxRounds" type="number" min="1" :max="maxRounds" class="form-control" inputmode="numeric" />
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label for="judge-iterations" class="form-label small fw-bold">模擬場數</label>
+                            <input id="judge-iterations" v-model.number="battle.iterations" type="number" :min="minIterations" :max="maxIterations" step="100" class="form-control" inputmode="numeric" aria-describedby="judge-iterations-hint" />
+                            <div id="judge-iterations-hint" class="form-text">在這台裝置上計算；手機較慢時可以改少一點。</div>
+                        </div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-3 mt-3">
+                        <div class="form-check form-switch">
+                            <input id="judge-counter" v-model="battle.table.criticalSuccessCounters" class="form-check-input" type="checkbox" role="switch" />
+                            <label for="judge-counter" class="form-check-label">大成功時反擊</label>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input id="judge-double" v-model="battle.table.criticalFailDoubles" class="form-check-input" type="checkbox" role="switch" />
+                            <label for="judge-double" class="form-check-label">大失敗時傷害加倍</label>
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+
+            <div class="d-flex flex-wrap gap-2 mb-4">
+                <button type="submit" class="btn btn-primary" :disabled="isBusy">
+                    <template v-if="isBusy">
+                        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> 模擬中…
+                    </template>
+                    <template v-else>
+                        <i class="fa-solid fa-play" aria-hidden="true"></i> 模擬 {{ battle.iterations }} 場
+                    </template>
+                </button>
+                <button type="button" class="btn btn-outline-secondary" @@click="exportSettings">
+                    <i class="fa-solid fa-download" aria-hidden="true"></i> 匯出設定
+                </button>
+                <label class="btn btn-outline-secondary mb-0">
+                    <i class="fa-solid fa-folder-open" aria-hidden="true"></i> 匯入設定
+                    <input type="file" accept="application/json,.json" class="visually-hidden" @@change="importSettingsAsync" />
+                </label>
+            </div>
+        </form>
+
+        <div aria-live="polite">
+            <div v-if="!battleResult" class="feed-empty">
+                <div class="feed-empty__icon"><i class="fa-solid fa-khanda" aria-hidden="true"></i></div>
+                <p class="feed-empty__title">還沒有模擬</p>
+                <p class="feed-empty__text mb-0">設定雙方數值後按「模擬」，看勝率與大概打幾回合；不滿意就調數值再跑一次。</p>
+            </div>
+            <template v-else>
+                <h2 class="h5">模擬結果（{{ battleResult.iterations }} 場）</h2>
+                <div v-for="warning in battleResult.warnings" :key="warning" class="alert alert-warning small py-2" role="note">{{ warning }}</div>
+                <div class="judge-stats mb-3">
+                    <div v-for="side in battleResult.combatants" :key="side.name" class="judge-stat judge-stat--primary">
+                        <div class="judge-stat__label">{{ side.name }} 勝率</div>
+                        <div class="judge-stat__value">{{ formatPercent(side.winRate) }}</div>
+                        <div class="judge-stat__hint">戰鬥 +1 時 {{ formatPercent(side.plusOneWinRate) }}・不算技能時每回合贏 {{ formatPercent(side.roundWinProbability) }}・贏時平均剩 {{ formatNumber(side.averageRemainingHp) }} 體力</div>
+                    </div>
+                    <div class="judge-stat">
+                        <div class="judge-stat__label">平均回合數</div>
+                        <div class="judge-stat__value">{{ formatNumber(battleResult.averageRounds) }}</div>
+                        <div class="judge-stat__hint">未分勝負 {{ formatPercent(battleResult.drawRate) }}・每場大成功／大失敗 {{ formatNumber(battleResult.averageCriticalsPerBattle) }} 次</div>
+                    </div>
+                </div>
+
+                <figure class="judge-chart mb-3">
+                    <figcaption class="small text-body-secondary mb-2">第幾回合分出勝負</figcaption>
+                    <div class="judge-chart__bars" role="img" :aria-label="roundChartLabel">
+                        <div v-for="bucket in visibleRounds" :key="bucket.round" class="judge-chart__bar judge-chart__bar--hit"
+                             :style="{ height: barHeight(bucket.rate, maxRoundRate) }" :title="'第 ' + bucket.round + ' 回合：' + formatPercent(bucket.rate)"></div>
+                    </div>
+                    <div class="judge-chart__axis small text-body-secondary" aria-hidden="true">
+                        <span>1</span><span>{{ visibleRounds.length }}</span>
+                    </div>
+                </figure>
+
+                <div class="row g-3">
+                    <div class="col-lg-6">
+                        <h3 class="h6">試跑一場</h3>
+                        <ol class="judge-log small">
+                            <li v-for="(line, index) in battleResult.sampleLog" :key="index" :class="{ 'judge-log__round': line.startsWith('－') }">{{ line }}</li>
+                        </ol>
+                        <p class="small text-body-secondary">亂數種子 {{ battleResult.seed }}：填進匯出的設定可以重現同樣的結果。</p>
+                    </div>
+                    <div class="col-lg-6">
+                        <h3 class="h6">貼到留言的文字</h3>
+                        <div v-for="snippet in battleSnippets" :key="snippet.label" class="judge-snippet mb-3">
+                            <div class="judge-snippet__header">
+                                <span class="fw-bold small">{{ snippet.label }}</span>
+                                <span class="judge-copy">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @@click="copyTextAsync($event, snippet.text)">
+                                        <i class="fa-regular fa-copy" aria-hidden="true"></i> 複製
+                                    </button>
+                                    <span class="judge-copy__tip" role="status"></span>
+                                </span>
+                            </div>
+                            <pre class="judge-snippet__text">{{ snippet.text }}</pre>
+                        </div>
+                        <p class="small text-body-secondary">傷害只要擲一次：選到「受到傷害」才採用，不必每一格各擲一次。</p>
+
+                        <div class="form-check form-switch mb-2">
+                            <input id="judge-card-odds" v-model="ruleCardWithOdds" class="form-check-input" type="checkbox" role="switch" />
+                            <label for="judge-card-odds" class="form-check-label">規則說明附上模擬的勝率</label>
+                        </div>
+                        <div class="judge-snippet">
+                            <div class="judge-snippet__header">
+                                <span class="fw-bold small">給讀者的規則說明</span>
+                                <span class="judge-copy">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" @@click="copyTextAsync($event, ruleCard.text, ruleCard.html)">
+                                        <i class="fa-regular fa-copy" aria-hidden="true"></i> 複製
+                                    </button>
+                                    <span class="judge-copy__tip" role="status"></span>
+                                </span>
+                            </div>
+                            @* 引擎產生的 HTML 已跳脫所有輸入的文字；ck-content 讓預覽和章節頁的樣式相同 *@
+                            <div class="judge-rule-card ck-content" v-html="ruleCard.html"></div>
+                        </div>
+                        <p class="small text-body-secondary">貼進章節編輯器會保留表格與步驟；貼到不支援格式的地方會變成純文字。</p>
+                    </div>
+                </div>
+            </template>
+        </div>
+    </section>
+</div>
+
+@section Styles {
+    @* 空狀態（.feed-empty）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}
+
+@section Scripts {
+    <script type="module" src="~/js/tools/judge-helper.js" asp-append-version="true"></script>
+}

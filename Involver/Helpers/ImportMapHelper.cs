@@ -31,6 +31,9 @@ public static class ImportMapHelper
         // 時間軸檢視器：解析與畫面分開，匯出的 HTML 也內嵌同一份
         ["/js/tools/timeline-core.js"] = "/js/tools/timeline-core.js",
         ["/js/tools/timeline-view.js"] = "/js/tools/timeline-view.js",
+        // 判定助手的對戰模擬引擎與 Web Worker（Worker 沒有 import map，頁面用 import.meta.resolve 取得帶版本號的網址傳過去）
+        ["/js/tools/judge-engine.js"] = "/js/tools/judge-engine.js",
+        ["/js/tools/judge-worker.js"] = "/js/tools/judge-worker.js",
     };
 
     /// <summary>

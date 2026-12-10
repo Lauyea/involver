@@ -1,0 +1,55 @@
+using Involver.Services.Judge;
+
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace Involver.Controllers;
+
+/// <summary>
+/// 判定助手的 API：判定機率與結果表（工具箱的 /Functions/JudgeHelper 使用）。
+/// 只做精確計算、不寫入資料庫，開放未登入使用。對戰模擬要跑上千場，在使用者的瀏覽器執行（wwwroot/js/tools/judge-engine.js），不經過這裡。
+/// </summary>
+[Route("api/v1/judge")]
+[ApiController]
+[AutoValidateAntiforgeryToken]
+public class JudgeApiController : ControllerBase
+{
+    /// <summary>
+    /// 計算判定的機率分布、成功率與對抗勝率
+    /// </summary>
+    /// <param name="request">算式、門檻與對手</param>
+    /// <returns>計算結果；輸入不合法時回 400 與說明</returns>
+    [HttpPost("probabilities")]
+    [AllowAnonymous]
+    public IActionResult CreateProbability([FromBody] ProbabilityRequest request)
+    {
+        return Calculate(() => JudgeCalculator.CalculateProbability(request));
+    }
+
+    /// <summary>
+    /// 依權重產生結果表與可以貼到留言的文字
+    /// </summary>
+    /// <param name="request">面數、選項與權重</param>
+    /// <returns>結果表；輸入不合法時回 400 與說明</returns>
+    [HttpPost("tables")]
+    [AllowAnonymous]
+    public IActionResult CreateTable([FromBody] OutcomeTableRequest request)
+    {
+        return Calculate(() => JudgeCalculator.BuildOutcomeTable(request));
+    }
+
+    /// <summary>
+    /// 執行計算，把輸入錯誤轉成 400
+    /// </summary>
+    private IActionResult Calculate<T>(Func<T> calculate)
+    {
+        try
+        {
+            return Ok(calculate());
+        }
+        catch (JudgeValidationException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+    }
+}
