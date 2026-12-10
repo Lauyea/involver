@@ -274,6 +274,9 @@ async Task CleanAsync()
         UPDATE Novels SET AnchorEpisodeID = NULL
             WHERE AnchorEpisodeID IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels));
         DELETE FROM EpisodeCharacters WHERE EpisodeId IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels));
+        DELETE FROM EpisodeCitations WHERE NovelId IN (SELECT Id FROM @novels)
+            OR EpisodeId IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
+            OR VotingId IN (SELECT v.VotingID FROM Votings v JOIN Episodes e ON e.EpisodeID = v.EpisodeID WHERE e.NovelID IN (SELECT Id FROM @novels));
         DELETE FROM Episodes WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM Novels WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM Articles WHERE ArticleID IN (SELECT Id FROM @articles);

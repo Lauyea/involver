@@ -45,6 +45,7 @@ IEpisodeReadService episodeReadService,
 ISeriesService seriesService,
 ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
+IResultCitationService citationService,
 VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
@@ -87,6 +88,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// 這一章出場的讀者原創角色（Issue #340）
     /// </summary>
     public List<EpisodeCharacterCredit> CharacterCredits { get; private set; } = [];
+
+    /// <summary>
+    /// 主線章節引用的支線結果（Issue #340 影響回流）
+    /// </summary>
+    public List<EpisodeCitationLink> Citations { get; private set; } = [];
 
     public List<Voting> Votings { get; set; }
 
@@ -196,6 +202,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
 
         SideStories = await sideStoryService.GetEpisodeSideStoriesAsync(Episode.EpisodeID, cancellationToken);
         CharacterCredits = await recruitmentService.GetEpisodeCreditsAsync(Episode.EpisodeID, cancellationToken);
+        Citations = await citationService.GetEpisodeCitationsAsync(Episode.EpisodeID, cancellationToken);
 
         var isLastEpisode = NextEpisode == null;
         if (isLastEpisode)
@@ -319,6 +326,12 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         if (canUpdate)
         {
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Episode.EpisodeID })));
+        }
+
+        // 系列主線的作者可以標記這一章引用了哪些正典支線的結果（Issue #340 影響回流）
+        if (Episode.OwnerID == UserID && Novel.SeriesId != null && Novel.SeriesRole == NovelSeriesRole.MainLine && Episode.IsPublished(DateTime.UtcNow))
+        {
+            menu.Add(new ContentMenuItem { Label = "引用支線結果", Icon = "fa-quote-left", Url = Url.Page("/Creator/Citations", new { episodeId = Episode.EpisodeID }) });
         }
 
         if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)

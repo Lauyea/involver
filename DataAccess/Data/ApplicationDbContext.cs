@@ -170,6 +170,11 @@ namespace DataAccess.Data
         public DbSet<EpisodeCharacter> EpisodeCharacters { get; set; }
 
         /// <summary>
+        /// 主線章節引用的支線結果（Issue #340 影響回流）
+        /// </summary>
+        public DbSet<EpisodeCitation> EpisodeCitations { get; set; }
+
+        /// <summary>
         /// 清單：稍後觀看與自訂清單（Issue #286）
         /// </summary>
         public DbSet<ContentList> ContentLists { get; set; }
@@ -788,6 +793,35 @@ namespace DataAccess.Data
                     .WithMany(s => s.Appearances)
                     .HasForeignKey(e => e.CharacterSubmissionId)
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<EpisodeCitation>(c =>
+            {
+                c.ToTable(t => t.HasCheckConstraint(
+                    "CK_EpisodeCitations_VotingOrNovel",
+                    "([VotingId] IS NOT NULL AND [NovelId] IS NULL) OR ([VotingId] IS NULL AND [NovelId] IS NOT NULL)"));
+                c.HasIndex(e => new { e.EpisodeId, e.VotingId })
+                    .IsUnique()
+                    .HasFilter("[VotingId] IS NOT NULL");
+                c.HasIndex(e => new { e.EpisodeId, e.NovelId })
+                    .IsUnique()
+                    .HasFilter("[NovelId] IS NOT NULL");
+                c.HasIndex(e => e.VotingId);
+                c.HasIndex(e => e.NovelId);
+
+                // 章節、投票與小說都只會軟刪除；三條外鍵都連回小說，串聯刪除會有多條路徑，全部不串聯
+                c.HasOne(e => e.Episode)
+                    .WithMany()
+                    .HasForeignKey(e => e.EpisodeId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                c.HasOne(e => e.Voting)
+                    .WithMany()
+                    .HasForeignKey(e => e.VotingId)
+                    .OnDelete(DeleteBehavior.NoAction);
+                c.HasOne(e => e.Novel)
+                    .WithMany()
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.NoAction);
             });
 
             modelBuilder.Entity<Article>(a =>

@@ -101,7 +101,11 @@ public enum NotificationType
 
     /// <summary>角色投稿：收到投稿、投稿被採用或沒有採用、投稿的角色出場（Issue #340）</summary>
     [Display(Name = "角色投稿")]
-    CharacterSubmission = 12
+    CharacterSubmission = 12,
+
+    /// <summary>影響回流：參與過的支線結果被主線引用（Issue #340）</summary>
+    [Display(Name = "影響回流")]
+    ResultCited = 13
 }
 
 /// <summary>

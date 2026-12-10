@@ -286,6 +286,46 @@ namespace Involver.Services.NotificationSetterService
             await context.SaveChangesAsync(cancellationToken);
         }
 
+        /// <inheritdoc />
+        public async Task<int> ForResultCitedAsync(IReadOnlyCollection<CitationNotice> notices, string authorId, int episodeId, string episodeTitle, CancellationToken cancellationToken = default)
+        {
+            var url = $"/Episodes/Details?id={episodeId}";
+            var pending = notices
+                .Where(n => !string.IsNullOrEmpty(n.ReaderId) && n.ReaderId != authorId)
+                .Select(n => (n.ReaderId, Title: n.OptionContent == null
+                    ? $"你 Involve 過的支線《{Encode(n.SideStoryTitle)}》，被主線〈{Encode(episodeTitle)}〉引用了。"
+                    : $"你在《{Encode(n.SideStoryTitle)}》的〈{Encode(n.VotingTitle)}〉選的「{Encode(n.OptionContent)}」寫進了故事，主線〈{Encode(episodeTitle)}〉引用了這個結果。"))
+                .ToList();
+            if (pending.Count == 0)
+            {
+                return 0;
+            }
+
+            // 作者取消引用後再引用同一個結果時，已經收過同一則通知的讀者不再通知
+            var readerIds = pending.Select(p => p.ReaderId).ToList();
+            var received = (await context.Notifications
+                    .Where(n => n.Type == NotificationType.ResultCited && n.Url == url && readerIds.Contains(n.ProfileID))
+                    .Select(n => new { n.ProfileID, n.Title })
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .Select(n => (n.ProfileID, n.Title))
+                .ToHashSet();
+
+            var added = 0;
+            foreach (var (readerId, title) in pending.Where(p => !received.Contains(p)))
+            {
+                context.Notifications.Add(Create(readerId, NotificationType.ResultCited, title, null, url, authorId));
+                added++;
+            }
+
+            if (added > 0)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            return added;
+        }
+
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
         /// </summary>

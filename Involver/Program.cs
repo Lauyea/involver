@@ -183,6 +183,7 @@ services.AddScoped<ISeriesService, SeriesService>();
 services.AddScoped<ISideStoryService, SideStoryService>();
 services.AddScoped<ICoreReaderService, CoreReaderService>();
 services.AddScoped<ICharacterRecruitmentService, CharacterRecruitmentService>();
+services.AddScoped<IResultCitationService, ResultCitationService>();
 services.AddScoped<Involver.Services.ContentLists.IContentListService, Involver.Services.ContentLists.ContentListService>();
 services.AddScoped<Involver.Services.ContentLists.WatchLaterLookup>();
 services.AddScoped<IAdminAuditService, AdminAuditService>();

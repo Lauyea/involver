@@ -5058,6 +5058,42 @@ h6:hover .anchor-link {
     color: var(--md-on-surface-variant);
 }
 
+/* 主線引用的支線結果（Issue #340 影響回流） */
+.citation-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 0;
+}
+
+.citation-list__item {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    padding: 8px 12px;
+}
+
+.citation-list__main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.citation-list__story {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+.citation-list__remove {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
 /* 清單（Issue #286）：作品頁的「喜歡」與「加入清單」（ContentListActions） */
 .content-list-actions {
     align-items: center;

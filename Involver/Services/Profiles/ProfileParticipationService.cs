@@ -125,6 +125,8 @@ public class ProfileParticipationService(ApplicationDbContext context, ICoreRead
                 EpisodeTitle = v.NormalOption.Voting.Episode!.Title,
                 v.NormalOption.Voting.Episode.NovelID,
                 NovelTitle = v.NormalOption.Voting.Episode.Novel!.Title,
+                IsSideStory = v.NormalOption.Voting.Episode.Novel.SeriesId != null
+                    && v.NormalOption.Voting.Episode.Novel.SeriesRole != NovelSeriesRole.MainLine,
             })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
@@ -169,6 +171,8 @@ public class ProfileParticipationService(ApplicationDbContext context, ICoreRead
             .GroupBy(e => e.VotingId)
             .ToDictionary(g => g.Key, g => g.Min(e => e.EpisodeID));
 
+        var citations = await GetCitationsAsync(votingIds, novelIds, nowUtc, cancellationToken);
+
         return votes
             .Select(v =>
             {
@@ -189,34 +193,110 @@ public class ProfileParticipationService(ApplicationDbContext context, ICoreRead
                     Outcome = outcome,
                     Standing = standing,
                     Gap = gap,
-                    Trail = BuildTrail(outcome, nextEpisodes.TryGetValue(v.VotingID, out var next) ? next : null, episodeNumbers),
+                    Trail = BuildTrail(
+                        outcome,
+                        nextEpisodes.TryGetValue(v.VotingID, out var next) ? next : null,
+                        episodeNumbers,
+                        v.IsSideStory,
+                        citations.ByVoting.GetValueOrDefault(v.VotingID) ?? citations.ByNovel.GetValueOrDefault(v.NovelID)),
                 };
             })
             .ToList();
     }
 
     /// <summary>
-    /// 結果後面接著的連結：被選中時「寫進了第 N 集」；沒被選中或一樣多票時，作者標記了下一集就連到「故事接在第 N 集」
+    /// 結果後面接著的連結：被選中時「寫進了第 N 集」（支線寫成「寫進了支線第 N 集」）；沒被選中或一樣多票時，作者標記了下一集就連到「故事接在第 N 集」。
+    /// 自己的選項被選中（含一樣多票）而且主線引用了這個結果時（Issue #340 影響回流），再接「主線第 M 章引用了這個結果」
     /// </summary>
     /// <param name="outcome">結果</param>
     /// <param name="nextEpisodeId">作者標記的下一集；沒有時為 null</param>
     /// <param name="episodeNumbers">章節 ID 對應第幾集</param>
+    /// <param name="isSideStory">投票所在的小說是不是系列的支線</param>
+    /// <param name="citation">引用這個結果的主線章節；沒有時為 null</param>
     /// <returns>連結</returns>
     private static List<ParticipationTrailStep> BuildTrail(
         ParticipationOutcome outcome,
         int? nextEpisodeId,
-        IReadOnlyDictionary<int, int> episodeNumbers)
+        IReadOnlyDictionary<int, int> episodeNumbers,
+        bool isSideStory,
+        CitingEpisode citation)
     {
-        if (outcome == ParticipationOutcome.InProgress
-            || nextEpisodeId is not { } episodeId
-            || !episodeNumbers.TryGetValue(episodeId, out var number))
+        var steps = new List<ParticipationTrailStep>();
+        if (outcome == ParticipationOutcome.InProgress)
         {
-            return [];
+            return steps;
         }
 
-        var url = $"/Episodes/Details?id={episodeId}";
-        return outcome == ParticipationOutcome.Chosen
-            ? [new ParticipationTrailStep($"寫進了第 {number} 集", url, "fa-feather-pointed")]
-            : [new ParticipationTrailStep($"故事接在第 {number} 集", url, "fa-book-open")];
+        if (nextEpisodeId is { } episodeId && episodeNumbers.TryGetValue(episodeId, out var number))
+        {
+            var url = $"/Episodes/Details?id={episodeId}";
+            steps.Add(outcome == ParticipationOutcome.Chosen
+                ? new ParticipationTrailStep($"寫進了{(isSideStory ? "支線" : null)}第 {number} 集", url, "fa-feather-pointed")
+                : new ParticipationTrailStep($"故事接在第 {number} 集", url, "fa-book-open"));
+        }
+
+        if (citation != null && outcome is ParticipationOutcome.Chosen or ParticipationOutcome.Tied)
+        {
+            steps.Add(new ParticipationTrailStep($"主線第 {citation.Number} 章引用了這個結果", $"/Episodes/Details?id={citation.EpisodeId}", "fa-quote-left"));
+        }
+
+        return steps;
     }
+
+    /// <summary>
+    /// 引用投票或支線的主線章節（Issue #340 影響回流）：只算已發布、沒有刪除的主線章節，有好幾章時取最早的
+    /// </summary>
+    /// <param name="votingIds">投票 ID</param>
+    /// <param name="novelIds">投票所在的小說 ID</param>
+    /// <param name="nowUtc">現在時間（UTC）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>依投票、依支線的引用</returns>
+    private async Task<(Dictionary<int, CitingEpisode> ByVoting, Dictionary<int, CitingEpisode> ByNovel)> GetCitationsAsync(
+        List<int> votingIds,
+        List<int> novelIds,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        var rows = await context.EpisodeCitations
+            .Where(c => (c.VotingId != null && votingIds.Contains(c.VotingId.Value)) || (c.NovelId != null && novelIds.Contains(c.NovelId.Value)))
+            .Where(c => !c.Episode!.IsDeleted
+                && (c.Episode.PublishAt == null || c.Episode.PublishAt <= nowUtc)
+                && !c.Episode.Novel!.IsDeleted
+                && !c.Episode.Novel.Block)
+            .Select(c => new { c.VotingId, c.NovelId, c.EpisodeId, MainNovelId = c.Episode!.NovelID })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        if (rows.Count == 0)
+        {
+            return ([], []);
+        }
+
+        var mainNovelIds = rows.Select(r => r.MainNovelId).Distinct().ToList();
+        var mainNumbers = (await context.Episodes
+                .WherePublished(nowUtc)
+                .Where(e => mainNovelIds.Contains(e.NovelID) && !e.IsDeleted)
+                .Select(e => new { e.NovelID, e.EpisodeID })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken))
+            .GroupBy(e => e.NovelID)
+            .SelectMany(g => g.OrderBy(e => e.EpisodeID).Select((e, index) => new { e.EpisodeID, Number = index + 1 }))
+            .ToDictionary(e => e.EpisodeID, e => e.Number);
+
+        CitingEpisode Earliest(IEnumerable<int> episodeIds)
+        {
+            var first = episodeIds.Min();
+            return new CitingEpisode(first, mainNumbers.GetValueOrDefault(first));
+        }
+
+        return (
+            rows.Where(r => r.VotingId != null).GroupBy(r => r.VotingId!.Value).ToDictionary(g => g.Key, g => Earliest(g.Select(r => r.EpisodeId))),
+            rows.Where(r => r.NovelId != null).GroupBy(r => r.NovelId!.Value).ToDictionary(g => g.Key, g => Earliest(g.Select(r => r.EpisodeId))));
+    }
+
+    /// <summary>
+    /// 引用結果的主線章節
+    /// </summary>
+    /// <param name="EpisodeId">章節 ID</param>
+    /// <param name="Number">在主線裡是第幾章</param>
+    private sealed record CitingEpisode(int EpisodeId, int Number);
 }
