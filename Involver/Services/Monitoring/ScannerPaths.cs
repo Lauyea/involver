@@ -1,8 +1,8 @@
 namespace Involver.Services.Monitoring;
 
 /// <summary>
-/// 爬蟲常試探的路徑（WordPress、PHP、設定檔等）。本站沒有這些路徑，
-/// 這些 request 不送進 Application Insights，也不算壞掉的站內連結。
+/// 爬蟲常試探的路徑（WordPress、PHP、設定檔等）與秘密設定、金鑰檔的試探。本站沒有這些路徑，
+/// 這些 request 不算壞掉的站內連結，限流時也不記；秘密設定的試探仍送進 Application Insights（見 <see cref="IsScannerOrSecretProbePath"/>）。
 /// </summary>
 public static class ScannerPaths
 {
@@ -45,6 +45,36 @@ public static class ScannerPaths
     ];
 
     /// <summary>
+    /// 秘密設定掃描器常試探的目錄或檔名（任何一段完全相同就算），例如 /Env、/assets/env、/config/env/production.js
+    /// </summary>
+    private static readonly string[] Segments =
+    [
+        "env",
+        "_env",
+        "phpinfo",
+        "credentials",
+        "config.js",
+        "config.json",
+        "aws.json",
+        "api_key.json",
+        "secrets.json",
+    ];
+
+    /// <summary>
+    /// 秘密設定掃描器常試探的檔名開頭（任何一段以此開頭就算），例如 env.backup、env.txt、appsettings.Production.json
+    /// </summary>
+    private static readonly string[] SegmentPrefixes =
+    [
+        "env.",
+        "appsettings",
+    ];
+
+    /// <summary>
+    /// 以點開頭、但是正常的路徑段。<c>/.well-known/</c> 是憑證與 App 連結驗證用的，不是爬蟲試探
+    /// </summary>
+    private const string WellKnownSegment = ".well-known";
+
+    /// <summary>
     /// 是否為爬蟲試探的路徑
     /// </summary>
     /// <param name="path">Request 路徑</param>
@@ -64,5 +94,38 @@ public static class ScannerPaths
 
         return Extensions.Any(e => value.EndsWith(e, StringComparison.OrdinalIgnoreCase))
             || value.Contains(".php/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 是否為爬蟲試探的路徑，或是秘密設定掃描器的目標（/Env、appsettings.json、.aws/credentials 等），用來決定要不要記重要事件
+    /// </summary>
+    /// <remarks>
+    /// 秘密設定的試探不放進 <see cref="IsScannerPath"/>：那是 Application Insights 的過濾條件，
+    /// 這些 request 要留在 App Insights，萬一哪天有一個回 200（設定檔外洩）才查得到。
+    /// </remarks>
+    /// <param name="path">Request 路徑</param>
+    /// <returns>是否不必記成重要事件</returns>
+    public static bool IsScannerOrSecretProbePath(PathString path)
+    {
+        return IsScannerPath(path)
+            || (!string.IsNullOrEmpty(path.Value)
+                && path.Value.Split('/', StringSplitOptions.RemoveEmptyEntries).Any(IsSecretProbeSegment));
+    }
+
+    /// <summary>
+    /// 路徑中的一段是否為秘密設定掃描器的目標：隱藏檔（.s3cfg、.aws、.mcp.json，<c>.well-known</c> 除外）、
+    /// env 目錄或檔案、appsettings 與常見的金鑰設定檔
+    /// </summary>
+    /// <param name="segment">路徑中的一段</param>
+    /// <returns>是否為掃描器的目標</returns>
+    private static bool IsSecretProbeSegment(string segment)
+    {
+        if (segment.StartsWith('.'))
+        {
+            return !string.Equals(segment, WellKnownSegment, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return Segments.Contains(segment, StringComparer.OrdinalIgnoreCase)
+            || SegmentPrefixes.Any(p => segment.StartsWith(p, StringComparison.OrdinalIgnoreCase));
     }
 }

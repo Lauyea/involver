@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 using Involver.Common;
 
 namespace Involver.Services.Monitoring;
@@ -10,7 +12,7 @@ namespace Involver.Services.Monitoring;
 /// 實作 <see cref="IMiddleware"/>（由 DI 建立），要在 services 註冊。
 /// </remarks>
 /// <param name="logger">記錄器</param>
-public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddleware> logger) : IMiddleware
+public sealed partial class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddleware> logger) : IMiddleware
 {
     /// <inheritdoc />
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
@@ -28,9 +30,9 @@ public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddlew
     }
 
     /// <summary>
-    /// 路徑最後一段是這些值時，是爬蟲把 JS 裡的 null／undefined 當成相對網址抓，不是頁面上的連結
+    /// 路徑最後一段是這些值時，是爬蟲把 JS 或屬性裡的 null／undefined／true／false 當成相對網址抓，不是頁面上的連結
     /// </summary>
-    private static readonly string[] JsLiteralSegments = ["null", "undefined"];
+    private static readonly string[] JsLiteralSegments = ["null", "undefined", "true", "false"];
 
     /// <summary>
     /// 只會由瀏覽器當成子資源（script、style、font）載入的副檔名，使用者不會直接開啟
@@ -44,7 +46,8 @@ public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddlew
     /// 以下是爬蟲的行為，頁面上不會有這種連結，不記錄：
     /// <list type="bullet">
     /// <item>請求 Referer 頁面本身或它的上層路徑（例如從 /Novels/Details/6 試 /Novels/Details、從 /Follows/Followers 試 /Follows/）</item>
-    /// <item>最後一段是 null 或 undefined（例如 /null、/Episodes/null）</item>
+    /// <item>最後一段是 null、undefined、true 或 false（例如 /null、/Episodes/null、/Novels/Details/true）</item>
+    /// <item>帶指紋的靜態檔（例如 /js/site.fo8bhc9vz4.js）：頁面上一定是這次部署的指紋，舊指紋是拿部署前的 HTML 來抓</item>
     /// <item>
     /// 請求 JS、CSS 或字型，但沒有瀏覽器載入子資源時的 <c>Sec-Fetch-Dest</c>（例如把 CDN 樣式表裡的 <c>../webfonts/</c>
     /// 用頁面網址解析成 /webfonts/…，或把 import map 的模組名稱 chart.js 當成 /chart.js）
@@ -62,8 +65,9 @@ public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddlew
         if (statusCode != StatusCodes.Status404NotFound
             || !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
             || request.Path.StartsWithSegments("/api")
-            || ScannerPaths.IsScannerPath(request.Path)
+            || ScannerPaths.IsScannerOrSecretProbePath(request.Path)
             || EndsWithJsLiteral(request.Path)
+            || IsFingerprintedAsset(request.Path)
             || IsSubresourceWithoutBrowserFetch(request))
         {
             return false;
@@ -140,4 +144,23 @@ public sealed class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggingMiddlew
 
         return new PathString(refererPath).StartsWithSegments(new PathString(trimmed), StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// 是否為帶指紋的靜態檔名（例如 site.fo8bhc9vz4.js）
+    /// </summary>
+    /// <remarks>
+    /// 頁面輸出的一定是這次部署的指紋。舊指紋 404，代表爬蟲或瀏覽器拿著部署前存下的 HTML 來抓，
+    /// 不是現在頁面上的壞連結（例如 meta-webindexer 在部署後用舊的 /Articles 抓上一版的 site.js）。
+    /// </remarks>
+    /// <param name="path">Request 路徑</param>
+    private static bool IsFingerprintedAsset(PathString path)
+    {
+        return !string.IsNullOrEmpty(path.Value) && FingerprintedAssetRegex().IsMatch(path.Value);
+    }
+
+    /// <summary>
+    /// MapStaticAssets 的指紋：檔名與副檔名之間的 10 碼小寫英數
+    /// </summary>
+    [GeneratedRegex(@"\.[a-z0-9]{10}\.[a-z0-9]+$", RegexOptions.CultureInvariant)]
+    private static partial Regex FingerprintedAssetRegex();
 }
