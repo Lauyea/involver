@@ -456,8 +456,8 @@
                                     <span class="judge-copy__tip" role="status"></span>
                                 </span>
                             </div>
-                            @* 引擎產生的 HTML 已跳脫所有輸入的文字 *@
-                            <div class="judge-rule-card" v-html="ruleCard.html"></div>
+                            @* 引擎產生的 HTML 已跳脫所有輸入的文字；ck-content 讓預覽和章節頁的樣式相同 *@
+                            <div class="judge-rule-card ck-content" v-html="ruleCard.html"></div>
                         </div>
                         <p class="small text-body-secondary">貼進章節編輯器會保留表格與步驟；貼到不支援格式的地方會變成純文字。</p>
                     </div>

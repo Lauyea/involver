@@ -4330,9 +4330,8 @@ h6:hover .anchor-link {
     word-break: break-word;
 }
 
-/* 給讀者的規則說明：引擎產生的 HTML（標題、步驟、表格），表格太寬時在框內橫向捲動 */
+/* 給讀者的規則說明：引擎產生的 HTML（標題、步驟、表格）。表格的框線沿用章節頁的 .ck-content 樣式，太寬時在框內橫向捲動 */
 .judge-rule-card {
-    color: var(--md-on-surface);
     font-size: .875rem;
     overflow-x: auto;
 }
@@ -4349,26 +4348,6 @@ h6:hover .anchor-link {
 .judge-rule-card ol {
     margin-bottom: .75rem;
     padding-left: 1.5rem;
-}
-
-.judge-rule-card table {
-    border-collapse: collapse;
-    margin-bottom: .75rem;
-    min-width: 100%;
-}
-
-.judge-rule-card th,
-.judge-rule-card td {
-    border: 1px solid var(--md-outline-variant);
-    padding: .25rem .5rem;
-    text-align: left;
-    vertical-align: top;
-}
-
-.judge-rule-card th {
-    background-color: var(--md-surface-container-high);
-    font-weight: 700;
-    white-space: nowrap;
 }
 
 .judge-copy {

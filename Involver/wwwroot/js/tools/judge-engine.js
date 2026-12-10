@@ -1074,8 +1074,9 @@ export const buildRuleCard = (setup, result, withOdds) => {
     ? `作者試算 ${result.iterations} 場：${result.combatants.map((c) => `${nameOf(c.name)}勝率 ${formatPercent(c.winRate)}`).join('、')}，平均 ${result.averageRounds.toFixed(1)} 回合分出勝負。`
     : '';
 
-  const htmlTable = (headers, rows) => `<table><thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>`
-    + `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  // 和 CKEditor 存檔的格式相同（<figure class="table">）：章節頁的表格框線只套用在這個格式上，貼進編輯器也不會被改寫
+  const htmlTable = (headers, rows) => `<figure class="table"><table><thead><tr>${headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead>`
+    + `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></figure>`;
   const html = [
     '<h3>戰鬥規則</h3>',
     '<p><strong>一回合怎麼打</strong></p>',

@@ -218,7 +218,7 @@ describe('simulateBattle', () => {
     request.combatants[0].skills = [{ name: '必殺技', startRound: 2, duration: 1, combatBonus: 2 }];
     const { ruleCard, ruleCardWithOdds } = simulateBattle(request);
     assert.match(ruleCard.html, /<ol><li>/);
-    assert.equal((ruleCard.html.match(/<table>/g) ?? []).length, 3);
+    assert.equal((ruleCard.html.match(/<figure class="table"><table>/g) ?? []).length, 3);
     assert.ok(!ruleCard.html.includes('作者試算'));
     assert.ok(ruleCardWithOdds.html.includes('作者試算 2000 場'));
     assert.ok(!ruleCard.text.includes('<'));
