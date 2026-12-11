@@ -5,7 +5,7 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
 
 # UI 修改
 
-設計原則參考 Material Design 3，實作沿用 Bootstrap 5.3 與 `site.css` 的主題變數（細節見 AGENTS.md「前端開發規範」）。這個 skill 是動手的順序與驗證方法。
+設計原則參考 [Material Design 3](https://m3.material.io/)：元件的用途與行為（Tabs、Chips、Cards、Lists、Buttons、Dialogs、Snackbar）、狀態層、以 4／8 px 為單位的間距、字級層級、空狀態。只借用設計原則，不引入 Material 元件庫（Material Web、MUI、Materialize 等）；實作沿用 Bootstrap 5.3 與 `site.css` 的主題變數。這個 skill 是寫法、動手的順序與驗證方法；AGENTS.md「前端開發規範」只列摘要。
 
 ## 1. 先找現有的元件
 
@@ -25,9 +25,9 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
 
 ## 2. 寫法
 
-- **顏色**一律用變數，新樣式優先用 M3 色彩角色 `--md-*`，底色與前景色成對使用（`--md-primary`／`--md-on-primary`、`--md-secondary-container`／`--md-on-secondary-container`、`--md-surface-container`／`--md-on-surface`；實心按鈕、選中狀態用 `--md-primary-fill`／`--md-on-primary-fill`）。舊變數 `--primary-accent`、`--card-bg-color`、`--border-color`、`--text-color` 是別名，可以沿用。色值定義在 `site.css` 開頭，深色模式寫在 `[data-bs-theme="dark"]` 區塊；新顏色先加變數，淺色與深色都要給值，再到 `/Theme` 頁看即時對比。
+- **顏色**一律用變數，新樣式優先用 M3 色彩角色 `--md-*`，底色與前景色成對使用（`--md-primary`／`--md-on-primary`、`--md-secondary-container`／`--md-on-secondary-container`、`--md-surface-container`／`--md-on-surface`；實心按鈕、選中狀態用 `--md-primary-fill`／`--md-on-primary-fill`）。舊變數 `--primary-accent`、`--card-bg-color`、`--border-color`、`--text-color` 是別名，可以沿用。Bootstrap 的 `--bs-*` 已對應到 M3 角色（info 對應 tertiary、danger 對應 error）。色值定義在 `site.css` 開頭，深色模式寫在 `[data-bs-theme="dark"]` 區塊；新顏色先加變數，淺色與深色都要給值，再到 `/Theme` 頁看即時對比。
 - **狀態**：選中用平面的角色色，滑鼠移過、按下用 `color-mix(in oklab, <前景色> 8%／12%, transparent)` 疊狀態層，不要用漸層。品牌漸層 `--brand-gradient` 只用在頂部導覽列與首頁的 `.home-cta`。
-- **CSS 類別**用 BEM（`.feed-card__title--muted`），不要用 ID 選擇器。每個區塊內的屬性**依字母排序**，並放進 `site.css` 對應的章節（章節順序見 AGENTS.md）。
+- **CSS 類別**用 BEM（`.feed-card__title--muted`），不要用 ID 選擇器。每個區塊內的屬性**依字母排序**，並放進 `site.css` 對應的章節。章節順序：根變數 → 基礎與全域樣式 → 佈局 → 導覽列 → 卡片 → 按鈕 → 元件（對 Bootstrap 元件的覆寫）→ 自訂功能樣式（留言區、擲骰、標籤雲等）→ 通用類別 → 動畫（keyframes）。
 - **`<nav>`**：`site.css` 會給 `.container` 裡的 `<nav>` 加上圓角，新的 `<nav>` 元件不要圓角時要自己覆寫。
 - **Razor**：用 Tag Helper；輸出 HTML 用 `@Html.AntiXssRaw`；資料查詢與計算放在 PageModel，不要寫在 .cshtml 裡。
 - **無障礙**：
@@ -63,13 +63,25 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
 
 ## 3. Modern Web Guidance
 
-做 dialog、popover、表單驗證、版面、動畫、效能、無障礙時，先用 `modern-web-guidance` skill 查最新做法。和 Bootstrap 衝突時依 AGENTS.md 的優先順序：
+先看 Bootstrap 有沒有，再決定要不要查：
 
-- **Bootstrap 已有的元件**（modal、dropdown、tooltip、collapse、offcanvas），沿用 Bootstrap。
-- **Bootstrap 沒有的功能**，才採用原生 API 或 CSS。
-- 目標是 **Baseline Widely available**。比這個新的功能要依 guide 提供 fallback；不引入 npm 套件或 polyfill 套件。
+- **Bootstrap 已有的元件**（modal、dropdown、tooltip、collapse、offcanvas、表單樣式），沿用 Bootstrap，維持全站一致。這種情況不必查 `modern-web-guidance`；套用既有的 class、改文字、調間距也不必查。
+- **Bootstrap 沒有的功能**，才採用原生 API 或 CSS。要用原生 API（dialog、popover、表單驗證 API 等）、比較新的 CSS 功能（container query、anchor positioning、view transition、`color-mix` 等），或是做載入效能、無障礙的改善時，先用 `modern-web-guidance` skill 查最新做法再寫。
+- 目標是 **Baseline Widely available**。比這個新的功能要依 guide 提供 fallback；fallback 只寫輕量的自訂程式（約 20 行以內），不引入 npm 套件或 polyfill 套件。
+- 原生功能必須同時支援 `site.css` 的主題變數與 `[data-bs-theme="dark"]`。
 
-## 4. 驗證（每次修改都要做）
+## 4. 驗證（依改了什麼決定要看幾種情況）
+
+每次修改都要在瀏覽器看過，但要看的情況依變更決定，不必每次都做全套：
+
+| 改了什麼 | 要看的情況 | 自動檢查（第 5 步） |
+|---|---|---|
+| 只改文字或圖示，版面不變 | 一種情況截一張圖。文字變長、可能換行或撐開版面時，加看 375 px | 不必跑 |
+| 顏色、邊框、陰影、滑鼠移過等狀態 | 淺色＋深色 | 兩種都跑（看對比） |
+| 版面、間距、尺寸、新增或移除元素 | 桌面寬度＋375 px；有用到顏色變數以外的新顏色時，再加另一個主題 | 兩種都跑（看水平捲動、觸控目標） |
+| 新元件、共用樣式（主題變數、`.btn-*`、`_Layout`、共用 partial），或判斷不了 | 淺色、深色、375 px 三種都看 | 三種都跑 |
+
+在回報與 PR 的驗收證據寫出看了哪幾種情況；沒看的情況寫在「未驗證」並說明為什麼不受影響（例如「只改文字，沒有看深色模式」）。
 
 1. **啟動網站並登入**：用 `run-involver` skill。要測哪個身分，就用 `Tools/DevSeed` 的測試帳號。
 2. **找頁面網址與需要的身分**：
@@ -77,16 +89,16 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
    cd Tools/PageInventory
    dotnet run pages.cs -- --filter <關鍵字>
    ```
-3. **改之前先量一次、截一張圖**：在要修的那個情況（例如深色模式）跑第 5 步的自動檢查並截圖，記下修改前的數字。少了這一步，就沒辦法證明是這次修好的，也分不出哪些問題原本就有。
-4. **改完後檢查三種情況**，每種都跑自動檢查：
+3. **要修的是量得出來的問題時，改之前先量一次、截一張圖**：對比不足、觸控目標太小、水平捲動、載入效能這類問題，在要修的那個情況（例如深色模式）跑第 5 步的自動檢查並截圖，記下修改前的數字。少了這一步，就沒辦法證明是這次修好的，也分不出哪些問題原本就有。新增功能、改文字或調整版面不必先量。
+4. **改完後依上表檢查**：
 
    | 情況 | 怎麼切換 |
    |---|---|
    | 淺色、桌面寬度 | `localStorage.setItem('theme', 'light'); location.reload();` |
    | 深色、桌面寬度 | `localStorage.setItem('theme', 'dark'); location.reload();` |
-   | 手機寬度 375 px | Claude Code 用 `resize_window`（寬 375、高 812）；其他環境用 DevTools 的裝置模式。不能有水平捲動。改到的是顏色時，淺色與深色都要看 |
+   | 手機寬度 375 px | Claude Code 用 `resize_window`（寬 375、高 812）；其他環境用 DevTools 的裝置模式。不能有水平捲動 |
 
-   - 網站預設的主題是 `auto`（跟著系統），所以淺色與深色都要明確指定，不要假設一開始是淺色。
+   - 網站預設的主題是 `auto`（跟著系統），所以要看淺色或深色時都要明確指定，不要假設一開始是淺色。
    - 驗證完用 `localStorage.removeItem('theme')` 還原主題，並把視窗改回桌面大小。
 5. **自動檢查**：第一次把 `Tools/UiAudit/ui-audit.js` 的完整內容交給瀏覽器執行。它會把自己存進 sessionStorage，同一個分頁之後（重新整理後也可以）只要執行：
    ```
@@ -95,13 +107,13 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
    - 回傳 `error`（viewport 是 0×0）代表瀏覽器面板被隱藏，量到的數字都不能用。先顯示面板或用 `resize_window` 設定大小，再重跑。
    - 正常時回傳水平捲動、缺 aria-label、觸控目標過小、缺 alt、表單欄位缺 label、label for 對不到、重複 id、對比不足的清單。新出現的問題要修掉；既有的問題依「修改範圍」處理。
    - `performance` 是這次載入的請求數、傳輸量、阻斷算繪的資源、第三方網域、過大圖片、首屏內 `loading="lazy"` 的圖片。只反映重新整理後的那一次載入，而且 dev server 是 Development 環境，所以只比較修改前後的差異；前後都要停用快取或強制重新整理（`cachedRequests` 是 0），否則快取命中的請求傳輸量是 0。改到 `_Layout`、共用 partial 或新增腳本、圖片時，把前後的數字寫進 PR 的驗收證據。
-6. **截圖**：修改後的畫面，和第 3 步的修改前一起給使用者看。
+6. **截圖**：修改後的畫面給使用者看；第 3 步有截修改前的圖時，一起給。
 7. **前端規範檢查**（顏色寫死、屬性排序、單引號、`var`、import map，以及 `.cshtml` 的阻斷算繪資源與 `<img loading>`）：
    ```
    cd Tools/FrontendLint
    dotnet run felint.cs
    ```
-8. **收尾**：停掉 dev server、關閉瀏覽器分頁、執行 `dotnet build-server shutdown`。
+8. **收尾**：停掉 dev server、關閉瀏覽器分頁（見 `run-involver` 的「收尾」）。
 
 ## 5. 看 PageSpeed Insights 報告
 

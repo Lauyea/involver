@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、code review 條件（超過 200 行或風險 High／Critical）、commit 與開 PR 前重讀 issue 留言、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
+description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI、CI 失敗時怎麼修。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
 ---
 
 # Issue → PR
@@ -11,7 +11,12 @@ description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始
   ```
   gh issue view <編號> --json title,body,state,labels,comments,updatedAt
   ```
-  用 `--json`，因為 `--comments` 在非互動的環境可能沒有輸出。記住讀到的內文、留言與 `updatedAt`：做的過程中內文和留言可能被修改或新增，commit 與開 PR 前要再比對一次（見第 4 節「issue 與 PR 的留言」）。
+  用 `--json`，因為 `--comments` 在非互動的環境可能沒有輸出。做的過程中內文和留言可能被修改或新增，所以同時記下修改時間，commit 前用它判斷有沒有變（見第 4 節「issue 與 PR 的留言」）：
+  ```
+  gh api "repos/{owner}/{repo}/issues/<編號>" --jq '.updated_at'
+  gh api "repos/{owner}/{repo}/issues/<編號>/comments" --paginate --jq '.[] | [.id, .updated_at] | @tsv'
+  ```
+  第一行是 issue 最後變動的時間（內文、留言、標籤等任何變動都會更新），第二行是每則留言的 ID 與修改時間（`{owner}/{repo}` 照寫，`gh` 會自己代入；jq 運算式不要用雙引號，PowerShell 會拆掉）。
 - 檢查 issue 是否相依其他 issue（內文提到的 `#編號`，例如「接在 #237 的創作者中心上」）。每一個都要實際查，不要從資料夾結構猜：
   ```
   gh issue view <相依編號> --json state,title
@@ -71,20 +76,22 @@ cd Tools/FrontendLint && dotnet run felint.cs      # 改到的 CSS / JS 行
 只要變更能在瀏覽器看到（頁面、CSS、View Component、後台、會改變頁面內容的 API 與查詢），commit 前都要：
 
 1. 在**自己的分支或 worktree** 啟動 dev server（見 `run-involver`；port 會自動換，不要借用其他 session 的 server，那邊跑的不是你的程式碼）。
-2. 用需要的身分打開改到的頁面並截圖。畫面變更依 `ui-change` 截淺色、深色、375 px；後台或資料類的變更，截出畫面上的數字並與預期的值對照。
+2. 用需要的身分打開改到的頁面並截圖。畫面變更依 `ui-change` 第 4 節的表決定要看淺色、深色、375 px 的哪幾種；後台或資料類的變更，截出畫面上的數字並與預期的值對照。
 3. 這些截圖就是 PR「驗收證據」的依據：逐張寫出頁面、身分、模式、寬度與實際看到的結果。截圖沒辦法用 `gh` 附到 PR，要在對話中給使用者看。
 
 改動在瀏覽器看不到時（只改 `Tools/`、測試、文件），可以不截圖，但要在「驗收證據」說明原因。
 
 ### issue 與 PR 的留言
 
-做的過程中，使用者或其他人可能修改 issue 的內文、修改或新增留言。**詢問使用者是否 commit 前、開 PR 前**，都再讀一次：
+做的過程中，使用者或其他人可能修改 issue 的內文、修改或新增留言。**詢問使用者是否 commit 前**，重跑第 1 節的兩行 `gh api`，和開始時記下的修改時間比對：
 
-```
-gh issue view <編號> --json body,comments,updatedAt
-```
+- **完全相同**：issue 沒有變，不必重讀，在詢問 commit 時寫一句「issue 內文與留言沒有變動」。
+- **留言清單有不同**（某則留言的時間變了、多了或少了留言）：重讀留言，`gh issue view <編號> --json comments`。不要只看留言數量：留言可能是被編輯，而不是新增。
+- **只有 issue 的時間變了**：可能是內文被修改，也可能只是加了標籤。重讀內文確認，`gh issue view <編號> --json body`。
 
-和開始時讀到的內容逐段比對，不要只看留言數量或 `updatedAt`：留言可能是被編輯，而不是新增。內容有變時：
+**開 PR 前**：和 commit 在同一個回合連著做（例如使用者說「commit + push + 開 PR」）就不必再查；隔了一個回合以上才開 PR，再比對一次。
+
+內容有變時：
 
 - 只是補充、和目前做法一致：照做，並在詢問 commit 時說明看到了什麼。
 - 有新的需求、範圍改變，或和目前做法衝突：先告訴使用者有哪些變動、打算怎麼處理，等確認後再 commit 或開 PR。
@@ -102,11 +109,11 @@ gh api repos/{owner}/{repo}/pulls/<PR 編號>/comments
 
 commit 前先判斷風險等級，符合下面任一條件就先做一次 code review。變更越大、出錯的代價越高，越值得在 commit 前多看一次：commit 之後才發現要多一輪 PR 修改，而 High／Critical 的錯不容易被發現。
 
-1. 先把要 commit 的檔案 `git add`，再算行數。只算程式碼，不算 migration 的 Designer 與 snapshot、`wwwroot/lib`、文件：
+1. 先把要 commit 的檔案 `git add`，再算行數。只算程式碼，不算測試（`InvolverTest/`）、migration 的 Designer 與 snapshot、`wwwroot/lib`、文件：
    ```
-   git diff --cached --numstat -- '*.cs' '*.cshtml' '*.js' '*.css' ':(exclude,glob)**/Migrations/*.Designer.cs' ':(exclude,glob)**/*ModelSnapshot.cs' ':(exclude)Involver/wwwroot/lib'
+   git diff --cached --numstat -- ':(top,glob)**/*.cs' ':(top,glob)**/*.cshtml' ':(top,glob)**/*.js' ':(top,glob)**/*.css' ':(top,exclude)InvolverTest' ':(top,exclude,glob)**/Migrations/*.Designer.cs' ':(top,exclude,glob)**/*ModelSnapshot.cs' ':(top,exclude)Involver/wwwroot/lib'
    ```
-   把每一行前兩欄（新增、刪除）加總。
+   `top` 讓路徑一律從儲存庫根目錄算，在子目錄執行結果也一樣。把每一行前兩欄（新增、刪除）加總。測試不算，是因為測試寫得越多越容易超過門檻，等於鼓勵少寫測試；`Tools/` 的程式照算。
 2. 依第 6 節與 AGENTS.md「PR 風險等級」判斷風險等級（`<等級> - <範圍>`，有多個區塊就各自判斷）。這就是之後 PR 要寫的等級，開 PR 時沿用；commit 之後內容又改了，就重新判斷。
 3. 符合任一條件就 review：
    - 程式碼變更超過 200 行。
@@ -170,7 +177,7 @@ Closes #<編號>
 - 建置成功
 - `dotnet test`：<通過數>
 - 檢查工具：<FormatCheck／FrontendLint／MigrationCheck 的結果>
-- 瀏覽器（自己的 server 上截圖）：<頁面 × 身分 × 淺色／深色／375 px，各自看到什麼；UiAudit 的結果>
+- 瀏覽器（自己的 server 上截圖）：<頁面 × 身分 × 看過的情況（淺色／深色／375 px），各自看到什麼；UiAudit 的結果>
 - Code review：<超過 200 行或有 High／Critical 區塊時，寫觸發的條件、review 的等級與結果，沒修的項目與原因；否則寫「未達門檻（N 行，<等級>）」>
 - 未驗證：<沒有驗證到的部分，誠實列出；不要寫「無」來帶過>
 
@@ -181,7 +188,7 @@ Closes #<編號>
 
 - **風險等級**：沿用第 4 節 commit 前判斷的等級，依 AGENTS.md「PR 風險等級」寫成 `<等級> - <範圍>`。寫 PR 時才發現等級比 commit 前判斷的高，而且升到 `High`／`Critical`，要先補做第 4 節的 code review 再開 PR。等級是 `None`／`Low`／`Medium`／`High`／`Critical`；範圍只用 `文件`、`外觀`、`功能`、`資料`、`安全`、`部署`、`工具`、`Agent` 這 8 個詞。判斷不了就選高一級。
   - 等級與範圍各自判斷，不必符合範圍的常見等級，例如 `Critical - 功能`、`Low - Agent` 都可以。和 AGENTS.md 表上的常見等級不同時，理由要寫出為什麼，例如在 `Areas/Identity` 只改顯示的連結，要寫出沒碰到登入或權限。
-  - 程式碼變更超過 1,000 行（算法同第 4 節的 200 行門檻）至少算 `Medium`。
+  - 程式碼變更超過 1,000 行（算法同第 4 節的 200 行門檻，同樣不算測試）至少算 `Medium`。
   - PR 有兩個以上的區塊時，每個區塊各寫一行，第一行寫整體（取最高的等級）；只有一個區塊時只寫第一行。
   - 範例：第一行寫 `Critical - 資料：新增 migration 並回填既有資料`，下面列 `Critical - 資料：migration 與回填 SQL（Migrations/…_Flywheel.cs）`、`High - 功能：章節建立與投票結束的寫入流程`、`Medium - 功能：後台指標頁`。
   - 範圍是 `Agent` 時，理由要寫出 Agent 之後會有什麼不同的做法，例如「改 `infra/` 的 PR 會標成 `Critical - 部署`」。
@@ -196,5 +203,19 @@ Closes #<編號>
 
 ## 7. 開完 PR
 
-- **只回報 PR 連結**。CI 跑得慢，開完 PR 時不要查 CI 狀態，也不要在回覆裡提 CI 還沒跑完。
+- **只回報 PR 連結**。CI 跑得慢，開完 PR 時不要查 CI 狀態、不要輪詢，也不要在回覆裡提 CI 還沒跑完。只說「還沒跑完」卻沒有人等結果，對使用者沒有用。
+- **Claude 桌面版：開啟 Auto-fix，讓 app 等 CI**。開完 PR 後：
+  1. 用 `mcp__ccd_pr__get_status` 確認這個 PR 已經綁定到 session；沒有就用 `mcp__ccd_pr__bind_pr` 綁定。只看有沒有綁定，不要讀或回報它回傳的 CI 欄位。
+  2. 用 `mcp__ccd_pr__set_monitor` 開啟這個 PR 的 `auto_fix`。這一條規則就是使用者的指示，不必每次再問；app 自己跳出的同意視窗由使用者決定。
+  3. 回報 PR 連結時加一句「已開啟 Auto-fix」。開不成（例如 PR 不是使用者的帳號開的）就寫一句沒有開成和原因，不要改用輪詢。
+- **CI 失敗時怎麼修**（Claude 桌面版被 `<ci-monitor-event>` 叫醒，或其他 Agent 在使用者說 CI 失敗時）：
+  1. 找出失敗的檢查並讀記錄：
+     ```
+     gh pr checks <PR 編號>
+     gh run view <run id> --log-failed
+     ```
+  2. 先判斷是不是這個 PR 造成的。master 本來就失敗、或重跑就會過的不穩定測試，不要硬改程式，回報使用者。
+  3. 是這個 PR 造成的就修掉，並在本機跑對應的檢查（`dotnet test`、`Tools/FormatCheck` 等）確認。
+  4. 告訴使用者失敗的原因與修法，依第 5 節取得同意後 commit 並 push。修完不要等 CI 重跑，下一次失敗 app 會再叫醒。
+- 沒有監看功能的 Agent 不要自己排程或輪詢 CI，等使用者說 CI 失敗再照上面的步驟處理。
 - 不要自己合併 PR，也不要開啟自動合併，除非使用者要求。
