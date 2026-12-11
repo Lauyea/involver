@@ -344,9 +344,7 @@ if ($Phase -eq 'BeforeDeploy') {
     $geoLocations = @(
         'apac-hk-hkn-azr',   # East Asia
         'apac-sg-sin-azr',   # Southeast Asia
-        'apac-jp-kaw-edge',  # Japan East
-        'us-ca-sjc-azr',     # West US
-        'emea-nl-ams-azr'    # West Europe
+        'apac-jp-kaw-edge'   # Japan East
     ) | ForEach-Object { New-AzApplicationInsightsWebTestGeolocationObject -Location $_ }
 
     if ($PSCmdlet.ShouldProcess($webTestName, '建立或更新 Availability test 與警示')) {
@@ -354,12 +352,12 @@ if ($Phase -eq 'BeforeDeploy') {
             -Tag @{ "hidden-link:$appInsightsId" = 'Resource' } `
             -TestName $webTestName -Kind 'standard' -RequestUrl $SiteUrl -RequestHttpVerb 'GET' `
             -RuleExpectedHttpStatusCode 200 -RuleSslCheck -RuleSslCertRemainingLifetimeCheck 7 `
-            -Frequency 300 -Timeout 30 -Enabled -RetryEnabled -GeoLocation $geoLocations
+            -Frequency 900 -Timeout 30 -Enabled -RetryEnabled -GeoLocation $geoLocations
 
         $criteria = New-AzMetricAlertRuleV2Criteria -WebTest -WebTestId $webTest.Id -ApplicationInsightsId $appInsightsId -FailedLocationCount 2
         Add-AzMetricAlertRuleV2 -Name 'involver-availability' -ResourceGroupName $ResourceGroupName `
             -TargetResourceScope $webTest.Id, $appInsightsId -Condition $criteria `
-            -WindowSize (New-TimeSpan -Minutes 5) -Frequency (New-TimeSpan -Minutes 1) -Severity 1 `
+            -WindowSize (New-TimeSpan -Minutes 15) -Frequency (New-TimeSpan -Minutes 1) -Severity 1 `
             -ActionGroupId $script:actionGroupId -Description '#1 網站掛掉：2 個以上地點檢查首頁失敗' | Out-Null
         Write-Host '  已建立：involver-home（Availability test）與 involver-availability（警示）'
     }
