@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -12,7 +13,8 @@ using NUnit.Framework;
 namespace InvolverTest.Services
 {
     /// <summary>
-    /// 角色卡的匯入與匯出：匯出再匯入結果相同、括號提示視為空白、兩種 Markdown 樣式、JSON、對不上的欄位、超長與惡意內容
+    /// 角色卡的匯入與匯出：匯出再匯入結果相同、括號提示視為空白、兩種 Markdown 樣式、JSON、對不上的欄位、超長與惡意內容。
+    /// Markdown 用 Markdig 解析，惡意內容的解析時間不能依賴逾時
     /// </summary>
     [TestFixture]
     public class CharacterCardFormatTests
@@ -142,6 +144,8 @@ namespace InvolverTest.Services
         [TestCase("***")]
         [TestCase("___")]
         [TestCase("- - -")]
+        [TestCase("* * *")]
+        [TestCase("_ _ _")]
         [TestCase("-----")]
         public void ImportCard_WithSeparatorLineInLongText_ReturnsSameValues(string separator)
         {
@@ -158,7 +162,7 @@ namespace InvolverTest.Services
         public void ImportCard_WithMarkdownLikeLinesInLongText_ReturnsSameValues()
         {
             var fields = CardFields();
-            var growth = string.Join('\n', "# 不是標題", "## 也不是", "__不是分組__", "**不是分組**", "- **不是欄位**：內容", "**不是欄位：**內容", "\\開頭的反斜線", "* 項目", "+ 項目", "1. 編號", "> 引言", "```", "（整行括號，但有其他行）");
+            var growth = string.Join('\n', "# 不是標題", "## 也不是", "__不是分組__", "**不是分組**", "- **不是欄位**：內容", "**不是欄位：**內容", "\\開頭的反斜線", "* 項目", "+ 項目", "1. 編號", "> 引言", "```", "[註]: 說明", "（整行括號，但有其他行）");
             var values = new[] { "27", "精靈", growth, "最後一行\n---" };
 
             var result = CharacterCardFormat.ImportCard(RenderSubmission(fields, values), fields);
@@ -192,26 +196,108 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void ImportCard_WhenRegexTimesOut_ReturnsTooComplexError()
+        public void ImportCard_WithIndentedSeparatorsInLlmSubItems_KeepsWholeLine()
         {
-            // 標題的 regex 遇到很長的一行全形空白會跑很久（約 n² 次比對），超過 1 秒的上限
-            var text = $"# a{new string('　', CharacterCardFormat.MaxImportLength - 10)}x";
+            const string text = "## 艾菈\n__個人背景__\n- **成長經歷**：\n  - 第一段\n  * * *\n  - 第二段\n  - - -\n  - 第三段\n  - * * *\n  - ___\n  - 第四段";
+
+            var result = CharacterCardFormat.ImportCard(text, CardFields());
+
+            // 「  * * *」「  - - -」整行都是分隔線，不是「* *」「- -」這兩個子項目
+            Assert.That(result.ErrorMessage, Is.Null);
+            Assert.That(result.Values[2], Is.EqualTo("第一段\n* * *\n第二段\n- - -\n第三段\n* * *\n___\n第四段"));
+        }
+
+        [Test]
+        public void ImportCard_WithChatTextFollowedBySeparator_DoesNotTreatTextAsHeading()
+        {
+            const string text = "以下是角色卡\n---\n## 艾菈\n__基本資訊__\n- **年齡**：27";
+
+            var result = CharacterCardFormat.ImportCard(text, CardFields());
+
+            // 「文字」下一行是 --- 時是分隔線，不是 Setext 標題，「以下是角色卡」不會變成角色名稱
+            Assert.That(result.CharacterName, Is.EqualTo("艾菈"));
+            Assert.That(result.Values[0], Is.EqualTo("27"));
+        }
+
+        [Test]
+        public void ImportCard_WithLinkDefinitionAndCommentLikeItems_KeepsThemAsContent()
+        {
+            const string text = "## 米拉\n\n## 個人背景\n\n### 成長經歷\n[註]: 港口的名字\n在港口長大。\n\n### 重要事件\n- [事件]: 船難\n- <!-- 沒有結尾的註解\n- 失去了船";
+
+            var result = CharacterCardFormat.ImportCard(text, CardFields());
+
+            // Markdig 會把「[名稱]: 網址」當成連結定義從段落裡拿掉，匯入時要補回來；清單項目裡以 <!-- 開頭的一行是內容
+            Assert.That(result.ErrorMessage, Is.Null);
+            Assert.That(result.Values[2], Is.EqualTo("[註]: 港口的名字\n在港口長大。"));
+            Assert.That(result.Values[3], Is.EqualTo("[事件]: 船難\n<!-- 沒有結尾的註解\n失去了船"));
+        }
+
+        [Test]
+        public void ImportCard_WithCommentOnlyListItem_SkipsComment()
+        {
+            const string text = "__個人背景__\n- **成長經歷**：\n  - 在港口長大\n- <!-- 以下是選填 -->\n- **重要事件**：船難";
+
+            var result = CharacterCardFormat.ImportCard(text, CardFields());
+
+            Assert.That(result.Values[2], Is.EqualTo("在港口長大"));
+            Assert.That(result.Values[3], Is.EqualTo("船難"));
+        }
+
+        [Test]
+        public void ImportCard_WithCodeBlockInsideNumberedList_ReadsCodeBlock()
+        {
+            const string text = "以下是角色卡：\n\n1. 內容：\n   ```markdown\n   ## 艾菈\n   __基本資訊__\n   - **年齡**：27\n   ```\n2. 需要調整再告訴我。";
+
+            var result = CharacterCardFormat.ImportCard(text, CardFields());
+
+            Assert.That(result.ErrorMessage, Is.Null);
+            Assert.That(result.CharacterName, Is.EqualTo("艾菈"));
+            Assert.That(result.Values[0], Is.EqualTo("27"));
+        }
+
+        [TestCase("fullwidth-heading")]
+        [TestCase("comment-lines")]
+        [TestCase("inline-comments")]
+        [TestCase("unclosed-links")]
+        [TestCase("many-fields")]
+        public void ImportCard_WithLargeCraftedContent_ParsesWithinOneSecond(string kind)
+        {
+            var text = CraftedContent(kind);
+            var stopwatch = Stopwatch.StartNew();
+
+            var result = CharacterCardFormat.ImportCard(text, CardFields());
+
+            stopwatch.Stop();
+            Assert.That(text, Has.Length.InRange(CharacterCardFormat.MaxImportLength - 10, CharacterCardFormat.MaxImportLength));
+            Assert.That(result.ErrorMessage, Is.Not.EqualTo(CharacterCardFormat.TooComplexMessage));
+            Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+        }
+
+        [TestCase("fullwidth-heading")]
+        [TestCase("comment-lines")]
+        [TestCase("inline-comments")]
+        [TestCase("unclosed-links")]
+        public void ImportFormat_WithLargeCraftedContent_ParsesWithinOneSecond(string kind)
+        {
+            var text = CraftedContent(kind);
+            var stopwatch = Stopwatch.StartNew();
+
+            var result = CharacterCardFormat.ImportFormat(text);
+
+            stopwatch.Stop();
+            Assert.That(result.ErrorMessage, Is.Not.EqualTo(CharacterCardFormat.TooComplexMessage));
+            Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+        }
+
+        [Test]
+        public void ImportCard_WithTooDeeplyNestedContent_ReturnsTooComplexError()
+        {
+            var text = new string('>', 1000) + " **年齡**：27";
 
             var result = CharacterCardFormat.ImportCard(text, CardFields());
 
             Assert.That(result.ErrorMessage, Is.EqualTo(CharacterCardFormat.TooComplexMessage));
             Assert.That(result.Values, Is.Empty);
-        }
-
-        [Test]
-        public void ImportFormat_WhenRegexTimesOut_ReturnsTooComplexError()
-        {
-            var text = $"# a{new string('　', CharacterCardFormat.MaxImportLength - 10)}x";
-
-            var result = CharacterCardFormat.ImportFormat(text);
-
-            Assert.That(result.ErrorMessage, Is.EqualTo(CharacterCardFormat.TooComplexMessage));
-            Assert.That(result.Fields, Is.Empty);
         }
 
         [Test]
@@ -404,6 +490,28 @@ namespace InvolverTest.Services
         {
             Assert.That(CharacterCardFormat.ToPlainText("a &lt; b &amp; c"), Is.EqualTo("a < b & c"));
         }
+
+        /// <summary>
+        /// 特意構造、接近字數上限的內容：以前的 regex 會跑到 1 秒的逾時上限，Markdig 的連結解析也會跑很久
+        /// </summary>
+        private static string CraftedContent(string kind)
+        {
+            var length = CharacterCardFormat.MaxImportLength;
+            return kind switch
+            {
+                "fullwidth-heading" => $"# a{new string('　', length - 4)}x",
+                "comment-lines" => Repeat("<!--\n", length),
+                "inline-comments" => "x" + Repeat("<!--x", length - 1),
+                "unclosed-links" => Repeat("[a](", length),
+                "many-fields" => "__基本資訊__\n" + Repeat("- **年齡**：27\n", length - 9),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+            };
+        }
+
+        /// <summary>
+        /// 重複一段文字，總長度不超過指定的字數
+        /// </summary>
+        private static string Repeat(string unit, int length) => string.Concat(Enumerable.Repeat(unit, length / unit.Length));
 
         /// <summary>
         /// 把一份填好的角色卡匯出成作者的投稿 Markdown

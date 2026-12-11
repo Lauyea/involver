@@ -1,13 +1,19 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 using DataAccess.Common;
 
 using HtmlAgilityPack;
 
 using Involver.Extensions;
+
+using Markdig;
+using Markdig.Parsers;
+using Markdig.Parsers.Inlines;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
 
 namespace Involver.Services;
 
@@ -18,7 +24,7 @@ namespace Involver.Services;
 /// 還沒填的欄位保留全形括號提示，長文字的內容放在下一行的子項目。匯入時也接受 <c>## 分組</c>、<c>### 欄位</c> 的標題樣式。
 /// 匯入的內容是不可信的輸入：這裡只解析與截斷，存檔時仍走 <see cref="CharacterCard.Normalize"/> 與投稿的消毒
 /// </summary>
-public static partial class CharacterCardFormat
+public static class CharacterCardFormat
 {
     /// <summary>格式名稱，寫在 JSON 的 format 與 Markdown 的版本標記</summary>
     public const string FormatName = "involver-character-card";
@@ -41,7 +47,7 @@ public static partial class CharacterCardFormat
     /// <summary>募集說明的標題，匯入時略過這一段</summary>
     public const string ContextHeading = "募集說明";
 
-    /// <summary>內容太複雜、解析逾時的錯誤訊息</summary>
+    /// <summary>內容的巢狀太深（超過 Markdig 的深度上限）、讀不出來的錯誤訊息</summary>
     public const string TooComplexMessage = "內容的格式太複雜，讀不出來。請確認貼上的是角色卡，或刪掉多餘的內容後再試一次。";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -57,6 +63,9 @@ public static partial class CharacterCardFormat
         CommentHandling = JsonCommentHandling.Skip,
         MaxDepth = 16,
     };
+
+    /// <summary>解析角色卡用的 Markdig 設定（見 <see cref="BuildMarkdownPipeline"/>）</summary>
+    private static readonly MarkdownPipeline CardMarkdownPipeline = BuildMarkdownPipeline();
 
     /// <summary>
     /// 作者的角色卡格式轉成 Markdown：沒有內容，每個欄位都是括號提示。可以在文字模式編輯，也可以搬到另一個系列匯入
@@ -500,63 +509,150 @@ public static partial class CharacterCardFormat
             return ParseResult.Fail($"內容太長，最多 {MaxImportLength:N0} 字。");
         }
 
-        // 每個 regex 最多跑 1 秒；特意構造的內容（大量 <!--、超長的一行）可能超過，這時當成讀不出來，不要讓請求回 500
+        var source = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('\uFEFF');
+        MarkdownDocument document = null;
+        var version = 0;
+        if (!IsJson(source))
+        {
+            if (!TryParseMarkdown(source, out document))
+            {
+                return ParseResult.Fail(TooComplexMessage);
+            }
+
+            version = FindVersion(document, source);
+            var code = ExtractCodeBlocks(document);
+            if (code != null)
+            {
+                source = code;
+                document = null;
+                if (!IsJson(source))
+                {
+                    if (!TryParseMarkdown(source, out document))
+                    {
+                        return ParseResult.Fail(TooComplexMessage);
+                    }
+
+                    version = Math.Max(version, FindVersion(document, source));
+                }
+            }
+        }
+
+        var result = document == null ? ParseJson(source.TrimStart()) : ParseMarkdown(document, source);
+        if (result.Error == null && version > Version)
+        {
+            result.Warnings.Insert(0, $"這份檔案是比較新的格式（v{version}），可能有些內容讀不到。");
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 建立解析角色卡用的 Markdig 設定。
+    /// 行內語法只留跳脫、粗體與換行：欄位與分組只看粗體，其他語法用不到，而連結的解析遇到特意構造的內容（「[a](」重複幾萬次）要跑 10 秒以上。
+    /// 粗體採用 CJK 友善的規則，「**種族：**精靈」這種冒號寫在粗體裡、後面緊接中文的寫法才會是粗體。
+    /// 不解析 Setext 標題：LLM 常在一段說明的下一行接「---」，那是分隔線，不是標題
+    /// </summary>
+    /// <returns>Markdig 設定</returns>
+    private static MarkdownPipeline BuildMarkdownPipeline()
+    {
+        var builder = new MarkdownPipelineBuilder()
+            .UsePreciseSourceLocation()
+            .UseCjkFriendlyEmphasis();
+        builder.InlineParsers.RemoveAll(p => p is not (EscapeInlineParser or EmphasisInlineParser or LineBreakInlineParser));
+        builder.BlockParsers.Find<ParagraphBlockParser>().ParseSetextHeadings = false;
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// 用 Markdig 解析成語法樹。巢狀超過 Markdig 的深度上限（128 層，例如上千個「&gt;」）時當成讀不出來，不要讓請求回 500
+    /// </summary>
+    /// <param name="text">Markdown</param>
+    /// <param name="document">語法樹；失敗時為 null</param>
+    /// <returns>成功時為 true</returns>
+    private static bool TryParseMarkdown(string text, out MarkdownDocument document)
+    {
         try
         {
-            var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n').TrimStart('﻿');
-            var warnings = new List<string>();
-            var version = VersionPattern().Match(normalized);
-            if (version.Success && int.TryParse(version.Groups["version"].Value, out var number) && number > Version)
-            {
-                warnings.Add($"這份檔案是比較新的格式（v{number}），可能有些內容讀不到。");
-            }
-
-            normalized = ExtractCodeBlocks(normalized);
-            var trimmed = normalized.TrimStart();
-            var result = trimmed.StartsWith('{') || trimmed.StartsWith('[') ? ParseJson(trimmed) : ParseMarkdown(normalized);
-            if (result.Error == null)
-            {
-                result.Warnings.InsertRange(0, warnings);
-            }
-
-            return result;
+            document = Markdown.Parse(text, CardMarkdownPipeline);
+            return true;
         }
-        catch (RegexMatchTimeoutException)
+        catch (ArgumentException)
         {
-            return ParseResult.Fail(TooComplexMessage);
+            document = null;
+            return false;
         }
     }
 
     /// <summary>
-    /// LLM 常把結果放在 ``` 程式碼區塊裡，前後再加幾句說明：有程式碼區塊時只留區塊裡的內容，
-    /// 區塊外的說明不會混進最後一個欄位。最後一個區塊沒有結尾標記時，取到內容結束。
-    /// 匯出的內容不會有以 ``` 開頭的行（長文字欄位的每一行前面都有「  - 」）
+    /// 內容是不是 JSON（以 { 或 [ 開頭）
     /// </summary>
-    /// <param name="text">內容（換行已統一成 \n）</param>
-    /// <returns>程式碼區塊裡的內容；沒有程式碼區塊時是原本的內容</returns>
-    private static string ExtractCodeBlocks(string text)
+    /// <param name="text">內容</param>
+    /// <returns>是 JSON 時為 true</returns>
+    private static bool IsJson(string text)
     {
-        var inside = new List<string>();
-        var inBlock = false;
-        var hasFence = false;
-        foreach (var line in text.Split('\n'))
+        var trimmed = text.TrimStart();
+        return trimmed.StartsWith('{') || trimmed.StartsWith('[');
+    }
+
+    /// <summary>
+    /// 找最上層 HTML 註解裡的版本標記 &lt;!-- involver-character-card vN --&gt;
+    /// </summary>
+    /// <param name="document">語法樹</param>
+    /// <param name="source">原文</param>
+    /// <returns>版本；沒有標記時為 0</returns>
+    private static int FindVersion(MarkdownDocument document, string source)
+    {
+        var version = 0;
+        foreach (var block in document.OfType<HtmlBlock>().Where(b => b.Type == HtmlBlockType.Comment))
         {
-            if (line.TrimStart().StartsWith("```", StringComparison.Ordinal))
+            var text = SourceText(source, block);
+            var open = text.IndexOf("<!--", StringComparison.Ordinal);
+            var close = open < 0 ? -1 : text.IndexOf("-->", open + 4, StringComparison.Ordinal);
+            if (close < 0)
             {
-                hasFence = true;
-                inBlock = !inBlock;
-                inside.Add(string.Empty);
                 continue;
             }
 
-            if (inBlock)
+            var inner = text[(open + 4)..close].Trim();
+            if (!inner.StartsWith(FormatName, StringComparison.Ordinal) || inner.Length == FormatName.Length || !char.IsWhiteSpace(inner[FormatName.Length]))
             {
-                inside.Add(line);
+                continue;
+            }
+
+            var marker = inner[FormatName.Length..].Trim();
+            if (marker.Length > 1 && marker[0] == 'v' && int.TryParse(marker.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var number))
+            {
+                version = Math.Max(version, number);
             }
         }
 
-        return hasFence ? string.Join('\n', inside) : text;
+        return version;
     }
+
+    /// <summary>
+    /// LLM 常把結果放在 ``` 程式碼區塊裡，前後再加幾句說明：有程式碼區塊時只留區塊裡的內容，
+    /// 區塊外的說明不會混進最後一個欄位。最後一個區塊沒有結尾標記時，Markdig 會取到內容結束。
+    /// 程式碼區塊可以在清單或引言裡（「1. 角色卡：」下一行縮排的 ```）；
+    /// 但緊接在項目符號後面的（「  - ```」，匯出的長文字欄位有一行是 ```）是欄位內容，不算
+    /// </summary>
+    /// <param name="document">語法樹</param>
+    /// <returns>程式碼區塊裡的內容；沒有程式碼區塊時為 null</returns>
+    private static string ExtractCodeBlocks(MarkdownDocument document)
+    {
+        var blocks = document.Descendants<FencedCodeBlock>()
+            .Where(b => b.Parent is not ListItemBlock item || item.Count == 0 || item[0] != b || b.Line != item.Line)
+            .ToList();
+        return blocks.Count == 0 ? null : string.Join("\n\n", blocks.Select(b => b.Lines.ToString()));
+    }
+
+    /// <summary>
+    /// 區塊在原文裡的文字
+    /// </summary>
+    /// <param name="source">原文</param>
+    /// <param name="block">區塊</param>
+    /// <returns>原文；區塊沒有位置時為空字串</returns>
+    private static string SourceText(string source, Block block)
+        => block.Span.IsEmpty || block.Span.Start < 0 ? string.Empty : source[block.Span.Start..Math.Min(block.Span.End + 1, source.Length)];
 
     /// <summary>
     /// 解析 JSON：接受匯出的格式（物件的 fields 陣列），也接受欄位陣列本身
@@ -623,19 +719,18 @@ public static partial class CharacterCardFormat
     }
 
     /// <summary>
-    /// 解析 Markdown：先把每一行分類，再依標題的層級建成樹，判斷每個標題是角色名稱、分組還是欄位
+    /// 解析 Markdown：先把語法樹轉成一行一個的分類，再依標題的層級建成樹，判斷每個標題是角色名稱、分組還是欄位
     /// </summary>
-    /// <param name="text">Markdown</param>
+    /// <param name="document">語法樹</param>
+    /// <param name="source">原文</param>
     /// <returns>解析結果</returns>
-    private static ParseResult ParseMarkdown(string text)
+    private static ParseResult ParseMarkdown(MarkdownDocument document, string source)
     {
-        var withoutComments = HtmlCommentPattern().Replace(text, string.Empty);
         var root = new Section(0, string.Empty, false);
         var stack = new Stack<Section>();
         stack.Push(root);
-        foreach (var line in withoutComments.Split('\n'))
+        foreach (var token in MarkdownTokenizer.Read(document, source))
         {
-            var token = Tokenize(line);
             if (token.Kind == TokenKind.Heading)
             {
                 while (stack.Peek().Level >= token.Level)
@@ -813,58 +908,32 @@ public static partial class CharacterCardFormat
     }
 
     /// <summary>
-    /// 分類一行 Markdown
+    /// 字串是不是分隔線：同一種 -、*、_ 至少 3 個，中間可以有空白
     /// </summary>
-    /// <param name="line">一行</param>
-    /// <returns>分類結果</returns>
-    private static Token Tokenize(string line)
+    /// <param name="text">文字</param>
+    /// <returns>是分隔線時為 true</returns>
+    private static bool IsThematicBreak(string text)
     {
-        var trimmedEnd = line.TrimEnd();
-        if (trimmedEnd.Trim().Length == 0)
+        var trimmed = text.Trim();
+        if (trimmed.Length == 0 || trimmed[0] is not ('-' or '*' or '_'))
         {
-            return new Token(TokenKind.Blank);
+            return false;
         }
 
-        var heading = HeadingPattern().Match(trimmedEnd);
-        if (heading.Success)
+        var count = 0;
+        foreach (var c in trimmed)
         {
-            var label = CleanLabel(heading.Groups["text"].Value, out var starred);
-            return new Token(TokenKind.Heading, heading.Groups["level"].Value.Length, label, Featured: starred);
-        }
-
-        if (SeparatorPattern().IsMatch(trimmedEnd))
-        {
-            return new Token(TokenKind.Separator);
-        }
-
-        var field = FieldPattern().Match(trimmedEnd);
-        if (!field.Success)
-        {
-            field = FieldColonInsidePattern().Match(trimmedEnd);
-        }
-
-        if (field.Success)
-        {
-            var label = CleanLabel(field.Groups["label"].Value, out var starred);
-            if (label.Length > 0)
+            if (c == trimmed[0])
             {
-                return new Token(TokenKind.Field, Label: label, Text: field.Groups["value"].Value.Trim(), Featured: starred || field.Groups["star"].Success);
+                count++;
+            }
+            else if (c is not (' ' or '\t'))
+            {
+                return false;
             }
         }
 
-        var group = GroupPattern().Match(trimmedEnd);
-        if (group.Success)
-        {
-            return new Token(TokenKind.Group, Label: CleanLabel(group.Groups["label"].Value, out _));
-        }
-
-        var item = ItemPattern().Match(trimmedEnd);
-        if (item.Success)
-        {
-            return new Token(TokenKind.Item, Text: Unescape(item.Groups["text"].Value.Trim()));
-        }
-
-        return new Token(TokenKind.Text, Text: Unescape(trimmedEnd.Trim()));
+        return count >= 3;
     }
 
     /// <summary>
@@ -1017,16 +1086,16 @@ public static partial class CharacterCardFormat
         => title.Contains("角色卡", StringComparison.Ordinal) || title.Contains("人物設定", StringComparison.Ordinal) || title.Contains("角色募集", StringComparison.Ordinal);
 
     /// <summary>
-    /// 長文字的一行看起來像欄位或分組時，前面加反斜線，避免匯入時被當成欄位。
-    /// 行首的空白匯入時會被去掉，所以先去掉再判斷，「  \文字」的反斜線才不會被當成跳脫符號吃掉。
-    /// 分隔線不用跳脫：這一行前面有「  - 」，有縮排的分隔線是內容（見 <see cref="SeparatorPattern"/>）
+    /// 長文字的一行以粗體開頭時，前面加反斜線，避免匯入時被當成欄位；以反斜線開頭時也加，匯入時才不會被當成跳脫符號吃掉。
+    /// 行首的空白匯入時會被去掉，所以先去掉再判斷。
+    /// 其他語法不用跳脫：這一行前面有「  - 」，清單項目裡的標題、分隔線、程式碼區塊等都當成內容（見 <see cref="MarkdownTokenizer"/>）
     /// </summary>
     /// <param name="line">一行</param>
     /// <returns>跳脫後的一行，行首沒有空白</returns>
     private static string Escape(string line)
     {
         var text = line.TrimStart();
-        return text.StartsWith('\\') || FieldPattern().IsMatch(text) || FieldColonInsidePattern().IsMatch(text) || GroupPattern().IsMatch(text) ? $"\\{text}" : text;
+        return text.StartsWith('\\') || text.StartsWith("**", StringComparison.Ordinal) ? $"\\{text}" : text;
     }
 
     /// <summary>
@@ -1114,48 +1183,361 @@ public static partial class CharacterCardFormat
     private static bool GetBool(JsonElement element, string name)
         => TryGetProperty(element, name, out var value) && value.ValueKind == JsonValueKind.True;
 
-    /// <summary>版本標記 &lt;!-- involver-character-card vN --&gt;</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"<!--\s*involver-character-card\s+v(?<version>\d+)\s*-->", RegexOptions.None, 1000)]
-    private static partial Regex VersionPattern();
-
-    /// <summary>HTML 註解</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline, 1000)]
-    private static partial Regex HtmlCommentPattern();
-
-    /// <summary>標題：# 到 ######</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"^\s{0,3}(?<level>#{1,6})\s+(?<text>.+?)\s*#*$", RegexOptions.None, 1000)]
-    private static partial Regex HeadingPattern();
-
     /// <summary>
-    /// 分隔線：---、***、___，要從行首開始。有縮排的（例如長文字欄位的子項目「  - ---」）是欄位內容，
-    /// 不然分隔線會結束目前的欄位，後面的內容都讀不到
+    /// 把 Markdig 的語法樹轉成一行一個的 <see cref="Token"/>，對應到角色卡的約定：
+    /// 只有粗體的段落是分組；開頭是「**欄位**：」的行是欄位（清單項目或一般段落都可以）；最上層的標題與分隔線是結構。
+    /// 清單項目裡的其他語法（標題、引言、分隔線、程式碼區塊、另一層清單的符號）都是欄位內容，從原文取出，字元不會被改掉
     /// </summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"^([-*_])(\s*\1){2,}\s*$", RegexOptions.None, 1000)]
-    private static partial Regex SeparatorPattern();
+    private sealed class MarkdownTokenizer
+    {
+        private readonly string _source;
+        private readonly Queue<Block> _definitions;
+        private readonly List<Token> _tokens = [];
+        private int _lastLine = -1;
 
-    /// <summary>欄位：- **名稱**：內容（名稱後面可以有 ★）</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"^\s*(?:[-*+]\s+)?\*\*(?<label>[^\n]+?)\*\*\s*(?<star>[★☆])?\s*[：:]\s*(?<value>.*)$", RegexOptions.None, 1000)]
-    private static partial Regex FieldPattern();
+        /// <summary>
+        /// 建立轉換器
+        /// </summary>
+        /// <param name="document">語法樹</param>
+        /// <param name="source">原文</param>
+        private MarkdownTokenizer(MarkdownDocument document, string source)
+        {
+            _source = source;
+            // Markdig 把所有連結定義（包括清單項目裡的）收在最上層的一個群組
+            IEnumerable<Block> definitions = document.OfType<LinkReferenceDefinitionGroup>().FirstOrDefault();
+            _definitions = new Queue<Block>((definitions ?? []).OrderBy(d => d.Line));
+        }
 
-    /// <summary>冒號寫在粗體裡的欄位：- **名稱：**內容</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"^\s*(?:[-*+]\s+)?\*\*(?<label>[^\n]+?)[：:]\*\*\s*(?<value>.*)$", RegexOptions.None, 1000)]
-    private static partial Regex FieldColonInsidePattern();
+        /// <summary>
+        /// 語法樹轉成每一行的分類
+        /// </summary>
+        /// <param name="document">語法樹</param>
+        /// <param name="source">原文</param>
+        /// <returns>每一行的分類，依原文的順序</returns>
+        public static List<Token> Read(MarkdownDocument document, string source)
+        {
+            var tokenizer = new MarkdownTokenizer(document, source);
+            foreach (var block in document)
+            {
+                tokenizer.AddTopLevel(block);
+            }
 
-    /// <summary>分組：單獨一行的 __名稱__ 或 **名稱**</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"^\s*(?:__(?<label>.+?)__|\*\*(?<label>.+?)\*\*)\s*[：:]?\s*$", RegexOptions.None, 1000)]
-    private static partial Regex GroupPattern();
+            tokenizer.FlushDefinitions(int.MaxValue);
+            return tokenizer._tokens;
+        }
 
-    /// <summary>清單項目：- 內容</summary>
-    /// <returns>Regex</returns>
-    [GeneratedRegex(@"^\s*[-*+](?:\s+(?<text>.*))?$", RegexOptions.None, 1000)]
-    private static partial Regex ItemPattern();
+        /// <summary>
+        /// 最上層的區塊
+        /// </summary>
+        /// <param name="block">區塊</param>
+        private void AddTopLevel(Block block)
+        {
+            switch (block)
+            {
+                case HeadingBlock heading:
+                    AddHeading(heading);
+                    break;
+                case ThematicBreakBlock:
+                    Add(new Token(TokenKind.Separator), block.Line);
+                    break;
+                case ListBlock list:
+                    AddList(list);
+                    break;
+                case LinkReferenceDefinitionGroup:
+                    // 定義另外依行號補回（見 FlushDefinitions）
+                    break;
+                default:
+                    AddContent(block);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 內容區塊：段落逐行判斷是不是欄位或分組；分隔線在清單項目裡是內容；整行的 HTML 註解略過；其他區塊取原文
+        /// </summary>
+        /// <param name="block">區塊</param>
+        private void AddContent(Block block)
+        {
+            switch (block)
+            {
+                case ParagraphBlock paragraph:
+                    AddParagraph(paragraph, false);
+                    break;
+                case ListBlock list:
+                    AddList(list);
+                    break;
+                case ThematicBreakBlock:
+                    AddThematicBreakContent(block);
+                    break;
+                case HtmlBlock { Type: HtmlBlockType.Comment }:
+                    break;
+                default:
+                    AddLines(block, TokenKind.Text);
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 清單的每個項目
+        /// </summary>
+        /// <param name="list">清單</param>
+        private void AddList(ListBlock list)
+        {
+            foreach (var block in list)
+            {
+                if (block is ListItemBlock item)
+                {
+                    AddListItem(item);
+                }
+                else
+                {
+                    AddContent(block);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 清單項目：第一行是欄位或內容的一項，後面的區塊是內容（或巢狀清單裡的欄位）
+        /// </summary>
+        /// <param name="item">清單項目</param>
+        private void AddListItem(ListItemBlock item)
+        {
+            var next = 0;
+            if (item.Count > 0 && item[0].Line == item.Line)
+            {
+                if (item[0] is ParagraphBlock paragraph)
+                {
+                    AddParagraph(paragraph, true);
+                }
+                else if (item[0] is HtmlBlock { Type: HtmlBlockType.Comment } && SourceText(_source, item[0]).Contains("-->", StringComparison.Ordinal))
+                {
+                    // 「- <!-- 以下是選填 -->」：整個項目是註解，略過；沒有結尾的「<!--」是內容（匯出的長文字不會有完整的註解，存檔時已經去掉）
+                }
+                else
+                {
+                    // 「- - 文字」「- # 文字」「- ```」：項目符號後面是其他語法，整行都是內容
+                    AddLines(item[0], TokenKind.Item);
+                }
+
+                next = 1;
+            }
+            else
+            {
+                // 空白的項目（長文字裡的空行），或內容被 Markdig 當成連結定義拿掉的項目（「- [註]: 說明」）
+                Add(new Token(TokenKind.Item, Text: Unescape(ItemFirstLine(item))), item.Line);
+            }
+
+            for (var i = next; i < item.Count; i++)
+            {
+                AddContent(item[i]);
+            }
+        }
+
+        /// <summary>
+        /// 段落逐行判斷：開頭是「**欄位**：」的是欄位，只有粗體的是分組（清單項目的第一行除外），其他是內容
+        /// </summary>
+        /// <param name="paragraph">段落</param>
+        /// <param name="firstLineIsItem">段落是清單項目的第一行</param>
+        private void AddParagraph(ParagraphBlock paragraph, bool firstLineIsItem)
+        {
+            // 每一行的第一個行內元素：粗體跨行時不會從下一行的開頭開始，那一行就不是欄位
+            var starts = new Dictionary<int, Inline>();
+            for (var inline = paragraph.Inline?.FirstChild; inline != null; inline = inline.NextSibling)
+            {
+                starts.TryAdd(inline.Span.Start, inline);
+            }
+
+            var line = paragraph.Line;
+            var position = paragraph.Span.Start;
+            var end = Math.Min(paragraph.Span.End + 1, _source.Length);
+            while (position < end)
+            {
+                var lineEnd = LineEnd(position, end);
+                var start = position;
+                while (start < lineEnd && _source[start] is ' ' or '\t')
+                {
+                    start++;
+                }
+
+                var isItem = firstLineIsItem && line == paragraph.Line;
+                var token = Classify(start, lineEnd, starts, !isItem)
+                    ?? new Token(isItem ? TokenKind.Item : TokenKind.Text, Text: Unescape(_source[start..lineEnd].Trim()));
+                Add(token, line);
+                position = lineEnd + 1;
+                line++;
+            }
+        }
+
+        /// <summary>
+        /// 一行是不是欄位或分組：這一行的第一個行內元素是粗體，而且在同一行結束
+        /// </summary>
+        /// <param name="start">這一行在原文的開始位置（已略過行首空白）</param>
+        /// <param name="end">這一行在原文的結束位置（不含）</param>
+        /// <param name="starts">段落裡每個行內元素的開始位置</param>
+        /// <param name="allowGroup">可以是分組</param>
+        /// <returns>欄位或分組；都不是時為 null</returns>
+        private Token Classify(int start, int end, Dictionary<int, Inline> starts, bool allowGroup)
+        {
+            if (!starts.TryGetValue(start, out var inline) || inline is not EmphasisInline { DelimiterCount: 2 } strong || strong.Span.End >= end)
+            {
+                return null;
+            }
+
+            var inner = _source[(strong.Span.Start + 2)..(strong.Span.End - 1)];
+            var label = CleanLabel(inner, out var starred);
+            if (label.Length == 0)
+            {
+                return null;
+            }
+
+            var rest = _source[(strong.Span.End + 1)..end];
+            if (strong.DelimiterChar == '*')
+            {
+                // - **名稱** ★：內容
+                var after = rest.TrimStart();
+                var star = after.Length > 0 && after[0] is '★' or '☆';
+                if (star)
+                {
+                    after = after[1..].TrimStart();
+                }
+
+                if (after.Length > 0 && after[0] is '：' or ':')
+                {
+                    return new Token(TokenKind.Field, Label: label, Text: after[1..].Trim(), Featured: starred || star);
+                }
+
+                // - **名稱：**內容
+                var trimmedInner = inner.TrimEnd();
+                if (trimmedInner.Length > 0 && trimmedInner[^1] is '：' or ':')
+                {
+                    return new Token(TokenKind.Field, Label: label, Text: rest.Trim(), Featured: starred);
+                }
+            }
+
+            // __分組__ 或 **分組**，後面可以有冒號
+            return allowGroup && rest.Trim() is "" or "：" or ":" ? new Token(TokenKind.Group, Label: label) : null;
+        }
+
+        /// <summary>
+        /// 標題
+        /// </summary>
+        /// <param name="heading">標題</param>
+        private void AddHeading(HeadingBlock heading)
+        {
+            var inline = heading.Inline;
+            var text = inline?.FirstChild == null ? string.Empty : _source[inline.FirstChild.Span.Start..(inline.LastChild.Span.End + 1)];
+            var label = CleanLabel(text, out var starred);
+            Add(new Token(TokenKind.Heading, heading.Level, label, Featured: starred), heading.Line);
+        }
+
+        /// <summary>
+        /// 清單項目裡的分隔線是內容。「- ---」是項目符號加上分隔線（匯出的長文字或 LLM 的子項目），去掉項目符號；
+        /// 「* * *」「- - -」去掉項目符號後就不是分隔線了，整行都是內容
+        /// </summary>
+        /// <param name="block">分隔線</param>
+        private void AddThematicBreakContent(Block block)
+        {
+            var text = SourceText(_source, block).Trim();
+            if (text.Length > 2 && text[0] is '-' or '*' or '+' && text[1] is ' ' or '\t' && IsThematicBreak(text[2..]))
+            {
+                Add(new Token(TokenKind.Item, Text: text[2..].Trim()), block.Line);
+            }
+            else
+            {
+                Add(new Token(TokenKind.Text, Text: text), block.Line);
+            }
+        }
+
+        /// <summary>
+        /// 區塊的每一行原文都當成內容
+        /// </summary>
+        /// <param name="block">區塊</param>
+        /// <param name="firstKind">第一行的分類（項目或文字）</param>
+        private void AddLines(Block block, TokenKind firstKind)
+        {
+            // 程式碼區塊等的範圍可能包含結尾的換行，不要多出一個空行
+            var text = SourceText(_source, block).TrimEnd('\n');
+            var kind = firstKind;
+            var line = block.Line;
+            foreach (var part in text.Split('\n'))
+            {
+                var trimmed = part.Trim();
+                Add(trimmed.Length == 0 ? new Token(TokenKind.Blank) : new Token(kind, Text: Unescape(trimmed)), line);
+                kind = TokenKind.Text;
+                line++;
+            }
+        }
+
+        /// <summary>
+        /// 清單項目第一行在項目符號後面的原文
+        /// </summary>
+        /// <param name="item">清單項目</param>
+        /// <returns>原文，去掉前後空白</returns>
+        private string ItemFirstLine(ListItemBlock item)
+        {
+            if (item.Span.IsEmpty || item.Span.Start < 0)
+            {
+                return string.Empty;
+            }
+
+            var end = LineEnd(item.Span.Start, _source.Length);
+            var position = item.Span.Start;
+            while (position < end && !char.IsWhiteSpace(_source[position]))
+            {
+                position++;
+            }
+
+            return _source[position..end].Trim();
+        }
+
+        /// <summary>
+        /// 一行的結束位置
+        /// </summary>
+        /// <param name="position">開始位置</param>
+        /// <param name="end">最多找到這裡（不含）</param>
+        /// <returns>換行字元的位置；沒有換行時為 end</returns>
+        private int LineEnd(int position, int end)
+        {
+            var index = _source.IndexOf('\n', position, end - position);
+            return index < 0 ? end : index;
+        }
+
+        /// <summary>
+        /// 加一行的分類；和上一行之間隔了空行時先加一個空行，長文字的段落才不會黏在一起
+        /// </summary>
+        /// <param name="token">分類</param>
+        /// <param name="line">在原文的行號</param>
+        private void Add(Token token, int line)
+        {
+            FlushDefinitions(line);
+            if (_lastLine >= 0 && line > _lastLine + 1 && token.Kind != TokenKind.Blank)
+            {
+                _tokens.Add(new Token(TokenKind.Blank));
+            }
+
+            _tokens.Add(token);
+            _lastLine = Math.Max(_lastLine, line);
+        }
+
+        /// <summary>
+        /// Markdig 會把「[名稱]: 網址」當成連結定義，從段落裡拿掉，角色卡用不到連結，這裡依行號把它們補回成內容
+        /// </summary>
+        /// <param name="line">補到這一行之前</param>
+        private void FlushDefinitions(int line)
+        {
+            while (_definitions.Count > 0 && _definitions.Peek().Line <= line)
+            {
+                var definition = _definitions.Dequeue();
+                if (definition.Line == line || definition.Line <= _lastLine)
+                {
+                    // 這一行已經在別的分類裡（例如只有連結定義的清單項目）
+                    continue;
+                }
+
+                AddLines(definition, TokenKind.Text);
+            }
+        }
+    }
 
     /// <summary>一行的分類</summary>
     private enum TokenKind
