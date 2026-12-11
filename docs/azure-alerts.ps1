@@ -344,9 +344,7 @@ if ($Phase -eq 'BeforeDeploy') {
     $geoLocations = @(
         'apac-hk-hkn-azr',   # East Asia
         'apac-sg-sin-azr',   # Southeast Asia
-        'apac-jp-kaw-edge',  # Japan East
-        'us-ca-sjc-azr',     # West US
-        'emea-nl-ams-azr'    # West Europe
+        'apac-jp-kaw-edge'   # Japan East
     ) | ForEach-Object { New-AzApplicationInsightsWebTestGeolocationObject -Location $_ }
 
     if ($PSCmdlet.ShouldProcess($webTestName, '建立或更新 Availability test 與警示')) {
@@ -354,26 +352,26 @@ if ($Phase -eq 'BeforeDeploy') {
             -Tag @{ "hidden-link:$appInsightsId" = 'Resource' } `
             -TestName $webTestName -Kind 'standard' -RequestUrl $SiteUrl -RequestHttpVerb 'GET' `
             -RuleExpectedHttpStatusCode 200 -RuleSslCheck -RuleSslCertRemainingLifetimeCheck 7 `
-            -Frequency 300 -Timeout 30 -Enabled -RetryEnabled -GeoLocation $geoLocations
+            -Frequency 900 -Timeout 30 -Enabled -RetryEnabled -GeoLocation $geoLocations
 
         $criteria = New-AzMetricAlertRuleV2Criteria -WebTest -WebTestId $webTest.Id -ApplicationInsightsId $appInsightsId -FailedLocationCount 2
         Add-AzMetricAlertRuleV2 -Name 'involver-availability' -ResourceGroupName $ResourceGroupName `
             -TargetResourceScope $webTest.Id, $appInsightsId -Condition $criteria `
-            -WindowSize (New-TimeSpan -Minutes 5) -Frequency (New-TimeSpan -Minutes 1) -Severity 1 `
+            -WindowSize (New-TimeSpan -Minutes 15) -Frequency (New-TimeSpan -Minutes 1) -Severity 1 `
             -ActionGroupId $script:actionGroupId -Description '#1 網站掛掉：2 個以上地點檢查首頁失敗' | Out-Null
         Write-Host '  已建立：involver-home（Availability test）與 involver-availability（警示）'
     }
 
     Write-Host '== 3. Log search alerts（不依賴新程式碼）=='
-    Set-InvolverLogAlert -Name 'involver-5xx' -Severity 1 -Description '#2 5 分鐘內 5 次以上 5xx' `
-        -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 5) -Operator GreaterThanOrEqual -Threshold 5 -Query @"
+    Set-InvolverLogAlert -Name 'involver-5xx' -Severity 1 -Description '#2 15 分鐘內 5 次以上 5xx' `
+        -Frequency (New-TimeSpan -Minutes 15) -Window (New-TimeSpan -Minutes 15) -Operator GreaterThanOrEqual -Threshold 5 -Query @"
 requests
 | where cloud_RoleName == "$WebRoleName"
 | where toint(resultCode) >= 500
 "@
 
     Set-InvolverLogAlert -Name 'involver-sql-failure' -Severity 1 -Description '#4 資料庫連線失敗或逾時（不含讀者離開、請求 499 時被取消的查詢）' `
-        -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 5) -Operator GreaterThanOrEqual -Threshold 3 `
+        -Frequency (New-TimeSpan -Minutes 15) -Window (New-TimeSpan -Minutes 15) -Operator GreaterThanOrEqual -Threshold 3 `
         -Mute (New-TimeSpan -Minutes 30) -Query @"
 dependencies
 | where cloud_RoleName == "$WebRoleName"

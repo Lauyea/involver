@@ -32,7 +32,9 @@ resource appInsights 'microsoft.insights/components@2020-02-02' = {
   }
 }
 
-// #1 的可用性測試：五個地點每 5 分鐘檢查首頁
+// #1 的可用性測試：亞洲三個地點每 15 分鐘檢查首頁
+// Standard test 依執行次數收費，五個地點每 5 分鐘一個月約 NT$830，是 Azure Monitor 最大的費用，
+// 所以只留讀者所在的亞洲地點、拉長間隔（約 NT$165），網站掛掉最慢約 15 分鐘收到通知。
 resource homeWebTest 'microsoft.insights/webtests@2022-06-15' = {
   name: 'involver-home'
   location: location
@@ -41,14 +43,12 @@ resource homeWebTest 'microsoft.insights/webtests@2022-06-15' = {
   }
   properties: {
     Enabled: true
-    Frequency: 300
+    Frequency: 900
     Kind: 'standard'
     Locations: [
       { Id: 'apac-hk-hkn-azr' }
       { Id: 'apac-sg-sin-azr' }
       { Id: 'apac-jp-kaw-edge' }
-      { Id: 'us-ca-sjc-azr' }
-      { Id: 'emea-nl-ams-azr' }
     ]
     Name: 'involver-home'
     Request: {
@@ -160,7 +160,8 @@ resource availabilityAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = {
       appInsights.id
     ]
     severity: 1
-    windowSize: 'PT5M'
+    // 期間要涵蓋一次完整的測試間隔（15 分鐘），否則有些期間沒有資料、無法判斷失敗
+    windowSize: 'PT15M'
   }
 }
 
@@ -172,14 +173,15 @@ resource involver_5xx 'microsoft.insights/scheduledQueryRules@2023-12-01' = {
   location: location
   properties: {
     displayName: 'involver-5xx'
-    description: '#2 5 分鐘內 5 次以上 5xx'
+    description: '#2 15 分鐘內 5 次以上 5xx'
     severity: 1
     enabled: true
-    evaluationFrequency: 'PT5M'
+    // Log 警示每 5 分鐘執行的費用是每 15 分鐘的 3 倍，網站規模還小，15 分鐘內通知就夠
+    evaluationFrequency: 'PT15M'
     scopes: [
       appInsights.id
     ]
-    windowSize: 'PT5M'
+    windowSize: 'PT15M'
     criteria: {
       allOf: [
         {
@@ -508,11 +510,11 @@ resource involver_sql_failure 'microsoft.insights/scheduledQueryRules@2023-12-01
     description: '#4 資料庫連線失敗或逾時（不含讀者離開、請求 499 時被取消的查詢）'
     severity: 1
     enabled: true
-    evaluationFrequency: 'PT5M'
+    evaluationFrequency: 'PT15M'
     scopes: [
       appInsights.id
     ]
-    windowSize: 'PT5M'
+    windowSize: 'PT15M'
     criteria: {
       allOf: [
         {
