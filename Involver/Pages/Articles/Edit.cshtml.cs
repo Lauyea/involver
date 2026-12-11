@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using System.Text.Json;
 
 using DataAccess.Common;
@@ -241,10 +242,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 一般標籤裡的分類已併入分類
         var updatedTags = tagResult.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Article)).Concat(categoryResult.Categories).ToList();
 
-        if (await TryUpdateModelAsync<Article>(
-            articleToUpdate,
-            "article",
-            a => a.Title, a => a.Content, a => a.Block, articleTags => articleTags.ImageUrl))
+        // 封鎖只有文章管理者、管理員能改；作者送出的 Block 不綁定，表單值可以被竄改
+        Expression<Func<Article, object>>[] editableFields = CanBlock
+            ? [a => a.Title, a => a.Content, a => a.ImageUrl, a => a.Block]
+            : [a => a.Title, a => a.Content, a => a.ImageUrl];
+
+        if (await TryUpdateModelAsync(articleToUpdate, "article", editableFields))
         {
             articleToUpdate.UpdateTime = DateTime.Now;
 
