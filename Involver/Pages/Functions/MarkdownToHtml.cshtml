@@ -1,6 +1,7 @@
 @page
 @model Involver.Pages.Functions.MarkdownToHtmlModel
 @using Involver.Helpers
+@using Involver.Pages.Functions
 @{
     ViewData["Title"] = "Markdown 到 HTML 轉換器";
 }
@@ -20,7 +21,9 @@
                     </button>
                 </div>
                 <div class="card-body">
-                    <textarea asp-for="MarkdownContent" class="form-control" rows="20" id="markdown-input" style="height: 20rem;"></textarea>
+                    <textarea asp-for="MarkdownContent" class="form-control" rows="20" id="markdown-input" style="height: 20rem;" aria-describedby="markdown-input-hint"></textarea>
+                    <div class="form-text" id="markdown-input-hint">最多 @MarkdownToHtmlModel.MaxMarkdownLength.ToString("N0") 個字元，較長的內容請分段轉換。</div>
+                    <span asp-validation-for="MarkdownContent" class="text-danger"></span>
                 </div>
             </div>
             <div class="card mt-3">
