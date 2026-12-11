@@ -188,7 +188,9 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             episode.UpdateTime = DateTime.Now;
         }
 
-        episode.OwnerID = UserManager.GetUserId(User);
+        // 擁有者是小說的作者，不是編輯的人：管理員編輯別人的章節時不能變成管理員的。
+        // 舊資料沒有擁有者時補上小說的作者
+        episode.OwnerID ??= episode.Novel.ProfileID;
         episode.Content = Episode.Content;
         episode.Title = Episode.Title;
 
