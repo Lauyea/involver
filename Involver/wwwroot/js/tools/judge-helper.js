@@ -1,18 +1,25 @@
 import { createApp } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
 import { MAX_ITERATIONS, MAX_ROUNDS_LIMIT, MIN_ITERATIONS, nameOf } from '/js/tools/judge-engine.js';
+import {
+  JudgeSettingsError,
+  MAX_FILE_BYTES,
+  SECTIONS,
+  TABLE_SIDES,
+  createBattlePreset,
+  createDefaults,
+  createOption,
+  createSettingsFile,
+  createSettingsFileName,
+  createSkill,
+  describeSection,
+  normalizeSettings,
+  parseSettingsFile,
+  toPlainSettings
+} from '/js/tools/judge-settings.js';
 
 /** 輸入存在瀏覽器的 key */
 const STORAGE_KEY = 'involver.judgeHelper.v1';
-
-/** 匯出檔的版本 */
-const EXPORT_VERSION = 1;
-
-/** 結果表與傷害-迴避表可選的骰子 */
-const TABLE_SIDES = [4, 6, 8, 10, 12, 20, 100];
-
-/** 給選項、技能用的本機編號，只用來當 Vue 的 key 與 label 的 id */
-let nextLocalId = 1;
 
 /** 模擬失敗、又不是輸入錯誤時的訊息 */
 const SIMULATION_FAILED = '模擬失敗，請重新整理頁面後再試一次。';
@@ -73,154 +80,6 @@ const simulateInWorkerAsync = (request) => new Promise((resolve, reject) => {
 });
 
 /**
- * 建立結果表的一個選項
- * @param {string} label - 結果
- * @param {number} weight - 權重
- * @returns {Object} 選項
- */
-const createOption = (label = '', weight = 1) => ({ id: nextLocalId++, label, weight });
-
-/**
- * 建立一個技能
- * @param {Object} [values] - 預設值
- * @returns {Object} 技能
- */
-const createSkill = (values = {}) => ({
-  id: nextLocalId++,
-  name: '',
-  startRound: 1,
-  duration: 1,
-  combatBonus: 0,
-  combatPercent: 100,
-  damageBonus: '',
-  extraHits: '',
-  ...values
-});
-
-/**
- * 對戰範本：作者在《Fate/ if Somewhere》用過的規則，以及「用小的數字」的版本
- * @param {string} key - 範本名稱
- * @returns {Object} 對戰設定
- */
-const createBattlePreset = (key) => {
-  if (key === 'fis') {
-    return {
-      combatants: [
-        {
-          name: 'Saber',
-          hp: 400,
-          combat: '200+10D10',
-          damage: '11D10',
-          skills: [createSkill({ name: '煽動', startRound: 3, duration: 3, combatBonus: 60, damageBonus: '3D10' })]
-        },
-        {
-          name: 'Rider',
-          hp: 400,
-          combat: '190+10D10',
-          damage: '11D10',
-          skills: [createSkill({ name: '布西法拉斯', startRound: 4, duration: 3, combatBonus: 105, damageBonus: '6D10' })]
-        }
-      ],
-      table: { sides: 10, evadeFaces: 1, criticalFaces: 1, criticalSuccessCounters: true, criticalFailDoubles: true },
-      tieRule: 'NoDamage',
-      maxRounds: 20,
-      iterations: 5000
-    };
-  }
-
-  return {
-    combatants: [
-      { name: '主角', hp: 10, combat: '2D6+1', damage: '1D6', skills: [createSkill({ name: '必殺技', startRound: 3, duration: 1, combatBonus: 2, damageBonus: '1D6' })] },
-      { name: '魔獸', hp: 14, combat: '2D6', damage: '1D6+1', skills: [] }
-    ],
-    table: { sides: 6, evadeFaces: 1, criticalFaces: 1, criticalSuccessCounters: true, criticalFailDoubles: true },
-    tieRule: 'NoDamage',
-    maxRounds: 20,
-    iterations: 5000
-  };
-};
-
-/**
- * 預設的輸入
- * @returns {Object} 判定機率、結果表、對戰的輸入
- */
-const createDefaults = () => ({
-  check: { expression: '2D6', comparison: 'AtLeast', target: 8, opponent: '' },
-  table: {
-    title: '結果呢？',
-    sides: 10,
-    includeCritical: true,
-    options: [createOption('成功', 6), createOption('成功，但付出代價', 2), createOption('失敗', 1)]
-  },
-  battle: createBattlePreset('small')
-});
-
-/**
- * 把匯入或儲存的資料整理成可以用的輸入；欄位缺少或型別不對時用預設值
- * @param {Object} raw - 讀進來的資料
- * @returns {Object} 輸入
- */
-const normalizeSettings = (raw) => {
-  const defaults = createDefaults();
-  if (!raw || typeof raw !== 'object') {
-    return defaults;
-  }
-
-  const text = (value, fallback) => (typeof value === 'string' ? value : fallback);
-  const number = (value, fallback) => (Number.isFinite(value) ? value : fallback);
-  const check = raw.check ?? {};
-  const table = raw.table ?? {};
-  const battle = raw.battle ?? {};
-  const combatants = Array.isArray(battle.combatants) && battle.combatants.length === 2 ? battle.combatants : defaults.battle.combatants;
-  const options = Array.isArray(table.options) && table.options.length > 0 ? table.options : null;
-
-  return {
-    check: {
-      expression: text(check.expression, defaults.check.expression),
-      comparison: check.comparison === 'AtMost' ? 'AtMost' : 'AtLeast',
-      target: Number.isFinite(check.target) ? check.target : null,
-      opponent: text(check.opponent, '')
-    },
-    table: {
-      title: text(table.title, ''),
-      sides: TABLE_SIDES.includes(table.sides) ? table.sides : defaults.table.sides,
-      includeCritical: Boolean(table.includeCritical),
-      options: options
-        ? options.slice(0, 20).map((o) => createOption(text(o?.label, ''), number(o?.weight, 1)))
-        : defaults.table.options
-    },
-    battle: {
-      combatants: combatants.map((c, index) => ({
-        name: text(c?.name, defaults.battle.combatants[index].name),
-        hp: number(c?.hp, 10),
-        combat: text(c?.combat, '2D6'),
-        damage: text(c?.damage, '1D6'),
-        skills: (Array.isArray(c?.skills) ? c.skills.slice(0, 8) : []).map((s) => createSkill({
-          name: text(s?.name, ''),
-          startRound: number(s?.startRound, 1),
-          duration: number(s?.duration, 1),
-          combatBonus: number(s?.combatBonus, 0),
-          combatPercent: number(s?.combatPercent, 100),
-          damageBonus: text(s?.damageBonus, ''),
-          extraHits: text(s?.extraHits, '')
-        }))
-      })),
-      table: {
-        sides: TABLE_SIDES.includes(battle.table?.sides) ? battle.table.sides : defaults.battle.table.sides,
-        evadeFaces: number(battle.table?.evadeFaces, 1),
-        criticalFaces: number(battle.table?.criticalFaces, 1),
-        criticalSuccessCounters: battle.table?.criticalSuccessCounters !== false,
-        criticalFailDoubles: battle.table?.criticalFailDoubles !== false
-      },
-      tieRule: battle.tieRule === 'Reroll' ? 'Reroll' : 'NoDamage',
-      maxRounds: number(battle.maxRounds, 20),
-      iterations: number(battle.iterations, 5000),
-      seed: Number.isInteger(battle.seed) ? battle.seed : null
-    }
-  };
-};
-
-/**
  * 讀取瀏覽器中儲存的輸入；無痕模式或資料損毀時回傳預設值
  * @returns {Object} 輸入
  */
@@ -232,13 +91,6 @@ const loadSaved = () => {
     return createDefaults();
   }
 };
-
-/**
- * 去掉只在畫面上用的本機編號，給儲存、匯出與 API 使用
- * @param {Object} settings - 輸入
- * @returns {Object} 可以序列化的輸入
- */
-const toPlainSettings = (settings) => JSON.parse(JSON.stringify(settings, (key, value) => (key === 'id' ? undefined : value)));
 
 /**
  * 呼叫判定 API（判定機率、結果表）；輸入不合法時丟出伺服器的說明
@@ -298,6 +150,7 @@ const app = createApp({
       ruleCardWithOdds: false,
       isBusy: false,
       notice: null,
+      pendingImport: null,
       minIterations: MIN_ITERATIONS,
       maxIterations: MAX_ITERATIONS,
       maxRounds: MAX_ROUNDS_LIMIT,
@@ -378,6 +231,13 @@ const app = createApp({
 
       return this.ruleCardWithOdds ? result.ruleCardWithOdds : result.ruleCard;
     }
+  },
+  mounted() {
+    // 確認視窗關閉後（匯入或取消）清掉暫存的檔案內容，焦點回到「匯入參數檔」按鈕
+    this.$refs.importModal.addEventListener('hidden.bs.modal', () => {
+      this.pendingImport = null;
+      this.$refs.importButton?.focus();
+    });
   },
   methods: {
     /**
@@ -514,46 +374,87 @@ const app = createApp({
         this.battleResult = await simulateInWorkerAsync(toPlainSettings(this.battle));
       });
     },
-    /** 下載目前的輸入 */
+    /** 把三個分頁目前的輸入下載成參數檔；模擬過的話一併記下亂數種子 */
     exportSettings() {
-      const settings = { version: EXPORT_VERSION, ...this.getPlainSettings() };
-      if (this.battleResult) {
-        settings.battle.seed = this.battleResult.seed;
-      }
-
-      const url = URL.createObjectURL(new Blob([JSON.stringify(settings, null, 2)], { type: 'application/json;charset=utf-8' }));
+      const text = createSettingsFile(this.getPlainSettings(), this.battleResult?.seed ?? null);
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
-      link.download = '判定助手設定.json';
+      link.download = createSettingsFileName();
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     },
+    /** 打開選擇參數檔的視窗 */
+    openImportPicker() {
+      this.$refs.importInput.click();
+    },
     /**
-     * 讀入匯出的設定檔
+     * 讀取選好的參數檔，檢查後先顯示確認視窗，按「匯入」才套用
      * @param {Event} event - 檔案選擇事件
      * @returns {Promise<void>}
      */
-    async importSettingsAsync(event) {
+    async readImportFileAsync(event) {
       const file = event.target.files?.[0];
       event.target.value = '';
       if (!file) {
         return;
       }
 
+      this.notice = null;
       try {
-        const settings = normalizeSettings(JSON.parse(await file.text()));
-        this.check = settings.check;
-        this.table = settings.table;
-        this.battle = settings.battle;
-        this.checkResult = null;
-        this.tableResult = null;
-        this.battleResult = null;
-        this.notice = { text: `已匯入「${file.name}」。`, isError: false };
-      } catch {
-        this.notice = { text: '這個檔案不是判定助手匯出的設定。', isError: true };
+        if (file.size > MAX_FILE_BYTES) {
+          throw new JudgeSettingsError('這個檔案太大，不是判定助手的參數檔。');
+        }
+
+        const { settings, sections, issues } = parseSettingsFile(await file.text());
+        this.pendingImport = {
+          fileName: file.name,
+          settings,
+          issues,
+          rows: SECTIONS.map(({ key, label }) => {
+            const included = sections.includes(key);
+            return {
+              key,
+              label,
+              included,
+              summary: included ? describeSection(key, settings) : '檔案裡沒有，保留目前的輸入'
+            };
+          })
+        };
+        bootstrap.Modal.getOrCreateInstance(this.$refs.importModal).show();
+      } catch (error) {
+        const text = error instanceof JudgeSettingsError ? error.message : '無法讀取這個檔案，請重新選擇。';
+        this.notice = { text, isError: true };
       }
+    },
+    /** 套用確認視窗裡的參數檔：只取代檔案裡有的分頁，並清掉那些分頁的舊結果 */
+    confirmImport() {
+      const pending = this.pendingImport;
+      if (!pending) {
+        return;
+      }
+
+      const replaced = pending.rows.filter((row) => row.included);
+      replaced.forEach(({ key }) => {
+        this[key] = pending.settings[key];
+      });
+      if (replaced.some((row) => row.key === 'check')) {
+        this.checkResult = null;
+        this.checkedSettings = null;
+      }
+
+      if (replaced.some((row) => row.key === 'table')) {
+        this.tableResult = null;
+      }
+
+      if (replaced.some((row) => row.key === 'battle')) {
+        this.battleResult = null;
+      }
+
+      this.notice = { text: `已匯入「${pending.fileName}」：${replaced.map((row) => row.label).join('、')}。`, isError: false };
+      bootstrap.Modal.getInstance(this.$refs.importModal)?.hide();
     },
     /**
      * 複製文字，並在按鈕旁顯示結果（同時是螢幕閱讀器的 live region）。

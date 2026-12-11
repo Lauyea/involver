@@ -4169,8 +4169,9 @@ h6:hover .anchor-link {
     color: var(--primary-accent);
 }
 
-/* 小尺寸按鈕也維持 40px 的觸控目標（用 px：手機的根字級是 14px） */
-.judge-helper .btn {
+/* 小尺寸按鈕也維持 40px 的觸控目標（用 px：手機的根字級是 14px）；匯入確認視窗移到 body 底下，要另外列 */
+.judge-helper .btn,
+.judge-import-modal .btn {
     align-items: center;
     display: inline-flex;
     gap: .375rem;
@@ -4374,6 +4375,61 @@ h6:hover .anchor-link {
 .judge-log__round {
     font-weight: 700;
     margin-top: .5rem;
+}
+
+/* 匯入參數檔前的確認：每個分頁一列，標出會取代還是不變。關閉鈕放大到 40px 的觸控目標（btn-close 是 content-box） */
+.judge-import-modal .btn-close {
+    height: 16px;
+    padding: 12px;
+    width: 16px;
+}
+
+.judge-import {
+    display: grid;
+    gap: .5rem;
+    list-style: none;
+    margin: 0 0 .75rem;
+    padding: 0;
+}
+
+.judge-import__row {
+    background-color: var(--md-surface-container-low);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .75rem;
+    color: var(--md-on-surface);
+    padding: .5rem .75rem;
+}
+
+.judge-import__row--kept {
+    background-color: transparent;
+    color: var(--md-on-surface-variant);
+}
+
+.judge-import__header {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    justify-content: space-between;
+}
+
+.judge-import__badge {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 1rem;
+    color: var(--md-on-surface-variant);
+    font-size: .75rem;
+    padding: .125rem .5rem;
+}
+
+.judge-import__badge--replace {
+    background-color: var(--md-secondary-container);
+    border-color: transparent;
+    color: var(--md-on-secondary-container);
+}
+
+.judge-import__summary {
+    font-size: .875rem;
+    overflow-wrap: anywhere;
 }
 
 /* 排版整理與字數統計（Functions/TextFormatter，text-formatter.js）：

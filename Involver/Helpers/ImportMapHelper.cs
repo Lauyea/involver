@@ -34,6 +34,8 @@ public static class ImportMapHelper
         // 判定助手的對戰模擬引擎與 Web Worker（Worker 沒有 import map，頁面用 import.meta.resolve 取得帶版本號的網址傳過去）
         ["/js/tools/judge-engine.js"] = "/js/tools/judge-engine.js",
         ["/js/tools/judge-worker.js"] = "/js/tools/judge-worker.js",
+        // 判定助手的參數：預設值、範本與參數檔的匯出、匯入檢查
+        ["/js/tools/judge-settings.js"] = "/js/tools/judge-settings.js",
     };
 
     /// <summary>
