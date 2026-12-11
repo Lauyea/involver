@@ -109,6 +109,29 @@
   * Bootstrap 版本：v5.3.9。
   * 外部相依性：除非絕對必要，否則避免引入新的外部相依性。若有需要，必須在團隊中提出討論並說明原因。
 
+### 先用現有的套件與 Helper
+
+寫新的函式、解析器或工具類別前，先看下表；表上沒有的，再搜尋 `Involver/Helpers/`、`Involver/Services/`、`Involver/Extensions/`、`Involver/wwwroot/js/`。已經有的就沿用，不要另寫一份。
+
+  * **要讀回的格式不手寫解析**：Markdown、HTML、JSON、CSV 這類要從文字解析回結構的，一律用下表的套件，不用 regex 或逐行比對。手寫的解析容易漏掉例外情況（例如長文字裡的 `---`），regex 也可能被特意構造的內容拖到 O(n²)。只**產生**這些格式的可以用 `StringBuilder`，但使用者的內容要跳脫。
+  * 新增套件或全站共用的 Helper 時，同一個 PR 更新這張表。
+
+| 要做的事 | 用這個 | 範例（路徑從 `Involver/` 算起） |
+|---|---|---|
+| 解析 Markdown、Markdown → HTML | Markdig | `Pages/Functions/MarkdownToHtml.cshtml.cs` |
+| HTML → Markdown | ReverseMarkdown | `Helpers/MarkdownExportHelper.cs` |
+| 解析或改寫 HTML（取純文字、摘要、找標題） | HtmlAgilityPack | `Extensions/StringExtensions.cs`（`StripHTML`、`ToPlainTextPreview`）、`Helpers/TableOfContentsHelper.cs` |
+| 純文字 → HTML 段落 | `StringExtensions.PlainTextToHtml` | `Extensions/StringExtensions.cs` |
+| HTML 消毒 | `CustomHtmlSanitizer.SanitizeHtml`（HtmlSanitizer） | `Helpers/CustomHtmlSanitizer.cs` |
+| JSON 序列化與解析 | `System.Text.Json` | |
+| 匯出 CSV | `CsvHelper` | `Helpers/CsvHelper.cs` |
+| 產生圖片 | SkiaSharp | `Services/CoverMaker.cs` |
+| 前端呼叫 API、帶 anti-forgery token | `sendJsonAsync`、`getCsrfHeaders` | `wwwroot/js/api-client.js` |
+| 圖表 | Chart.js＋`createChart`（套用主題色與深色模式） | `wwwroot/js/charts/chart-theme.js` |
+| 標籤輸入 | Tagify | `wwwroot/js/components/tag-input.js` |
+| 富文字編輯器 | CKEditor 5 | `wwwroot/js/ckeditor-setup.js` |
+| modal、dropdown、tooltip 等 UI 元件 | Bootstrap 5.3（見第 7 節） | |
+
 ## 9. Agent 工作流程
 
 這一節適用於所有 AI Agent（Claude Code、Antigravity、Copilot 等）。
@@ -119,6 +142,7 @@
   * **commit 前要先取得使用者同意**：告訴使用者分支、檔案與 commit 訊息，等確認後才 commit。
   * **程式碼變更超過 200 行，或風險等級有 `High`／`Critical` 的區塊，commit 前先 code review**：行數只算 `.cs`、`.cshtml`、`.js`、`.css` 的新增＋刪除，不算測試（`InvolverTest/`）；風險等級在 commit 前就要判斷（見下一節），只改文字（`.md`）的 `Agent`、`文件` 區塊不必 review。算法、review 等級與方式見 `issue-to-pr` skill。
   * **開完 PR 只回報連結，CI 交給監看功能**：CI 跑得慢，不要自己查詢、輪詢或回報 CI 狀態。Claude 桌面版開完 PR 後開啟這個 PR 的 Auto-fix，CI 失敗時由 app 叫醒 session 來修；其他 Agent 等使用者說 CI 失敗再處理（做法見 `issue-to-pr` skill）。
+  * **先用現有的套件與 Helper，要讀回的格式不手寫解析**：寫新的函式或解析器前先看第 8 節的對照表，PR 的「變更」寫出沿用了哪些。
   * **用繁體中文回覆**；程式碼識別名稱維持原樣。
   * **驗證完要釋放資源**：停掉自己的 dev server、關閉瀏覽器分頁。`dotnet build-server shutdown` 只在這個 session 的工作都做完時執行一次（它會關掉整台機器的 build server，拖慢其他 worktree）。不認得的 `dotnet`／`VBCSCompiler` 行程可能是使用者 IDE 的，不要擅自結束。
   * **手寫 migration SQL 一律包 `EXEC(N'...')`**，部署前跑 `Tools/MigrationCheck`（原因見 `ef-migration` skill）。
