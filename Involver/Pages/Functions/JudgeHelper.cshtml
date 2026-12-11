@@ -378,13 +378,19 @@
             </fieldset>
 
             <div class="d-flex flex-wrap gap-2 mb-4">
-                <button type="submit" class="btn btn-primary" :disabled="isBusy">
+                <button ref="simulateButton" type="submit" class="btn btn-primary" :disabled="isBusy">
                     <template v-if="isBusy">
                         <span class="spinner-border spinner-border-sm" aria-hidden="true"></span> 模擬中…
                     </template>
                     <template v-else>
                         <i class="fa-solid fa-play" aria-hidden="true"></i> 模擬 {{ battle.iterations }} 場
                     </template>
+                </button>
+            </div>
+            <div v-if="pendingSeed !== null" class="d-flex flex-wrap align-items-center gap-2 mt-n2 mb-4 small text-body-secondary">
+                <span>下一次模擬使用參數檔的亂數種子 {{ pendingSeed }}，可以重現匯出時的結果；模擬一次之後就改回隨機。</span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" @@click="clearSeed">
+                    <i class="fa-solid fa-shuffle" aria-hidden="true"></i> 改用隨機
                 </button>
             </div>
         </form>
@@ -428,7 +434,7 @@
                         <ol class="judge-log small">
                             <li v-for="(line, index) in battleResult.sampleLog" :key="index" :class="{ 'judge-log__round': line.startsWith('－') }">{{ line }}</li>
                         </ol>
-                        <p class="small text-body-secondary">亂數種子 {{ battleResult.seed }}：現在匯出的參數檔會記下這個種子，匯入後模擬可以重現同樣的結果。</p>
+                        <p class="small text-body-secondary">亂數種子 {{ battleResult.seed }}：現在匯出的參數檔會記下這個種子，匯入後第一次模擬可以重現同樣的結果。</p>
                     </div>
                     <div class="col-lg-6">
                         <h3 class="h6">貼到留言的文字</h3>

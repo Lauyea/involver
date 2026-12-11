@@ -185,6 +185,10 @@ const app = createApp({
       const range = top.from === top.to ? `${top.from}` : `${top.from} 到 ${top.to}`;
       return `${result.expression} 的機率分布，從 ${result.min} 到 ${result.max}，最常出現 ${range}（${this.formatPercent(top.probability)}）`;
     },
+    /** 下一次模擬要用的亂數種子（來自參數檔）；沒有時是 null */
+    pendingSeed() {
+      return Number.isInteger(this.battle.seed) ? this.battle.seed : null;
+    },
     /** 只顯示到最後一個有機率的回合 */
     visibleRounds() {
       const histogram = this.battleResult?.roundHistogram ?? [];
@@ -372,7 +376,14 @@ const app = createApp({
     async simulateBattleAsync() {
       await this.runAsync(async () => {
         this.battleResult = await simulateInWorkerAsync(toPlainSettings(this.battle));
+        // 參數檔的亂數種子只用來重現一次匯出時的結果，之後的模擬改回隨機
+        this.battle.seed = null;
       });
+    },
+    /** 不用參數檔的亂數種子，下一次模擬改用隨機；按鈕會跟著消失，焦點移到「模擬」 */
+    clearSeed() {
+      this.battle.seed = null;
+      this.$nextTick(() => this.$refs.simulateButton?.focus());
     },
     /** 把三個分頁目前的輸入下載成參數檔；模擬過的話一併記下亂數種子 */
     exportSettings() {
