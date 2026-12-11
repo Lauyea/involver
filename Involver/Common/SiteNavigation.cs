@@ -24,16 +24,28 @@ public static class SiteNavigation
     public const string ToolsPagePath = "/Functions/Index";
 
     /// <summary>
-    /// 免費工具，不用登入就能使用
+    /// 頁首工具選單最多放幾個工具，超過時選單太長，其他工具從「查看全部工具」進入
+    /// </summary>
+    public const int MaxMenuTools = 4;
+
+    /// <summary>
+    /// 免費工具，不用登入就能使用（工具箱頁顯示全部）
     /// </summary>
     public static IReadOnlyList<SiteToolLink> Tools { get; } =
     [
-        new("製作小說封面", "為你的小說產生獨一無二的封面。", "/Functions/CreateCover", "fa-solid fa-image"),
-        new("Markdown 轉換器", "把 Markdown 轉成 HTML，並即時預覽。", "/Functions/MarkdownToHtml", "fa-solid fa-code"),
-        new("建立小說試閱", "設定閱讀密碼與期限，產生受保護的試閱連結。", "/Functions/Preview", "fa-solid fa-lock"),
+        new("製作小說封面", "為你的小說產生獨一無二的封面。", "/Functions/CreateCover", "fa-solid fa-image", ShowInMenu: true),
+        new("Markdown 轉換器", "把 Markdown 轉成 HTML，並即時預覽。", "/Functions/MarkdownToHtml", "fa-solid fa-code", ShowInMenu: true),
+        new("建立小說試閱", "設定閱讀密碼與期限，產生受保護的試閱連結。", "/Functions/Preview", "fa-solid fa-lock", ShowInMenu: true),
         new("賽程表產生器", "建立單淘汰賽程，支援種子排位、比分與季軍戰。", "/Functions/BracketBuilder", "fa-solid fa-trophy"),
-        new("排版整理與字數統計", "整理中文標點、引號、空格與段首縮排，並計算字數。", "/Functions/TextFormatter", "fa-solid fa-spell-check"),
+        new("排版整理與字數統計", "整理中文標點、引號、空格與段首縮排，並計算字數。", "/Functions/TextFormatter", "fa-solid fa-spell-check", ShowInMenu: true),
         new("判定助手", "寫安科、安價前先算判定機率、排結果表、模擬戰鬥勝率。", "/Functions/JudgeHelper", "fa-solid fa-dice-d20"),
         new("時間軸檢視器", "開啟時間軸 Markdown，看人物的地點、勢力變化與世界大事，並匯出 HTML。", "/Functions/Timeline", "fa-solid fa-timeline"),
     ];
+
+    /// <summary>
+    /// 頁首工具選單顯示的常用工具：<see cref="Tools"/> 中 <see cref="SiteToolLink.ShowInMenu"/> 為 true 的項目，
+    /// 最多 <see cref="MaxMenuTools"/> 個
+    /// </summary>
+    public static IReadOnlyList<SiteToolLink> MenuTools { get; } =
+        [.. Tools.Where(t => t.ShowInMenu).Take(MaxMenuTools)];
 }
