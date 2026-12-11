@@ -2,6 +2,8 @@ using DataAccess.Data;
 
 using Involver.Services;
 
+using System.Text;
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +13,7 @@ namespace Involver.Pages.Novels;
 
 /// <summary>
 /// 支線的角色募集頁（Issue #340）：所有人看得到需要的角色與世界的限制；
-/// 系列的核心讀者可以填角色卡投稿，也看得到自己投稿的狀態
+/// 系列的核心讀者可以填角色卡投稿，也看得到自己投稿的狀態；核心讀者可以下載空白角色卡，交給 LLM 輔助設計後再匯入
 /// </summary>
 /// <param name="recruitmentService">角色募集服務</param>
 /// <param name="userManager">帳號管理</param>
@@ -54,14 +56,50 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
     public string StatusMessage { get; set; }
 
     /// <summary>
+    /// 剛送出的角色名稱（投稿成功後重新導向時帶 submitted=true）：頁面用它清掉這台裝置暫存的同名草稿；其他時候為 null。
+    /// 不用 TempData，因為沒有同意 cookie 的訪客不會寫入 TempData 的 cookie
+    /// </summary>
+    public string SubmittedCharacterName { get; private set; }
+
+    /// <summary>
+    /// 填寫表單的分組（核心讀者可以投稿時才有）
+    /// </summary>
+    public IReadOnlyList<CharacterCardFormGroup> FormGroups { get; private set; } = [];
+
+    /// <summary>
+    /// 空白角色卡的 Markdown，給「複製空白卡」直接寫進剪貼簿；不是核心讀者時為 null
+    /// </summary>
+    public string BlankCardMarkdown { get; private set; }
+
+    /// <summary>
+    /// 這次是送出失敗後重新顯示：表單顯示送出的內容，不用暫存的草稿覆蓋
+    /// </summary>
+    public bool IsPostBack { get; private set; }
+
+    /// <summary>
     /// 顯示募集
     /// </summary>
+    /// <param name="submitted">剛送出投稿後的重新導向</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>頁面；沒有募集時 404</returns>
-    public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetAsync(bool submitted, CancellationToken cancellationToken)
     {
         View = await recruitmentService.GetPublicAsync(Id, userManager.GetUserId(User), cancellationToken);
-        return View == null ? NotFound() : Page();
+        if (View == null)
+        {
+            return NotFound();
+        }
+
+        if (submitted)
+        {
+            SubmittedCharacterName = View.MySubmissions
+                .OrderByDescending(s => s.CreatedAt)
+                .Select(s => s.CharacterName)
+                .FirstOrDefault();
+        }
+
+        PrepareCard();
+        return Page();
     }
 
     /// <summary>
@@ -87,10 +125,87 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
             }
 
             ModelState.AddModelError(string.Empty, result.ErrorMessage);
+            IsPostBack = true;
+            PrepareCard();
             return Page();
         }
 
         StatusMessage = "已送出投稿，作者回覆後會通知你。";
-        return RedirectToPage(new { id = Id });
+        return RedirectToPage(new { id = Id, submitted = true });
     }
+
+    /// <summary>
+    /// 下載空白角色卡：開頭帶上需要的角色、世界的限制與字數上限，給 LLM 當背景。只有系列的核心讀者可以下載
+    /// </summary>
+    /// <param name="format">md 或 json</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>檔案；沒有募集時 404，未登入時導向登入，不是核心讀者時 403</returns>
+    public async Task<IActionResult> OnGetBlankCardAsync(string format, CancellationToken cancellationToken)
+    {
+        var userId = userManager.GetUserId(User);
+        if (userId == null)
+        {
+            return Challenge();
+        }
+
+        View = await recruitmentService.GetPublicAsync(Id, userId, cancellationToken);
+        if (View == null)
+        {
+            return NotFound();
+        }
+
+        if (!View.CanUseCard)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden);
+        }
+
+        var context = ToContext(View);
+        var isJson = string.Equals(format, "json", StringComparison.OrdinalIgnoreCase);
+        var text = isJson
+            ? CharacterCardFormat.RenderBlankCardJson(context, View.Fields)
+            : CharacterCardFormat.RenderBlankCardMarkdown(context, View.Fields);
+        return File(
+            Encoding.UTF8.GetBytes(text),
+            isJson ? "application/json; charset=utf-8" : "text/markdown; charset=utf-8",
+            CharacterCardFormat.FileName($"角色卡-{View.NovelTitle}", isJson ? "json" : "md"));
+    }
+
+    /// <summary>
+    /// 準備填寫表單的分組與空白角色卡
+    /// </summary>
+    private void PrepareCard()
+    {
+        if (View.CanSubmit)
+        {
+            FormGroups = CharacterCard.GroupForForm(View.Fields);
+        }
+
+        if (View.CanUseCard)
+        {
+            BlankCardMarkdown = CharacterCardFormat.RenderBlankCardMarkdown(ToContext(View), View.Fields);
+        }
+    }
+
+    /// <summary>
+    /// 表單一個欄位的顯示資料：送出失敗時帶回填寫的內容
+    /// </summary>
+    /// <param name="item">欄位與它在角色卡的位置</param>
+    /// <returns>欄位與內容</returns>
+    public RecruitmentFieldInput FieldInput(CharacterCardFormField item)
+        => new(item, item.Index < Values.Count ? Values[item.Index] : null);
+
+    /// <summary>
+    /// 空白角色卡開頭的募集說明
+    /// </summary>
+    /// <param name="view">募集頁資料</param>
+    /// <returns>募集說明</returns>
+    private static CharacterCardContext ToContext(RecruitmentPublicView view)
+        => new(view.SeriesTitle, view.NovelTitle, view.Needs, view.Constraints);
 }
+
+/// <summary>
+/// 角色募集頁填寫表單的一個欄位（_RecruitmentCardFieldPartial 的 model）
+/// </summary>
+/// <param name="Item">欄位與它在角色卡的位置</param>
+/// <param name="Value">送出失敗時保留的內容；一般顯示時為 null</param>
+public sealed record RecruitmentFieldInput(CharacterCardFormField Item, string Value);

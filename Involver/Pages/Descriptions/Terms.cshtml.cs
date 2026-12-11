@@ -17,7 +17,7 @@ namespace Involver.Pages.Descriptions
         public HelpPageHeaderViewModel Header { get; } = new(
             "服務條款",
             "使用 Involver 前請閱讀這份條款。註冊帳號或使用本站，表示你同意本條款、隱私權政策與內容政策。",
-            new DateOnly(2026, 12, 10));
+            new DateOnly(2026, 12, 11));
 
         /// <summary>
         /// 顯示服務條款

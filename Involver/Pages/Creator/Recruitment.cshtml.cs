@@ -1,3 +1,6 @@
+using System.Text;
+
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Services;
@@ -9,7 +12,7 @@ namespace Involver.Pages.Creator;
 
 /// <summary>
 /// 創作者中心的角色募集（Issue #340）：設定需要的角色與世界的限制（角色卡格式是系列共用的），
-/// 採用或退回核心讀者的投稿，並標記採用的角色在哪一章出場
+/// 採用或退回核心讀者的投稿，並標記採用的角色在哪一章出場；採用的角色可以匯出成 Markdown
 /// </summary>
 /// <param name="recruitmentService">角色募集服務</param>
 /// <param name="userManager">帳號管理</param>
@@ -122,5 +125,36 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
         var result = await recruitmentService.RemoveAppearanceAsync(UserId, appearanceId, cancellationToken);
         StatusMessage = result.Succeeded ? "已取消出場標記。" : result.ErrorMessage;
         return RedirectToPage(null, null, new { novelId = NovelId }, $"submission-{submissionId}");
+    }
+
+    /// <summary>
+    /// 把採用的角色匯出成 Markdown，可以交給自己的寫作工具或 LLM 參考。
+    /// 只匯出採用的角色：條款規定沒有被採用的投稿，作者不得使用
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>檔案；不是自己系列裡的支線，或還沒有採用的角色時 404</returns>
+    public async Task<IActionResult> OnGetExportAdoptedAsync(CancellationToken cancellationToken)
+    {
+        Editor = await recruitmentService.GetEditorAsync(UserId, NovelId, cancellationToken);
+        if (Editor == null)
+        {
+            return NotFound();
+        }
+
+        var submissions = Editor.Submissions
+            .Where(s => s.Status == CharacterSubmissionStatus.Adopted)
+            .OrderBy(s => s.CreatedAt)
+            .ToList();
+        if (submissions.Count == 0)
+        {
+            return NotFound();
+        }
+
+        const string heading = "採用的角色";
+        var text = CharacterCardFormat.RenderSubmissionsMarkdown(Editor.NovelTitle, heading, submissions);
+        return File(
+            Encoding.UTF8.GetBytes(text),
+            "text/markdown; charset=utf-8",
+            CharacterCardFormat.FileName($"{heading}-{Editor.NovelTitle}", "md"));
     }
 }

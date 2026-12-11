@@ -5,6 +5,7 @@
 @{
     ViewData["Title"] = $"角色募集：{Model.Editor.NovelTitle}";
     var pendingCount = Model.Editor.Submissions.Count(s => s.Status == CharacterSubmissionStatus.Pending);
+    var adoptedCount = Model.Editor.Submissions.Count(s => s.Status == CharacterSubmissionStatus.Adopted);
 }
 
 <partial name="_CreatorNav" />
@@ -54,9 +55,25 @@
                     <ul class="recruitment-card-summary__groups">
                         @foreach (var group in Model.Editor.CardFields.GroupBy(f => f.Group))
                         {
-                            <li><span class="recruitment-card-summary__group">@(string.IsNullOrEmpty(group.Key) ? "其他" : group.Key)</span>：@string.Join("、", group.Select(f => f.Label))</li>
+                            var groupFields = group.ToList();
+                            <li>
+                                <span class="recruitment-card-summary__group">@(string.IsNullOrEmpty(group.Key) ? "其他" : group.Key)</span>：
+                                @for (var i = 0; i < groupFields.Count; i++)
+                                {
+                                    <span>@groupFields[i].Label</span>
+                                    @if (groupFields[i].Featured)
+                                    {
+                                        <i class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i><span class="visually-hidden">（重點）</span>
+                                    }
+                                    @if (i < groupFields.Count - 1)
+                                    {
+                                        <span>、</span>
+                                    }
+                                }
+                            </li>
                         }
                     </ul>
+                    <p class="small text-body-secondary mt-1 mb-0"><i class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i> 是重點欄位，讀者填寫時會先看到。</p>
                 </div>
 
                 <button type="submit" class="btn btn-primary">
@@ -68,7 +85,16 @@
 
     <div class="col-xl-6">
         <section class="dashboard__card p-3 mb-3" aria-labelledby="submissions-heading">
-            <h2 id="submissions-heading" class="h6 mb-1">收到的投稿（@Model.Editor.Submissions.Count）</h2>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                <h2 id="submissions-heading" class="h6 mb-0">收到的投稿（@Model.Editor.Submissions.Count）</h2>
+                @* 只能匯出採用的角色：條款規定沒有被採用的投稿，作者不得使用 *@
+                @if (adoptedCount > 0)
+                {
+                    <a class="btn btn-outline-secondary" asp-page-handler="ExportAdopted" asp-route-novelId="@Model.NovelId">
+                        <i class="fas fa-file-arrow-down me-1" aria-hidden="true"></i>匯出採用的角色（@adoptedCount，Markdown）
+                    </a>
+                }
+            </div>
             <p class="small text-body-secondary mb-3">
                 @(pendingCount > 0 ? $"有 {pendingCount} 個角色等待你回覆。" : "目前沒有等待回覆的投稿。")不採用時，對方會收到溫和的通知；被撤銷核心讀者身分的人，已送出的投稿仍留在這裡給你處理。
             </p>

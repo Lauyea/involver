@@ -1,0 +1,236 @@
+@model Involver.Views.Shared.Components.CharacterCardEditor.CharacterCardEditorViewModel
+@using Involver.Services
+@* Views/ 底下沒有 _ViewImports，要在這裡註冊，asp-append-version 才會生效 *@
+@addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
+
+@*
+    系列角色卡格式的編輯器（/js/components/character-card-editor.js 掛載）。
+    欄位：以分組為單位的可收合卡片，欄位平常是精簡的一列，點開才編輯；
+    文字模式：直接編輯 Markdown，和匯入匯出共用 C# 的解析（CharacterCardFormat）；
+    讀者預覽：讀者填寫時看到的分組與重點欄位。按「儲存」時把欄位寫成 Fields[i].* 送回頁面。
+*@
+<div class="card-editor" data-character-card-editor
+     data-fields="@Model.FieldsJson"
+     data-import-url="@Model.ImportUrl"
+     data-export-url="@Model.ExportUrl"
+     data-max-fields="@CharacterCard.MaxFields"
+     v-cloak>
+    <div class="card-editor__toolbar">
+        <div class="feed-tabs card-editor__tabs" role="tablist" aria-label="編輯方式">
+            <button type="button" role="tab" id="card-editor-tab-fields" class="feed-tabs__tab card-editor__tab"
+                    :class="{ 'feed-tabs__tab--active': tab === 'fields' }" :aria-selected="tab === 'fields' ? 'true' : 'false'"
+                    aria-controls="card-editor-panel-fields" @@click="switchTabAsync('fields')">
+                <i class="fas fa-list feed-tabs__icon" aria-hidden="true"></i><span class="feed-tabs__label">欄位</span>
+            </button>
+            <button type="button" role="tab" id="card-editor-tab-text" class="feed-tabs__tab card-editor__tab"
+                    :class="{ 'feed-tabs__tab--active': tab === 'text' }" :aria-selected="tab === 'text' ? 'true' : 'false'"
+                    aria-controls="card-editor-panel-text" @@click="switchTabAsync('text')">
+                <i class="fab fa-markdown feed-tabs__icon" aria-hidden="true"></i><span class="feed-tabs__label">文字模式</span>
+            </button>
+            <button type="button" role="tab" id="card-editor-tab-preview" class="feed-tabs__tab card-editor__tab"
+                    :class="{ 'feed-tabs__tab--active': tab === 'preview' }" :aria-selected="tab === 'preview' ? 'true' : 'false'"
+                    aria-controls="card-editor-panel-preview" @@click="switchTabAsync('preview')">
+                <i class="fas fa-eye feed-tabs__icon" aria-hidden="true"></i><span class="feed-tabs__label">讀者預覽</span>
+            </button>
+        </div>
+        <div class="card-editor__io">
+            <button type="button" class="btn btn-outline-secondary" :aria-expanded="importOpen ? 'true' : 'false'" aria-controls="card-editor-import" @@click="toggleImport">
+                <i class="fas fa-file-import me-1" aria-hidden="true"></i>匯入
+            </button>
+            <div class="dropdown">
+                <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="fas fa-file-export me-1" aria-hidden="true"></i>匯出
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end">
+                    <li><button type="button" class="dropdown-item" @@click="exportAsync('md', 'download')">下載 Markdown</button></li>
+                    <li><button type="button" class="dropdown-item" @@click="exportAsync('json', 'download')">下載 JSON</button></li>
+                    <li><button type="button" class="dropdown-item" @@click="exportAsync('md', 'copy')">複製 Markdown</button></li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <p class="card-editor__stats">
+        {{ fieldCount }}／{{ maxFields }} 個欄位 · {{ featuredCount }} 個重點欄位 · 角色名稱一定會有，不用另外加
+    </p>
+    <p class="card-editor__status" role="status">{{ message }}</p>
+    <div v-if="error" class="alert alert-danger" role="alert">{{ error }}</div>
+
+    <section id="card-editor-import" class="card-editor__import" v-if="importOpen" aria-labelledby="card-editor-import-heading">
+        <h3 id="card-editor-import-heading" class="card-editor__import-title">匯入角色卡格式</h3>
+        <template v-if="!importPreview">
+            <p class="small mb-2">上傳或貼上 Markdown／JSON（例如從另一個系列匯出的格式，或請 AI 依你的世界觀調整過的格式）。匯入後要按「儲存角色卡格式」才會生效。</p>
+            <label class="form-label" for="card-editor-import-text">貼上內容</label>
+            <textarea id="card-editor-import-text" class="form-control" rows="6" v-model="importText"></textarea>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <button type="button" class="btn btn-primary" :disabled="isBusy" @@click="previewImportAsync(importText)">預覽匯入結果</button>
+                <button type="button" class="btn btn-outline-secondary" @@click="$refs.importFile.click()">上傳檔案</button>
+                <input ref="importFile" type="file" hidden aria-label="上傳角色卡格式檔案" accept=".md,.markdown,.txt,.json,text/markdown,text/plain,application/json" @@change="importFileAsync" />
+                <button type="button" class="btn btn-outline-secondary" @@click="toggleImport">取消</button>
+            </div>
+        </template>
+        <template v-else>
+            <p class="mb-1">匯入後共 {{ importPreview.fields.length }} 個欄位：新增 {{ importPreview.added }}、刪除 {{ importPreview.removed }}、沿用 {{ importPreview.kept }}。</p>
+            <p class="small mb-1">分組：{{ importPreview.groups.join('、') }}</p>
+            <ul v-if="importPreview.warnings.length" class="small mb-1">
+                <li v-for="warning in importPreview.warnings">{{ warning }}</li>
+            </ul>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <button type="button" class="btn btn-primary" @@click="applyImport">套用到編輯器</button>
+                <button type="button" class="btn btn-outline-secondary" @@click="importPreview = null">返回</button>
+            </div>
+        </template>
+    </section>
+
+    <form method="post" action="@Model.SaveUrl" data-js-submit ref="form" @@submit.prevent="saveAsync">
+        @* 表單由 Vue 掛載後的 form.submit() 送出，token 要在 form 裡面；API 呼叫也讀同一個 *@
+        @Html.AntiForgeryToken()
+        <template v-for="(field, index) in flatFields" :key="index">
+            <input type="hidden" :name="'Fields[' + index + '].Group'" :value="field.group" />
+            <input type="hidden" :name="'Fields[' + index + '].Label'" :value="field.label" />
+            <input type="hidden" :name="'Fields[' + index + '].Long'" :value="field.long ? 'true' : 'false'" />
+            <input type="hidden" :name="'Fields[' + index + '].Hint'" :value="field.hint" />
+            <input type="hidden" :name="'Fields[' + index + '].Featured'" :value="field.featured ? 'true' : 'false'" />
+        </template>
+
+        <div id="card-editor-panel-fields" role="tabpanel" aria-labelledby="card-editor-tab-fields" v-show="tab === 'fields'">
+            <section v-for="(group, groupIndex) in groups" :key="group.id" class="card-editor__group" :aria-label="'分組：' + (group.name || '未分組')">
+                <div class="card-editor__group-header">
+                    <button type="button" class="btn card-editor__icon-button" :aria-expanded="group.open ? 'true' : 'false'"
+                            :aria-label="(group.open ? '收合' : '展開') + '分組「' + (group.name || '未分組') + '」'" @@click="group.open = !group.open">
+                        <i class="fas" :class="group.open ? 'fa-chevron-down' : 'fa-chevron-right'" aria-hidden="true"></i>
+                    </button>
+                    <input class="form-control card-editor__group-name" v-model.trim="group.name" maxlength="@CharacterCard.LabelLength"
+                           placeholder="未分組" :aria-label="'分組名稱（第 ' + (groupIndex + 1) + ' 個分組）'" />
+                    <span class="card-editor__group-count">{{ group.fields.length }} 個欄位<template v-if="countFeatured(group) > 0"> · {{ countFeatured(group) }} 個重點</template></span>
+                    <div class="card-editor__group-actions">
+                        <button type="button" class="btn card-editor__icon-button" :disabled="groupIndex === 0" :aria-label="'分組「' + (group.name || '未分組') + '」上移'" @@click="moveGroup(groupIndex, -1)">
+                            <i class="fas fa-arrow-up" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn card-editor__icon-button" :disabled="groupIndex === groups.length - 1" :aria-label="'分組「' + (group.name || '未分組') + '」下移'" @@click="moveGroup(groupIndex, 1)">
+                            <i class="fas fa-arrow-down" aria-hidden="true"></i>
+                        </button>
+                        <button type="button" class="btn card-editor__icon-button card-editor__icon-button--danger"
+                                :data-delete-group="group.id"
+                                :aria-label="confirmGroupId === group.id ? '確定刪除分組「' + (group.name || '未分組') + '」與其中的 ' + group.fields.length + ' 個欄位' : '刪除分組「' + (group.name || '未分組') + '」'"
+                                @@click="removeGroup(groupIndex)">
+                            <i class="fas fa-trash" aria-hidden="true"></i><span v-if="confirmGroupId === group.id" class="ms-1">再按一次刪除 {{ group.fields.length }} 個欄位</span>
+                        </button>
+                    </div>
+                </div>
+                <p v-if="!group.open" class="card-editor__group-preview">{{ group.fields.map((f) => f.label || '（未命名）').join('、') || '還沒有欄位' }}</p>
+                <ol v-show="group.open" class="card-editor__fields">
+                    <li v-for="(field, fieldIndex) in group.fields" :key="field.id" class="card-editor__field" :class="{ 'card-editor__field--editing': field.editing }">
+                        <div class="card-editor__row">
+                            <button type="button" class="btn card-editor__icon-button card-editor__star" :class="{ 'card-editor__star--on': field.featured }"
+                                    :aria-pressed="field.featured ? 'true' : 'false'" :aria-label="'重點欄位：' + (field.label || '未命名')" @@click="field.featured = !field.featured">
+                                <i class="fa-star" :class="field.featured ? 'fas' : 'far'" aria-hidden="true"></i>
+                            </button>
+                            <span class="card-editor__label">{{ field.label || '（未命名）' }}</span>
+                            <span class="card-editor__chip">{{ field.long ? '長' : '短' }}</span>
+                            <span class="card-editor__hint">{{ field.hint }}</span>
+                            <button type="button" class="btn card-editor__icon-button" :aria-expanded="field.editing ? 'true' : 'false'"
+                                    :aria-label="'編輯欄位「' + (field.label || '未命名') + '」'" @@click="field.editing = !field.editing">
+                                <i class="fas" :class="field.editing ? 'fa-chevron-up' : 'fa-pen'" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div v-if="field.editing" class="card-editor__edit">
+                            <div class="row g-2">
+                                <div class="col-sm-8">
+                                    <label class="form-label small mb-1" :for="'card-field-label-' + field.id">欄位名稱</label>
+                                    <input :id="'card-field-label-' + field.id" class="form-control" v-model.trim="field.label" maxlength="@CharacterCard.LabelLength" />
+                                </div>
+                                <div class="col-sm-4">
+                                    <label class="form-label small mb-1" :for="'card-field-long-' + field.id">長度</label>
+                                    <select :id="'card-field-long-' + field.id" class="form-select" v-model="field.long">
+                                        <option :value="false">短（一行）</option>
+                                        <option :value="true">長（多行）</option>
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small mb-1" :for="'card-field-hint-' + field.id">提示文字（顯示在欄位下方）</label>
+                                    <input :id="'card-field-hint-' + field.id" class="form-control" v-model.trim="field.hint" maxlength="@CharacterCard.HintLength" />
+                                </div>
+                            </div>
+                            <div class="card-editor__edit-actions">
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input" type="checkbox" :id="'card-field-featured-' + field.id" v-model="field.featured" />
+                                    <label class="form-check-label" :for="'card-field-featured-' + field.id">重點欄位（讀者先看到）</label>
+                                </div>
+                                <div class="card-editor__group-actions">
+                                    <button type="button" class="btn card-editor__icon-button" :disabled="fieldIndex === 0" :aria-label="'欄位「' + (field.label || '未命名') + '」上移'" @@click="moveField(group, fieldIndex, -1)">
+                                        <i class="fas fa-arrow-up" aria-hidden="true"></i>
+                                    </button>
+                                    <button type="button" class="btn card-editor__icon-button" :disabled="fieldIndex === group.fields.length - 1" :aria-label="'欄位「' + (field.label || '未命名') + '」下移'" @@click="moveField(group, fieldIndex, 1)">
+                                        <i class="fas fa-arrow-down" aria-hidden="true"></i>
+                                    </button>
+                                    <button type="button" class="btn card-editor__icon-button card-editor__icon-button--danger" :aria-label="'刪除欄位「' + (field.label || '未命名') + '」'" @@click="removeField(group, fieldIndex)">
+                                        <i class="fas fa-trash" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </li>
+                    <li class="card-editor__add">
+                        <button type="button" class="btn btn-outline-primary" :disabled="fieldCount >= maxFields" @@click="addField(group)">
+                            <i class="fas fa-plus me-1" aria-hidden="true"></i>新增欄位
+                        </button>
+                    </li>
+                </ol>
+            </section>
+            <p v-if="groups.length === 0" class="text-body-secondary">還沒有任何欄位，先新增一個分組。</p>
+            <button type="button" class="btn btn-outline-primary" :disabled="fieldCount >= maxFields" @@click="addGroup">
+                <i class="fas fa-plus me-1" aria-hidden="true"></i>新增分組
+            </button>
+            <p v-if="fieldCount >= maxFields" class="small text-body-secondary mt-2">已經有 {{ maxFields }} 個欄位，是上限了。</p>
+        </div>
+
+        <div id="card-editor-panel-text" role="tabpanel" aria-labelledby="card-editor-tab-text" v-show="tab === 'text'">
+            <p class="small text-body-secondary mb-2">
+                <code>__分組__</code> 是分組；<code>- **欄位**：（提示）</code> 是短文字欄位；提示寫在下一行子項目的是長文字欄位；欄位名稱後面加 ★ 是重點欄位。切換到其他分頁或儲存時會套用。
+            </p>
+            <label class="visually-hidden" for="card-editor-text">角色卡格式（Markdown）</label>
+            <textarea id="card-editor-text" class="form-control card-editor__text" rows="20" spellcheck="false" v-model="text" @@input="textDirty = true"></textarea>
+        </div>
+
+        <div id="card-editor-panel-preview" role="tabpanel" aria-labelledby="card-editor-tab-preview" v-show="tab === 'preview'" class="card-editor__preview">
+            <p class="small text-body-secondary">讀者填寫時看到的樣子（預覽不能輸入）。有重點欄位的分組會展開，其他欄位收在「選填細節」裡。</p>
+            <details v-for="group in previewGroups" :key="group.id" class="recruitment-card__group" :open="group.open">
+                <summary class="recruitment-card__summary">
+                    <span class="recruitment-card__group-name">{{ group.name || '其他欄位' }}</span>
+                    <span v-if="group.featuredCount > 0" class="recruitment-card__badge recruitment-card__badge--featured">{{ group.featuredCount }} 個重點</span>
+                    <span v-else-if="featuredCount > 0" class="recruitment-card__badge">選填</span>
+                    <span class="recruitment-card__group-count">{{ group.total }} 個欄位</span>
+                </summary>
+                <div class="recruitment-card__group-body">
+                    <div v-for="field in group.primary" :key="field.id" class="recruitment-card__field">
+                        <p class="form-label mb-1">{{ field.label }} <i v-if="field.featured" class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i></p>
+                        <div class="form-control card-editor__preview-input" :class="{ 'card-editor__preview-input--long': field.long }" aria-hidden="true"></div>
+                        <p class="form-text mt-1 mb-0">{{ field.hint }}</p>
+                    </div>
+                    <details v-if="group.more.length" class="recruitment-card__more">
+                        <summary class="recruitment-card__more-summary">
+                            另外 {{ group.more.length }} 個選填細節<span class="recruitment-card__more-labels">：{{ group.more.map((f) => f.label).join('、') }}</span>
+                        </summary>
+                        <div v-for="field in group.more" :key="field.id" class="recruitment-card__field">
+                            <p class="form-label mb-1">{{ field.label }}</p>
+                            <div class="form-control card-editor__preview-input" :class="{ 'card-editor__preview-input--long': field.long }" aria-hidden="true"></div>
+                            <p class="form-text mt-1 mb-0">{{ field.hint }}</p>
+                        </div>
+                    </details>
+                </div>
+            </details>
+        </div>
+
+        <div class="card-editor__save">
+            <button type="submit" class="btn btn-primary" :disabled="isBusy">
+                <i class="fas fa-floppy-disk me-1" aria-hidden="true"></i>儲存角色卡格式
+            </button>
+        </div>
+    </form>
+</div>
+<noscript>
+    <p class="alert alert-warning">角色卡格式的編輯器需要 JavaScript，請開啟 JavaScript 後重新整理頁面。</p>
+</noscript>
+
+<script src="~/js/components/character-card-editor.js" type="module" asp-append-version="true"></script>

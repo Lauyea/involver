@@ -1,0 +1,52 @@
+@model Involver.Pages.Novels.RecruitmentModel
+@*
+    角色募集頁的「用 AI 協助填寫」：複製或下載空白角色卡（含募集說明與字數上限）交給 LLM，再把結果貼回來或上傳。
+    匯入由 /api/v1/recruitments/{id}/card-imports 解析，只填進下方的表單，不會送出。只有核心讀者看得到。
+*@
+@{
+    var novelId = Model.View.NovelId;
+}
+
+<section class="recruitment-ai mb-3" aria-labelledby="ai-heading" data-recruitment-ai data-import-url="/api/v1/recruitments/@novelId/card-imports">
+    <h3 id="ai-heading" class="recruitment-ai__title">
+        <i class="fas fa-wand-magic-sparkles me-1" aria-hidden="true"></i>用 AI 協助填寫
+    </h3>
+    <p class="recruitment-ai__text">
+        複製空白角色卡（含作者需要的角色、世界的限制與字數上限）貼給你的 AI，再把結果貼回來。匯入只會填進下方的表單，檔案裡有內容的欄位才會覆蓋，送出前請先檢查。
+    </p>
+    <div class="recruitment-ai__actions">
+        <span class="recruitment-ai__copy">
+            <button type="button" class="btn btn-outline-primary" data-action="copy-blank">
+                <i class="fas fa-copy me-1" aria-hidden="true"></i>複製空白卡
+            </button>
+            <span class="recruitment-ai__tip" role="status" data-copy-status></span>
+        </span>
+        <button type="button" class="btn btn-outline-primary" data-action="toggle-paste" aria-expanded="false" aria-controls="ai-paste">
+            <i class="fas fa-paste me-1" aria-hidden="true"></i>貼上結果
+        </button>
+        <div class="dropdown">
+            <button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="fas fa-file-arrow-down me-1" aria-hidden="true"></i>檔案
+            </button>
+            <ul class="dropdown-menu">
+                <li><a class="dropdown-item" asp-page="/Novels/Recruitment" asp-page-handler="BlankCard" asp-route-id="@novelId" asp-route-format="md">下載空白卡（Markdown）</a></li>
+                <li><a class="dropdown-item" asp-page="/Novels/Recruitment" asp-page-handler="BlankCard" asp-route-id="@novelId" asp-route-format="json">下載空白卡（JSON）</a></li>
+                <li><hr class="dropdown-divider" /></li>
+                <li><button type="button" class="dropdown-item" data-action="upload">上傳填好的檔案（.md、.json）</button></li>
+            </ul>
+            <input type="file" hidden aria-label="上傳填好的角色卡檔案" accept=".md,.markdown,.txt,.json,text/markdown,text/plain,application/json" data-import-file />
+        </div>
+    </div>
+    <div id="ai-paste" class="recruitment-ai__paste" hidden data-paste-panel>
+        <label class="form-label" for="ai-paste-text">貼上 AI 填好的角色卡（Markdown 或 JSON）</label>
+        <textarea id="ai-paste-text" class="form-control" rows="6" data-paste-text></textarea>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button type="button" class="btn btn-primary" data-action="import-paste">
+                <i class="fas fa-file-import me-1" aria-hidden="true"></i>填進表單
+            </button>
+            <button type="button" class="btn btn-outline-secondary" data-action="toggle-paste">取消</button>
+        </div>
+    </div>
+    <div class="recruitment-ai__report" role="status" aria-live="polite" data-import-report></div>
+    <template data-blank-card>@Model.BlankCardMarkdown</template>
+</section>

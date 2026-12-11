@@ -98,6 +98,49 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task SubmitAsync_WithFeaturedField_StoresFeaturedFlag()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var fields = CardFields();
+                fields[0].Featured = true;
+                var service = CreateService(context);
+                Assert.That((await service.SaveCardAsync(AuthorId, _seriesId, fields)).Succeeded, Is.True);
+                Assert.That((await service.SaveAsync(AuthorId, SideId, Input())).Succeeded, Is.True);
+                var version = (await service.GetPublicAsync(SideId, CoreId))!.FieldsVersion;
+                Assert.That((await service.SubmitAsync(SideId, CoreId, version, "嚮導", ["二十歲", "在山裡長大"])).Succeeded, Is.True);
+            }
+
+            using var check = _database.CreateContext();
+            var view = await CreateService(check).GetPublicAsync(SideId, CoreId);
+            Assert.That(view!.Fields.Select(f => f.Featured), Is.EqualTo(new[] { true, false }));
+            Assert.That(view.MySubmissions.Single().Values.Select(v => v.Featured), Is.EqualTo(new[] { true, false }));
+        }
+
+        [Test]
+        public async Task GetPublicAsync_WithDefaultCard_HasSevenFeaturedFields()
+        {
+            using (var context = _database.CreateContext())
+            {
+                Assert.That((await CreateService(context).SaveAsync(AuthorId, SideId, Input())).Succeeded, Is.True);
+            }
+
+            using var check = _database.CreateContext();
+            var view = await CreateService(check).GetPublicAsync(SideId, CoreId);
+            Assert.That(view!.Fields.Count(f => f.Featured), Is.EqualTo(7));
+            Assert.That(view.Fields, Has.Count.LessThanOrEqualTo(CharacterCard.MaxFields));
+            Assert.That(view.CanUseCard, Is.True);
+        }
+
+        [Test]
+        public void ParseFields_WithOldJsonWithoutFeatured_ReadsFalse()
+        {
+            var fields = CharacterCard.ParseFields("[{\"group\":\"基本資訊\",\"label\":\"年齡\",\"long\":false,\"hint\":\"\"}]");
+
+            Assert.That(fields.Single().Featured, Is.False);
+        }
+
+        [Test]
         public async Task SaveCardAsync_WithFields_DropsBlankAndRemovedFields()
         {
             using (var context = _database.CreateContext())

@@ -1,0 +1,43 @@
+@model Involver.Pages.Novels.RecruitmentFieldInput
+@using Involver.Services
+@*
+    角色募集頁填寫表單的一個欄位：提示文字放在欄位下方（不放 placeholder，打字後才看得到），長文字欄位有字數計數。
+    Value 是送出失敗時保留的內容。
+*@
+@{
+    var field = Model.Item.Field;
+    var index = Model.Item.Index;
+    var inputId = $"value-{index}";
+    var hintId = $"value-hint-{index}";
+    var value = Model.Value;
+    var maxLength = field.Long ? CharacterCard.LongValueLength : CharacterCard.ShortValueLength;
+    var describedBy = string.IsNullOrWhiteSpace(field.Hint) ? null : hintId;
+}
+
+<div class="recruitment-card__field" data-card-field data-index="@index" data-group="@field.Group" data-label="@field.Label" data-featured="@(field.Featured ? "true" : "false")">
+    <label class="form-label mb-1" for="@inputId">
+        @field.Label
+        @if (field.Featured)
+        {
+            <i class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i><span class="visually-hidden">（重點欄位）</span>
+        }
+    </label>
+    @if (field.Long)
+    {
+        <textarea id="@inputId" name="Values[@index]" class="form-control" rows="3" maxlength="@maxLength" aria-describedby="@describedBy" data-card-input>@value</textarea>
+    }
+    else
+    {
+        <input id="@inputId" name="Values[@index]" value="@value" class="form-control" maxlength="@maxLength" aria-describedby="@describedBy" data-card-input />
+    }
+    <div class="recruitment-card__field-help">
+        @if (describedBy != null)
+        {
+            <span id="@hintId" class="form-text mt-0">@field.Hint</span>
+        }
+        @if (field.Long)
+        {
+            <span class="form-text mt-0 recruitment-card__counter" data-counter data-max="@maxLength" aria-hidden="true">@(value?.Length ?? 0)／@maxLength</span>
+        }
+    </div>
+</div>
