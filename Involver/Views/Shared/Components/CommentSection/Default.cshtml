@@ -238,6 +238,9 @@
                                 <div class="flex-grow-1 ms-3 media-body">
                                     <b>
                                         <a :href="'/Identity/Profile?id=' + message.profileID">{{ message.profile.userName }}</a> &nbsp;
+                                        <span v-if="message.coreReaderLabel" class="core-reader-badge me-1" :title="message.coreReaderLabel">
+                                            <i class="fas fa-star" aria-hidden="true"></i><span aria-hidden="true">核心讀者</span><span class="visually-hidden">{{ message.coreReaderLabel }}</span>
+                                        </span>
                                         <small :title="message.updateTime">{{ message.updateTimeRelative }}</small>
                                     </b>
                                     <div v-if="!message.isEditing">
