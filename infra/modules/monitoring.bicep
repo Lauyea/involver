@@ -173,14 +173,15 @@ resource involver_5xx 'microsoft.insights/scheduledQueryRules@2023-12-01' = {
   location: location
   properties: {
     displayName: 'involver-5xx'
-    description: '#2 5 分鐘內 5 次以上 5xx'
+    description: '#2 15 分鐘內 5 次以上 5xx'
     severity: 1
     enabled: true
-    evaluationFrequency: 'PT5M'
+    // Log 警示每 5 分鐘執行的費用是每 15 分鐘的 3 倍，網站規模還小，15 分鐘內通知就夠
+    evaluationFrequency: 'PT15M'
     scopes: [
       appInsights.id
     ]
-    windowSize: 'PT5M'
+    windowSize: 'PT15M'
     criteria: {
       allOf: [
         {
@@ -509,11 +510,11 @@ resource involver_sql_failure 'microsoft.insights/scheduledQueryRules@2023-12-01
     description: '#4 資料庫連線失敗或逾時（不含讀者離開、請求 499 時被取消的查詢）'
     severity: 1
     enabled: true
-    evaluationFrequency: 'PT5M'
+    evaluationFrequency: 'PT15M'
     scopes: [
       appInsights.id
     ]
-    windowSize: 'PT5M'
+    windowSize: 'PT15M'
     criteria: {
       allOf: [
         {

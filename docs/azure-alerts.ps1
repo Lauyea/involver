@@ -363,15 +363,15 @@ if ($Phase -eq 'BeforeDeploy') {
     }
 
     Write-Host '== 3. Log search alerts（不依賴新程式碼）=='
-    Set-InvolverLogAlert -Name 'involver-5xx' -Severity 1 -Description '#2 5 分鐘內 5 次以上 5xx' `
-        -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 5) -Operator GreaterThanOrEqual -Threshold 5 -Query @"
+    Set-InvolverLogAlert -Name 'involver-5xx' -Severity 1 -Description '#2 15 分鐘內 5 次以上 5xx' `
+        -Frequency (New-TimeSpan -Minutes 15) -Window (New-TimeSpan -Minutes 15) -Operator GreaterThanOrEqual -Threshold 5 -Query @"
 requests
 | where cloud_RoleName == "$WebRoleName"
 | where toint(resultCode) >= 500
 "@
 
     Set-InvolverLogAlert -Name 'involver-sql-failure' -Severity 1 -Description '#4 資料庫連線失敗或逾時（不含讀者離開、請求 499 時被取消的查詢）' `
-        -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 5) -Operator GreaterThanOrEqual -Threshold 3 `
+        -Frequency (New-TimeSpan -Minutes 15) -Window (New-TimeSpan -Minutes 15) -Operator GreaterThanOrEqual -Threshold 3 `
         -Mute (New-TimeSpan -Minutes 30) -Query @"
 dependencies
 | where cloud_RoleName == "$WebRoleName"
