@@ -104,7 +104,8 @@ const decide = (decision, reason) => {
 
 /**
  * 計算這次 commit 的程式碼變更行數（新增＋刪除）。
- * 只算 .cs、.cshtml、.js、.css；不算 migration 的 Designer 與 snapshot、wwwroot/lib。
+ * 只算 .cs、.cshtml、.js、.css；不算測試（InvolverTest）、migration 的 Designer 與 snapshot、wwwroot/lib。
+ * 測試不算：測試寫得越多越容易超過門檻，等於鼓勵少寫測試。
  * @param {string} cwd - 指令執行的目錄
  * @param {boolean} includeUnstaged - git commit -a 時連未 staged 的變更一起算
  * @returns {number} 變更行數，取不到時回傳 0
@@ -113,10 +114,12 @@ const countCodeLines = (cwd, includeUnstaged) => {
   try {
     const output = execFileSync('git', [
       'diff', includeUnstaged ? 'HEAD' : '--cached', '--numstat', '--',
-      '*.cs', '*.cshtml', '*.js', '*.css',
-      ':(exclude,glob)**/Migrations/*.Designer.cs',
-      ':(exclude,glob)**/*ModelSnapshot.cs',
-      ':(exclude)Involver/wwwroot/lib',
+      // 一律從儲存庫根目錄算（top）：在子目錄執行 git commit 時，相對路徑的 pathspec 會漏算或排除不到
+      ':(top,glob)**/*.cs', ':(top,glob)**/*.cshtml', ':(top,glob)**/*.js', ':(top,glob)**/*.css',
+      ':(top,exclude)InvolverTest',
+      ':(top,exclude,glob)**/Migrations/*.Designer.cs',
+      ':(top,exclude,glob)**/*ModelSnapshot.cs',
+      ':(top,exclude)Involver/wwwroot/lib',
     ], { cwd, encoding: 'utf8' });
     return output.split('\n')
       .map((line) => line.split('\t'))

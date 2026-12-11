@@ -166,7 +166,7 @@ document.querySelectorAll('[data-foo]:not([data-v-app])').forEach((el) => {
 - 屬性順序固定：`data` → `watch` → `computed` → `mounted` → `methods`。初始資料在 `mounted()` 從 `el.dataset` 讀。
 - 呼叫 API 的方法以 `Async` 結尾，命名用 get／create／update／delete 開頭。
 - 錯誤顯示在元件裡（`role="alert"`），不要用 `alert()`。
-- 程式碼風格：`const`／`let`、箭頭函式、單引號、分號、`===`。
+- 程式碼風格依 AGENTS.md「前端開發規範」的 JavaScript：`const`／`let`、回呼用箭頭函式、單引號、分號、`===`、2 個空格縮排。複雜的方法加 JSDoc 註解。
 
 ## 未登入的使用者
 
@@ -186,5 +186,5 @@ document.querySelectorAll('[data-foo]:not([data-v-app])').forEach((el) => {
    - 用測試帳號登入，每個用到元件的頁面都點一次，確認畫面與資料庫都更新，再點一次還原。
    - 登出後點一次，確認導向登入頁。
    - 看 console 沒有錯誤（Vue 模板編譯錯誤會出現在這裡）。
-   - 依 `ui-change` 確認淺色、深色、375 px。
+   - 依 `ui-change` 第 4 節的表確認淺色、深色、375 px（新元件三種都看）。
 4. 驗證時改到的資料要還原，結束時停掉網站（見 `run-involver`）。

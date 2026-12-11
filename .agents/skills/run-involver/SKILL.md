@@ -103,7 +103,7 @@ dotnet run pages.cs -- --filter <關鍵字>
 
 ## 驗證畫面
 
-依 `ui-change` 的第 4 步：淺色、深色、375 px，並執行 `Tools/UiAudit/ui-audit.js`。也要看瀏覽器 console，以及伺服器輸出有沒有錯誤。
+依 `ui-change` 的第 4 節：依改了什麼決定要看淺色、深色、375 px 的哪幾種，以及要不要執行 `Tools/UiAudit/ui-audit.js`。也要看瀏覽器 console，以及伺服器輸出有沒有錯誤。
 
 ## 收尾（一定要做）
 
@@ -111,7 +111,7 @@ dotnet run pages.cs -- --filter <關鍵字>
 
 1. 停掉**自己啟動的** dev server。在 Claude Code 用 `preview_stop`；其他情況結束 `node .claude/dev-server.mjs` 的行程（它會連同 dotnet watch 與網站一起結束）。其他 worktree 的 server 不要動。
 2. 關閉瀏覽器分頁。
-3. 執行 `dotnet build-server shutdown`。
+3. `dotnet build-server shutdown` **只在這個 session 的工作都做完時執行一次**（開完 PR、使用者說收工，或確定不會再 build）。它關掉的是這台機器上 .NET SDK 的所有 build server，不只是自己的：每次驗證完就執行，自己下一次 build 要重新暖機，其他 worktree 正在跑的 `dotnet watch` 也會被拖慢。還要繼續改程式、等使用者回覆要不要調整時，不要執行。
 4. 不認得的 `dotnet`／`VBCSCompiler` 行程可能是使用者的 IDE 在用，不要自己 kill。
 
 在 Claude Code 裡，`.claude/hooks/check-dev-server.mjs` 會在回合結束時檢查**這個 session 所在 worktree** 的 server 是否還在跑（用 dotnet watch 命令列裡的 csproj 完整路徑分辨），還在跑的話會提醒一次。
