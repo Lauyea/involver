@@ -36,6 +36,10 @@ class RecruitmentCardForm {
     this.progressText = element.querySelector('[data-progress-text]');
     this.progressBar = element.querySelector('[data-progress-bar]');
     this.draftStatus = element.querySelector('[data-draft-status]');
+    this.nextButton = element.querySelector('[data-next-empty]');
+    this.featured = this.fields.filter((field) => field.dataset.featured === 'true');
+    this.lastProgress = '';
+    this.lastInput = null;
     this.saveTimer = 0;
   }
 
@@ -51,6 +55,16 @@ class RecruitmentCardForm {
       this.updateProgress();
       this.scheduleSave();
     });
+
+    this.element.addEventListener('focusin', (event) => {
+      if (event.target.matches('[data-card-input], [data-card-name]')) {
+        this.lastInput = event.target;
+      }
+    });
+    this.nextButton?.addEventListener('click', () => this.focusNextEmpty());
+    if (this.nextButton && this.featured.length === 0) {
+      this.element.querySelector('[data-next-label]').textContent = '下一個未填的欄位';
+    }
 
     if (this.element.dataset.restore === 'true') {
       this.restoreDraft();
@@ -83,18 +97,71 @@ class RecruitmentCardForm {
   }
 
   /**
-   * 更新頁首的「重點 x／y · 全部 a／b」與各分組的已填數
+   * 欄位有沒有填
+   * @param {HTMLElement} field - 欄位容器
+   * @returns {boolean} 去掉空白後有內容
+   */
+  static isFilled(field) {
+    return RecruitmentCardForm.inputOf(field).value.trim().length > 0;
+  }
+
+  /**
+   * 「下一個未填」要找的輸入框：角色名稱（必填），再來是重點欄位；作者沒有標重點時是全部欄位
+   * @returns {Array<HTMLInputElement|HTMLTextAreaElement>} 還沒填的輸入框，依表單順序
+   */
+  emptyTargets() {
+    const fields = this.featured.length > 0 ? this.featured : this.fields;
+    const inputs = fields
+      .filter((field) => !RecruitmentCardForm.isFilled(field))
+      .map((field) => RecruitmentCardForm.inputOf(field));
+    return this.nameInput.value.trim() ? inputs : [this.nameInput, ...inputs];
+  }
+
+  /**
+   * 捲到下一個還沒填的重點欄位並聚焦，收合的分組會展開。
+   * 從目前聚焦的欄位往後找，到底了再從頭找
+   */
+  focusNextEmpty() {
+    const targets = this.emptyTargets();
+    if (targets.length === 0) {
+      return;
+    }
+
+    // 點按鈕時焦點已經移到按鈕上，所以用最後填寫的欄位判斷位置
+    const current = this.lastInput;
+    const after = current ? targets.find((input) => current.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING) : null;
+    const target = after ?? targets[0];
+    const field = target.closest('[data-card-field]');
+    if (field) {
+      RecruitmentCardForm.reveal(field);
+    }
+    target.scrollIntoView({ block: 'center' });
+    target.focus({ preventScroll: true });
+  }
+
+  /**
+   * 更新底部固定列的「重點 x／y · 全部 a／b」、進度條、「下一個未填」按鈕，以及各分組的已填數
    */
   updateProgress() {
-    const filled = (field) => RecruitmentCardForm.inputOf(field).value.trim().length > 0;
-    const featured = this.fields.filter((field) => field.dataset.featured === 'true');
+    const filled = RecruitmentCardForm.isFilled;
+    const featured = this.featured;
     const featuredFilled = featured.filter(filled).length;
     const allFilled = this.fields.filter(filled).length;
 
-    if (this.progressText) {
-      this.progressText.textContent = featured.length > 0
-        ? `重點 ${featuredFilled}／${featured.length} · 全部 ${allFilled}／${this.fields.length}`
-        : `已填 ${allFilled}／${this.fields.length}`;
+    // 內容沒變就不改，螢幕閱讀器才不會每打一個字就唸一次
+    const [main, all] = featured.length > 0
+      ? [`重點 ${featuredFilled}／${featured.length}`, ` · 全部 ${allFilled}／${this.fields.length}`]
+      : [`已填 ${allFilled}／${this.fields.length}`, ''];
+    if (this.progressText && `${main}${all}` !== this.lastProgress) {
+      this.lastProgress = `${main}${all}`;
+      const allPart = document.createElement('span');
+      allPart.className = 'recruitment-card__progress-all';
+      allPart.textContent = all;
+      this.progressText.replaceChildren(main, allPart);
+    }
+
+    if (this.nextButton) {
+      this.nextButton.hidden = this.emptyTargets().length === 0;
     }
 
     if (this.progressBar) {

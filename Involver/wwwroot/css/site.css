@@ -5196,22 +5196,31 @@ h6:hover .anchor-link {
     white-space: pre-line;
 }
 
-/* 讀者填寫角色卡：分組收合、重點欄位、進度（Material 的 expansion panel） */
+/* 讀者填寫角色卡：分組收合、重點欄位（Material 的 expansion panel），進度在底部的固定列 */
+.recruitment-card__draft-status {
+    margin-bottom: 0;
+}
+
+    .recruitment-card__draft-status:not(:empty) {
+        margin-bottom: 12px;
+    }
+
 .recruitment-card__progress {
-    background-color: var(--md-surface-container-low);
-    border-radius: 12px;
-    margin-bottom: 16px;
-    padding: 12px 16px;
+    flex: 1 1 0;
+    min-width: 0;
 }
 
 .recruitment-card__progress-text {
     color: var(--md-on-surface);
+    font-size: .875rem;
     font-weight: 500;
+    margin-bottom: 4px;
+    white-space: nowrap;
 }
 
 .recruitment-card__progress-bar {
     background-color: var(--md-surface-container-highest);
-    height: 6px;
+    height: 4px;
 }
 
     .recruitment-card__progress-bar .progress-bar {
@@ -5370,13 +5379,53 @@ h6:hover .anchor-link {
     white-space: nowrap;
 }
 
+/* 和作者設定頁的 .card-editor__save 一樣固定在底部（手機在底部導覽列上方），只有一列，不超過畫面高度的 12%；
+   按鈕放左邊，右邊捲動時才出現的「到頁面底部」按鈕不會蓋住它們 */
 .recruitment-card__actions {
     align-items: center;
+    background-color: var(--card-bg-color);
+    border-top: 1px solid var(--md-outline-variant);
+    bottom: var(--bottom-nav-offset);
     display: flex;
-    flex-wrap: wrap;
     gap: 8px 16px;
-    justify-content: flex-end;
     margin-top: 16px;
+    padding: 12px 0;
+    position: sticky;
+    z-index: 2;
+}
+
+/* 用鍵盤移到下一個欄位時，捲動要讓出固定列與底部導覽列，欄位才不會被蓋住（WCAG 2.4.11） */
+html:has(.recruitment-card__actions) {
+    scroll-padding-bottom: calc(var(--bottom-nav-offset) + 80px);
+}
+
+.recruitment-card__next {
+    flex-shrink: 0;
+    min-width: 40px;
+}
+
+.recruitment-card__next-label {
+    margin-inline-start: 4px;
+}
+
+@media (max-width: 575.98px) {
+    .recruitment-card__actions {
+        gap: 8px;
+    }
+
+    /* 手機只顯示箭頭圖示，文字留給螢幕閱讀器 */
+    .recruitment-card__next-label {
+        clip-path: inset(50%);
+        height: 1px;
+        overflow: hidden;
+        position: absolute;
+        white-space: nowrap;
+        width: 1px;
+    }
+
+    .recruitment-card__progress-all {
+        display: none;
+    }
 }
 
 @media (prefers-reduced-motion: reduce) {
