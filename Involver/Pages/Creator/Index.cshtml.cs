@@ -1,9 +1,5 @@
-using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.StatisticalData;
 using DataAccess.Services;
-
-using Involver.Models.ViewModels.Dashboard;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -11,199 +7,107 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Pages.Creator;
 
 /// <summary>
-/// 創作者中心 B-1 收入：每月收入、收入來源、本月累計與下次月結、前幾名贊助者；
-/// B-4 讀者視角：本月花費、支持過的作者、閱讀紀錄摘要
+/// 創作者中心首頁（寫作分頁）：列出自己的小說，連載中的在前面，每部都能直接新增章節
 /// </summary>
 /// <param name="context">資料庫內容</param>
 /// <param name="userManager">帳號管理</param>
 public class IndexModel(ApplicationDbContext context, UserManager<InvolverUser> userManager) : CreatorPageModel(userManager)
 {
     /// <summary>
-    /// 每月收入圖顯示的月份數
+    /// 寫作分頁的一部小說
     /// </summary>
-    public const int MonthCount = 12;
+    public class NovelRow
+    {
+        /// <summary>小說 ID</summary>
+        public int NovelId { get; init; }
+
+        /// <summary>標題</summary>
+        public string Title { get; init; }
+
+        /// <summary>封面圖片網址；沒有時顯示圖示</summary>
+        public string ImageUrl { get; init; }
+
+        /// <summary>是否已完結</summary>
+        public bool End { get; init; }
+
+        /// <summary>是否被管理者隱藏</summary>
+        public bool Block { get; init; }
+
+        /// <summary>小說的更新時間</summary>
+        public DateTime UpdateTime { get; init; }
+
+        /// <summary>已發布的章節數</summary>
+        public int PublishedCount { get; init; }
+
+        /// <summary>排定中、尚未發布的章節數</summary>
+        public int ScheduledCount { get; init; }
+
+        /// <summary>最近一個排定的發布時間（UTC）</summary>
+        public DateTime? NextPublishAtUtc { get; init; }
+
+        /// <summary>最新一個已發布章節的 ID</summary>
+        public int? LatestEpisodeId { get; init; }
+
+        /// <summary>最新一個已發布章節的標題</summary>
+        public string LatestEpisodeTitle { get; init; }
+
+        /// <summary>最近一個排定的發布時間（台灣時間），供畫面顯示</summary>
+        public DateTime? NextPublishAtTaiwan => NextPublishAtUtc is { } utc ? EpisodePublishing.UtcToTaiwan(utc) : null;
+    }
 
     /// <summary>
-    /// 贊助者、支持的作者列出幾位
+    /// 連載中的小說，最近更新的在前面
     /// </summary>
-    public const int TopCount = 10;
+    public List<NovelRow> Ongoing { get; private set; } = [];
 
     /// <summary>
-    /// 贊助者
+    /// 已完結的小說，最近更新的在前面
     /// </summary>
-    /// <param name="ProfileId">用戶 ID</param>
-    /// <param name="UserName">用戶名</param>
-    /// <param name="Total">累計金額</param>
-    /// <param name="Monthly">本月金額</param>
-    public record Supporter(string ProfileId, string UserName, decimal Total, decimal Monthly);
+    public List<NovelRow> Completed { get; private set; } = [];
 
     /// <summary>
-    /// 是否有作品或文章（沒有時顯示開始創作的空狀態）
-    /// </summary>
-    public bool HasWorks { get; private set; }
-
-    /// <summary>
-    /// 收入 KPI
-    /// </summary>
-    public List<KpiCardViewModel> IncomeCards { get; private set; } = [];
-
-    /// <summary>
-    /// 每月收入圖
-    /// </summary>
-    public ChartPanelViewModel MonthlyChart { get; private set; }
-
-    /// <summary>
-    /// 收入來源圖
-    /// </summary>
-    public ChartPanelViewModel SourceChart { get; private set; }
-
-    /// <summary>
-    /// 前幾名贊助者
-    /// </summary>
-    public List<Supporter> TopSupporters { get; private set; } = [];
-
-    /// <summary>
-    /// 下次月結時間
-    /// </summary>
-    public DateTime NextSettlement { get; private set; }
-
-    /// <summary>
-    /// 載入創作者中心首頁
+    /// 載入自己的小說與章節進度
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         var me = UserId;
-        HasWorks = await context.Novels.AnyAsync(n => n.ProfileID == me && !n.IsDeleted, cancellationToken)
-            || await context.Articles.AnyAsync(a => a.ProfileID == me && !a.IsDeleted && a.Type == ArticleType.General, cancellationToken);
+        var nowUtc = DateTime.UtcNow;
 
-        var now = DateTime.Now;
-        var thisMonth = new DateOnly(now.Year, now.Month, 1);
-        NextSettlement = thisMonth.AddMonths(1).ToDateTime(TimeOnly.MinValue);
-
-        if (HasWorks)
-        {
-            await LoadIncomeAsync(me, thisMonth, cancellationToken);
-            await LoadSourcesAsync(me, cancellationToken);
-            await LoadTopSupportersAsync(me, cancellationToken);
-        }
-    }
-
-    private async Task LoadIncomeAsync(string me, DateOnly thisMonth, CancellationToken cancellationToken)
-    {
-        var firstMonth = thisMonth.AddMonths(-(MonthCount - 1));
-        var months = Enumerable.Range(0, MonthCount).Select(i => firstMonth.AddMonths(i)).ToList();
-
-        // 已月結的月份讀月結表；本月讀流水帳
-        var settled = await context.CoinMonthlyBalances
-            .Where(b => b.ProfileId == me && b.CoinType == CoinType.CreatorIncome && b.Month >= firstMonth)
-            .Select(b => new { b.Month, b.Credits })
-            .AsNoTracking()
-            .ToDictionaryAsync(b => b.Month, b => b.Credits, cancellationToken);
-
-        var thisMonthUtc = thisMonth.ToDateTime(TimeOnly.MinValue).ToUniversalTime();
-        var current = await context.CoinTransactions
-            .Where(t => t.ProfileId == me && t.CoinType == CoinType.CreatorIncome && t.Amount > 0 && t.CreatedAt >= thisMonthUtc)
-            .SumAsync(t => t.Amount, cancellationToken);
-
-        var values = months.Select(m => m == thisMonth ? current : settled.GetValueOrDefault(m)).ToList();
-        var lastMonth = settled.GetValueOrDefault(thisMonth.AddMonths(-1));
-        var monthlyCoins = await context.Profiles
-            .Where(p => p.ProfileID == me)
-            .Select(p => p.MonthlyCoins)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        IncomeCards =
-        [
-            new KpiCardViewModel
+        // 已發布、排定中的條件與 EpisodePublishing.WherePublished 一致（Issue #270）
+        var novels = await context.Novels
+            .Where(n => n.ProfileID == me && !n.IsDeleted)
+            .OrderByDescending(n => n.UpdateTime)
+            .Select(n => new NovelRow
             {
-                Label = "本月累計收入",
-                Value = monthlyCoins,
-                Suffix = "In",
-                Icon = "fa-coins",
-                ChangePercent = DashboardMetrics.ChangePercent(monthlyCoins, lastMonth),
-                ComparisonLabel = "與上月全月相比",
-                Hint = $"下次月結：{NextSettlement:yyyy/MM/dd HH:mm}",
-                IsCore = true,
-            },
-            new KpiCardViewModel { Label = "上月收入", Value = lastMonth, Suffix = "In", Icon = "fa-calendar-check" },
-            new KpiCardViewModel { Label = $"近 {MonthCount} 個月收入", Value = values.Sum(), Suffix = "In", Icon = "fa-chart-line" },
-        ];
-
-        MonthlyChart = new ChartPanelViewModel
-        {
-            Title = "每月收入",
-            Subtitle = "創作者分潤（本月為累計中）",
-            Config = new ChartConfigViewModel
-            {
-                Type = "bar",
-                Labels = months.Select(m => m.ToString("yyyy/MM")).ToList(),
-                Datasets = values.Any(v => v > 0) ? [new ChartDatasetViewModel { Label = "收入", Data = values, ColorIndex = 0 }] : [],
-            },
-        };
-    }
-
-    private async Task LoadSourcesAsync(string me, CancellationToken cancellationToken)
-    {
-        var since = DateTime.UtcNow.AddDays(-Days);
-
-        // 分潤和讀者的付款在同一個請求寫入，共用 CorrelationId；由付款的交易類型判斷收入來源
-        var incomes = await context.CoinTransactions
-            .Where(r => r.ProfileId == me
-                && r.CoinType == CoinType.CreatorIncome
-                && r.TransactionType == CoinTransactionType.RevenueShare
-                && r.CreatedAt >= since)
-            .Select(r => new
-            {
-                r.Amount,
-                SpendType = context.CoinTransactions
-                    .Where(s => s.CorrelationId == r.CorrelationId && s.ProfileId == r.CounterpartyProfileId && s.Amount < 0)
-                    .Select(s => (CoinTransactionType?)s.TransactionType)
+                NovelId = n.NovelID,
+                Title = n.Title,
+                ImageUrl = n.ImageUrl,
+                End = n.End,
+                Block = n.Block,
+                UpdateTime = n.UpdateTime,
+                PublishedCount = n.Episodes!
+                    .Count(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)),
+                ScheduledCount = n.Episodes!
+                    .Count(e => !e.IsDeleted && e.PublishAt > nowUtc),
+                NextPublishAtUtc = n.Episodes!
+                    .Where(e => !e.IsDeleted && e.PublishAt > nowUtc)
+                    .Min(e => e.PublishAt),
+                LatestEpisodeId = n.Episodes!
+                    .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                    .OrderByDescending(e => e.EpisodeID)
+                    .Select(e => (int?)e.EpisodeID)
+                    .FirstOrDefault(),
+                LatestEpisodeTitle = n.Episodes!
+                    .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                    .OrderByDescending(e => e.EpisodeID)
+                    .Select(e => e.Title)
                     .FirstOrDefault(),
             })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var bySource = incomes
-            .GroupBy(i => CreatorIncomeSource.Classify(i.SpendType))
-            .ToDictionary(g => g.Key, g => g.Sum(i => i.Amount));
-        var names = CreatorIncomeSource.Names.Where(n => bySource.ContainsKey(n)).ToList();
-
-        SourceChart = new ChartPanelViewModel
-        {
-            Title = "收入來源",
-            Subtitle = $"近 {Days} 天",
-            Small = true,
-            EmptyText = $"近 {Days} 天沒有收入",
-            Config = new ChartConfigViewModel
-            {
-                Type = "doughnut",
-                Labels = names,
-                Datasets = names.Count == 0 ? [] : [new ChartDatasetViewModel { Label = "收入", Data = names.Select(n => bySource[n]).ToList() }],
-            },
-        };
-    }
-
-    private async Task LoadTopSupportersAsync(string me, CancellationToken cancellationToken)
-    {
-        // 贊助創作者本人、作品或文章都算
-        var involvings = await context.Involvings
-            .Where(i => i.ProfileID == me || i.Novel!.ProfileID == me || i.Article!.ProfileID == me)
-            .GroupBy(i => i.InvolverID)
-            .Select(g => new { InvolverId = g.Key, Total = g.Sum(i => i.TotalValue), Monthly = g.Sum(i => i.MonthlyValue) })
-            .OrderByDescending(g => g.Total)
-            .Take(TopCount)
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-
-        var ids = involvings.Select(i => i.InvolverId).ToList();
-        var names = await context.Profiles
-            .Where(p => ids.Contains(p.ProfileID))
-            .Select(p => new { p.ProfileID, p.UserName })
-            .ToDictionaryAsync(p => p.ProfileID, p => p.UserName, cancellationToken);
-
-        TopSupporters = involvings
-            .Select(i => new Supporter(i.InvolverId, names.GetValueOrDefault(i.InvolverId, "（已刪除）"), i.Total, i.Monthly))
-            .ToList();
+        Ongoing = novels.Where(n => !n.End).ToList();
+        Completed = novels.Where(n => n.End).ToList();
     }
 }

@@ -1,73 +1,75 @@
 @page
 @model Involver.Pages.Creator.IndexModel
-@using Involver.Models.ViewModels.Dashboard
 @{
     ViewData["Title"] = "創作者中心";
-    ViewData["ShowPeriodSwitch"] = Model.HasWorks;
 }
 
 <partial name="_CreatorNav" />
 
-@if (Model.HasWorks)
+@if (Model.Ongoing.Count == 0 && Model.Completed.Count == 0)
 {
-    <div class="row row-cols-1 row-cols-md-3 g-3 mb-3">
-        @foreach (var card in Model.IncomeCards)
-        {
-            <div class="col">@await Component.InvokeAsync("KpiCard", new { card })</div>
-        }
+    <div class="feed-empty">
+        <div class="feed-empty__icon"><i class="fas fa-book-open" aria-hidden="true"></i></div>
+        <p class="feed-empty__title">還沒有創作</p>
+        <p class="feed-empty__text">新增第一部創作後，可以在這裡直接新增章節。</p>
+        <a asp-page="/Novels/Create" class="btn btn-primary">開始創作</a>
     </div>
-
-    <div class="row g-3 mb-4">
-        <div class="col-lg-8">@await Component.InvokeAsync("ChartPanel", new { panel = Model.MonthlyChart })</div>
-        <div class="col-lg-4">@await Component.InvokeAsync("ChartPanel", new { panel = Model.SourceChart })</div>
-    </div>
-
-    <section class="dashboard__card p-3 mb-4" aria-labelledby="supporters-heading">
-        <h2 id="supporters-heading" class="h6">前 @IndexModel.TopCount 名贊助者</h2>
-        @if (Model.TopSupporters.Count == 0)
-        {
-            <p class="small text-body-secondary mb-0">還沒有贊助者。</p>
-        }
-        else
-        {
-            <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0 dashboard__table">
-                    <thead><tr><th>#</th><th>讀者</th><th class="text-end">本月</th><th class="text-end">累計</th></tr></thead>
-                    <tbody>
-                        @foreach (var (supporter, index) in Model.TopSupporters.Select((s, i) => (s, i)))
-                        {
-                            <tr>
-                                <td>@(index + 1)</td>
-                                <td><a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@supporter.ProfileId">@supporter.UserName</a></td>
-                                <td class="text-end">@supporter.Monthly.ToString("N0")</td>
-                                <td class="text-end fw-bold">@supporter.Total.ToString("N0")</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            <p class="small text-body-secondary mt-2 mb-0">包含投票、贊助作品、文章與創作者本人。</p>
-        }
-    </section>
 }
 else
 {
-    <div class="feed-empty">
-        <div class="feed-empty__icon"><i class="fas fa-pen-nib" aria-hidden="true"></i></div>
-        <p class="feed-empty__title">還沒有作品</p>
-        <p class="feed-empty__text">發表第一部創作或文章後，這裡會顯示收入、作品表現與讀者互動。你身為讀者的閱讀進度與花費，在個人檔案的「我的書房」。</p>
-        <div class="d-flex flex-wrap justify-content-center gap-2">
-            <a asp-page="/Novels/Create" class="btn btn-primary">開始創作</a>
-            <a asp-area="Identity" asp-page="/Profile/Bookshelf" class="btn btn-outline-primary">前往我的書房</a>
+    <section class="mb-4" aria-labelledby="ongoing-heading">
+        <div class="writing__section-header">
+            <h2 id="ongoing-heading" class="h6 mb-0">連載中（@Model.Ongoing.Count）</h2>
+            @* 沒有連載中的作品時，下方空狀態已經有開始創作的按鈕 *@
+            @if (Model.Ongoing.Count > 0)
+            {
+                <a asp-page="/Novels/Create" class="btn btn-sm btn-outline-primary writing__create">
+                    <i class="fas fa-plus" aria-hidden="true"></i>新增創作
+                </a>
+            }
         </div>
-    </div>
+        @if (Model.Ongoing.Count == 0)
+        {
+            <div class="feed-empty">
+                <div class="feed-empty__icon"><i class="fas fa-flag-checkered" aria-hidden="true"></i></div>
+                <p class="feed-empty__title">目前沒有連載中的創作</p>
+                <p class="feed-empty__text">你的創作都已完結。開始下一部，或在下方的已完結作品新增番外。</p>
+                <a asp-page="/Novels/Create" class="btn btn-primary">開始新的創作</a>
+            </div>
+        }
+        else
+        {
+            <ul class="dashboard__card writing-list">
+                @foreach (var novel in Model.Ongoing)
+                {
+                    <partial name="_WritingNovelItemPartial" model="novel" />
+                }
+            </ul>
+        }
+    </section>
+
+    @if (Model.Completed.Count > 0)
+    {
+        <section aria-labelledby="completed-heading">
+            <h2 id="completed-heading" class="h6">
+                <button type="button" class="btn btn-link writing__toggle collapsed" data-bs-toggle="collapse"
+                        data-bs-target="#completed-novels" aria-expanded="false" aria-controls="completed-novels">
+                    <i class="fas fa-chevron-down writing__toggle-icon" aria-hidden="true"></i>已完結（@Model.Completed.Count）
+                </button>
+            </h2>
+            <div class="collapse" id="completed-novels">
+                <ul class="dashboard__card writing-list">
+                    @foreach (var novel in Model.Completed)
+                    {
+                        <partial name="_WritingNovelItemPartial" model="novel" />
+                    }
+                </ul>
+            </div>
+        </section>
+    }
 }
 
 @section Styles {
-    @* 沒有作品時的空狀態（.feed-empty）在 feed.css *@
+    @* 空狀態（.feed-empty）在 feed.css *@
     <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
-}
-
-@section Scripts {
-    <script type="module" src="~/js/charts/chart-panels.js" asp-append-version="true"></script>
 }

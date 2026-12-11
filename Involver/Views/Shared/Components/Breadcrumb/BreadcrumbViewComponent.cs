@@ -102,7 +102,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Revamp", "補發與改版工具" },
         // 創作者中心
         { "Creator", "創作者中心" },
-        { "Writing", "寫作" },
+        { "Income", "收入" },
         { "Works", "作品表現" },
         { "Work", "作品趨勢" },
         { "Readers", "讀者與互動" },
