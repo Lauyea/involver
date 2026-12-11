@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Models.ViewModels;
 
 /// <summary>
-/// 新增／編輯章節時的「這一集依哪次投票的結果寫成」（Issue #301 拆出的作者標記）。
+/// 新增／編輯章節時的「這一篇依哪次投票的結果寫成」（Issue #301 拆出的作者標記）。
 /// 只有 <see cref="VotingId"/> 從表單綁定，可選的投票每次都由伺服器重新查詢
 /// </summary>
 public class EpisodeBasedOnVotingForm
@@ -18,7 +18,7 @@ public class EpisodeBasedOnVotingForm
     /// <summary>
     /// 選的投票 ID；null 代表不是依投票寫成
     /// </summary>
-    [Display(Name = "這一集依哪次投票的結果寫成")]
+    [Display(Name = "這一篇依哪次投票的結果寫成")]
     public int? VotingId { get; set; }
 
     /// <summary>

@@ -38,7 +38,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     public bool IsSchedulePending { get; set; }
 
     /// <summary>
-    /// 這一集依哪次投票的結果寫成（Issue #301 拆出的作者標記），可以修改或清除
+    /// 這一篇依哪次投票的結果寫成（Issue #301 拆出的作者標記），可以修改或清除
     /// </summary>
     [BindProperty]
     public EpisodeBasedOnVotingForm BasedOnVoting { get; set; } = new();

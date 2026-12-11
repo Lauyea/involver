@@ -15,7 +15,7 @@ using NUnit.Framework;
 namespace InvolverTest.Services
 {
     /// <summary>
-    /// 作者標記「這一集依哪次投票寫成」：可選的投票、預設值的推斷與驗證（<see cref="EpisodeVotingLink"/>）
+    /// 作者標記「這一篇依哪次投票寫成」：可選的投票、預設值的推斷與驗證（<see cref="EpisodeVotingLink"/>）
     /// </summary>
     [TestFixture]
     public class EpisodeVotingLinkTests

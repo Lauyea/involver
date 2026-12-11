@@ -58,7 +58,7 @@ public class CreateModel(
     public EpisodePublishForm PublishForm { get; set; } = new();
 
     /// <summary>
-    /// 這一集依哪次投票的結果寫成（Issue #301 拆出的作者標記）
+    /// 這一篇依哪次投票的結果寫成（Issue #301 拆出的作者標記）
     /// </summary>
     [BindProperty]
     public EpisodeBasedOnVotingForm BasedOnVoting { get; set; } = new();
