@@ -543,7 +543,7 @@ namespace DataAccess.Data
                 // Issue #294／#295：追蹤通知的排程只讀還沒處理的章節
                 e.HasIndex(x => x.PublishAt, "IX_Episodes_Unnotified")
                     .HasFilter("[NotifiedAt] IS NULL");
-                // Issue #294／#301：這一集依哪次投票寫成。章節已經透過 Votings 連帶刪除投票，
+                // Issue #294／#301：這一篇依哪次投票寫成。章節已經透過 Votings 連帶刪除投票，
                 // 這條外鍵再連帶刪除會形成循環，所以不連帶刪除（章節與投票都是軟刪除）
                 e.HasOne(x => x.BasedOnVoting)
                     .WithMany()

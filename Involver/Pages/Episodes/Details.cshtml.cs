@@ -60,7 +60,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     public Episode NextEpisode { get; set; }
 
     /// <summary>
-    /// 這一集依哪次投票的結果寫成（作者標記）；沒有標記或讀者看不到那場投票時為 null
+    /// 這一篇依哪次投票的結果寫成（作者標記）；沒有標記或讀者看不到那場投票時為 null
     /// </summary>
     public BasedOnVotingLink BasedOnVoting { get; private set; }
 
@@ -181,7 +181,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             .OrderBy(e => e.EpisodeID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        // 作者標記了這一集依哪次投票寫成時，在章節開頭連回那場投票；投票所在的章節被刪除或還沒發布時不顯示
+        // 作者標記了這一篇依哪次投票寫成時，在章節開頭連回那場投票；投票所在的章節被刪除或還沒發布時不顯示
         if (Episode.BasedOnVotingID is { } basedOnVotingId)
         {
             BasedOnVoting = await Context.Votings

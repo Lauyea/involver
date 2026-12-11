@@ -195,7 +195,7 @@ namespace InvolverTest.Services
         }
 
         /// <summary>
-        /// 作者標記這一集依哪場投票寫成（#350）
+        /// 作者標記這一篇依哪場投票寫成（#350）
         /// </summary>
         [Test]
         public async Task GetVotesAsync_WhenMainLineCitesChosenResult_AddsCitationStep()
