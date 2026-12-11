@@ -49,5 +49,18 @@ namespace InvolverTest.Helpers
 
             Assert.That(SiteNavigation.Tools.Select(t => t.PagePath), Is.All.Matches<string>(tools.IsActive));
         }
+
+        [Test]
+        public void MenuTools_MarkedTools_FillMenuUpToLimit()
+        {
+            var markedCount = SiteNavigation.Tools.Count(t => t.ShowInMenu);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(markedCount, Is.LessThanOrEqualTo(SiteNavigation.MaxMenuTools), "標記放進選單的工具超過上限，多的不會顯示");
+                Assert.That(SiteNavigation.MenuTools, Has.Count.EqualTo(SiteNavigation.MaxMenuTools));
+                Assert.That(SiteNavigation.MenuTools.Select(t => t.ShowInMenu), Is.All.True);
+            });
+        }
     }
 }

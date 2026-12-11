@@ -39,7 +39,7 @@
                             </button>
                             <div class="dropdown-menu tools-menu">
                                 <ul class="tools-menu__list">
-                                    @foreach (var tool in SiteNavigation.Tools)
+                                    @foreach (var tool in SiteNavigation.MenuTools)
                                     {
                                         <li>
                                             <a class="tools-menu__item" asp-area="" asp-page="@tool.PagePath">
