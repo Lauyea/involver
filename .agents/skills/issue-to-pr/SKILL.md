@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
+description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI、CI 失敗時怎麼修。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
 ---
 
 # Issue → PR
@@ -203,5 +203,19 @@ Closes #<編號>
 
 ## 7. 開完 PR
 
-- **只回報 PR 連結**。CI 跑得慢，開完 PR 時不要查 CI 狀態，也不要在回覆裡提 CI 還沒跑完。
+- **只回報 PR 連結**。CI 跑得慢，開完 PR 時不要查 CI 狀態、不要輪詢，也不要在回覆裡提 CI 還沒跑完。只說「還沒跑完」卻沒有人等結果，對使用者沒有用。
+- **Claude 桌面版：開啟 Auto-fix，讓 app 等 CI**。開完 PR 後：
+  1. 用 `mcp__ccd_pr__get_status` 確認這個 PR 已經綁定到 session；沒有就用 `mcp__ccd_pr__bind_pr` 綁定。只看有沒有綁定，不要讀或回報它回傳的 CI 欄位。
+  2. 用 `mcp__ccd_pr__set_monitor` 開啟這個 PR 的 `auto_fix`。這一條規則就是使用者的指示，不必每次再問；app 自己跳出的同意視窗由使用者決定。
+  3. 回報 PR 連結時加一句「已開啟 Auto-fix」。開不成（例如 PR 不是使用者的帳號開的）就寫一句沒有開成和原因，不要改用輪詢。
+- **CI 失敗時怎麼修**（Claude 桌面版被 `<ci-monitor-event>` 叫醒，或其他 Agent 在使用者說 CI 失敗時）：
+  1. 找出失敗的檢查並讀記錄：
+     ```
+     gh pr checks <PR 編號>
+     gh run view <run id> --log-failed
+     ```
+  2. 先判斷是不是這個 PR 造成的。master 本來就失敗、或重跑就會過的不穩定測試，不要硬改程式，回報使用者。
+  3. 是這個 PR 造成的就修掉，並在本機跑對應的檢查（`dotnet test`、`Tools/FormatCheck` 等）確認。
+  4. 告訴使用者失敗的原因與修法，依第 5 節取得同意後 commit 並 push。修完不要等 CI 重跑，下一次失敗 app 會再叫醒。
+- 沒有監看功能的 Agent 不要自己排程或輪詢 CI，等使用者說 CI 失敗再照上面的步驟處理。
 - 不要自己合併 PR，也不要開啟自動合併，除非使用者要求。

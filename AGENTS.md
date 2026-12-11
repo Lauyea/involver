@@ -118,7 +118,7 @@
   * **master 只能透過 PR 修改**：commit 前確認目前分支（`git rev-parse --abbrev-ref HEAD`）；在 master 上要先建立 `feature/`、`fix/`、`debug/`、`refactor/` 分支。
   * **commit 前要先取得使用者同意**：告訴使用者分支、檔案與 commit 訊息，等確認後才 commit。
   * **程式碼變更超過 200 行，或風險等級有 `High`／`Critical` 的區塊，commit 前先 code review**：行數只算 `.cs`、`.cshtml`、`.js`、`.css` 的新增＋刪除，不算測試（`InvolverTest/`）；風險等級在 commit 前就要判斷（見下一節），只改文字（`.md`）的 `Agent`、`文件` 區塊不必 review。算法、review 等級與方式見 `issue-to-pr` skill。
-  * **開完 PR 只回報連結**：CI 跑得慢，不要第一時間查詢或回報 CI 狀態。
+  * **開完 PR 只回報連結，CI 交給監看功能**：CI 跑得慢，不要自己查詢、輪詢或回報 CI 狀態。Claude 桌面版開完 PR 後開啟這個 PR 的 Auto-fix，CI 失敗時由 app 叫醒 session 來修；其他 Agent 等使用者說 CI 失敗再處理（做法見 `issue-to-pr` skill）。
   * **用繁體中文回覆**；程式碼識別名稱維持原樣。
   * **驗證完要釋放資源**：停掉自己的 dev server、關閉瀏覽器分頁。`dotnet build-server shutdown` 只在這個 session 的工作都做完時執行一次（它會關掉整台機器的 build server，拖慢其他 worktree）。不認得的 `dotnet`／`VBCSCompiler` 行程可能是使用者 IDE 的，不要擅自結束。
   * **手寫 migration SQL 一律包 `EXEC(N'...')`**，部署前跑 `Tools/MigrationCheck`（原因見 `ef-migration` skill）。
