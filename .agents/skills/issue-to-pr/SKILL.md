@@ -44,6 +44,7 @@ git switch -c <前綴>/<簡短英文描述> origin/master
 
 ## 3. 實作中
 
+- 寫新的函式、解析器或工具類別前，先看 AGENTS.md 第 8 節「先用現有的套件與 Helper」的對照表，表上沒有的再搜尋 `Helpers/`、`Services/`、`Extensions/`、`wwwroot/js/`。沿用了哪些要寫進 PR 的「變更」。要從文字解析回結構的（Markdown、HTML、JSON、CSV）不用 regex 或逐行比對手寫。
 - 依工作內容使用其他 skill：
   - schema 變更：`ef-migration`
   - 畫面：`ui-change`
@@ -121,7 +122,7 @@ commit 前先判斷風險等級，符合下面任一條件就先做一次 code r
 
    review 的方式：
    - Claude Code：有 `Critical` 區塊時執行 `/code-review high`，其他情況執行 `/code-review medium`。一律寫出等級，因為不寫等級會沿用上次用過的等級。
-   - 其他 Agent：用自己的 review 功能；沒有的話，逐檔重讀 `git diff --cached`，檢查正確性、遺漏的情況、權限檢查，以及是否符合 AGENTS.md。有 `Critical` 區塊時逐行讀，特別看權限、資料寫入與不可逆的操作。
+   - 其他 Agent：用自己的 review 功能；沒有的話，逐檔重讀 `git diff --cached`，檢查正確性、遺漏的情況、權限檢查，以及是否符合 AGENTS.md（包括新寫的函式或解析是不是已經有現成的套件或 Helper）。有 `Critical` 區塊時逐行讀，特別看權限、資料寫入與不可逆的操作。
 4. 修掉確定是問題的項目，重跑上面的檢查。沒有修的項目，在詢問使用者是否 commit 時一併列出原因。
 5. 修正都 `git add` 之後，記錄 review（Claude Code 的 hook 會用到，其他 Agent 也可以執行）：
    ```
@@ -171,6 +172,7 @@ Closes #<編號>
 ## 變更
 
 - **<區塊>**：<具體變更，提到重要的檔案或類別>
+- **沿用的套件與 Helper**：<例如「Markdig 解析匯入的 Markdown」「`CsvHelper.Escape`」；新寫了解析器或通用的工具函式時，寫出為什麼現有的不適用；沒有新寫這類程式就省略這一行>
 
 ## 驗收證據
 
