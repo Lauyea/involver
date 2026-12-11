@@ -3,8 +3,10 @@
 @using Involver.Extensions
 @*
     一則角色投稿（Issue #340）：作者的審閱頁與投稿人的募集頁共用。內容存檔前已消毒，欄位內容用 AntiXssRaw 顯示，角色名稱當成純文字。
+    重點欄位有填的內容直接顯示，完整的角色卡收在 details 裡。
 *@
 @{
+    var featured = Model.Values.Where(v => v.Featured).ToList();
     var statusClass = Model.Status switch
     {
         CharacterSubmissionStatus.Adopted => "submission-status--adopted",
@@ -26,8 +28,18 @@
     {
         <p class="character-submission__note"><i class="fas fa-quote-left me-1" aria-hidden="true"></i>@Model.ReviewNote</p>
     }
+    @if (featured.Count > 0)
+    {
+        <dl class="character-submission__values character-submission__values--featured">
+            @foreach (var value in featured)
+            {
+                <dt>@value.Label</dt>
+                <dd class="@(value.Long ? "character-submission__long" : null)">@Html.AntiXssRaw(value.Value)</dd>
+            }
+        </dl>
+    }
     <details class="character-submission__card">
-        <summary>角色卡（@Model.Values.Count 個欄位）</summary>
+        <summary>完整角色卡（@Model.Values.Count 個欄位）</summary>
         @foreach (var group in Model.Values.GroupBy(v => v.Group))
         {
             @if (!string.IsNullOrWhiteSpace(group.Key))
@@ -37,7 +49,13 @@
             <dl class="character-submission__values">
                 @foreach (var value in group)
                 {
-                    <dt>@value.Label</dt>
+                    <dt>
+                        @value.Label
+                        @if (value.Featured)
+                        {
+                            <i class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i><span class="visually-hidden">（重點）</span>
+                        }
+                    </dt>
                     <dd class="@(value.Long ? "character-submission__long" : null)">@Html.AntiXssRaw(value.Value)</dd>
                 }
             </dl>

@@ -5,6 +5,7 @@
 @{
     ViewData["Title"] = $"角色募集：{Model.View.NovelTitle}";
     var view = Model.View;
+    var featuredCount = view.Fields.Count(f => f.Featured);
 }
 
 <partial name="_StatusMessage" model="Model.StatusMessage" />
@@ -55,46 +56,72 @@
                 else
                 {
                     <p class="small text-body-secondary">
-                        投稿只有作者和你看得到，不收 In 幣。作者採用後，角色出場的章節會標明你是原創者；送出前請先讀<a asp-page="/Descriptions/Terms" asp-fragment="character-submission">角色投稿的授權</a>。沒有想法的欄位可以留空。
+                        投稿只有作者和你看得到，不收 In 幣。作者採用後，角色出場的章節會標明你是原創者；送出前請先讀<a asp-page="/Descriptions/Terms" asp-fragment="character-submission">角色投稿的授權</a>。沒有想法的欄位可以留空，填完標 <i class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i><span class="visually-hidden">星號</span> 的重點欄位就可以送出。
                     </p>
-                    <form method="post" asp-route-id="@view.NovelId" class="recruitment-card">
+                    <partial name="_RecruitmentAiPartial" model="Model" />
+                    <form method="post" asp-route-id="@view.NovelId" class="recruitment-card" data-recruitment-card
+                          data-novel-id="@view.NovelId"
+                          data-fields-version="@view.FieldsVersion"
+                          data-restore="@(Model.IsPostBack ? "false" : "true")">
                         <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
                         <input type="hidden" asp-for="FieldsVersion" value="@view.FieldsVersion" />
-                        <div class="mb-3">
-                            <label asp-for="CharacterName" class="form-label">角色名稱</label>
-                            <input asp-for="CharacterName" class="form-control" maxlength="@Parameters.CharacterNameLength" required />
+                        <div class="recruitment-card__progress">
+                            <p class="recruitment-card__progress-text mb-1" aria-live="polite" data-progress-text>
+                                重點 @featuredCount 個 · 全部 @view.Fields.Count 個欄位
+                            </p>
+                            <div class="progress recruitment-card__progress-bar" role="progressbar" aria-label="重點欄位的填寫進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-progress-bar>
+                                <div class="progress-bar" style="width: 0%"></div>
+                            </div>
                         </div>
-                        @{ var index = 0; }
-                        @foreach (var group in view.Fields.GroupBy(f => f.Group))
+                        <div class="mb-3">
+                            <label asp-for="CharacterName" class="form-label">角色名稱 <span class="text-danger small">必填</span></label>
+                            <input asp-for="CharacterName" class="form-control" maxlength="@Parameters.CharacterNameLength" required data-card-name />
+                        </div>
+                        @foreach (var group in Model.FormGroups)
                         {
-                            <fieldset class="recruitment-card__group">
-                                @if (!string.IsNullOrWhiteSpace(group.Key))
-                                {
-                                    <legend class="recruitment-card__legend">@group.Key</legend>
-                                }
-                                @foreach (var field in group)
-                                {
-                                    var inputId = $"value-{index}";
-                                    var value = index < Model.Values.Count ? Model.Values[index] : null;
-                                    <div class="mb-3">
-                                        <label class="form-label" for="@inputId">@field.Label</label>
-                                        @if (field.Long)
-                                        {
-                                            <textarea id="@inputId" name="Values[@index]" class="form-control" rows="3" maxlength="@CharacterCard.LongValueLength" placeholder="@field.Hint">@value</textarea>
-                                        }
-                                        else
-                                        {
-                                            <input id="@inputId" name="Values[@index]" value="@value" class="form-control" maxlength="@CharacterCard.ShortValueLength" placeholder="@field.Hint" />
-                                        }
-                                    </div>
-                                    index++;
-                                }
-                            </fieldset>
+                            var fieldCount = group.Primary.Count + group.More.Count;
+                            var groupFeatured = group.Primary.Count(f => f.Field.Featured);
+                            <details class="recruitment-card__group" open="@group.IsOpen" data-card-group>
+                                <summary class="recruitment-card__summary">
+                                    <span class="recruitment-card__group-name">@(string.IsNullOrEmpty(group.Name) ? "其他欄位" : group.Name)</span>
+                                    @if (groupFeatured > 0)
+                                    {
+                                        <span class="recruitment-card__badge recruitment-card__badge--featured">@groupFeatured 個重點</span>
+                                    }
+                                    else if (featuredCount > 0)
+                                    {
+                                        <span class="recruitment-card__badge">選填</span>
+                                    }
+                                    <span class="recruitment-card__group-count" data-group-count>@fieldCount 個欄位</span>
+                                </summary>
+                                <div class="recruitment-card__group-body">
+                                    @foreach (var item in group.Primary)
+                                    {
+                                        <partial name="_RecruitmentCardFieldPartial" model="Model.FieldInput(item)" />
+                                    }
+                                    @if (group.More.Count > 0)
+                                    {
+                                        <details class="recruitment-card__more" data-card-more>
+                                            <summary class="recruitment-card__more-summary">
+                                                另外 @group.More.Count 個選填細節<span class="recruitment-card__more-labels">：@string.Join("、", group.More.Select(f => f.Field.Label))</span>
+                                            </summary>
+                                            @foreach (var item in group.More)
+                                            {
+                                                <partial name="_RecruitmentCardFieldPartial" model="Model.FieldInput(item)" />
+                                            }
+                                        </details>
+                                    }
+                                </div>
+                            </details>
                         }
-                        <button type="submit" class="btn btn-primary">
-                            <i class="fas fa-paper-plane me-1" aria-hidden="true"></i>送出投稿
-                        </button>
+                        <div class="recruitment-card__actions">
+                            <span class="small text-body-secondary" aria-live="polite" data-draft-status></span>
+                            <button type="submit" class="btn btn-primary">
+                                <i class="fas fa-paper-plane me-1" aria-hidden="true"></i>送出投稿
+                            </button>
+                        </div>
                     </form>
+                }
                 }
             </section>
         </div>
@@ -125,3 +152,31 @@
         </div>
     </div>
 </article>
+
+@section Scripts {
+    @if (Model.SubmittedCharacterName != null)
+    {
+        @* 投稿已送出：清掉這台裝置暫存的同名草稿，再從網址拿掉 submitted。
+           只清同名的草稿，別人傳來帶 submitted 的連結不會清掉正在寫的另一個角色。
+           一般 script 在解析時就執行，會早於下面的 module *@
+        <script>
+            (() => {
+                const key = 'recruitment-draft:@view.NovelId';
+                try {
+                    const draft = JSON.parse(localStorage.getItem(key) ?? 'null');
+                    @* 和 CharacterCard.Truncate 相同：先去掉前後空白再截斷 *@
+                    if (draft && typeof draft.name === 'string' && draft.name.trim().slice(0, @Parameters.CharacterNameLength) === @Json.Serialize(Model.SubmittedCharacterName)) {
+                        localStorage.removeItem(key);
+                    }
+                } catch {
+                    // 無痕模式等不能用 localStorage 時略過
+                }
+                history.replaceState(history.state, '', location.pathname + location.hash);
+            })();
+        </script>
+    }
+    @if (view.CanSubmit)
+    {
+        <script type="module" src="~/js/recruitment-card.js" asp-append-version="true"></script>
+    }
+}

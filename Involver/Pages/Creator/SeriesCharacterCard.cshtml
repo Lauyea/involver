@@ -18,60 +18,18 @@
     <h2 id="card-heading" class="h5 mb-1 text-break">〈@Model.Editor.SeriesTitle〉的角色卡格式</h2>
     <p class="small text-body-secondary">
         系列裡每條支線的角色募集都用這一份格式，同一個世界的角色卡可以互相比較。@(Model.Editor.IsCustom ? "" : "目前是預設範本，儲存後就是這個系列自己的格式。")已經送出的投稿連同當時的欄位名稱一起保存，修改格式不影響它們；正在填寫的讀者送出時會請他確認新的格式。
+        標成重點（<i class="fas fa-star recruitment-card__star-icon" aria-hidden="true"></i><span class="visually-hidden">星號</span>）的欄位讀者會先看到，其他欄位收在「選填細節」裡。可以匯出格式交給 AI 調整，或搬到另一個系列再匯入。
     </p>
     @if (Model.Editor.RecruitmentCount > 0)
     {
         <p class="small mb-3"><i class="fas fa-circle-info me-1" aria-hidden="true"></i>這個系列有 @Model.Editor.RecruitmentCount 個角色募集在用這份格式。</p>
     }
 
-    <form method="post" asp-route-id="@Model.Id">
-        <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
-        <fieldset class="mb-3">
-            <legend class="form-label fs-6 mb-1">角色卡的欄位</legend>
-            <p class="small text-body-secondary mb-2">
-                提示文字就是給投稿人的範本。名稱留空的欄位不會儲存；最多 @CharacterCard.MaxFields 個欄位，需要更多空白列時先儲存一次。角色名稱一定會有，不用另外加。
-            </p>
-            <ol class="recruitment-fields">
-                @for (var i = 0; i < Model.Fields.Count; i++)
-                {
-                    <li class="recruitment-fields__item">
-                        <div class="row g-2">
-                            <div class="col-6">
-                                <label class="form-label small mb-1" for="field-group-@i">分組</label>
-                                <input id="field-group-@i" name="Fields[@i].Group" value="@Model.Fields[i].Group" class="form-control" maxlength="@CharacterCard.LabelLength" />
-                            </div>
-                            <div class="col-6">
-                                <label class="form-label small mb-1" for="field-label-@i">欄位名稱</label>
-                                <input id="field-label-@i" name="Fields[@i].Label" value="@Model.Fields[i].Label" class="form-control" maxlength="@CharacterCard.LabelLength" />
-                            </div>
-                            <div class="col-12">
-                                <label class="form-label small mb-1" for="field-hint-@i">提示文字</label>
-                                <input id="field-hint-@i" name="Fields[@i].Hint" value="@Model.Fields[i].Hint" class="form-control" maxlength="@CharacterCard.HintLength" />
-                            </div>
-                            <div class="col-12 d-flex flex-wrap align-items-center gap-3">
-                                <div>
-                                    <label class="visually-hidden" for="field-long-@i">欄位長度</label>
-                                    <select id="field-long-@i" name="Fields[@i].Long" class="form-select">
-                                        <option value="false" selected="@(!Model.Fields[i].Long)">短文字（一行）</option>
-                                        <option value="true" selected="@Model.Fields[i].Long">長文字（多行）</option>
-                                    </select>
-                                </div>
-                                @if (!string.IsNullOrWhiteSpace(Model.Fields[i].Label))
-                                {
-                                    <div class="form-check mb-0">
-                                        <input class="form-check-input" type="checkbox" id="field-remove-@i" name="Fields[@i].Remove" value="true" />
-                                        <label class="form-check-label small" for="field-remove-@i">刪除這個欄位</label>
-                                    </div>
-                                }
-                            </div>
-                        </div>
-                    </li>
-                }
-            </ol>
-        </fieldset>
-
-        <button type="submit" class="btn btn-primary">
-            <i class="fas fa-floppy-disk me-1" aria-hidden="true"></i>儲存角色卡格式
-        </button>
-    </form>
+    <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
+    @await Component.InvokeAsync("CharacterCardEditor", new { seriesId = Model.Id, fields = Model.PostedFields })
 </section>
+
+@section Styles {
+    @* 分頁標籤（.feed-tabs）在 feed.css *@
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+}

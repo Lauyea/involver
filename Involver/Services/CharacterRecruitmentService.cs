@@ -378,6 +378,7 @@ public class CharacterRecruitmentService(
                 Group = field.Group,
                 Label = field.Label,
                 Long = field.Long,
+                Featured = field.Featured,
                 // 先截斷再消毒，避免截斷在標籤或字元參照的中間
                 Value = CustomHtmlSanitizer.SanitizeHtml(CharacterCard.Truncate(
                     index < values.Count ? values[index] : null,

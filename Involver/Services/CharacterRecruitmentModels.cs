@@ -22,6 +22,9 @@ public sealed class CharacterField
 
     /// <summary>提示文字（範本）</summary>
     public string Hint { get; set; } = string.Empty;
+
+    /// <summary>重點欄位：讀者填寫時先看到，其他欄位收在「選填細節」裡。舊資料沒有這個屬性時為 false</summary>
+    public bool Featured { get; set; }
 }
 
 /// <summary>
@@ -37,6 +40,9 @@ public sealed class CharacterFieldValue
 
     /// <summary>是否為長文字</summary>
     public bool Long { get; set; }
+
+    /// <summary>投稿時這個欄位是不是重點欄位；舊的投稿沒有這個屬性時為 false</summary>
+    public bool Featured { get; set; }
 
     /// <summary>內容（已消毒）</summary>
     public string Value { get; set; } = string.Empty;
@@ -73,27 +79,28 @@ public static class CharacterCard
     };
 
     /// <summary>
-    /// 預設的角色卡：沿用常見的人物設定分組與提示，不含任何特定世界觀的範例值
+    /// 預設的角色卡：沿用常見的人物設定分組與提示，不含任何特定世界觀的範例值。
+    /// 標成重點的 7 個欄位讀者會先看到，其他欄位收在各分組的「選填細節」裡
     /// </summary>
     public static IReadOnlyList<CharacterField> Default { get; } =
     [
         Field("基本資訊", "暱稱或稱號", false, "暱稱或特別稱號"),
-        Field("基本資訊", "年齡", false, "當下角色年齡"),
+        Field("基本資訊", "年齡", false, "當下角色年齡", featured: true),
         Field("基本資訊", "性別", false, "男／女／無性別／其他"),
-        Field("基本資訊", "種族", false, "若有特殊種族或血統，在此說明"),
+        Field("基本資訊", "種族", false, "若有特殊種族或血統，在此說明", featured: true),
         Field("外貌特徵", "身高與體型", false, "可使用公分／公尺等單位，並描述角色的體態"),
         Field("外貌特徵", "髮色與髮型", false, "如有特殊的顏色或造型，可詳細描述"),
         Field("外貌特徵", "眼睛顏色", false, "也可寫特殊瞳色或是否帶有特殊花紋"),
         Field("外貌特徵", "皮膚／外觀特徵", false, "是否有疤痕、刺青、鱗片、角等"),
         Field("外貌特徵", "穿著風格", false, "角色平常穿著、盔甲、配飾等風格"),
-        Field("個人背景", "成長經歷", true, "重要的童年事件、家庭背景、學習經歷等"),
+        Field("個人背景", "成長經歷", true, "重要的童年事件、家庭背景、學習經歷等", featured: true),
         Field("個人背景", "社會地位或職業", false, "角色目前的社會身分、工作或特定稱號"),
         Field("個人背景", "重要事件", true, "角色過去經歷中最關鍵的故事或轉折點，可以列出多項，如重大使命、家族恩怨、英雄事蹟等"),
-        Field("性格與動機", "性格特點", false, "勇敢、謹慎、衝動、冷靜等"),
+        Field("性格與動機", "性格特點", false, "勇敢、謹慎、衝動、冷靜等", featured: true),
         Field("性格與動機", "價值觀或信仰", false, "相信的宗教、信條、人生觀等"),
-        Field("性格與動機", "目標與願望", true, "角色行動的驅動力，想要達成的長期或短期目標"),
+        Field("性格與動機", "目標與願望", true, "角色行動的驅動力，想要達成的長期或短期目標", featured: true),
         Field("性格與動機", "隱藏動機", false, "角色行動背後的底層動機"),
-        Field("性格與動機", "恐懼或弱點", false, "心理上或生理上的弱點，或最害怕的事物"),
+        Field("性格與動機", "恐懼或弱點", false, "心理上或生理上的弱點，或最害怕的事物", featured: true),
         Field("性格與動機", "言行風格", false, "說話語氣、用詞習慣、待人接物的方式等"),
         Field("性格與動機", "常見動作或小習慣", false, "例如習慣性皺眉、咬指甲、撫摸護身符等"),
         Field("人際關係", "家人", true, "父母、手足、近親等，以及與他們的關係如何"),
@@ -101,7 +108,7 @@ public static class CharacterCard
         Field("人際關係", "敵人／對手", true, "個人宿敵或對手、曾被背叛或心存懷疑的人"),
         Field("人際關係", "師徒／上下屬", true, "師父或徒弟、上司或部屬"),
         Field("所屬地區與陣營歷程", "地區與陣營歷程", true, "依時間列出事件期間、待過的地區或陣營，以及當時的身分或職務"),
-        Field("能力與技能", "專長技能", false, "劍術、駭客技巧、醫療知識等"),
+        Field("能力與技能", "專長技能", false, "劍術、駭客技巧、醫療知識等", featured: true),
         Field("能力與技能", "武器或裝備", false, "角色常使用的武器、護具或特殊道具"),
         Field("能力與技能", "特殊能力", true, "具備的超能力、特殊科技等"),
         Field("能力與技能", "弱點或限制", false, "使用能力時必須付出的代價，或必要條件"),
@@ -110,6 +117,7 @@ public static class CharacterCard
         Field("額外備註", "外在衝突", true, "角色與其他人物或環境的衝突，也會凸顯角色的行事風格與內在成長"),
         Field("額外備註", "未來發展", true, "故事預計走向，可能的劇情伏筆或發展"),
         Field("額外備註", "其他", true, "補充的內容都可以放在這裡"),
+        Field("額外備註", "參考資料", true, "參考的作品、圖片連結或其他資料"),
     ];
 
     /// <summary>
@@ -155,8 +163,34 @@ public static class CharacterCard
                 Label = Truncate(f.Label, LabelLength),
                 Long = f.Long,
                 Hint = Truncate(f.Hint, HintLength),
+                Featured = f.Featured,
             })
             .Take(MaxFields)
+            .ToList();
+    }
+
+    /// <summary>
+    /// 讀者填寫表單的分組：有重點欄位的分組預設展開、只顯示重點欄位，其他欄位收在「選填細節」；
+    /// 沒有重點欄位的分組整個收合。整張卡都沒有重點欄位（作者還沒標）時，只展開第一個分組
+    /// </summary>
+    /// <param name="fields">角色卡欄位</param>
+    /// <returns>分組，順序是每個分組第一次出現的順序</returns>
+    public static List<CharacterCardFormGroup> GroupForForm(IReadOnlyList<CharacterField> fields)
+    {
+        var anyFeatured = fields.Any(f => f.Featured);
+        return fields
+            .Select((field, index) => new CharacterCardFormField(index, field))
+            .GroupBy(f => f.Field.Group ?? string.Empty)
+            .Select((group, groupIndex) =>
+            {
+                var featured = group.Where(f => f.Field.Featured).ToList();
+                if (!anyFeatured || featured.Count == 0)
+                {
+                    return new CharacterCardFormGroup(group.Key, !anyFeatured && groupIndex == 0, [.. group], []);
+                }
+
+                return new CharacterCardFormGroup(group.Key, true, featured, [.. group.Where(f => !f.Field.Featured)]);
+            })
             .ToList();
     }
 
@@ -179,9 +213,10 @@ public static class CharacterCard
     /// <param name="label">欄位名稱</param>
     /// <param name="isLong">是否為長文字</param>
     /// <param name="hint">提示文字</param>
+    /// <param name="featured">是否為重點欄位</param>
     /// <returns>欄位</returns>
-    private static CharacterField Field(string group, string label, bool isLong, string hint)
-        => new() { Group = group, Label = label, Long = isLong, Hint = hint };
+    private static CharacterField Field(string group, string label, bool isLong, string hint, bool featured = false)
+        => new() { Group = group, Label = label, Long = isLong, Hint = hint, Featured = featured };
 
     /// <summary>
     /// 解析 JSON 清單；空白或格式錯誤時回傳空清單
@@ -208,6 +243,26 @@ public static class CharacterCard
 }
 
 /// <summary>
+/// 讀者填寫表單裡的一個欄位
+/// </summary>
+/// <param name="Index">在角色卡裡的順序，也是表單送出的 Values 索引</param>
+/// <param name="Field">欄位</param>
+public sealed record CharacterCardFormField(int Index, CharacterField Field);
+
+/// <summary>
+/// 讀者填寫表單裡的一個分組
+/// </summary>
+/// <param name="Name">分組名稱；空字串是沒有分組的欄位</param>
+/// <param name="IsOpen">預設展開</param>
+/// <param name="Primary">直接顯示的欄位</param>
+/// <param name="More">收在「選填細節」裡的欄位</param>
+public sealed record CharacterCardFormGroup(
+    string Name,
+    bool IsOpen,
+    IReadOnlyList<CharacterCardFormField> Primary,
+    IReadOnlyList<CharacterCardFormField> More);
+
+/// <summary>
 /// 作者編輯角色卡時的一列欄位
 /// </summary>
 public sealed class CharacterFieldInput
@@ -223,6 +278,9 @@ public sealed class CharacterFieldInput
 
     /// <summary>提示文字</summary>
     public string Hint { get; set; }
+
+    /// <summary>是否為重點欄位</summary>
+    public bool Featured { get; set; }
 
     /// <summary>勾選後刪除這個欄位</summary>
     public bool Remove { get; set; }
@@ -359,6 +417,11 @@ public sealed record RecruitmentPublicView(
     /// 登入者現在可以投稿
     /// </summary>
     public bool CanSubmit => IsOpen && IsCoreReader && !IsAuthor && PendingCount < CharacterCard.MaxPendingPerReader;
+
+    /// <summary>
+    /// 登入者可以匯出空白角色卡、匯入填好的角色卡：只有系列的核心讀者（不含作者自己）
+    /// </summary>
+    public bool CanUseCard => IsCoreReader && !IsAuthor;
 }
 
 /// <summary>

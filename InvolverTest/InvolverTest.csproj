@@ -16,6 +16,9 @@
 		</PackageReference>
 	</ItemGroup>
 	<ItemGroup>
+		<None Update="TestData\**\*" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+	<ItemGroup>
 		<ProjectReference Include="..\Involver\Involver.csproj" />
 	</ItemGroup>
 </Project>
