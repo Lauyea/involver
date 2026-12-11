@@ -25,13 +25,22 @@ public class MessagesApiController(
     UserManager<InvolverUser> userManager,
     INotificationSetter notificationSetter,
     IAchievementService achievementService,
-    IMissionService missionService) : ControllerBase
+    IMissionService missionService,
+    ICoreReaderService coreReaderService) : ControllerBase
 {
+    /// <summary>
+    /// 取得回覆列表的路由名稱，新增回覆後的 Location 標頭用
+    /// </summary>
+    private const string GetMessagesRouteName = "GetMessages";
 
-    // GET: api/MessagesApi/ByComment/5
-    [HttpGet("ByComment/{commentId}", Name = "GetMessages")]
+    /// <summary>
+    /// 取得評論底下的所有回覆；回覆者是作品所屬系列的核心讀者時附上標記文字
+    /// </summary>
+    /// <param name="commentId">評論 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    [HttpGet("ByComment/{commentId}", Name = GetMessagesRouteName)]
     [AllowAnonymous]
-    public async Task<ActionResult<IEnumerable<object>>> GetMessages(int commentId)
+    public async Task<ActionResult<IEnumerable<object>>> GetMessagesAsync(int commentId, CancellationToken cancellationToken)
     {
         var messages = await context.Messages
             .Include(m => m.Profile)
@@ -43,6 +52,13 @@ public class MessagesApiController(
         var userIds = messages.Select(m => m.ProfileID).Distinct().ToList();
         var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u);
         var currentUserId = userManager.GetUserId(User);
+
+        // 和評論一樣，標示作品所屬系列的核心讀者（Issue #340）
+        var seriesId = await coreReaderService.GetSeriesIdOfCommentAsync(commentId, cancellationToken);
+        var coreReaderLabel = seriesId == null ? null : await coreReaderService.GetLabelAsync(seriesId.Value, cancellationToken);
+        var coreReaderIds = coreReaderLabel == null
+            ? []
+            : await coreReaderService.FilterCoreReadersAsync(seriesId!.Value, userIds, cancellationToken);
 
         var result = new List<object>();
 
@@ -64,6 +80,7 @@ public class MessagesApiController(
                     message.Profile.ImageUrl,
                     EmailMd5 = users.TryGetValue(message.ProfileID, out InvolverUser value) ? value.Email.ToMd5() : string.Empty
                 },
+                CoreReaderLabel = coreReaderIds.Contains(message.ProfileID) ? coreReaderLabel : null,
                 Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
                 IsAgreedByCurrentUser = currentUserId != null && message.Agrees.Any(a => a.ProfileID == currentUserId),
                 CanUpdate = canUpdate,
@@ -139,13 +156,32 @@ public class MessagesApiController(
                 createdMessage.Profile.ImageUrl,
                 EmailMd5 = user.Email.ToMd5()
             },
+            CoreReaderLabel = await GetCoreReaderLabelAsync(createdMessage.CommentID, createdMessage.ProfileID, CancellationToken.None),
             Agrees = createdMessage.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
             IsAgreedByCurrentUser = false, // A newly created message won't be agreed by the creator yet
             CanUpdate = true, // Creator can always update
             CanDelete = true // Creator can always delete
         };
 
-        return CreatedAtRoute(nameof(GetMessages), new { commentId = createdMessage.CommentID }, result);
+        return CreatedAtRoute(GetMessagesRouteName, new { commentId = createdMessage.CommentID }, result);
+    }
+
+    /// <summary>
+    /// 回覆者是評論所在作品系列的核心讀者時，回傳標記文字
+    /// </summary>
+    /// <param name="commentId">回覆所屬的評論</param>
+    /// <param name="profileId">回覆者</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>標記文字；不是核心讀者時為 null</returns>
+    private async Task<string> GetCoreReaderLabelAsync(int commentId, string profileId, CancellationToken cancellationToken)
+    {
+        var seriesId = await coreReaderService.GetSeriesIdOfCommentAsync(commentId, cancellationToken);
+        if (seriesId == null || !await coreReaderService.IsCoreReaderAsync(seriesId.Value, profileId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await coreReaderService.GetLabelAsync(seriesId.Value, cancellationToken);
     }
 
     // POST: api/MessagesApi/5/agree

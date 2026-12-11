@@ -32,6 +32,22 @@ public interface ICoreReaderService
     Task<HashSet<string>> FilterCoreReadersAsync(int seriesId, IReadOnlyCollection<string> profileIds, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 留言與回覆旁核心讀者標記的文字，例如「《北方王國》的核心讀者」
+    /// </summary>
+    /// <param name="seriesId">系列 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>標記文字；系列不存在或已刪除時為 null</returns>
+    Task<string> GetLabelAsync(int seriesId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 評論所在作品（文章、小說或章節所屬的小說）的系列，給評論底下的回覆標示核心讀者
+    /// </summary>
+    /// <param name="commentId">評論 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>系列 ID；評論不存在或作品不在系列裡時為 null</returns>
+    Task<int?> GetSeriesIdOfCommentAsync(int commentId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 讀者是核心讀者的系列（不含已刪除的系列），依成為核心讀者的時間由新到舊
     /// </summary>
     /// <param name="profileId">讀者</param>
@@ -101,6 +117,32 @@ public class CoreReaderService(ApplicationDbContext context, INotificationSetter
             .ToListAsync(cancellationToken);
 
         return [.. ids];
+    }
+
+    /// <inheritdoc />
+    public async Task<string> GetLabelAsync(int seriesId, CancellationToken cancellationToken = default)
+    {
+        var title = await context.Series
+            .Where(s => s.SeriesId == seriesId && !s.IsDeleted)
+            .Select(s => s.Title)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return title == null ? null : $"《{title}》的核心讀者";
+    }
+
+    /// <inheritdoc />
+    public Task<int?> GetSeriesIdOfCommentAsync(int commentId, CancellationToken cancellationToken = default)
+    {
+        return context.Comments
+            .Where(c => c.CommentID == commentId)
+            .Select(c => c.ArticleID != null
+                ? c.Article!.SeriesId
+                : c.NovelID != null
+                    ? c.Novel!.SeriesId
+                    : c.EpisodeID != null
+                        ? c.Episode!.Novel!.SeriesId
+                        : null)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <inheritdoc />

@@ -235,6 +235,40 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetSeriesIdOfCommentAsync_WithNovelAndEpisodeComments_ReturnsSeriesOfNovel()
+        {
+            using var context = _database.CreateContext();
+            var episodeComment = new Comment { Content = "章節評論", ProfileID = CasualId, EpisodeID = 11, UpdateTime = DateTime.Now };
+            var looseNovel = new Novel { NovelID = 2, Title = "單本", Introduction = "介紹介紹介紹", ProfileID = AuthorId, CreateTime = DateTime.Now, UpdateTime = DateTime.Now };
+            var looseComment = new Comment { Content = "評論", ProfileID = CasualId, NovelID = 2, UpdateTime = DateTime.Now };
+            context.Novels.Add(looseNovel);
+            context.Comments.AddRange(episodeComment, looseComment);
+            await context.SaveChangesAsync();
+            var novelCommentId = await context.Comments.Where(c => c.NovelID == NovelId).Select(c => c.CommentID).FirstAsync();
+            var service = CreateService(context);
+
+            Assert.That(await service.GetSeriesIdOfCommentAsync(novelCommentId), Is.EqualTo(_seriesId));
+            Assert.That(await service.GetSeriesIdOfCommentAsync(episodeComment.CommentID), Is.EqualTo(_seriesId));
+            Assert.That(await service.GetSeriesIdOfCommentAsync(looseComment.CommentID), Is.Null);
+            Assert.That(await service.GetSeriesIdOfCommentAsync(-1), Is.Null);
+        }
+
+        [Test]
+        public async Task GetLabelAsync_WhenSeriesDeleted_ReturnsNull()
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            Assert.That(await service.GetLabelAsync(_seriesId), Is.EqualTo("《中土世界》的核心讀者"));
+
+            var series = await context.Series.SingleAsync(s => s.SeriesId == _seriesId);
+            series.IsDeleted = true;
+            await context.SaveChangesAsync();
+
+            Assert.That(await service.GetLabelAsync(_seriesId), Is.Null);
+        }
+
+        [Test]
         public void Sort_ByFollowDays_OrdersDescendingThenByName()
         {
             var sorted = CoreReaderService.Sort(

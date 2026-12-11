@@ -600,17 +600,7 @@ public class CommentsApiController(
     /// <returns>標記文字；作品不在系列裡或系列已刪除時為 null</returns>
     private async Task<string> GetCoreReaderLabelAsync(int? seriesId, CancellationToken cancellationToken)
     {
-        if (seriesId == null)
-        {
-            return null;
-        }
-
-        var title = await context.Series
-            .Where(s => s.SeriesId == seriesId && !s.IsDeleted)
-            .Select(s => s.Title)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return title == null ? null : $"《{title}》的核心讀者";
+        return seriesId == null ? null : await coreReaderService.GetLabelAsync(seriesId.Value, cancellationToken);
     }
 
     /// <summary>
