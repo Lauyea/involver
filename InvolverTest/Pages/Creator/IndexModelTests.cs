@@ -26,10 +26,10 @@ using NUnit.Framework;
 namespace InvolverTest.Pages.Creator
 {
     /// <summary>
-    /// 創作者中心寫作分頁（/Creator/Writing）的測試：連載中與已完結分開，章節進度不算已刪除的，排定中的另外計算
+    /// 創作者中心首頁的寫作分頁（/Creator）的測試：連載中與已完結分開，章節進度不算已刪除的，排定中的另外計算
     /// </summary>
     [TestFixture]
-    public class WritingModelTests
+    public class IndexModelTests
     {
         private const string AuthorId = "author";
         private const string OtherId = "other";
@@ -181,12 +181,12 @@ namespace InvolverTest.Pages.Creator
         /// </summary>
         /// <param name="context">資料庫</param>
         /// <returns>頁面</returns>
-        private WritingModel CreatePage(ApplicationDbContext context)
+        private IndexModel CreatePage(ApplicationDbContext context)
         {
             var httpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity()) };
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
 
-            return new WritingModel(context, _userManager)
+            return new IndexModel(context, _userManager)
             {
                 PageContext = new PageContext(actionContext),
             };
