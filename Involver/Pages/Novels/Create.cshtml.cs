@@ -9,6 +9,7 @@ using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Helpers;
 using Involver.Models.ViewModels;
 using Involver.Services;
 
@@ -31,6 +32,11 @@ ITagService tagService,
 ICategoryService categoryService,
 ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
+    /// <summary>
+    /// 名稱去掉前後空白後的最少字數，和 <see cref="Novel.Title"/> 的 StringLength 一致
+    /// </summary>
+    private const int MinTitleLength = 2;
+
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, UserManager.GetUserId(User), cancellationToken);
@@ -145,6 +151,24 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return Forbid();
         }
 
+        // 名稱存檔時會去掉前後空白，長度要用去掉後的算，否則「 a 」這種名稱會通過驗證
+        if (Novel.Title.Trim().Length < MinTitleLength)
+        {
+            ModelState.AddModelError(
+                $"{nameof(Novel)}.{nameof(Novel.Title)}",
+                $"標題至少要有 {MinTitleLength} 個字元（不算前後空白）。");
+            return Page();
+        }
+
+        var duplicateTitle = await FindDuplicateTitleAsync(Novel.Title, cancellationToken);
+        if (duplicateTitle != null)
+        {
+            ModelState.AddModelError(
+                $"{nameof(Novel)}.{nameof(Novel.Title)}",
+                $"已經有同名的小說「{duplicateTitle}」，請換一個名稱。開頭的 [同人二創] 這類標籤、空白、標點與大小寫不算名稱的差別。");
+            return Page();
+        }
+
         var tagResult = await tagService.ResolveTagsAsync(
             TagString, TagTarget.Novel, userId, TagAuthorLevel, cancellationToken: cancellationToken);
         if (!tagResult.Succeeded)
@@ -207,6 +231,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             //{
             //    emptyNovel.Image = memoryStream.ToArray();
             //}
+            emptyNovel.Title = emptyNovel.Title.Trim();
             emptyNovel.UpdateTime = DateTime.Now;
             emptyNovel.CreateTime = DateTime.Now;
 
@@ -234,5 +259,23 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
 
         return Page();
+    }
+
+    /// <summary>
+    /// 找出全站和新名稱同名的小說（比對規則見 <see cref="NovelTitleNormalizer"/>）；已刪除的小說不算
+    /// </summary>
+    /// <param name="title">新的小說名稱</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>同名小說的名稱；沒有同名時回傳 null</returns>
+    private async Task<string> FindDuplicateTitleAsync(string title, CancellationToken cancellationToken)
+    {
+        // 名稱要先去掉標籤、空白與標點才能比對，SQL 做不到，所以撈出名稱在記憶體比對；只在建立小說時執行一次
+        var existingTitles = await Context.Novels
+            .Where(n => !n.IsDeleted)
+            .Select(n => n.Title)
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        return NovelTitleNormalizer.FindDuplicate(title, existingTitles);
     }
 }

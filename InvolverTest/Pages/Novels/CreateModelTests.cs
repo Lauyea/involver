@@ -141,17 +141,101 @@ namespace InvolverTest.Pages.Novels
             Assert.That(novel.ProfileID, Is.EqualTo(AuthorId));
         }
 
+        [Test]
+        public async Task OnPostAsync_WhenOtherAuthorHasTagPrefixedSameTitle_ReturnsPageWithTitleError()
+        {
+            await SeedNovelAsync("[同人二創] 新小說", isDeleted: false);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null);
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(page.ModelState["Novel.Title"]?.Errors.Single().ErrorMessage, Does.Contain("[同人二創] 新小說"));
+            using var verifyContext = _database.CreateContext();
+            Assert.That(await verifyContext.Novels.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenOnlyLongerTitleExists_SavesNovel()
+        {
+            await SeedNovelAsync("新小說 續篇", isDeleted: false);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null);
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            using var verifyContext = _database.CreateContext();
+            Assert.That(await verifyContext.Novels.CountAsync(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenSameTitleNovelIsDeleted_SavesNovel()
+        {
+            await SeedNovelAsync("新小說", isDeleted: true);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null);
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            using var verifyContext = _database.CreateContext();
+            Assert.That(await verifyContext.Novels.CountAsync(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenTitleHasSurroundingSpaces_SavesTrimmedTitle()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null, title: "  新小說　 ");
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            using var verifyContext = _database.CreateContext();
+            var novel = await verifyContext.Novels.SingleAsync();
+            Assert.That(novel.Title, Is.EqualTo("新小說"));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenTrimmedTitleIsTooShort_ReturnsPageWithTitleError()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null, title: "  新  ");
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(page.ModelState["Novel.Title"]?.Errors, Has.Count.EqualTo(1));
+            using var verifyContext = _database.CreateContext();
+            Assert.That(await verifyContext.Novels.CountAsync(), Is.Zero);
+        }
+
+        /// <summary>
+        /// 先放一本 <see cref="VictimId"/> 的小說
+        /// </summary>
+        /// <param name="title">小說名稱</param>
+        /// <param name="isDeleted">是否已刪除</param>
+        private async Task SeedNovelAsync(string title, bool isDeleted)
+        {
+            using var context = _database.CreateContext();
+            context.Novels.Add(new Novel { Title = title, Introduction = Introduction, ProfileID = VictimId, IsDeleted = isDeleted });
+            await context.SaveChangesAsync();
+        }
+
         /// <summary>
         /// 建立以 <see cref="AuthorId"/> 登入、送出小說表單的頁面
         /// </summary>
         /// <param name="context">資料庫</param>
         /// <param name="profileIdInForm">表單送出的 Novel.ProfileID；null 為沒有送出</param>
+        /// <param name="title">表單送出的小說名稱</param>
         /// <returns>頁面</returns>
-        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm)
+        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm, string title = "新小說")
         {
             var form = new Dictionary<string, StringValues>
             {
-                ["Novel.Title"] = "新小說",
+                ["Novel.Title"] = title,
                 ["Novel.Introduction"] = Introduction,
             };
             if (profileIdInForm != null)
@@ -178,7 +262,7 @@ namespace InvolverTest.Pages.Novels
             {
                 PageContext = pageContext,
                 // 模擬 [BindProperty] 綁定的結果
-                Novel = new Novel { Title = "新小說", Introduction = Introduction, ProfileID = profileIdInForm! },
+                Novel = new Novel { Title = title, Introduction = Introduction, ProfileID = profileIdInForm! },
             };
         }
     }
