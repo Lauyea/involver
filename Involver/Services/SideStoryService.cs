@@ -30,6 +30,7 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
                 SeriesTitle = n.Series!.Title,
                 n.SeriesRole,
                 n.SideStoryStatus,
+                n.End,
                 n.AnchorEpisodeID,
                 n.AnchorNote,
             })
@@ -57,10 +58,12 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
             SeriesTitle = novel.SeriesTitle,
             NovelId = novelId,
             NovelTitle = novel.Title,
+            IsEnded = novel.End,
             Current = new SeriesPlacementInput
             {
                 Role = novel.SeriesRole,
-                Status = novel.SideStoryStatus,
+                // 表單只選完結前的狀態；完結由小說的「完結」決定
+                Status = novel.SideStoryStatus.WithEnd(false),
                 AnchorEpisodeId = novel.AnchorEpisodeID,
                 AnchorNote = novel.AnchorNote,
             },
@@ -81,6 +84,12 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
         if (!Enum.IsDefined(input.Role) || !Enum.IsDefined(input.Status))
         {
             return new SeriesPlacementResult("請選擇定位與狀態");
+        }
+
+        // 主線忽略狀態；支線的完結只由小說的「完結」決定，作品定位不存已完結
+        if (input.Role.IsSideStory() && input.Status == SideStoryStatus.Completed)
+        {
+            return new SeriesPlacementResult("完結請到編輯作品勾選「完結」，系列會跟著顯示已完結");
         }
 
         var novel = await context.Novels
@@ -154,7 +163,7 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
             .Where(n => n.SeriesRole != NovelSeriesRole.MainLine && !n.IsDeleted && !n.Block)
             .OrderBy(n => n.CreateTime)
             .ThenBy(n => n.NovelID)
-            .Select(n => new SideStoryLink(n.NovelID, n.Title, n.SeriesRole, n.SideStoryStatus, n.AnchorNote))
+            .Select(n => new SideStoryLink(n.NovelID, n.Title, n.SeriesRole, n.SideStoryStatus.WithEnd(n.End), n.AnchorNote))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
     }
@@ -165,7 +174,7 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
         var novel = await context.Novels
             .Where(n => n.NovelID == novelId && n.SeriesId != null && !n.Series!.IsDeleted)
             .Where(n => n.SeriesRole != NovelSeriesRole.MainLine)
-            .Select(n => new { n.SeriesId, n.SeriesRole, n.SideStoryStatus, n.AnchorEpisodeID, n.AnchorNote })
+            .Select(n => new { n.SeriesId, n.SeriesRole, n.SideStoryStatus, n.End, n.AnchorEpisodeID, n.AnchorNote })
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
         if (novel == null)
@@ -197,7 +206,7 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
         return new SideStoryNotice
         {
             Role = novel.SeriesRole,
-            Status = novel.SideStoryStatus,
+            Status = novel.SideStoryStatus.WithEnd(novel.End),
             Anchor = anchor,
             AnchorNote = novel.AnchorNote,
         };

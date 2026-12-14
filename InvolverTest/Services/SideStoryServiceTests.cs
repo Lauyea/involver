@@ -149,14 +149,33 @@ namespace InvolverTest.Services
                     AuthorId,
                     _seriesId,
                     SideId,
-                    new SeriesPlacementInput { Role = NovelSeriesRole.CanonSideStory, Status = SideStoryStatus.Completed, AnchorEpisodeId = 12 });
+                    new SeriesPlacementInput { Role = NovelSeriesRole.CanonSideStory, Status = SideStoryStatus.Recruiting, AnchorEpisodeId = 12 });
                 Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
             }
 
             using var check = _database.CreateContext();
             var novel = await check.Novels.SingleAsync(n => n.NovelID == SideId);
             Assert.That(novel.AnchorEpisodeID, Is.EqualTo(12));
-            Assert.That(novel.SideStoryStatus, Is.EqualTo(SideStoryStatus.Completed));
+            Assert.That(novel.SideStoryStatus, Is.EqualTo(SideStoryStatus.Recruiting));
+        }
+
+        [Test]
+        public async Task UpdatePlacementAsync_WithCompletedStatus_Fails()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var result = await new SideStoryService(context).UpdatePlacementAsync(
+                    AuthorId,
+                    _seriesId,
+                    SideId,
+                    new SeriesPlacementInput { Role = NovelSeriesRole.CanonSideStory, Status = SideStoryStatus.Completed });
+                Assert.That(result.Succeeded, Is.False);
+            }
+
+            // 完結只由小說的「完結」決定，作品定位不存已完結
+            using var check = _database.CreateContext();
+            var novel = await check.Novels.SingleAsync(n => n.NovelID == SideId);
+            Assert.That(novel.SideStoryStatus, Is.EqualTo(SideStoryStatus.InProgress));
         }
 
         [Test]
@@ -260,6 +279,40 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetNoticeAsync_WhenNovelEnded_ReturnsCompleted()
+        {
+            await SetPlacementAsync(SideId, NovelSeriesRole.CanonSideStory, 12, null);
+            await SetEndAsync(SideId, SideStoryStatus.Recruiting, end: true);
+            using var context = _database.CreateContext();
+            var service = new SideStoryService(context);
+
+            var notice = await service.GetNoticeAsync(SideId);
+            var stories = await service.GetEpisodeSideStoriesAsync(12);
+            var form = await service.GetPlacementFormAsync(AuthorId, _seriesId, SideId);
+
+            Assert.That(notice!.Status, Is.EqualTo(SideStoryStatus.Completed));
+            Assert.That(stories.Single().Status, Is.EqualTo(SideStoryStatus.Completed));
+            // 表單保留完結前的狀態，取消完結後回到招募中
+            Assert.That(form.IsEnded, Is.True);
+            Assert.That(form.Current.Status, Is.EqualTo(SideStoryStatus.Recruiting));
+        }
+
+        [Test]
+        public async Task GetNoticeAsync_WhenStoredCompletedButNovelNotEnded_ReturnsInProgress()
+        {
+            await SetEndAsync(SideId, SideStoryStatus.Completed, end: false);
+            using var context = _database.CreateContext();
+            var service = new SideStoryService(context);
+
+            var notice = await service.GetNoticeAsync(SideId);
+            var form = await service.GetPlacementFormAsync(AuthorId, _seriesId, SideId);
+
+            Assert.That(notice!.Status, Is.EqualTo(SideStoryStatus.InProgress));
+            Assert.That(form.IsEnded, Is.False);
+            Assert.That(form.Current.Status, Is.EqualTo(SideStoryStatus.InProgress));
+        }
+
+        [Test]
         public async Task GetNoticeAsync_WhenMainLine_ReturnsNull()
         {
             using var context = _database.CreateContext();
@@ -310,6 +363,29 @@ namespace InvolverTest.Services
             Assert.That(page.MainLineNovels.Select(n => n.Id), Is.EqualTo(new[] { MainLineId }));
             Assert.That(page.SideStories.Select(n => n.Id), Is.EqualTo(new[] { SideId }));
             Assert.That(page.SideStories[0].Role, Is.EqualTo(NovelSeriesRole.CanonSideStory));
+        }
+
+        [Test]
+        public async Task GetSeriesPageAsync_WhenSideStoryEnded_ShowsCompleted()
+        {
+            await SetEndAsync(SideId, SideStoryStatus.InProgress, end: true);
+            using var context = _database.CreateContext();
+
+            var page = await new SeriesService(context).GetSeriesPageAsync(_seriesId);
+
+            Assert.That(page.SideStories.Single().Status, Is.EqualTo(SideStoryStatus.Completed));
+        }
+
+        /// <summary>
+        /// 直接設定小說的完結與存檔的支線狀態
+        /// </summary>
+        private async Task SetEndAsync(int novelId, SideStoryStatus storedStatus, bool end)
+        {
+            using var context = _database.CreateContext();
+            var novel = await context.Novels.SingleAsync(n => n.NovelID == novelId);
+            novel.SideStoryStatus = storedStatus;
+            novel.End = end;
+            await context.SaveChangesAsync();
         }
 
         /// <summary>

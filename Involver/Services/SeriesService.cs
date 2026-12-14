@@ -159,7 +159,7 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         var work = type == RecommendationContentType.Novel
             ? await context.Novels
                 .Where(n => n.NovelID == workId)
-                .Select(n => new { n.ProfileID, n.SeriesId, n.SeriesRole, n.SideStoryStatus })
+                .Select(n => new { n.ProfileID, n.SeriesId, n.SeriesRole, SideStoryStatus = n.SideStoryStatus.WithEnd(n.End) })
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken)
             : await context.Articles
@@ -535,7 +535,7 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
                     n.CreateTime,
                     n.TotalViews,
                     n.SeriesRole,
-                    n.SideStoryStatus))
+                    n.SideStoryStatus.WithEnd(n.End)))
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
         }

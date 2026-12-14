@@ -2,7 +2,8 @@
 @using DataAccess.Common
 
 @*
-    小說在系列裡的定位與支線狀態（Issue #340）。主線只顯示「主線」，支線再加上狀態。
+    小說在系列裡的定位與支線狀態（Issue #340）。主線只顯示「主線」，支線再加上狀態；
+    HideCompleted 時已完結不顯示狀態（作品頁標題旁已有「完結」）。
 *@
 @if (Model != null)
 {
@@ -13,7 +14,7 @@
         _ => ("story-flag--main", "fa-road"),
     };
     <span class="story-flag @roleClass"><i class="fas @roleIcon" aria-hidden="true"></i>@Model.Role.ToLabel()</span>
-    @if (Model.Role.IsSideStory())
+    @if (Model.Role.IsSideStory() && !(Model.HideCompleted && Model.Status == SideStoryStatus.Completed))
     {
         var (statusClass, statusIcon) = Model.Status switch
         {
