@@ -1,92 +1,62 @@
 @page
 @model Involver.Pages.Functions.CreateCoverModel
-@{ 
+@{
     ViewData["Title"] = "製作小說封面";
 }
 
+@* 封面在使用者的瀏覽器產生（wwwroot/js/tools/create-cover.js），背景圖不上傳到伺服器 *@
 <h1>@ViewData["Title"]</h1>
-<p>上傳一張背景圖，輸入品牌、主標題和副標題，即可產生專屬的小說封面！</p>
+<p>上傳一張背景圖，輸入系列名、主標題和副標題，即可產生專屬的小說封面！圖片只在你的瀏覽器處理，不會上傳到伺服器。</p>
 <hr />
 
-<div class="row">
+<noscript>
+    <div class="alert alert-warning">製作封面需要啟用 JavaScript。</div>
+</noscript>
+
+<div class="row g-4 cover-maker">
     <div class="col-md-6">
-        <form id="cover-form" method="post" enctype="multipart/form-data">
-            @Html.AntiForgeryToken()
+        <form class="js-cover-form" novalidate>
             <div class="mb-3">
                 <label for="upload" class="form-label"><b>1. 上傳背景圖片</b></label>
-                <input type="file" class="form-control" id="upload" asp-for="Upload" accept="image/png, image/jpeg" required>
+                <input type="file" class="form-control" id="upload" name="upload" accept="image/png, image/jpeg" required>
             </div>
 
             <div class="mb-3">
-                <label asp-for="BrandText" class="form-label"><b>2. 輸入系列名</b></label>
-                <input type="text" class="form-control" asp-for="BrandText" placeholder="系列名稱">
+                <label for="brandText" class="form-label"><b>2. 輸入系列名</b></label>
+                <input type="text" class="form-control" id="brandText" name="brandText" placeholder="系列名稱">
             </div>
 
             <div class="mb-3">
-                <label asp-for="Title" class="form-label"><b>3. 輸入主標題</b></label>
-                <input type="text" class="form-control" asp-for="Title" placeholder="主標題名稱">
+                <label for="title" class="form-label"><b>3. 輸入主標題</b></label>
+                <input type="text" class="form-control" id="title" name="title" placeholder="主標題名稱" required>
             </div>
 
             <div class="mb-3">
-                <label asp-for="SubTitle" class="form-label"><b>4. 輸入副標題</b> (可用 \n 手動換行)</label>
-                <textarea class="form-control" asp-for="SubTitle" rows="3" placeholder="副標題第一行\n副標題第二行"></textarea>
+                <label for="subTitle" class="form-label"><b>4. 輸入副標題</b> (可直接換行，或用 \n 換行)</label>
+                <textarea class="form-control" id="subTitle" name="subTitle" rows="3" placeholder="副標題第一行&#10;副標題第二行"></textarea>
             </div>
 
-            <button id="generate-button" type="submit" class="btn btn-primary">
-                <span id="button-text">產生封面</span>
-                <span id="loading-spinner" class="spinner-border spinner-border-sm" role="status" aria-hidden="true" style="display: none;"></span>
+            <div class="alert alert-danger js-cover-error" role="alert" hidden></div>
+
+            <button type="submit" class="btn btn-primary js-cover-submit">
+                產生封面
+                <span class="spinner-border spinner-border-sm js-cover-spinner" aria-hidden="true" hidden></span>
             </button>
         </form>
+    </div>
+
+    @* 一直存在的狀態區塊：結果區塊一開始是隱藏的，放在裡面的 aria-live 不一定會被報讀 *@
+    <p class="visually-hidden js-cover-status" role="status"></p>
+
+    <div class="col-md-6 js-cover-result" hidden>
+        <img class="cover-maker__preview js-cover-preview" alt="產生的封面預覽" loading="eager">
+        <p class="text-muted small mt-2 js-cover-note"></p>
+        <a class="btn btn-outline-primary js-cover-download" href="#" download>
+            <i class="fa-solid fa-download" aria-hidden="true"></i> 下載封面
+        </a>
     </div>
 </div>
 
 @section Scripts {
-    <script>
-        document.getElementById('cover-form').addEventListener('submit', function (e) {
-            e.preventDefault(); // Prevent the default form submission
-
-            var form = this;
-            var formData = new FormData(form);
-            var generateButton = document.getElementById('generate-button');
-            var buttonText = document.getElementById('button-text');
-            var loadingSpinner = document.getElementById('loading-spinner');
-
-            // Disable the button and show spinner
-            generateButton.disabled = true;
-            buttonText.style.display = 'none';
-            loadingSpinner.style.display = 'inline-block';
-
-            fetch(form.action, {
-                method: form.method,
-                body: formData,
-                headers: {
-                    'RequestVerificationToken': document.getElementsByName('__RequestVerificationToken')[0].value
-                }
-            })
-            .then(response => response.json())
-            .then(data => {
-                if (data.success) {
-                    // Create a download link
-                    var a = document.createElement('a');
-                    a.href = 'data:image/png;base64,' + data.fileContents;
-                    a.download = data.fileName;
-                    document.body.appendChild(a);
-                    a.click();
-                    document.body.removeChild(a);
-                } else {
-                    alert('Error: ' + data.error);
-                }
-            })
-            .catch(error => {
-                console.error('Error:', error);
-                alert('An unexpected error occurred.');
-            })
-            .finally(() => {
-                // Reset the button
-                generateButton.disabled = false;
-                buttonText.style.display = 'inline-block';
-                loadingSpinner.style.display = 'none';
-            });
-        });
-    </script>
+    <script type="module" src="~/js/tools/create-cover.js" asp-append-version="true"></script>
 }
