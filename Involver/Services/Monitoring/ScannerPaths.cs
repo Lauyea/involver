@@ -61,12 +61,14 @@ public static class ScannerPaths
     ];
 
     /// <summary>
-    /// 秘密設定掃描器常試探的檔名開頭（任何一段以此開頭就算），例如 env.backup、env.txt、appsettings.Production.json
+    /// 秘密設定掃描器常試探的檔名開頭（任何一段以此開頭就算），例如 env.backup、env.txt、appsettings.Production.json、
+    /// web.config.txt（IIS 的 web.config 常存有連線字串，掃描器會連同備份、改副檔名的版本一起試）
     /// </summary>
     private static readonly string[] SegmentPrefixes =
     [
         "env.",
         "appsettings",
+        "web.config",
     ];
 
     /// <summary>
