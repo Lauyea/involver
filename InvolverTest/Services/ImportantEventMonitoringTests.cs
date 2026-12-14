@@ -214,6 +214,10 @@ namespace InvolverTest.Services
         [TestCase("/phpinfo", true)]
         [TestCase("/config.json", true)]
         [TestCase("/aws.json", true)]
+        [TestCase("/web.config", true)]
+        [TestCase("/web.config.txt", true)]
+        [TestCase("/backup/Web.Config.bak", true)]
+        [TestCase("/webconfig", false)]
         [TestCase("/.well-known/assetlinks.json", false)]
         [TestCase("/Envelope", false)]
         [TestCase("/Tags/environment", false)]
@@ -228,6 +232,7 @@ namespace InvolverTest.Services
         [TestCase("/Env")]
         [TestCase("/appsettings.Production.json")]
         [TestCase("/root/.aws/credentials")]
+        [TestCase("/web.config.txt")]
         public void IsScannerPath_SecretProbe_ReturnsFalse(string path)
         {
             // 秘密設定的試探要留在 Application Insights，萬一回 200 才查得到
