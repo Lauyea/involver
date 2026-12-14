@@ -4432,6 +4432,24 @@ h6:hover .anchor-link {
     overflow-wrap: anywhere;
 }
 
+/* 製作小說封面（Functions/CreateCover，create-cover.js）：按鈕維持 40px 的觸控目標；產生後的預覽，長圖不超過一個畫面高 */
+.cover-maker .btn {
+    align-items: center;
+    display: inline-flex;
+    gap: .375rem;
+    justify-content: center;
+    min-height: 40px;
+}
+
+.cover-maker__preview {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: .5rem;
+    display: block;
+    height: auto;
+    max-height: 80vh;
+    max-width: 100%;
+}
+
 /* 排版整理與字數統計（Functions/TextFormatter，text-formatter.js）：
    手機依「原文 → 字數 → 規則 → 結果」排成一欄；桌面左邊原文與結果，右邊字數與規則 */
 .text-formatter[v-cloak] {
