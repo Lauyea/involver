@@ -75,16 +75,6 @@
                         {
                             <partial name="_SeriesFieldsPartial" model="Model.SeriesFields" />
                         }
-                        @if (Model.CanBlock)
-                        {
-                            <div class="mb-3">
-                                <div class="form-check">
-                                    <input class="form-check-input" asp-for="Article.Block" data-summary="已封鎖" aria-describedby="article-block-help" />
-                                    <label class="form-check-label" asp-for="Article.Block"></label>
-                                </div>
-                                <div id="article-block-help" class="form-text">封鎖的文章不會出現在列表上。只有文章管理者看得到這個選項。</div>
-                            </div>
-                        }
                     </div>
                 </div>
             </section>

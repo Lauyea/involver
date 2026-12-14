@@ -33,12 +33,11 @@ using NSubstitute;
 
 using NUnit.Framework;
 
-using ArticleRoles = Involver.Authorization.Article.Articles;
 
 namespace InvolverTest.Pages.Articles
 {
     /// <summary>
-    /// 文章編輯頁（/Articles/Edit）的測試：封鎖只有文章管理者、管理員能改，作者送出的 Block 不生效
+    /// 文章編輯頁（/Articles/Edit）的測試：封鎖不在編輯頁改，表單送出的 Block 不生效
     /// </summary>
     [TestFixture]
     public class EditModelTests
@@ -109,31 +108,14 @@ namespace InvolverTest.Pages.Articles
             _database.Dispose();
         }
 
-        [TestCase(true, false)]
-        [TestCase(false, true)]
-        public async Task OnPostAsync_WhenAuthorPostsBlockChange_KeepsOriginalBlock(bool originalBlock, bool postedBlock)
-        {
-            var articleId = await SeedArticleAsync(originalBlock);
-            using var context = _database.CreateContext();
-            var page = CreatePage(context, postedBlock, role: null);
-
-            var result = await page.OnPostAsync(articleId, CancellationToken.None);
-
-            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
-            var article = await LoadArticleAsync(articleId);
-            Assert.That(article.Block, Is.EqualTo(originalBlock));
-            // 其他欄位照常更新
-            Assert.That(article.Title, Is.EqualTo("改過的標題"));
-        }
-
-        // 授權服務是 mock：這裡只測 CanBlock 決定的欄位綁定。實際上 ArticleManagers 沒有 Update 授權，進不了編輯頁
+        // 封鎖只從詳情頁的選單操作：編輯表單送出的 Block 對任何人（作者、文章管理者、管理員）都不綁定
+        [TestCase(null, true, false)]
+        [TestCase(null, false, true)]
         [TestCase("ArticleManagers", false, true)]
-        [TestCase("ArticleManagers", true, false)]
         [TestCase("ArticleAdministrators", false, true)]
         [TestCase("ArticleAdministrators", true, false)]
-        public async Task OnPostAsync_WhenManagerPostsBlockChange_UpdatesBlock(string role, bool originalBlock, bool postedBlock)
+        public async Task OnPostAsync_WhenPostsBlockChange_KeepsOriginalBlock(string? role, bool originalBlock, bool postedBlock)
         {
-            Assert.That(role, Is.EqualTo(ArticleRoles.ArticleManagersRole).Or.EqualTo(ArticleRoles.ArticleAdministratorsRole));
             var articleId = await SeedArticleAsync(originalBlock);
             using var context = _database.CreateContext();
             var page = CreatePage(context, postedBlock, role);
@@ -142,7 +124,9 @@ namespace InvolverTest.Pages.Articles
 
             Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
             var article = await LoadArticleAsync(articleId);
-            Assert.That(article.Block, Is.EqualTo(postedBlock));
+            Assert.That(article.Block, Is.EqualTo(originalBlock));
+            // 其他欄位照常更新
+            Assert.That(article.Title, Is.EqualTo("改過的標題"));
         }
 
         /// <summary>

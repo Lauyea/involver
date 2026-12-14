@@ -1,5 +1,4 @@
 using System.ComponentModel.DataAnnotations;
-using System.Linq.Expressions;
 using System.Text.Json;
 
 using DataAccess.Common;
@@ -90,30 +89,21 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     };
 
     /// <summary>
-    /// 目前的使用者可以封鎖文章（文章管理者、管理員）；只有他們看得到封鎖選項
+    /// 是否顯示進階設定：有系列欄位時才有內容
     /// </summary>
-    public bool CanBlock =>
-        User.IsInRole(Involver.Authorization.Article.Articles.ArticleManagersRole)
-        || User.IsInRole(Involver.Authorization.Article.Articles.ArticleAdministratorsRole);
-
-    /// <summary>
-    /// 是否顯示進階設定：有系列欄位或可以封鎖時才有內容
-    /// </summary>
-    public bool HasAdvancedSettings => SeriesFields != null || CanBlock;
+    public bool HasAdvancedSettings => SeriesFields != null;
 
     /// <summary>
     /// 進階設定收合時，沒有設定值的話標題下方列出的項目
     /// </summary>
-    public string AdvancedSettingsHint =>
-        string.Join("、", new[] { SeriesFields != null ? "系列與續作" : null, CanBlock ? "封鎖" : null }.Where(t => t != null));
+    public string AdvancedSettingsHint => SeriesFields != null ? "系列與續作" : string.Empty;
 
     /// <summary>
-    /// 進階設定（系列與續作、封鎖）有設定值時預設展開，避免作者以為沒有設定；封鎖只在看得到選項時才算
+    /// 進階設定（系列與續作）有設定值時預設展開，避免作者以為沒有設定
     /// </summary>
     public bool ShowAdvancedSettings =>
         SeriesInput.SeriesId != null
-        || SeriesInput.PrequelId != null
-        || (CanBlock && Article?.Block == true);
+        || SeriesInput.PrequelId != null;
 
     public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
     {
@@ -242,12 +232,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 一般標籤裡的分類已併入分類
         var updatedTags = tagResult.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Article)).Concat(categoryResult.Categories).ToList();
 
-        // 封鎖只有文章管理者、管理員能改；作者送出的 Block 不綁定，表單值可以被竄改
-        Expression<Func<Article, object>>[] editableFields = CanBlock
-            ? [a => a.Title, a => a.Content, a => a.ImageUrl, a => a.Block]
-            : [a => a.Title, a => a.Content, a => a.ImageUrl];
-
-        if (await TryUpdateModelAsync(articleToUpdate, "article", editableFields))
+        // 只綁定可編輯的欄位；封鎖從詳情頁的選單操作，表單送出的 Block 不綁定，避免被竄改
+        if (await TryUpdateModelAsync(articleToUpdate, "article", a => a.Title, a => a.Content, a => a.ImageUrl))
         {
             articleToUpdate.UpdateTime = DateTime.Now;
 
