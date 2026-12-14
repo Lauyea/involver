@@ -15,8 +15,8 @@
         }
         @if (Model.ShowsRole)
         {
-            @* 系列裡的小說才顯示定位（Issue #340） *@
-            <partial name="_SeriesRoleFlagsPartial" model="new Involver.Services.SeriesRoleFlags(Model.Role, Model.Status)" />
+            @* 系列裡的小說才顯示定位（Issue #340）；已完結由標題旁的「完結」標籤表示，這裡不重複 *@
+            <partial name="_SeriesRoleFlagsPartial" model="new Involver.Services.SeriesRoleFlags(Model.Role, Model.Status, HideCompleted: true)" />
         }
         @if (Model.Position > 0)
         {

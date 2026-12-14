@@ -13,7 +13,7 @@ public sealed class SeriesPlacementInput
     public NovelSeriesRole Role { get; set; }
 
     /// <summary>
-    /// 支線狀態；定位是主線時忽略
+    /// 完結前的支線狀態（招募中或進行中）；定位是主線時忽略。完結由小說的「完結」決定
     /// </summary>
     public SideStoryStatus Status { get; set; }
 
@@ -69,6 +69,11 @@ public sealed class SeriesPlacementForm
     /// 小說標題
     /// </summary>
     public string NovelTitle { get; init; }
+
+    /// <summary>
+    /// 小說已完結（編輯作品勾選了「完結」）；支線狀態因此顯示已完結
+    /// </summary>
+    public bool IsEnded { get; init; }
 
     /// <summary>
     /// 目前存檔的值
@@ -150,7 +155,8 @@ public sealed record SeriesPlacementResult(string ErrorMessage)
 /// </summary>
 /// <param name="Role">定位</param>
 /// <param name="Status">支線狀態；主線不顯示</param>
-public sealed record SeriesRoleFlags(NovelSeriesRole Role, SideStoryStatus Status);
+/// <param name="HideCompleted">已完結時不顯示狀態：作品頁標題已經有「完結」標籤，系列列不再重複</param>
+public sealed record SeriesRoleFlags(NovelSeriesRole Role, SideStoryStatus Status, bool HideCompleted = false);
 
 /// <summary>
 /// 系列頁的一組作品清單（<c>_SeriesWorkListPartial</c>）

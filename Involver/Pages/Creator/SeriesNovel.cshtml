@@ -9,7 +9,8 @@
         (NovelSeriesRole.CanonSideStory, "fa-code-branch", "和讀者互動推進，結果會成為正式設定，主線之後可以引用。"),
         (NovelSeriesRole.IfStory, "fa-wand-magic-sparkles", "和讀者互動推進，結果不影響主線的世界。"),
     };
-    var statuses = new[] { SideStoryStatus.Recruiting, SideStoryStatus.InProgress, SideStoryStatus.Completed };
+    // 完結只在編輯作品設定一次（小說的「完結」），系列跟著顯示已完結
+    var statuses = new[] { SideStoryStatus.Recruiting, SideStoryStatus.InProgress };
 }
 
 <partial name="_CreatorNav" />
@@ -52,13 +53,23 @@
                 @* 定位是主線時用 CSS 隱藏（:has），送出時伺服器也會忽略這些欄位 *@
                 <div class="placement-form__side">
                     <div class="mb-3">
-                        <label for="side-status" class="form-label">支線狀態</label>
-                        <select id="side-status" name="Input.Status" class="form-select">
+                        <label for="side-status" class="form-label">@(Model.Form.IsEnded ? "完結前的支線狀態" : "支線狀態")</label>
+                        <select id="side-status" name="Input.Status" class="form-select" aria-describedby="side-status-help">
                             @foreach (var status in statuses)
                             {
                                 <option value="@status" selected="@(Model.Input.Status == status)">@status.ToLabel()</option>
                             }
                         </select>
+                        <div id="side-status-help" class="form-text">
+                            @if (Model.Form.IsEnded)
+                            {
+                                <text>這部小說已完結，系列裡顯示「已完結」。要改回連載，請到<a asp-page="/Novels/Edit" asp-route-id="@Model.NovelId">編輯作品</a>取消勾選「完結」。</text>
+                            }
+                            else
+                            {
+                                <text>寫完時到<a asp-page="/Novels/Edit" asp-route-id="@Model.NovelId">編輯作品</a>勾選「完結」，系列會跟著顯示「已完結」。</text>
+                            }
+                        </div>
                     </div>
 
                     <div class="mb-3">

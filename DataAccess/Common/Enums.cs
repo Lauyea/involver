@@ -254,7 +254,7 @@ public enum SideStoryStatus
     Recruiting = 1,
 
     /// <summary>
-    /// 已完結
+    /// 已完結。只用在顯示：由小說的「完結」決定（見 <see cref="NovelSeriesRoleExtensions.WithEnd"/>），作品定位不再存這個值
     /// </summary>
     [Display(Name = "已完結")]
     Completed = 2
@@ -295,4 +295,15 @@ public static class NovelSeriesRoleExtensions
         SideStoryStatus.Completed => "已完結",
         _ => "進行中",
     };
+
+    /// <summary>
+    /// 讀者看到的支線狀態：完結只看小說的「完結」（<c>Novel.End</c>），作者只要設定一次。
+    /// 存檔的狀態只記錄完結前是招募中還是進行中；舊資料存成已完結、小說卻沒有完結時算進行中
+    /// </summary>
+    /// <param name="stored">存檔的支線狀態</param>
+    /// <param name="end">小說是否已完結</param>
+    /// <returns>小說已完結時為已完結，否則為招募中或進行中</returns>
+    public static SideStoryStatus WithEnd(this SideStoryStatus stored, bool end) => end
+        ? SideStoryStatus.Completed
+        : stored == SideStoryStatus.Completed ? SideStoryStatus.InProgress : stored;
 }
