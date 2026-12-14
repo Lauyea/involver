@@ -7,7 +7,7 @@
 // 用法（在這個資料夾執行，需要 .NET 10 SDK 以上）：
 //   dotnet run recsim.cs -- seed       清掉舊的模擬資料後重新灌入：8 種分類 × 6 部小說、240 位讀者、25 個灌票帳號、5 個測試人物
 //   dotnet run recsim.cs -- articles   加入 10 篇文章，並讓測試人物追蹤幾位作者（追蹤文章頁用）
-//   dotnet run recsim.cs -- run        用目前啟用的推薦設定執行一次排程，寫入 UserRecommendations
+//   dotnet run recsim.cs -- run        用目前啟用的推薦設定執行一次排程，寫入 UserRecommendations 與 RelatedContents（作品詳細頁的相似作品）
 //   dotnet run recsim.cs -- compare    用同一份資料比較不同權重：測試人物的前 8 名、離線評估（不寫入資料庫）
 //   dotnet run recsim.cs -- spam       比較有沒有灌票、防灌設定對灌票作品曝光的影響（不寫入資料庫）
 //   dotnet run recsim.cs -- clean      刪除所有模擬資料（分類標籤保留）
@@ -102,7 +102,7 @@ switch (mode)
         {
             await using var context = new ApplicationDbContext(options);
             var result = await new RecommendationEngine(context).RunAsync(now);
-            Console.WriteLine($"寫入 {result.Users} 位會員、{result.Rows} 筆推薦，設定版本 {result.SettingVersion?.ToString() ?? "預設"}");
+            Console.WriteLine($"寫入 {result.Users} 位會員、{result.Rows} 筆推薦、{result.RelatedRows} 筆相似作品，設定版本 {result.SettingVersion?.ToString() ?? "預設"}");
             break;
         }
     case "compare":

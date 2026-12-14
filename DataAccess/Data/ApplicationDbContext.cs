@@ -124,6 +124,11 @@ namespace DataAccess.Data
         public DbSet<UserRecommendation> UserRecommendations { get; set; }
 
         /// <summary>
+        /// 預先算好的相似作品（作品詳細頁的推薦創作）
+        /// </summary>
+        public DbSet<RelatedContent> RelatedContents { get; set; }
+
+        /// <summary>
         /// 推薦演算法的權重與門檻（版本化）
         /// </summary>
         public DbSet<RecommendationSetting> RecommendationSettings { get; set; }
@@ -614,6 +619,11 @@ namespace DataAccess.Data
             modelBuilder.Entity<UserRecommendation>(r =>
             {
                 r.HasIndex(e => new { e.ProfileId, e.Rank });
+            });
+
+            modelBuilder.Entity<RelatedContent>(r =>
+            {
+                r.HasIndex(e => new { e.ContentType, e.ContentId, e.Rank });
             });
 
             modelBuilder.Entity<RecommendationSetting>(s =>

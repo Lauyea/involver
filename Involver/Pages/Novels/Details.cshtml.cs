@@ -19,6 +19,7 @@ using Involver.Helpers;
 using Involver.Models.ViewModels;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
+using Involver.Services.Recommendations;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -36,7 +37,8 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ISeriesService seriesService,
 ISideStoryService sideStoryService,
-ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+ICharacterRecruitmentService recruitmentService,
+IRelatedContentService relatedContentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
 
@@ -66,6 +68,9 @@ ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, aut
     /// </summary>
     public int EpisodeTotalPages { get; set; }
 
+    /// <summary>
+    /// 側欄的推薦創作：推薦排程算好的相似作品
+    /// </summary>
     public List<Novel> RecommendNovels { get; set; }
     public bool Followed { get; set; } = false;
 
@@ -186,26 +191,8 @@ ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, aut
         await SetOpenVotingAsync(cancellationToken);
         await SetTopInvolversAsync(Novel.NovelID, cancellationToken);
 
-        var tagIds = Novel.Tags.Select(t => t.TagId).ToList();
-
-        var recommendNovels = Context.Novels
-            .Where(n => n.Block == false)
-            .Where(n => n.IsDeleted == false);
-
-        // 有任一個相同標籤（含分類）的作品
-        if (tagIds.Count > 0)
-        {
-            recommendNovels = recommendNovels
-                .Where(n => n.Tags.Any(t => tagIds.Contains(t.TagId)));
-        }
-
-
-        recommendNovels = recommendNovels.OrderByDescending(n => n.MonthlyCoins)
-            .Take(5)
-            .OrderByDescending(n => n.UpdateTime)
-            .AsNoTracking();
-
-        RecommendNovels = await recommendNovels.ToListAsync(cancellationToken);
+        // 推薦排程預先算好的相似作品（共同觀看＋標籤相似度），排程還沒算到時用相同標籤的作品補滿
+        RecommendNovels = await relatedContentService.GetRelatedNovelsAsync(Novel.NovelID, cancellationToken: cancellationToken);
 
         FollowCount = await Context.Follows
             .Where(f => f.NovelID == id)

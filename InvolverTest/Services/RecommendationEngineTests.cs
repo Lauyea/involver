@@ -99,6 +99,36 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task RunAsync_WritesRelatedContents_ExcludesDeletedBlocked_ReplacesOldRows()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                context.RelatedContents.Add(new RelatedContent
+                {
+                    ContentType = RecommendationContentType.Novel,
+                    ContentId = 1,
+                    RelatedContentId = 999,
+                    Rank = 0,
+                    Reason = "舊資料",
+                    ComputedAt = Now.AddDays(-1),
+                });
+                await context.SaveChangesAsync();
+
+                var result = await new RecommendationEngine(context).RunAsync(Now);
+                Assert.That(result.RelatedRows, Is.GreaterThan(0));
+            }
+
+            await using var verify = _database.CreateContext();
+            var rows = await verify.RelatedContents.ToListAsync();
+
+            Assert.That(rows.Count, Is.EqualTo(2));
+            Assert.That(rows.Where(r => r.ContentId == 1).Select(r => r.RelatedContentId), Is.EqualTo(new[] { 2 }));
+            Assert.That(rows.Where(r => r.ContentId == 2).Select(r => r.RelatedContentId), Is.EqualTo(new[] { 1 }));
+            Assert.That(rows.Any(r => r.RelatedContentId is 3 or 4 or 999 || r.ContentId is 3 or 4), Is.False);
+            Assert.That(rows.All(r => r.ContentType == RecommendationContentType.Novel && r.Reason.Length > 0), Is.True);
+        }
+
+        [Test]
         public async Task RunAsync_WithActiveSetting_UsesItsVersion()
         {
             await using (var context = _database.CreateContext())
