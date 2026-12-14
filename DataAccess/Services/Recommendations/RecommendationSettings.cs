@@ -255,6 +255,44 @@ namespace DataAccess.Services.Recommendations
         [Range(0, 1000)]
         public int NewCandidates { get; set; } = 30;
 
+        // ── 相似作品（作品詳細頁） ──────────────────────────────
+
+        /// <summary>
+        /// 相似作品：共同觀看（讀過這部的人也讀了那部，讀者集合的 cosine）。
+        /// 網站還小時資料很少，有資料時是最準的訊號，預設權重最高
+        /// </summary>
+        [Display(Name = "相似：共同觀看", GroupName = "相似作品")]
+        [Range(0, 100)]
+        public double RelatedCollaborativeWeight { get; set; } = 2.0;
+
+        /// <summary>
+        /// 相似作品：標籤與分類相似度（兩部作品的 TF-IDF 向量 cosine）
+        /// </summary>
+        [Display(Name = "相似：標籤相似度", GroupName = "相似作品")]
+        [Range(0, 100)]
+        public double RelatedContentWeight { get; set; } = 1.0;
+
+        /// <summary>
+        /// 相似作品：熱度，相似程度差不多時讓讀者多的作品排前面
+        /// </summary>
+        [Display(Name = "相似：熱度", GroupName = "相似作品")]
+        [Range(0, 100)]
+        public double RelatedPopularityWeight { get; set; } = 0.3;
+
+        /// <summary>
+        /// 相似作品：品質（讀完率、追蹤轉換率）
+        /// </summary>
+        [Display(Name = "相似：品質", GroupName = "相似作品")]
+        [Range(0, 100)]
+        public double RelatedQualityWeight { get; set; } = 0.2;
+
+        /// <summary>
+        /// 每部作品保留幾筆相似作品。同作者上限沿用 <see cref="MaxPerAuthor"/>
+        /// </summary>
+        [Display(Name = "相似作品筆數", GroupName = "相似作品")]
+        [Range(1, 50)]
+        public int RelatedCount { get; set; } = 8;
+
         // ── 異常警示 ──────────────────────────────
 
         /// <summary>

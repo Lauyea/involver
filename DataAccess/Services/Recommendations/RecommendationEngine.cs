@@ -25,10 +25,12 @@ namespace DataAccess.Services.Recommendations
     /// <param name="Rows">寫入的推薦筆數</param>
     /// <param name="SettingVersion">使用的設定版本</param>
     /// <param name="ComputedAt">計算時間（UTC）</param>
-    public sealed record RecommendationRunResult(int Users, int Rows, int? SettingVersion, DateTime ComputedAt);
+    /// <param name="RelatedRows">寫入的相似作品筆數（作品詳細頁的推薦創作）</param>
+    public sealed record RecommendationRunResult(int Users, int Rows, int? SettingVersion, DateTime ComputedAt, int RelatedRows = 0);
 
     /// <summary>
-    /// 推薦排程：讀取行為資料 → 建立訊號 → 為每位活躍會員評分 → 整批取代 <see cref="UserRecommendation"/>。
+    /// 推薦排程：讀取行為資料 → 建立訊號 → 為每位活躍會員評分 → 整批取代 <see cref="UserRecommendation"/>；
+    /// 同一份訊號也算出每部作品的相似作品，整批取代 <see cref="RelatedContent"/>。
     /// 由 Azure Function 定時呼叫，管理員也可以在後台立即執行。
     /// </summary>
     /// <param name="context">資料庫內容</param>
@@ -125,14 +127,47 @@ namespace DataAccess.Services.Recommendations
                 }));
             }
 
+            var relatedRows = BuildRelatedRows(corpus, active.Version, computedAt);
+
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
             await context.UserRecommendations.ExecuteDeleteAsync(cancellationToken);
+            await context.RelatedContents.ExecuteDeleteAsync(cancellationToken);
             context.UserRecommendations.AddRange(rows);
+            context.RelatedContents.AddRange(relatedRows);
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             context.ChangeTracker.Clear();
 
-            return new RecommendationRunResult(users, rows.Count, active.Version, computedAt);
+            return new RecommendationRunResult(users, rows.Count, active.Version, computedAt, relatedRows.Count);
+        }
+
+        /// <summary>
+        /// 每部可以被推薦的作品（小說與文章）的相似作品
+        /// </summary>
+        /// <param name="corpus">整理好的訊號</param>
+        /// <param name="settingVersion">使用的設定版本</param>
+        /// <param name="computedAt">計算時間（UTC）</param>
+        /// <returns>要寫入的資料</returns>
+        private static List<RelatedContent> BuildRelatedRows(RecommendationCorpus corpus, int? settingVersion, DateTime computedAt)
+        {
+            var scorer = new RelatedContentScorer();
+            var rows = new List<RelatedContent>();
+            foreach (var key in corpus.Contents.Keys.Order())
+            {
+                rows.AddRange(scorer.Related(corpus, key).Select((r, rank) => new RelatedContent
+                {
+                    ContentType = key.Type,
+                    ContentId = key.Id,
+                    RelatedContentId = r.Content.Id,
+                    Rank = rank,
+                    Score = r.Score,
+                    Reason = r.Reason.Length <= 100 ? r.Reason : r.Reason[..100],
+                    SettingVersion = settingVersion,
+                    ComputedAt = computedAt,
+                }));
+            }
+
+            return rows;
         }
 
         /// <summary>

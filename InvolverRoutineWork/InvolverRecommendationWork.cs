@@ -15,6 +15,7 @@ namespace InvolverRecommendationWork
 {
     /// <summary>
     /// Issue #238：每小時預先算好會員的推薦，寫入 UserRecommendations。首頁只讀這張表。
+    /// 同時算好每部作品的相似作品，寫入 RelatedContents，作品詳細頁只讀這張表。
     /// 每次執行都讀取目前啟用的推薦設定版本。
     /// </summary>
     public class InvolverRecommendationWork
@@ -69,7 +70,7 @@ namespace InvolverRecommendationWork
 
             var result = await new RecommendationEngine(_context).RunAsync(DateTime.Now, cancellationToken);
             _logger.LogInformation(
-                $"Recommendations computed with setting version {result.SettingVersion?.ToString() ?? "default"}: {result.Rows} rows for {result.Users} users.");
+                $"Recommendations computed with setting version {result.SettingVersion?.ToString() ?? "default"}: {result.Rows} rows for {result.Users} users, {result.RelatedRows} related-content rows.");
         }
     }
 }

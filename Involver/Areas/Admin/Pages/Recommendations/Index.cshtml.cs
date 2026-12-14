@@ -169,11 +169,11 @@ public class IndexModel(
             AdminAuditAction.RecommendationRecomputed,
             RecommendationSettingsService.AuditTargetType,
             result.SettingVersion?.ToString(CultureInfo.InvariantCulture),
-            after: $"{version}：{result.Users} 位會員、{result.Rows} 筆推薦",
+            after: $"{version}：{result.Users} 位會員、{result.Rows} 筆推薦、{result.RelatedRows} 筆相似作品",
             cancellationToken: cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
 
-        StatusMessage = $"已用 {version} 重新計算：{result.Users} 位會員、{result.Rows} 筆推薦。";
+        StatusMessage = $"已用 {version} 重新計算：{result.Users} 位會員、{result.Rows} 筆推薦、{result.RelatedRows} 筆相似作品。";
         return RedirectToPage(new { Days });
     }
 
