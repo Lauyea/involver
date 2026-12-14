@@ -1,0 +1,23 @@
+@model IReadOnlyList<Involver.Models.ViewModels.TocItem>
+@*
+    手機版的文章目錄：收合在內文上方，放在 .article-layout-wrapper 之前（桌面版用 _TableOfContentsSidebarPartial）。
+    目錄由 TableOfContentsHelper.Generate 產生；沒有標題時不輸出任何東西。
+*@
+
+@if (Model is { Count: > 0 })
+{
+    <div class="content-toc-mobile d-lg-none">
+        <button type="button" class="content-toc-mobile__summary collapsed" data-bs-toggle="collapse" data-bs-target="#mobile-toc-collapse" aria-expanded="false" aria-controls="mobile-toc-collapse">
+            <span><i class="fas fa-list-ul" aria-hidden="true"></i>目錄</span>
+            <i class="fas fa-chevron-down content-toc-mobile__chevron" aria-hidden="true"></i>
+        </button>
+        <div class="collapse" id="mobile-toc-collapse">
+            <nav id="mobile-toc-nav" class="nav nav-pills flex-column p-2" aria-label="文章目錄">
+                @foreach (var item in Model)
+                {
+                    <a class="nav-link text-truncate" style="padding-left: @(((item.Level - 1) * 1) + "rem");" href="#@item.Id">@item.Text</a>
+                }
+            </nav>
+        </div>
+    </div>
+}

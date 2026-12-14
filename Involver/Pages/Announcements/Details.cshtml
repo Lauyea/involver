@@ -12,32 +12,40 @@
     <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
 }
 
-<article class="content-sheet">
-    <header class="content-head">
-        <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-bullhorn" aria-hidden="true"></i>公告</a>
-        <h1 class="content-head__title">@Model.Announcement.Title</h1>
-        <div class="content-head__row">
-            <p class="content-head__meta">
-                <span>
-                    <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Announcement.ProfileID">@Model.Announcement.Profile.UserName</a>
-                </span>
-                <span title="@Model.Announcement.UpdateTime.ToString("yyyy/MM/dd HH:mm")">
-                    <i class="far fa-calendar" aria-hidden="true"></i>@Model.Announcement.UpdateTime.ToString("yyyy/MM/dd")
-                </span>
-                <span><i class="far fa-eye" aria-hidden="true"></i>@Model.Announcement.TotalViews.ToString("N0") 次觀看</span>
-            </p>
-            <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
-        </div>
-    </header>
+<partial name="_TableOfContentsMobilePartial" model="Model.Toc" />
 
-    <div class="content-body ck-content">
-        @Html.AntiXssRaw(Model.Announcement.Content.Replace("\r\n", "<br />"))
+<div class="article-layout-wrapper">
+    <div class="article-main-content" style="min-width: 0;">
+        <article class="content-sheet">
+            <header class="content-head">
+                <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-bullhorn" aria-hidden="true"></i>公告</a>
+                <h1 class="content-head__title">@Model.Announcement.Title</h1>
+                <div class="content-head__row">
+                    <p class="content-head__meta">
+                        <span>
+                            <a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.Announcement.ProfileID">@Model.Announcement.Profile.UserName</a>
+                        </span>
+                        <span title="@Model.Announcement.UpdateTime.ToString("yyyy/MM/dd HH:mm")">
+                            <i class="far fa-calendar" aria-hidden="true"></i>@Model.Announcement.UpdateTime.ToString("yyyy/MM/dd")
+                        </span>
+                        <span><i class="far fa-eye" aria-hidden="true"></i>@Model.Announcement.TotalViews.ToString("N0") 次觀看</span>
+                    </p>
+                    <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
+                </div>
+            </header>
+
+            <div class="content-body ck-content">
+                @Html.AntiXssRaw(Model.ProcessedContent)
+            </div>
+        </article>
+
+        <section class="content-sheet" aria-labelledby="announcement-comments-title">
+            <h2 id="announcement-comments-title" class="content-section-title">評論</h2>
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Announcement.ArticleID })
+        </section>
     </div>
-</article>
 
-<section class="content-sheet" aria-labelledby="announcement-comments-title">
-    <h2 id="announcement-comments-title" class="content-section-title">評論</h2>
-    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Announcement.ArticleID })
-</section>
+    <partial name="_TableOfContentsSidebarPartial" model="Model.Toc" />
+</div>
 
 <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Announcement, Model.Announcement.ArticleID.ToString())" />

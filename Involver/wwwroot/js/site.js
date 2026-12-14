@@ -317,6 +317,28 @@ const initSiteSearch = () => {
 
 document.addEventListener('DOMContentLoaded', initSiteSearch);
 
+/**
+ * 文章目錄（_TableOfContentsSidebarPartial 的 #toc）：捲動時用 Bootstrap ScrollSpy 標出目前讀到的標題。
+ * 等下一個畫面再量頂端導覽列的高度，讓 CSS、字體與版面先穩定
+ */
+const initTableOfContents = () => {
+    if (!document.getElementById('toc')) {
+        return;
+    }
+
+    requestAnimationFrame(() => {
+        const topHead = document.querySelector('#TopHead');
+        const headerHeight = topHead ? topHead.getBoundingClientRect().height + 16 : 0; // 和下方設定 --top-head-height 時一樣多留 16px
+
+        new bootstrap.ScrollSpy(document.body, {
+            offset: headerHeight,
+            target: '#toc',
+        });
+    });
+};
+
+document.addEventListener('DOMContentLoaded', initTableOfContents);
+
 
 /** 分享連結的來源參數值（?ref=share），和 ShareTrackingService.RefQueryValue 一致 */
 const SHARE_REF = 'share';

@@ -11,6 +11,8 @@ using DataAccess.Models.ArticleModel;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Helpers;
+using Involver.Models.ViewModels;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
@@ -36,6 +38,16 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     /// </summary>
     public ContentToolbarViewModel Toolbar { get; private set; }
 
+    /// <summary>
+    /// 公告內文的目錄（由內文的 h1～h6 產生），沒有標題時是空清單
+    /// </summary>
+    public List<TocItem> Toc { get; private set; }
+
+    /// <summary>
+    /// 加上標題 id 與錨點後的內文 HTML，頁面輸出這份而不是原始的 Content
+    /// </summary>
+    public string ProcessedContent { get; private set; }
+
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
         if (id == null)
@@ -51,6 +63,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         {
             return NotFound();
         }
+
+        // 目錄：與討論區文章頁一樣，先把換行轉成 <br />，再幫標題加上 id
+        Toc = TableOfContentsHelper.Generate(Announcement.Content?.Replace("\r\n", "<br />"), out var processedContent);
+        ProcessedContent = processedContent;
 
         // 觀看數由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         var menu = new List<ContentMenuItem>();

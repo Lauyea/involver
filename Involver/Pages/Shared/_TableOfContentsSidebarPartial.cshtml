@@ -1,0 +1,28 @@
+@model IReadOnlyList<Involver.Models.ViewModels.TocItem>
+@*
+    桌面版的文章目錄：放在 .article-layout-wrapper 裡、內文之後，site.css 會把版面切成內文＋右側目錄兩欄（手機版用 _TableOfContentsMobilePartial）。
+    site.js 看到 #toc 會啟動 ScrollSpy，捲動時標出目前讀到的標題；沒有標題時不輸出任何東西。
+*@
+
+@if (Model is { Count: > 0 })
+{
+    <aside id="toc-container">
+        <div class="card">
+            <div class="card-header fw-bold">
+                目錄
+            </div>
+            <div class="toc-body">
+                <nav id="toc" class="nav nav-pills flex-column p-2" aria-label="文章目錄">
+                    @foreach (var item in Model)
+                    {
+                        <a class="nav-link text-truncate"
+                           style="padding-left: @(((item.Level - 1) * 1) + "rem");"
+                           href="#@item.Id">
+                            @item.Text
+                        </a>
+                    }
+                </nav>
+            </div>
+        </div>
+    </aside>
+}
