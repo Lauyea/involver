@@ -111,7 +111,7 @@
 
 @{
     // 章節、文章與預覽頁擋下正文的右鍵與選取；輸入框與編輯器由 site.js 放行
-    string? protectContentClass = ViewData["ReturnRightFunction"] != null ? "content-protected" : null;
+    string protectContentClass = ViewData["ReturnRightFunction"] != null ? "content-protected" : null;
 }
 
 <body id="layout-body" class="@protectContentClass">
