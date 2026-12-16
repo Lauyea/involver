@@ -339,6 +339,35 @@ const initTableOfContents = () => {
 
 document.addEventListener('DOMContentLoaded', initTableOfContents);
 
+/**
+ * 判斷事件的目標是否在可編輯的區域內：輸入框、文字區、下拉選單，或 CKEditor 這類 contenteditable 的區域
+ * @param {EventTarget|null} target - 事件的目標，selectstart 的目標可能是文字節點
+ * @returns {boolean} 在可編輯區域內時為 true
+ */
+const isEditableTarget = (target) => {
+    const element = target instanceof Element ? target : target?.parentElement;
+    if (!element) {
+        return false;
+    }
+
+    return Boolean(element.closest('input, textarea, select')) || element.isContentEditable;
+};
+
+/**
+ * body 有 content-protected 的頁面（章節、文章、預覽）擋下正文的右鍵與選取，可編輯的區域照常使用
+ * @param {Event} event - contextmenu 或 selectstart 事件
+ */
+const blockProtectedContentEvent = (event) => {
+    if (!document.body.classList.contains('content-protected') || isEditableTarget(event.target)) {
+        return;
+    }
+
+    event.preventDefault();
+};
+
+document.addEventListener('contextmenu', blockProtectedContentEvent);
+document.addEventListener('selectstart', blockProtectedContentEvent);
+
 
 /** 分享連結的來源參數值（?ref=share），和 ShareTrackingService.RefQueryValue 一致 */
 const SHARE_REF = 'share';
