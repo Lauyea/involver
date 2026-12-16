@@ -25,7 +25,7 @@ namespace Involver.Pages.Descriptions
         [
             new("使用說明",
             [
-                new("In 幣說明", "In 幣怎麼取得、有什麼用途，以及創作分潤的比例。", "fa-solid fa-coins", "/Descriptions/InCoin"),
+                new("In 幣說明", "In 幣怎麼取得、有什麼用途，以及創作分潤的比例與提領條件。", "fa-solid fa-coins", "/Descriptions/InCoin"),
                 new("投票說明", "限時、限量、限值等投票形式與投票模式的差別。", "fa-solid fa-square-poll-vertical", "/Descriptions/Voting"),
                 new("工具箱", "製作封面、賽程表、判定助手等免費工具，不用登入也能使用。", "fa-solid fa-toolbox", "/Functions/Index"),
             ]),

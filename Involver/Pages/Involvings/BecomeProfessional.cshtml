@@ -4,18 +4,15 @@
     ViewData["Title"] = "成為特約作者";
     Layout = "~/Pages/Shared/_Layout.cshtml";
 
-    // Prepare values for progress bars
-    const int InvolversTarget = 100;
-    const int IncomeTarget = 1000;
+    var withdrawal = Model.Withdrawal;
+    int payersTarget = Parameters.PayoutMinPayers;
+    decimal amountTarget = Parameters.PayoutMinAmount;
 
-    int involversCount = Model.Involvers;
-    decimal incomeAmount = Model.Profile.MonthlyCoins;
+    double payersPercent = Math.Min(100, (double)withdrawal.PayerCount / payersTarget * 100);
+    string payersPercentText = payersPercent.ToString("0") + "%";
 
-    double involversPercent = Math.Min(100, (double)involversCount / InvolversTarget * 100);
-    string involversPercentText = involversPercent.ToString("0") + "%";
-
-    double incomePercent = Math.Min(100, (double)incomeAmount / IncomeTarget * 100);
-    string incomePercentText = incomePercent.ToString("0") + "%";
+    double amountPercent = Math.Min(100, (double)(withdrawal.WithdrawableAmount / amountTarget) * 100);
+    string amountPercentText = amountPercent.ToString("0") + "%";
 }
 
 <div class="container py-5">
@@ -26,37 +23,33 @@
                     <h4 class="mb-0"><i class="fas fa-feather-alt me-2"></i>@ViewData["Title"]</h4>
                 </div>
                 <div class="card-body p-4">
-                    <p class="text-center text-muted">達成以下兩個條件，即可成為特約作者，解鎖更多功能。</p>
+                    <p class="text-center text-muted">達成以下兩個提領條件，即可成為特約作者，提領累積的分潤收入並解鎖更多功能。</p>
                     <hr class="my-4">
 
-                    <!-- Involvers Progress -->
+                    <!-- Payers Progress -->
                     <div class="mb-4">
                         <div class="d-flex justify-content-between">
-                            <strong>每月 Involve 人數</strong>
-                            <span>@involversCount / @InvolversTarget 人</span>
+                            <strong>累積付款人數</strong>
+                            <span>@withdrawal.PayerCount.ToString("N0") / @payersTarget.ToString("N0") 人</span>
                         </div>
-                        <div class="progress mt-2" style="height: 20px;">
-                            <div class="progress-bar bg-success" role="progressbar"
-                                 style="width: @involversPercentText;"
-                                 aria-valuenow="@involversCount"
-                                 aria-valuemin="0"
-                                 aria-valuemax="@InvolversTarget">@involversPercentText</div>
+                        <div class="progress mt-2" style="height: 20px;" role="progressbar" aria-label="累積付款人數"
+                             aria-valuenow="@withdrawal.PayerCount" aria-valuemin="0" aria-valuemax="@payersTarget">
+                            <div class="progress-bar bg-success" style="width: @payersPercentText;">@payersPercentText</div>
                         </div>
+                        <div class="small text-muted mt-1">以實體 In 幣 Involve 或投票的不同讀者，自己不算</div>
                     </div>
 
-                    <!-- Income Progress -->
+                    <!-- Withdrawable Amount Progress -->
                     <div class="mb-4">
                         <div class="d-flex justify-content-between">
-                            <strong>月收入 In幣</strong>
-                            <span>@incomeAmount.ToString("N0") / @IncomeTarget.ToString("N0") 幣</span>
+                            <strong>可提領金額</strong>
+                            <span>@withdrawal.WithdrawableAmount.ToString("N0") / @amountTarget.ToString("N0") In</span>
                         </div>
-                        <div class="progress mt-2" style="height: 20px;">
-                            <div class="progress-bar bg-info" role="progressbar"
-                                 style="width: @incomePercentText;"
-                                 aria-valuenow="@((int)incomeAmount)"
-                                 aria-valuemin="0"
-                                 aria-valuemax="@IncomeTarget">@incomePercentText</div>
+                        <div class="progress mt-2" style="height: 20px;" role="progressbar" aria-label="可提領金額"
+                             aria-valuenow="@((int)withdrawal.WithdrawableAmount)" aria-valuemin="0" aria-valuemax="@((int)amountTarget)">
+                            <div class="progress-bar bg-info" style="width: @amountPercentText;">@amountPercentText</div>
                         </div>
+                        <div class="small text-muted mt-1">累積還沒提領、入帳滿 @Parameters.PayoutHoldDays 天的分潤收入；另有 @withdrawal.HoldingAmount.ToString("N0") In 還在等待期</div>
                     </div>
 
                     <hr class="my-4">

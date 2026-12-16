@@ -14,52 +14,77 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Pages.Involvings;
 
+/// <summary>
+/// 申請成為特約作家：符合提領條件（累積付款人數與可提領金額，Issue #397）就可以申請，只有特約作家能提領
+/// </summary>
+/// <param name="context">資料庫內容</param>
+/// <param name="authorizationService">授權服務</param>
+/// <param name="userManager">帳號管理</param>
+/// <param name="achievementService">成就服務</param>
+/// <param name="withdrawalService">收入累積與提領條件</param>
 public class BecomeProfessionalModel(
     ApplicationDbContext context,
     IAuthorizationService authorizationService,
     UserManager<InvolverUser> userManager,
-    IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+    IAchievementService achievementService,
+    ICreatorWithdrawalService withdrawalService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
+    /// <summary>
+    /// 申請的創作者
+    /// </summary>
     public Profile Profile { get; set; }
-    public string ProfileID { get; set; }
-    public int Involvers { get; set; }
-    public bool CanBeProfessional { get; set; } = false;
 
-    private async Task LoadAsync(string id)
+    /// <summary>
+    /// 申請的創作者 ProfileID
+    /// </summary>
+    public string ProfileID { get; set; }
+
+    /// <summary>
+    /// 累積付款人數、可提領金額與離條件還差多少
+    /// </summary>
+    public CreatorWithdrawalStatus Withdrawal { get; set; }
+
+    /// <summary>
+    /// 是否符合申請條件
+    /// </summary>
+    public bool CanBeProfessional => Withdrawal?.MeetsConditions == true;
+
+    /// <summary>
+    /// 載入創作者與提領條件
+    /// </summary>
+    /// <param name="id">ProfileID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task LoadAsync(string id, CancellationToken cancellationToken)
     {
         Profile = await Context.Profiles
             .Where(p => p.ProfileID == id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
         if (Profile != null)
         {
-            // 對此創作者本人的月贊助者：被追蹤的對象是 Follow.ProfileID。
-            // （原本用 Profile.Followers，那是 FollowerID == 本人，也就是「本人追蹤別人」的方向，算反了）
-            var profileInvolvers = await Context.Follows
-                .CountAsync(f => f.ProfileID == id && f.ProfileMonthlyInvolver);
-
-            // 對此創作者作品的月贊助者
-            var novelInvolvers = await Context.Follows
-                .CountAsync(f => f.NovelID != null
-                    && f.Novel.ProfileID == id
-                    && f.NovelMonthlyInvolver);
-
-            Involvers = profileInvolvers + novelInvolvers;
-
-            if (Involvers > 100 && Profile.MonthlyCoins > 1000)
-            {
-                CanBeProfessional = true;
-            }
-            else
-            {
-                CanBeProfessional = false;
-            }
+            Withdrawal = await withdrawalService.GetStatusAsync(id, cancellationToken);
         }
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    /// <summary>
+    /// 顯示申請條件與進度
+    /// </summary>
+    /// <param name="id">ProfileID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
     {
+        // 頁面會顯示累積收入與付款人數，只有本人看得到
+        if (UserManager.GetUserId(User) is not { } userId)
+        {
+            return Challenge();
+        }
+
+        if (id != userId)
+        {
+            return Forbid();
+        }
+
         ProfileID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
 
         if (Profile != null)
         {
@@ -85,7 +110,7 @@ public class BecomeProfessionalModel(
         }
 
         ProfileID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (CanBeProfessional)
         {
             Profile.Professional = true;
