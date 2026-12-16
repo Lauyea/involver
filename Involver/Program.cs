@@ -188,6 +188,7 @@ services.AddScoped<Involver.Services.ContentLists.IContentListService, Involver.
 services.AddScoped<Involver.Services.ContentLists.WatchLaterLookup>();
 services.AddScoped<IAdminAuditService, AdminAuditService>();
 services.AddScoped<IVoteRevocationService, VoteRevocationService>();
+services.AddScoped<ICreatorWithdrawalService, CreatorWithdrawalService>();
 services.AddScoped<IPayoutService, PayoutService>();
 services.AddMemoryCache();
 services.AddScoped<IEpisodeReadService, EpisodeReadService>();

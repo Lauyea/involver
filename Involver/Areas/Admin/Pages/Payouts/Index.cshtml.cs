@@ -8,14 +8,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Areas.Admin.Pages.Payouts;
 
 /// <summary>
-/// 分潤清單：每位創作者的待撥、已撥金額；標記已撥款會寫入管理者操作紀錄
+/// 分潤清單：每位創作者的累積未提領、可提領與已撥金額，以及離提領條件還差什麼；
+/// 只有符合提領條件的特約作家能標記撥款，標記會寫入管理者操作紀錄
 /// </summary>
 /// <param name="payoutService">撥款服務</param>
 [Authorize(Policy = AdminPolicies.Payouts)]
 public class IndexModel(IPayoutService payoutService) : AdminPageModel
 {
     /// <summary>
-    /// 是否只列有待撥金額的創作者
+    /// 是否只列有未提領收入的創作者
     /// </summary>
     [BindProperty(SupportsGet = true)]
     public bool PendingOnly { get; set; } = true;
@@ -26,19 +27,19 @@ public class IndexModel(IPayoutService payoutService) : AdminPageModel
     public List<CreatorPayoutSummary> Summaries { get; private set; } = [];
 
     /// <summary>
-    /// 待撥金額合計
+    /// 可撥金額合計：符合提領條件的特約作家的可提領金額
     /// </summary>
-    public decimal TotalPending { get; private set; }
+    public decimal TotalWithdrawable { get; private set; }
+
+    /// <summary>
+    /// 累積未提領金額合計（含本月累計中、等待期與沒達條件的收入），也就是平台應付的分潤
+    /// </summary>
+    public decimal TotalUnpaid { get; private set; }
 
     /// <summary>
     /// 已撥金額合計
     /// </summary>
     public decimal TotalPaid { get; private set; }
-
-    /// <summary>
-    /// 本月累計中的創作者收入合計
-    /// </summary>
-    public decimal TotalCurrent { get; private set; }
 
     /// <summary>
     /// 載入撥款狀態
@@ -47,14 +48,14 @@ public class IndexModel(IPayoutService payoutService) : AdminPageModel
     public async Task OnGetAsync(CancellationToken cancellationToken)
     {
         var all = await payoutService.GetSummariesAsync(cancellationToken);
-        TotalPending = all.Sum(s => s.PendingAmount);
-        TotalPaid = all.Sum(s => s.PaidAmount);
-        TotalCurrent = all.Sum(s => s.CurrentMonthIncome);
-        Summaries = PendingOnly ? all.Where(s => s.PendingAmount > 0).ToList() : all;
+        TotalWithdrawable = all.Where(s => s.Withdrawal.CanWithdraw).Sum(s => s.Withdrawal.WithdrawableAmount);
+        TotalUnpaid = all.Sum(s => s.Withdrawal.UnpaidAmount);
+        TotalPaid = all.Sum(s => s.Withdrawal.PaidAmount);
+        Summaries = PendingOnly ? all.Where(s => s.Withdrawal.UnpaidAmount > 0).ToList() : all;
     }
 
     /// <summary>
-    /// 把創作者所有待撥月份標記為已撥款
+    /// 把創作者所有可提領的月份標記為已撥款；沒達提領條件時不標記
     /// </summary>
     /// <param name="profileId">創作者 ID</param>
     /// <param name="note">備註（例如轉帳編號）</param>
@@ -75,7 +76,7 @@ public class IndexModel(IPayoutService payoutService) : AdminPageModel
         }
 
         StatusMessage = result.Months == 0
-            ? "錯誤：這位創作者沒有待撥的月份。"
+            ? $"錯誤：{result.Rejection ?? "這位創作者沒有可提領的月份。"}"
             : $"已標記 {result.Months} 個月、共 {result.Amount:N0} 元為已撥款。";
 
         return RedirectToPage(new { PendingOnly });

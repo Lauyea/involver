@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
@@ -111,7 +112,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
         await coinService.AddCreatorIncomeAsync(
             Novel.ProfileID,
-            Involving.Value * 0.5m,//創作直接贊助，作者得50%分潤
+            Involving.Value * Parameters.DirectInvolveShareRatio,
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作直接贊助分潤" }, cancellationToken);
         await coinService.AddNovelCoinsAsync(NovelID, Involving.Value, cancellationToken);
 
@@ -224,7 +225,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 
         await coinService.AddCreatorIncomeAsync(
             Novel.ProfileID,
-            InvolveValue * 0.6m,//創作每月Involve，作者得60%分潤
+            InvolveValue * Parameters.MonthlyInvolveShareRatio,
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作每月贊助分潤" }, cancellationToken);
         await coinService.AddNovelCoinsAsync(NovelID, InvolveValue, cancellationToken);
 

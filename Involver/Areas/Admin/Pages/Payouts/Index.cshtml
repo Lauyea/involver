@@ -8,24 +8,26 @@
 
 <div class="row row-cols-1 row-cols-md-3 g-3 mb-3">
     <div class="col">
-        @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "待撥金額", Value = Model.TotalPending, Suffix = "元", Icon = "fa-hourglass-half", Hint = "已月結、尚未標記撥款" } })
+        @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "可撥金額", Value = Model.TotalWithdrawable, Suffix = "元", Icon = "fa-hourglass-half", Hint = "符合提領條件的特約作家，入帳滿 " + Parameters.PayoutHoldDays + " 天的收入" } })
+    </div>
+    <div class="col">
+        @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "累積未提領", Value = Model.TotalUnpaid, Suffix = "元", Icon = "fa-piggy-bank", Hint = "含本月累計中、等待期與沒達提領條件的收入" } })
     </div>
     <div class="col">
         @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "已撥金額", Value = Model.TotalPaid, Suffix = "元", Icon = "fa-circle-check" } })
     </div>
-    <div class="col">
-        @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "本月累計中", Value = Model.TotalCurrent, Suffix = "元", Icon = "fa-calendar-day", Hint = "下個月 1 日月結後才會列入待撥" } })
-    </div>
 </div>
 
-<div class="d-flex justify-content-between align-items-center mb-2">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
     <form method="get" class="form-check form-switch mb-0">
         <input class="form-check-input" type="checkbox" role="switch" id="pending-only" name="PendingOnly" value="true"
                @(Model.PendingOnly ? "checked" : null) onchange="this.form.submit()" />
         <input type="hidden" name="PendingOnly" value="false" />
-        <label class="form-check-label small" for="pending-only">只列有待撥金額的創作者</label>
+        <label class="form-check-label small" for="pending-only">只列有未提領收入的創作者</label>
     </form>
-    <span class="small text-body-secondary">金額取自每月排程彙總的創作者收入（CoinMonthlyBalances）</span>
+    <span class="small text-body-secondary">
+        提領條件：累積 @Parameters.PayoutMinPayers.ToString("N0") 位不同的付款人、可提領金額達 @Parameters.PayoutMinAmount.ToString("N0") In（入帳滿 @Parameters.PayoutHoldDays 天才算），而且是特約作家
+    </span>
 </div>
 
 <div class="dashboard__card table-responsive">
@@ -33,17 +35,20 @@
         <thead>
             <tr>
                 <th scope="col">創作者</th>
-                <th scope="col">待撥月份</th>
-                <th scope="col" class="text-end">待撥</th>
+                <th scope="col" class="text-end">付款人</th>
+                <th scope="col" class="text-end">累積未提領</th>
+                <th scope="col" class="text-end">可提領</th>
+                <th scope="col" class="text-end">等待中</th>
                 <th scope="col" class="text-end">已撥</th>
                 <th scope="col">最後撥款</th>
-                <th scope="col" class="text-end">本月累計</th>
                 <th scope="col" style="min-width: 16rem;">撥款</th>
             </tr>
         </thead>
         <tbody>
             @foreach (var s in Model.Summaries)
             {
+                var w = s.Withdrawal;
+                var withdrawableMonths = w.WithdrawableMonths.Select(m => m.Month.ToString("yyyy/MM")).ToList();
                 <tr>
                     <td>
                         @if (canViewUsers)
@@ -54,29 +59,50 @@
                         {
                             @s.UserName
                         }
+                        @if (w.IsProfessional)
+                        {
+                            <span class="badge text-bg-info ms-1">特約</span>
+                        }
                     </td>
-                    <td class="small">@(s.PendingMonths.Count == 0 ? "—" : string.Join("、", s.PendingMonths.Select(m => m.ToString("yyyy/MM"))))</td>
-                    <td class="text-end fw-bold">@s.PendingAmount.ToString("N0")</td>
-                    <td class="text-end">@s.PaidAmount.ToString("N0")</td>
-                    <td class="small">@(s.LastPaidAt?.ToLocalTime().ToString("yyyy/MM/dd") ?? "—")</td>
-                    <td class="text-end">@s.CurrentMonthIncome.ToString("N0")</td>
+                    <td class="text-end">@w.PayerCount.ToString("N0")</td>
+                    <td class="text-end">@w.UnpaidAmount.ToString("N0")</td>
+                    <td class="text-end">
+                        <span class="fw-bold">@w.WithdrawableAmount.ToString("N0")</span>
+                        @if (withdrawableMonths.Count > 0)
+                        {
+                            <div class="small text-body-secondary">@string.Join("、", withdrawableMonths)</div>
+                        }
+                    </td>
+                    <td class="text-end">
+                        @w.HoldingAmount.ToString("N0")
+                        @if (w.NextWithdrawableOn is { } next)
+                        {
+                            <div class="small text-body-secondary">@next.ToString("yyyy/MM/dd") 起可提領</div>
+                        }
+                    </td>
+                    <td class="text-end">@w.PaidAmount.ToString("N0")</td>
+                    <td class="small">@(w.LastPaidAt?.ToLocalTime().ToString("yyyy/MM/dd") ?? "—")</td>
                     <td>
-                        @if (s.PendingAmount > 0)
+                        @if (w.CanWithdraw)
                         {
                             <form method="post" asp-page-handler="MarkPaid" asp-route-pendingOnly="@Model.PendingOnly" class="d-flex gap-1"
-                                  data-confirm="確定已撥款 @s.PendingAmount.ToString("N0") 元給 @s.UserName？">
+                                  data-confirm="確定已撥款 @w.WithdrawableAmount.ToString("N0") 元給 @s.UserName？">
                                 <input type="hidden" name="profileId" value="@s.ProfileId" />
                                 <label class="visually-hidden" for="note-@s.ProfileId">備註</label>
                                 <input id="note-@s.ProfileId" name="note" class="form-control form-control-sm" placeholder="轉帳編號（選填）" maxlength="200" />
                                 <button type="submit" class="btn btn-sm btn-primary text-nowrap">標記已撥款</button>
                             </form>
                         }
+                        else if (w.UnpaidAmount > 0)
+                        {
+                            <span class="small text-body-secondary">@string.Join("、", w.MissingConditions)</span>
+                        }
                     </td>
                 </tr>
             }
             @if (Model.Summaries.Count == 0)
             {
-                <tr><td colspan="7" class="text-center text-body-secondary py-4">目前沒有待撥的分潤</td></tr>
+                <tr><td colspan="8" class="text-center text-body-secondary py-4">目前沒有未提領的分潤</td></tr>
             }
         </tbody>
     </table>

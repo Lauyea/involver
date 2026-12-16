@@ -22,6 +22,78 @@
         <div class="col-lg-4">@await Component.InvokeAsync("ChartPanel", new { panel = Model.SourceChart })</div>
     </div>
 
+    var withdrawal = Model.Withdrawal;
+    <section class="dashboard__card p-3 mb-4" aria-labelledby="withdrawal-heading">
+        <h2 id="withdrawal-heading" class="h6">累積收入與提領</h2>
+        <p class="small text-body-secondary">分潤收入會持續累積，不會因為月結或沒達標而消失。入帳滿 @Parameters.PayoutHoldDays 天的收入才算進可提領金額（<a asp-page="/Descriptions/InCoin" asp-fragment="professional">提領規則</a>）。</p>
+
+        <div class="row row-cols-1 row-cols-sm-3 g-3 mb-3">
+            <div class="col">
+                <div class="kpi-card__label">累積未提領</div>
+                <div class="kpi-card__value">@withdrawal.UnpaidAmount.ToString("N0") <small class="fs-6">In</small></div>
+            </div>
+            <div class="col">
+                <div class="kpi-card__label">可提領</div>
+                <div class="kpi-card__value">@withdrawal.WithdrawableAmount.ToString("N0") <small class="fs-6">In</small></div>
+            </div>
+            <div class="col">
+                <div class="kpi-card__label">等待中</div>
+                <div class="kpi-card__value">@withdrawal.HoldingAmount.ToString("N0") <small class="fs-6">In</small></div>
+                <div class="small text-body-secondary">
+                    @if (withdrawal.NextWithdrawableOn is { } next)
+                    {
+                        @:@next.ToString("yyyy/MM/dd") 起可提領下一個月份
+                    }
+                    else if (withdrawal.CurrentMonthIncome > 0)
+                    {
+                        @:本月收入月結後再等 @Parameters.PayoutHoldDays 天
+                    }
+                </div>
+            </div>
+        </div>
+
+        <h3 class="h6">提領條件</h3>
+        <ul class="list-unstyled mb-2">
+            <li class="d-flex gap-2 mb-1">
+                <i class="@(withdrawal.PayersShort == 0 ? "fas fa-circle-check text-success" : "far fa-circle text-body-secondary") mt-1" aria-hidden="true"></i>
+                <span>
+                    <span class="visually-hidden">@(withdrawal.PayersShort == 0 ? "已達成：" : "未達成：")</span>
+                    累積 @withdrawal.PayerCount.ToString("N0") / @Parameters.PayoutMinPayers.ToString("N0") 位不同的付款人（實體 In 幣 Involve 或投票）
+                    @if (withdrawal.PayersShort > 0)
+                    {
+                        <span class="d-block small text-body-secondary">還差 @withdrawal.PayersShort.ToString("N0") 位</span>
+                    }
+                </span>
+            </li>
+            <li class="d-flex gap-2 mb-1">
+                <i class="@(withdrawal.AmountShort == 0 ? "fas fa-circle-check text-success" : "far fa-circle text-body-secondary") mt-1" aria-hidden="true"></i>
+                <span>
+                    <span class="visually-hidden">@(withdrawal.AmountShort == 0 ? "已達成：" : "未達成：")</span>
+                    可提領金額 @withdrawal.WithdrawableAmount.ToString("N0") / @Parameters.PayoutMinAmount.ToString("N0") In
+                    @if (withdrawal.AmountShort > 0)
+                    {
+                        <span class="d-block small text-body-secondary">還差 @withdrawal.AmountShort.ToString("N0") In</span>
+                    }
+                </span>
+            </li>
+            <li class="d-flex gap-2">
+                <i class="@(withdrawal.IsProfessional ? "fas fa-circle-check text-success" : "far fa-circle text-body-secondary") mt-1" aria-hidden="true"></i>
+                <span>
+                    <span class="visually-hidden">@(withdrawal.IsProfessional ? "已達成：" : "未達成：")</span>
+                    特約作家（符合上面兩項就可以申請）
+                    @if (!withdrawal.IsProfessional && withdrawal.MeetsConditions)
+                    {
+                        <a asp-page="/Involvings/BecomeProfessional" asp-route-id="@withdrawal.ProfileId">立即申請</a>
+                    }
+                </span>
+            </li>
+        </ul>
+        @if (withdrawal.CanWithdraw)
+        {
+            <p class="small text-success-emphasis mb-0">已符合提領條件，可提領的 @withdrawal.WithdrawableAmount.ToString("N0") In 會由平台撥款。</p>
+        }
+    </section>
+
     <section class="dashboard__card p-3 mb-4" aria-labelledby="supporters-heading">
         <h2 id="supporters-heading" class="h6">前 @IncomeModel.TopCount 名贊助者</h2>
         @if (Model.TopSupporters.Count == 0)

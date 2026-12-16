@@ -4,6 +4,7 @@ using DataAccess.Models.StatisticalData;
 using DataAccess.Services;
 
 using Involver.Models.ViewModels.Dashboard;
+using Involver.Services;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -11,12 +12,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Pages.Creator;
 
 /// <summary>
-/// 創作者中心 B-1 收入：每月收入、收入來源、本月累計與下次月結、前幾名贊助者；
+/// 創作者中心 B-1 收入：每月收入、收入來源、本月累計與下次月結、累積未提領與提領條件、前幾名贊助者；
 /// B-4 讀者視角：本月花費、支持過的作者、閱讀紀錄摘要
 /// </summary>
 /// <param name="context">資料庫內容</param>
 /// <param name="userManager">帳號管理</param>
-public class IncomeModel(ApplicationDbContext context, UserManager<InvolverUser> userManager) : CreatorPageModel(userManager)
+/// <param name="withdrawalService">收入累積與提領條件</param>
+public class IncomeModel(ApplicationDbContext context, UserManager<InvolverUser> userManager, ICreatorWithdrawalService withdrawalService) : CreatorPageModel(userManager)
 {
     /// <summary>
     /// 每月收入圖顯示的月份數
@@ -63,6 +65,11 @@ public class IncomeModel(ApplicationDbContext context, UserManager<InvolverUser>
     public List<Supporter> TopSupporters { get; private set; } = [];
 
     /// <summary>
+    /// 累積未提領金額與離提領條件還差多少（Issue #397）
+    /// </summary>
+    public CreatorWithdrawalStatus Withdrawal { get; private set; }
+
+    /// <summary>
     /// 下次月結時間
     /// </summary>
     public DateTime NextSettlement { get; private set; }
@@ -84,6 +91,7 @@ public class IncomeModel(ApplicationDbContext context, UserManager<InvolverUser>
         if (HasWorks)
         {
             await LoadIncomeAsync(me, thisMonth, cancellationToken);
+            Withdrawal = await withdrawalService.GetStatusAsync(me, cancellationToken);
             await LoadSourcesAsync(me, cancellationToken);
             await LoadTopSupportersAsync(me, cancellationToken);
         }

@@ -189,14 +189,42 @@ namespace DataAccess.Common
         public const int MissionAwardCoins = 5;
 
         /// <summary>
-        /// 平等模式，作者得70%分潤
+        /// 平等模式投票，作者得 80% 分潤（Issue #397）。
+        /// 原則是單一付款人能集中的金額越大，平台抽得越多：平等投票每人有金額上限，洗錢風險最低，比例最高
         /// </summary>
-        public const decimal EqualityShareRatio = 0.7m;
+        public const decimal EqualityShareRatio = 0.8m;
 
         /// <summary>
-        /// 自由模式，作者得60%分潤
+        /// 自由模式投票，作者得 70% 分潤（Issue #397）。金額沒有上限，一個人就能灌大筆金額
         /// </summary>
-        public const decimal LibertyShareRatio = 0.6m;
+        public const decimal LibertyShareRatio = 0.7m;
+
+        /// <summary>
+        /// 每月贊助（作者、創作），作者得 70% 分潤（Issue #397）。定期收入最能留住作者，但不高於平等投票
+        /// </summary>
+        public const decimal MonthlyInvolveShareRatio = 0.7m;
+
+        /// <summary>
+        /// 直接贊助（作者、創作、文章），作者得 60% 分潤（Issue #397）。
+        /// 金額沒有上限、也不需要作者開投票，最容易被拿來自己贊助自己，所以平台抽最多
+        /// </summary>
+        public const decimal DirectInvolveShareRatio = 0.6m;
+
+        /// <summary>
+        /// 提領條件：累積有多少位不同的付款人以實體 In 幣 Involve 或投票（Issue #397）
+        /// </summary>
+        public const int PayoutMinPayers = 100;
+
+        /// <summary>
+        /// 提領條件：可提領（入帳滿 <see cref="PayoutHoldDays"/> 天、還沒撥款）的收入至少多少 In（Issue #397）
+        /// </summary>
+        public const decimal PayoutMinAmount = 1000m;
+
+        /// <summary>
+        /// 提領條件：收入入帳滿幾天才算進可提領金額，等信用卡爭議款的期間過去（Issue #397）。
+        /// 撥款以月結的月份為單位，所以一個月份要等到該月最後一天入帳的收入也滿這個天數才可以提領
+        /// </summary>
+        public const int PayoutHoldDays = 30;
 
         /// <summary>
         /// 最小的投票限量人數

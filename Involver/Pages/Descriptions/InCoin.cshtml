@@ -2,83 +2,144 @@
 @model Involver.Pages.Descriptions.InCoinModel
 @{
     ViewData["Title"] = Model.Header.Title;
+
+    // 分潤比例與提領門檻取自 Parameters，和實際計算的值一致
+    static string Percent(decimal ratio) => (ratio * 100).ToString("0") + "%";
 }
-<div class="help-page">
+
+<article class="help-page">
     <partial name="_HelpPageHeaderPartial" model="Model.Header" />
 
-<h2 style="color:red">目前實體 In幣還未實裝</h2>
-<h3>獲得來源</h3>
-<p>每日登入，每週任務，付費會員每月提供，回報有價值的意見或是Bug。</p>
-<table class="text-center" style="width: 50%;" border="1" cellpadding="5">
-    <tbody>
-        <tr>
-            <td>每日登入</td>
-            <td>虛擬In幣5枚</td>
-        </tr>
-        <tr>
-            <td>每週任務</td>
-            <td>每項任務虛擬In幣5枚</td>
-        </tr>
-        <tr>
-            <td>付費會員</td>
-            <td>每月實體與虛擬In幣各150枚</td>
-        </tr>
-        <tr>
-            <td>回報錯誤</td>
-            <td>虛擬In幣50枚</td>
-        </tr>
-        <tr>
-            <td>採納意見</td>
-            <td>虛擬In幣50枚</td>
-        </tr>
-    </tbody>
-</table>
-<h3>實體與虛擬</h3>
-<p>儲值與每月付費可以獲得實體In幣，其餘獲得來源的都是虛擬In幣。</p>
-<p>兩種In幣都同樣會影響作品的曝光程度。</p>
-<h3>創作分潤</h3>
-<table class="text-center" style="width: 50%;" border="1" cellpadding="5">
-    <tbody>
-        <tr>
-            <td>文章直接贊助</td>
-            <td>作者50%分潤</td>
-        </tr>
-        <tr>
-            <td>作者直接贊助</td>
-            <td>作者50%分潤</td>
-        </tr>
-        <tr>
-            <td>作者每月贊助</td>
-            <td>作者60%分潤</td>
-        </tr>
-        <tr>
-            <td>創作直接贊助</td>
-            <td>作者50%分潤</td>
-        </tr>
-        <tr>
-            <td>創作每月贊助</td>
-            <td>作者60%分潤</td>
-        </tr>
-        <tr>
-            <td>自由模式投票</td>
-            <td>作者60%分潤</td>
-        </tr>
-        <tr>
-            <td>平等模式投票</td>
-            <td>作者70%分潤</td>
-        </tr>
-    </tbody>
-</table>
-<!-- DivTable.com -->
+    <div class="alert alert-warning" role="note">
+        <strong>實體 In 幣尚未上線。</strong>目前只能取得與使用虛擬 In 幣，儲值、付費會員與分潤撥款會在上線後開放。
+    </div>
 
-<h3 id="professional">特約作者說明</h3>
-<p>每個月以月計的數值，例如作者的、作品的、文章的月收入都會歸零。</p>
-<p>特約作者可以獲得月收入的分潤。</p>
-<p>每月 Involve 人數達到100人，以及月收入達1000 In幣，可以申請成為特約作者。</p>
+    <section class="help-page__summary" aria-labelledby="incoin-summary">
+        <h2 id="incoin-summary" class="help-page__summary-title">重點整理</h2>
+        <ul>
+            <li>儲值取得的是實體 In 幣，登入、任務、回報與付費會員取得的是虛擬 In 幣；兩種都會增加作品的曝光。</li>
+            <li>只有實體 In 幣會分潤給作者：平等模式投票 @Percent(Parameters.EqualityShareRatio)，直接贊助 @Percent(Parameters.DirectInvolveShareRatio)。</li>
+            <li>分潤收入會持續累積，不會因為月結或沒達門檻而消失。</li>
+            <li>累積 @Parameters.PayoutMinPayers.ToString("N0") 位付款人、可提領金額達 @Parameters.PayoutMinAmount.ToString("N0") In 幣，就可以申請成為特約作者並提領。</li>
+        </ul>
+    </section>
 
-<h3 id="prime">付費會員說明</h3>
-<p>定期每月扣款實體150 In幣，帳號增加虛擬150 In幣。</p>
+    <nav class="help-page__toc" aria-labelledby="incoin-toc">
+        <h2 id="incoin-toc" class="help-page__toc-title">目錄</h2>
+        <ol>
+            <li><a href="#sources">取得方式</a></li>
+            <li><a href="#real-virtual">實體與虛擬</a></li>
+            <li><a href="#revenue-share">創作分潤</a></li>
+            <li><a href="#professional">分潤收入與提領</a></li>
+            <li><a href="#prime">付費會員</a></li>
+            <li><a href="#fan-works">二次創作</a></li>
+        </ol>
+    </nav>
 
-<h3>關於二次創作</h3>
-<p>二次創作不能營利，如果有侵權行為，本平台概不負責，一切責任由發布者承擔。</p>
-</div>
+    <section id="sources">
+        <h2>取得方式</h2>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">來源</th>
+                        <th scope="col">取得的 In 幣</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>每日登入</td>
+                        <td>虛擬 In 幣 5 枚</td>
+                    </tr>
+                    <tr>
+                        <td>每週任務</td>
+                        <td>每項任務虛擬 In 幣 5 枚</td>
+                    </tr>
+                    <tr>
+                        <td>回報錯誤</td>
+                        <td>虛擬 In 幣 50 枚</td>
+                    </tr>
+                    <tr>
+                        <td>意見被採納</td>
+                        <td>虛擬 In 幣 50 枚</td>
+                    </tr>
+                    <tr>
+                        <td>付費會員</td>
+                        <td>每月虛擬 In 幣 150 枚（見<a href="#prime">付費會員</a>）</td>
+                    </tr>
+                    <tr>
+                        <td>儲值</td>
+                        <td>實體 In 幣</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section id="real-virtual">
+        <h2>實體與虛擬</h2>
+        <p>儲值取得的是實體 In 幣，其他來源取得的都是虛擬 In 幣。</p>
+        <p>兩種 In 幣都可以用來投票與 Involve，也都會增加作品的曝光。差別在於只有實體 In 幣會分潤給作者。</p>
+    </section>
+
+    <section id="revenue-share">
+        <h2>創作分潤</h2>
+        <p>讀者用實體 In 幣投票或 Involve 時，一部分會成為作者的收入。單一付款人能集中的金額越大，平台抽得越多，所以投票分得比直接贊助多。</p>
+        <div class="table-responsive">
+            <table class="table align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">方式</th>
+                        <th scope="col" class="text-end text-nowrap">作者分得</th>
+                        <th scope="col">為什麼是這個比例</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>平等模式投票</td>
+                        <td class="text-end fw-bold">@Percent(Parameters.EqualityShareRatio)</td>
+                        <td>每人投票的金額有上限，最難被單一帳號灌票</td>
+                    </tr>
+                    <tr>
+                        <td>自由模式投票</td>
+                        <td class="text-end fw-bold">@Percent(Parameters.LibertyShareRatio)</td>
+                        <td>金額沒有上限，一個人就能投下大筆金額</td>
+                    </tr>
+                    <tr>
+                        <td>每月贊助（作者、創作）</td>
+                        <td class="text-end fw-bold">@Percent(Parameters.MonthlyInvolveShareRatio)</td>
+                        <td>穩定的定期收入，但不高於平等模式投票</td>
+                    </tr>
+                    <tr>
+                        <td>直接贊助（作者、創作、文章）</td>
+                        <td class="text-end fw-bold">@Percent(Parameters.DirectInvolveShareRatio)</td>
+                        <td>金額沒有上限，也不需要作者開投票</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="help-page__note">虛擬 In 幣的投票與 Involve 不會分潤，但一樣會增加作品的曝光。</p>
+    </section>
+
+    <section id="professional">
+        <h2>分潤收入與提領</h2>
+        <p>分潤收入會持續累積，不會因為月結或沒達門檻而消失。三項條件都符合後，就可以申請成為特約作者，只有特約作者能提領：</p>
+        <ol>
+            <li><strong>累積 @Parameters.PayoutMinPayers.ToString("N0") 位付款人</strong>：有這麼多位不同的讀者用實體 In 幣 Involve 或投票支持你，自己不算。</li>
+            <li><strong>可提領金額達 @Parameters.PayoutMinAmount.ToString("N0") In 幣</strong>：累積還沒提領、而且已經過了等待期的收入。</li>
+            <li><strong>入帳滿 @Parameters.PayoutHoldDays 天</strong>：收入要等 @Parameters.PayoutHoldDays 天才算進可提領金額，這段期間用來處理信用卡爭議款。收入以月份為單位計算，所以要等到該月最後一天的收入也滿 @Parameters.PayoutHoldDays 天。</li>
+        </ol>
+        <p>累積的收入、可提領金額與離條件還差多少，可以在創作者中心的<a asp-page="/Creator/Income">收入</a>查看。</p>
+        <p class="help-page__note">作者與作品的「本月收入」是每個月的統計數字，用在排行，每月 1 日會重新計算。它不是餘額，重新計算不會讓累積的收入減少。</p>
+    </section>
+
+    <section id="prime">
+        <h2>付費會員</h2>
+        <p>每月從帳戶扣除實體 In 幣 150 枚，帳號增加虛擬 In 幣 150 枚，並且不顯示廣告。</p>
+    </section>
+
+    <section id="fan-works">
+        <h2>二次創作</h2>
+        <p>二次創作不能營利。如果有侵權行為，本平台概不負責，一切責任由發布者承擔。詳細規定見<a asp-page="/Descriptions/Content" asp-fragment="copyright">內容規範</a>。</p>
+    </section>
+</article>
