@@ -95,6 +95,18 @@ namespace Involver.Helpers
         /// <returns>成功取代的指令數量。</returns>
         public static int ReplaceRollDiceString(ref string strToDice)
         {
+            return ReplaceRollDiceString(ref strToDice, out _);
+        }
+
+        /// <summary>
+        /// 取代留言內容中的擲骰指令字串，回傳成功取代的數量，並給出總共擲了幾顆骰子（Issue #301）。
+        /// </summary>
+        /// <param name="strToDice">要處理的留言內容字串。</param>
+        /// <param name="diceRolled">所有指令合計擲出的骰子顆數，例如 Dice05D10 算 5 顆。</param>
+        /// <returns>成功取代的指令數量。</returns>
+        public static int ReplaceRollDiceString(ref string strToDice, out int diceRolled)
+        {
+            diceRolled = 0;
             Random random = new();
             int start = 0;
             int replacements = 0;
@@ -127,6 +139,7 @@ namespace Involver.Helpers
                             strToDice = stringBuilder.ToString();
 
                             replacements++;
+                            diceRolled += rollTimes;
                             // 從取代後字串的結尾繼續搜尋
                             start += changingStr.Length;
                         }

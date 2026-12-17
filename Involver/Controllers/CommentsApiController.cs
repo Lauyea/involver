@@ -331,9 +331,11 @@ public class CommentsApiController(
 
         // Handle text-based dice rolls
         string contentWithDiceRolls = comment.Content;
-        int textDiceCount = DiceHelper.ReplaceRollDiceString(ref contentWithDiceRolls);
+        int textDiceCount = DiceHelper.ReplaceRollDiceString(ref contentWithDiceRolls, out int textDiceRolled);
         comment.Content = contentWithDiceRolls;
 
+        // 介面擲骰的顆數（在加上文字擲骰的占位骰子之前算）
+        int uiDiceRolled = comment.Dices.Count;
 
         if (textDiceCount > 0)
         {
@@ -343,8 +345,13 @@ public class CommentsApiController(
             {
                 comment.Dices.Add(new Dice { Sides = 0, Value = 0 });
             }
+        }
 
-            comment.Content += $"<p class='dice-roll-info' data-dicecount='{textDiceCount}'>🎲 此評論有擲骰 {textDiceCount} 次</p>";
+        // 系統擲骰標記：指令骰與介面擲骰合計擲出的骰子顆數（Issue #301）
+        int totalDiceRolled = textDiceRolled + uiDiceRolled;
+        if (totalDiceRolled > 0)
+        {
+            comment.Content += $"<p class='dice-roll-info' data-dicecount='{totalDiceRolled}'>🎲 此評論擲了 {totalDiceRolled} 顆骰子</p>";
         }
 
         context.Comments.Add(comment);

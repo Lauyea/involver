@@ -2629,11 +2629,26 @@ nav.comment-pager {
 }
 
 /* 擲骰與計算過程（Issue #301）：數值、骰子、傷害計算是給想核對的人看的，用次要文字色的小字；結果敘述維持正文 */
-/* 作者在編輯器用「樣式 → 計算過程」套用。編輯區與顯示頁都在 .ck-content 裡，共用這一條規則 */
+/* 作者在編輯器用「樣式 → 計算過程」套用。編輯區與顯示頁都在 .ck-content 裡，共用這一條規則。
+   和系統擲骰標記（.dice-roll-info）的區分：計算過程是細的左邊線、沒有底色與圓角，開頭有「計算」外框標籤；
+   系統標記才有底色、粗邊框、圓角與 🎲，作者用樣式下拉做不出來 */
 .calc-note {
+    border-left: 2px solid var(--md-outline-variant);
     color: var(--md-on-surface-variant);
     font-size: .875em;
     line-height: 1.6;
+    padding-left: .75rem;
+}
+
+/* 「計算」標籤是裝飾用的文字，用偽元素顯示（見 ui-change 的效能規則） */
+.calc-note::before {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 4px;
+    color: var(--md-on-surface-variant);
+    content: '計算';
+    font-size: .8em;
+    margin-right: .5em;
+    padding: 0 .35em;
 }
 
 /* 系統附加的擲骰標記：字和計算過程一樣，但保留底色與左邊框，作者用樣式下拉做不出這個外觀，分得出是系統產生的 */
@@ -3484,6 +3499,9 @@ h6:hover .anchor-link {
     --ck-content-table-border-color: var(--md-outline);
     --ck-content-table-cell-border-color: var(--md-outline);
     --ck-content-table-header-background: rgba(255, 255, 255, 0.05);
+    /* 樣式下拉（Style 外掛）：滑鼠移過時的名稱底色與框線，CKEditor 預設寫死淺灰色，深色模式下字看不清楚 */
+    --ck-style-panel-button-hover-border-color: var(--md-outline);
+    --ck-style-panel-button-hover-label-background: var(--md-surface-container-highest);
 }
 
 /* CKEditor 以 <figure class="table"> 包住表格，會誤套 Bootstrap .table 的背景色 (--bs-body-bg)，在深色模式下特別明顯 */

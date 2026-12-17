@@ -142,5 +142,16 @@ namespace InvolverTest.Helpers
             Assert.That(result, Does.Not.Contain("偽造"));
             Assert.That(result, Does.Contain("留下"));
         }
+
+        [Test]
+        public void ReplaceRollDiceString_WithSeveralCommands_ReturnsTotalDiceRolled()
+        {
+            string text = "攻擊 Dice05D10，防禦 Dice02D06，寫錯的 Dice2D6";
+
+            var replacements = DiceHelper.ReplaceRollDiceString(ref text, out int diceRolled);
+
+            Assert.That(replacements, Is.EqualTo(2));
+            Assert.That(diceRolled, Is.EqualTo(7));
+        }
     }
 }

@@ -102,7 +102,7 @@ namespace InvolverTest.Controllers
             var controller = CreateController(context);
             var dto = new CreateCommentDto
             {
-                Content = "<p>攻擊 Dice01D06</p><div class=\"note Dice-Roll-Info\">🎲 此評論有擲骰 9 次</div>",
+                Content = "<p>攻擊 Dice05D06</p><div class=\"note Dice-Roll-Info\">🎲 此評論有擲骰 9 次</div>",
                 From = "episodes",
                 FromID = EpisodeId
             };
@@ -113,7 +113,7 @@ namespace InvolverTest.Controllers
             await using var check = _database.CreateContext();
             var content = (await check.Comments.SingleAsync()).Content;
             Assert.That(content, Does.Not.Contain("9 次"));
-            Assert.That(content, Does.Contain("此評論有擲骰 1 次"));
+            Assert.That(content, Does.Contain("此評論擲了 5 顆骰子"));
         }
 
         [Test]
@@ -137,6 +137,29 @@ namespace InvolverTest.Controllers
             Assert.That(comment.Dices, Has.Count.EqualTo(3));
             Assert.That(comment.Dices!.All(d => d.Sides == 6 && d.Value is >= 1 and <= 6), Is.True);
             Assert.That(comment.Content, Does.Contain($"UI's DiceTotal: {comment.Dices!.Sum(d => d.Value)}"));
+            Assert.That(comment.Content, Does.Contain("此評論擲了 3 顆骰子"));
+        }
+
+        [Test]
+        public async Task CreateComment_WithUiAndTextDice_MarkerShowsTotalDice()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto
+            {
+                Content = "<p>攻擊 Dice05D10，防禦 Dice02D06</p>",
+                From = "episodes",
+                FromID = EpisodeId,
+                RollTimes = 3,
+                DiceSides = 6
+            };
+
+            await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.SingleAsync();
+            Assert.That(comment.Content, Does.Contain("data-dicecount=\"10\"").Or.Contain("data-dicecount='10'"));
+            Assert.That(comment.Content, Does.Contain("此評論擲了 10 顆骰子"));
         }
 
         /// <summary>
