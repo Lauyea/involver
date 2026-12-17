@@ -25,6 +25,7 @@ description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始
   - 已關閉而且 master 找得到對應的 commit：可以做，並找出那個功能實際放在哪裡（例如創作者中心在 `Involver/Pages/Creator`），計畫要接在既有的程式上。
   - 還沒合併：先告訴使用者，不要自己先做一份骨架，之後合併會衝突。
 - 範圍不清楚，或 issue 裡有多個階段時，先和使用者確認這次要做哪些。
+- 讀完 issue 內文與留言、建立分支之前，依 AGENTS.md 第 9 節列出「目標／做法／假設」，等使用者確認。
 
 ## 2. 分支
 
