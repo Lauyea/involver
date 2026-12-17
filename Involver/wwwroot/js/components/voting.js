@@ -1,5 +1,6 @@
 import { createApp } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
+import { VOTING_TEMPLATES, findVotingTemplate, getTemplateDeadline } from '/js/components/voting-templates.js';
 
 /** 未登入時選好的選項，登入回來後還原用（sessionStorage 的 key） */
 const PENDING_VOTE_KEY = 'pendingVote';
@@ -27,6 +28,8 @@ const app = createApp({
                     { content: '' }
                 ]
             },
+            votingTemplates: VOTING_TEMPLATES, // 建立投票時可以套用的範本（Issue #301）
+            selectedTemplateKey: '', // 建立投票表單選的範本；空字串表示沒有套用
             episodeId: null,
             isProfessional: false,
             isAuthenticated: false,
@@ -92,6 +95,13 @@ const app = createApp({
          */
         shareVoting() {
             return this.votings.find(v => v.votingID === this.shareVotingId) || null;
+        },
+        /**
+         * 建立投票表單目前選的範本
+         * @returns {Object|null} 範本；沒有選時為 null
+         */
+        selectedTemplate() {
+            return findVotingTemplate(this.selectedTemplateKey) || null;
         }
     },
     methods: {
@@ -228,7 +238,9 @@ const app = createApp({
 
             const payload = {
                 episodeId: this.episodeId,
-                ...this.newVoting
+                ...this.newVoting,
+                // 範本的 placeholder 只是表單提示，不送出
+                options: this.newVoting.options.map(({ content }) => ({ content }))
             };
 
             if (payload.deadLine === '') {
@@ -523,6 +535,27 @@ const app = createApp({
                 console.error('Failed to track share.', err);
             }
         },
+        /**
+         * 套用選的投票範本：填好標題、策略、限制、票價、期限與選項，覆寫表單目前的內容。作者之後仍可修改。
+         */
+        applyVotingTemplate() {
+            const template = this.selectedTemplate;
+            if (!template) {
+                return;
+            }
+
+            this.newVoting = {
+                ...this.newVoting,
+                title: template.title,
+                policy: template.policy,
+                limit: template.limit,
+                threshold: template.threshold,
+                numberLimit: null,
+                coinLimit: null,
+                deadLine: getTemplateDeadline(),
+                options: template.options.map(option => ({ ...option }))
+            };
+        },
         addOption() {
             if (this.newVoting.options.length < 5) {
                 this.newVoting.options.push({ content: '' });
@@ -534,6 +567,7 @@ const app = createApp({
             }
         },
         showCreateVotingModal() {
+            this.selectedTemplateKey = ''; // 每次打開都從「不套用」開始，才能再選同一個範本
             if (!this.isProfessional) {
                 this.newVoting.policy = 0; // Force policy to Equality for non-pro users
             }

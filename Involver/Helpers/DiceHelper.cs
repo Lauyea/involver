@@ -1,9 +1,93 @@
 ﻿using System.Text;
 
+using HtmlAgilityPack;
+
 namespace Involver.Helpers
 {
     public static class DiceHelper
     {
+        /// <summary>
+        /// 系統骰（網站擲出、讀者用來確認結果真的隨機）的顯示用 class：留言結尾的擲骰標記與介面擲骰的點數。
+        /// 使用者送出的內容不能帶這些 class，否則可以偽造系統骰（Issue #301）。
+        /// 指令骰（DiceXXDYY 取代成的文字）可以手寫是刻意的設計，不在此列。
+        /// </summary>
+        public static readonly IReadOnlyList<string> SystemDiceClasses = ["dice-roll-info", "comment-dice"];
+
+        /// <summary>
+        /// 介面擲骰一次最多擲幾顆（留言視窗的「次數」欄位上限）。
+        /// </summary>
+        public const int MaxUiRollTimes = 12;
+
+        /// <summary>
+        /// 介面擲骰的骰子最多幾面（留言視窗的「面數」欄位上限）。
+        /// </summary>
+        public const int MaxUiDiceSides = 999;
+
+        /// <summary>
+        /// 移除 HTML 裡所有帶系統骰 class 的元素（連同內容），防止使用者偽造系統骰。
+        /// class 不分大小寫、不論是不是唯一的 class、不論是哪一種標籤都會移除。
+        /// 要傳入 <see cref="CustomHtmlSanitizer.SanitizeHtml"/> 消毒過的 HTML：消毒會把屬性裡的字元參照（例如 <c>&amp;#45;</c>）
+        /// 還原成一般字元，這裡的快速判斷才不會漏掉。
+        /// </summary>
+        /// <param name="html">使用者送出的留言 HTML，可以是 null 或空字串</param>
+        /// <returns>移除後的 HTML；沒有系統骰 class 時原樣回傳</returns>
+        public static string RemoveSystemDiceMarkers(string html)
+        {
+            if (!MayContainSystemDiceClass(html))
+            {
+                return html;
+            }
+
+            var doc = new HtmlDocument();
+            doc.LoadHtml(html);
+            var markers = FindSystemDiceElements(doc, SystemDiceClasses);
+            if (markers.Count == 0)
+            {
+                return html;
+            }
+
+            foreach (var marker in markers)
+            {
+                marker.Remove();
+            }
+
+            return doc.DocumentNode.OuterHtml;
+        }
+
+        /// <summary>
+        /// 快速判斷內容有沒有可能帶系統骰 class，沒有就不必解析 HTML（正式環境只有一顆核心）。
+        /// </summary>
+        /// <param name="html">要判斷的 HTML</param>
+        /// <returns>可能帶有時為 true</returns>
+        private static bool MayContainSystemDiceClass(string html)
+        {
+            return !string.IsNullOrEmpty(html)
+                && SystemDiceClasses.Any(c => html.Contains(c, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// 找出帶有指定 class 的元素；外層已經符合的元素，就不再列出它裡面的元素。
+        /// </summary>
+        /// <param name="doc">已載入的 HTML</param>
+        /// <param name="classes">要找的 class</param>
+        /// <returns>符合的元素</returns>
+        private static List<HtmlNode> FindSystemDiceElements(HtmlDocument doc, IReadOnlyList<string> classes)
+        {
+            var matches = doc.DocumentNode
+                .Descendants()
+                .Where(n => n.NodeType == HtmlNodeType.Element
+                    && HtmlEntity.DeEntitize(n.GetAttributeValue("class", string.Empty))
+                        .Split((char[])[' ', '\t', '\n', '\r', '\f'], StringSplitOptions.RemoveEmptyEntries)
+                        .Any(token => classes.Contains(token, StringComparer.OrdinalIgnoreCase)))
+                .ToList();
+
+            // 用 HashSet 查祖先，避免大量巢狀元素時變成平方級的成本（正式環境只有一顆核心）
+            var matchSet = matches.ToHashSet();
+            return matches
+                .Where(n => !n.Ancestors().Any(matchSet.Contains))
+                .ToList();
+        }
+
         /// <summary>
         /// 取代留言內容中的擲骰指令字串，並回傳成功取代的數量。
         /// </summary>

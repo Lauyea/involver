@@ -15,7 +15,7 @@
 | `AffectedTests` | 從變更找出相關的測試類別，只跑那些測試 | `dotnet run affected.cs -- --run` |
 | `UiAudit` | 在瀏覽器執行的 UI 檢查（水平捲動、aria-label、觸控目標、alt、表單 label、重複 id、對比）與這次載入的效能數據（請求數、傳輸量、阻斷算繪、第三方網域、過大圖片），不是 .NET 程式 | 把 `ui-audit.js` 的內容貼到 DevTools Console |
 | `OpsReport` | 開發維運報告：套件與弱點、master 健康檢查、待部署的 migration、分支清理。`.github/workflows/ops-*.yml` 每週執行，更新 issue「開發維運排程報告」的內文，有要處理的事才留言；只讀取，不修改任何東西 | `dotnet run opsreport.cs -- packages` |
-| `JudgeTrial` | 判定助手（`/Functions/JudgeHelper`）的試跑：比對《Fate/ if Somewhere》實際擲出的骰子與判定引擎、依劇本檔跑多輪對戰模擬，並建立一部用網站留言擲骰實際打一場的 `[DEV]` 試跑小說。對戰模擬用瀏覽器同一份 JS 引擎（`run-engine.mjs` 以 node 執行，需要 node 20 以上）；引擎的測試在這個資料夾執行 `node --test` | `dotnet run judgetrial.cs -- seed scenarios/knight-vs-wolf.json` |
+| `JudgeTrial` | 判定助手（`/Functions/JudgeHelper`）的試跑：比對《Fate/ if Somewhere》實際擲出的骰子與判定引擎、依劇本檔跑多輪對戰模擬，並建立一部用網站留言擲骰實際打一場的 `[DEV]` 試跑小說。對戰模擬用瀏覽器同一份 JS 引擎（`run-engine.mjs` 以 node 執行，需要 node 20 以上）；引擎與留言擲骰語法檢查（`wwwroot/js/dice-syntax.js`）的測試在這個資料夾執行 `node --test` | `dotnet run judgetrial.cs -- seed scenarios/knight-vs-wolf.json` |
 | `RecommendationSimulator` | 推薦演算法模擬器：在本機資料庫灌入模擬的作品與讀者行為，比較不同權重的推薦結果、測試防灌設定 | `dotnet run recsim.cs -- seed` |
 
 注意：

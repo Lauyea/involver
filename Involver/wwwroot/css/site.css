@@ -2628,17 +2628,43 @@ nav.comment-pager {
     color: inherit;
 }
 
-/* Dice Roll Info */
+/* 擲骰與計算過程（Issue #301）：數值、骰子、傷害計算是給想核對的人看的，用次要文字色的小字；結果敘述維持正文 */
+/* 作者在編輯器用「樣式 → 計算過程」套用。編輯區與顯示頁都在 .ck-content 裡，共用這一條規則 */
+.calc-note {
+    color: var(--md-on-surface-variant);
+    font-size: .875em;
+    line-height: 1.6;
+}
+
+/* 系統附加的擲骰標記：字和計算過程一樣，但保留底色與左邊框，作者用樣式下拉做不出這個外觀，分得出是系統產生的 */
 .dice-roll-info {
     background: var(--md-surface-container);
     border-left: 4px solid var(--md-outline);
     border-radius: 6px;
     color: var(--md-on-surface-variant);
-    font-size: 0.95em;
-    font-weight: bold;
+    font-size: .875em;
     margin-top: 8px;
     max-width: fit-content;
     padding: 4px 8px;
+}
+
+/* 介面擲骰的點數（留言底下的 Dices，伺服器擲出的結構化資料） */
+.comment-dice {
+    color: var(--md-on-surface-variant);
+    font-size: .875em;
+    padding: .5rem 0;
+}
+
+/* 送出留言前的骰子語法提醒（dice-syntax.js） */
+.dice-syntax-alert__list {
+    margin-bottom: .75rem;
+    padding-left: 1.25rem;
+}
+
+.dice-syntax-alert__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
 }
 
 /* Secret Input (試閱密碼) */

@@ -106,7 +106,7 @@
                     </div>
 
                     <!-- Dices -->
-                    <div class="pt-3 pb-3" v-if="comment.dices && comment.dices.length > 0">
+                    <div class="comment-dice" v-if="comment.dices && comment.dices.length > 0">
                         <template v-for="dice in comment.dices">
                             <i class="fas fa-dice-d20"></i> &nbsp;
                             <template v-if="dice.sides !== 0 && dice.value !== 0">
@@ -187,7 +187,7 @@
                             <div class="row">
                                 <div class="col-md-6">
                                     <h6><i class="fas fa-keyboard"></i> 文字指令</h6>
-                                    <p class="small text-body-secondary">在內容中輸入 <code>Dice(次數)D(面數)</code>，例如 <code>Dice05D10</code>。最大為 99D99。</p>
+                                    <p class="small text-body-secondary">在內容中輸入 <code>Dice(次數)D(面數)</code>，次數與面數都寫兩位數，例如 2 顆 6 面骰寫成 <code>Dice02D06</code>。最大為 99D99，超過 99 顆請拆成兩次（<code>Dice50D10 Dice50D10</code>）。送出時如果有疑似寫錯的指令，會先提醒你。</p>
                                 </div>
                                 <div class="col-md-6" v-if="from.toLowerCase() === 'episodes'">
                                     <h6><i class="fas fa-mouse-pointer"></i> 介面擲骰</h6>
@@ -209,6 +209,20 @@
                     
                     <div class="alert alert-danger mt-3" role="alert" v-if="from.toLowerCase() === 'episodes'">
                         <i class="fas fa-exclamation-triangle"></i> <strong>注意：</strong> 任何包含擲骰的評論送出後將無法編輯。
+                    </div>
+
+                    @* 送出前的骰子語法提醒（Issue #301）：不擋送出，作者可以回去修改或照樣送出 *@
+                    <div v-if="diceSyntaxIssues.length > 0" ref="diceSyntaxAlert" class="alert alert-warning mt-3 dice-syntax-alert" role="alert" tabindex="-1">
+                        <p class="mb-2"><i class="fas fa-dice" aria-hidden="true"></i> <strong>這些骰子指令可能寫錯了，網站不會照你想的擲骰：</strong></p>
+                        <ul class="dice-syntax-alert__list">
+                            <li v-for="(issue, index) in diceSyntaxIssues" :key="index">
+                                <code v-if="issue.text">{{ issue.text }}</code><template v-if="issue.text">：</template>{{ issue.hint }}
+                            </li>
+                        </ul>
+                        <div class="dice-syntax-alert__actions">
+                            <button type="button" class="btn btn-primary" @@click="dismissDiceSyntaxIssues">回去修改</button>
+                            <button type="button" class="btn btn-outline-secondary" @@click="createCommentFromModalAsync(true)">照樣送出</button>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">

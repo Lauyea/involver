@@ -1,5 +1,12 @@
 import { createApp, markRaw } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
+import { checkDiceSyntax } from '/js/dice-syntax.js';
+
+/** 介面擲骰的次數上限（DiceHelper.MaxUiRollTimes） */
+const MAX_UI_ROLL_TIMES = 12;
+
+/** 介面擲骰的面數上限（DiceHelper.MaxUiDiceSides） */
+const MAX_UI_DICE_SIDES = 999;
 
 /**
  * 延遲載入 CKEditor 並建立編輯器：只有使用者真的開啟留言編輯器時才下載 CKEditor，
@@ -37,6 +44,8 @@ const createCommentSectionApp = (el) => createApp({
                 rollTimes: 0,
                 diceSides: 0
             },
+            /** @type {Array<{text: string, hint: string}>} - 送出前找到的疑似寫錯的擲骰指令；有值時顯示提醒（Issue #301） */
+            diceSyntaxIssues: [],
             maxLength: 10000, // Add maxLength with a default value
             /** @type {Array<Object>} - The list of messages for the currently active comment. */
             messages: [],
@@ -212,14 +221,17 @@ const createCommentSectionApp = (el) => createApp({
          */
         showNewCommentModal() {
             this.newCommentDice = { rollTimes: 0, diceSides: 0 };
+            this.diceSyntaxIssues = [];
 
             const modal = bootstrap.Modal.getOrCreateInstance(this.$refs.commentModal);
             modal.show();
         },
         /**
          * Handles the submission from the main comment editor modal.
+         * 送出前檢查擲骰指令，有疑似寫錯的先顯示提醒，讓作者選回去修改或照樣送出。
+         * @param {boolean} [ignoreDiceSyntax=false] - 作者選「照樣送出」時為 true，不再檢查
          */
-        async createCommentFromModalAsync() {
+        async createCommentFromModalAsync(ignoreDiceSyntax = false) {
             if (!this.mainEditor) return;
             const content = this.mainEditor.data.get();
             if (!content) {
@@ -227,12 +239,39 @@ const createCommentSectionApp = (el) => createApp({
                 return;
             }
 
+            // 介面擲骰的上限和伺服器的 CreateCommentDto 一致；超過時伺服器會拒絕，先在這裡提醒
+            const { rollTimes = 0, diceSides = 0 } = this.newCommentDice || {};
+            if (rollTimes < 0 || rollTimes > MAX_UI_ROLL_TIMES || diceSides < 0 || diceSides > MAX_UI_DICE_SIDES) {
+                alert(`介面擲骰的次數最多 ${MAX_UI_ROLL_TIMES} 次、面數最多 ${MAX_UI_DICE_SIDES} 面。`);
+                return;
+            }
+
+            if (!ignoreDiceSyntax) {
+                const issues = checkDiceSyntax(content);
+                if (issues.length > 0) {
+                    this.diceSyntaxIssues = issues;
+                    this.$nextTick(() => {
+                        this.$refs.diceSyntaxAlert?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        this.$refs.diceSyntaxAlert?.focus();
+                    });
+                    return;
+                }
+            }
+
+            this.diceSyntaxIssues = [];
             await this.createCommentAsync(content);
 
             const modal = bootstrap.Modal.getInstance(this.$refs.commentModal); // 這裡可以用 getInstance 因為已經打開了
             if (modal) {
                 modal.hide();
             }
+        },
+        /**
+         * 骰子提醒的「回去修改」：收起提醒，游標回到編輯器。
+         */
+        dismissDiceSyntaxIssues() {
+            this.diceSyntaxIssues = [];
+            this.mainEditor?.editing.view.focus();
         },
         /**
          * Creates a new comment and adds it to the list.

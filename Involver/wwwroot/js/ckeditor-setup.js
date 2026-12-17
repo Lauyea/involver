@@ -17,6 +17,7 @@ import {
   FindAndReplace,
   FontBackgroundColor,
   FontColor,
+  GeneralHtmlSupport,
   Heading,
   HorizontalLine,
   Image,
@@ -36,6 +37,7 @@ import {
   RemoveFormat,
   SourceEditing,
   Strikethrough,
+  Style,
   Table,
   TableCaption,
   TableToolbar,
@@ -59,6 +61,7 @@ const PLUGINS = [
   FindAndReplace,
   FontBackgroundColor,
   FontColor,
+  GeneralHtmlSupport,
   Heading,
   HorizontalLine,
   Image,
@@ -78,6 +81,7 @@ const PLUGINS = [
   RemoveFormat,
   SourceEditing,
   Strikethrough,
+  Style,
   Table,
   TableCaption,
   TableToolbar,
@@ -89,6 +93,7 @@ const PLUGINS = [
 /** 主工具列按鈕 */
 const TOOLBAR_ITEMS = [
   'heading',
+  'style',
   '|',
   'bold',
   'italic',
@@ -114,6 +119,32 @@ const TOOLBAR_ITEMS = [
   'sourceEditing',
   'undo',
   'redo'
+];
+
+/** 「計算過程」段落的 class；樣式寫在 site.css 的擲骰章節（Issue #301） */
+const CALC_NOTE_CLASS = 'calc-note';
+
+/**
+ * 樣式下拉的選項：作者選取段落套用「計算過程」，數值、擲骰、傷害計算顯示成灰色小字，結果敘述維持正文。
+ * 刻意和系統擲骰標記的 dice-roll-info 用不同的 class，作者做不出看起來像系統擲骰的段落。
+ */
+const STYLE_DEFINITIONS = [
+  {
+    name: '計算過程',
+    element: 'p',
+    classes: [CALC_NOTE_CLASS]
+  }
+];
+
+/**
+ * General HTML Support 只放行「計算過程」用的 class，不開放任意 class 或 style 屬性；
+ * 其他 class（包括伺服器加上的 dice-roll-info）照舊會被編輯器去掉。
+ */
+const HTML_SUPPORT_ALLOW = [
+  {
+    name: 'p',
+    classes: [CALC_NOTE_CLASS]
+  }
 ];
 
 /**
@@ -190,6 +221,12 @@ export async function createClassicEditorAsync(element, { maxLength, onLimitExce
       viewportOffset: {
         top: getStickyHeaderHeight()
       }
+    },
+    style: {
+      definitions: STYLE_DEFINITIONS
+    },
+    htmlSupport: {
+      allow: HTML_SUPPORT_ALLOW
     },
     link: {
       addTargetToExternalLinks: true

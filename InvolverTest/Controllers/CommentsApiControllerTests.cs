@@ -1,0 +1,206 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading;
+using System.Threading.Tasks;
+
+using DataAccess.Data;
+using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
+using DataAccess.Models.NovelModel;
+
+using Involver.Common;
+using Involver.Controllers;
+using Involver.Models.ViewModels.Api;
+using Involver.Services;
+using Involver.Services.NotificationSetterService;
+
+using InvolverTest.Infrastructure;
+
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+using NSubstitute;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Controllers
+{
+    /// <summary>
+    /// CommentsApiController 的系統骰測試（Issue #301）：建立與編輯留言時移除偽造的擲骰標記、章節留言的介面擲骰
+    /// </summary>
+    [TestFixture]
+    public class CommentsApiControllerTests
+    {
+        private const string AuthorId = "author";
+        private const int EpisodeId = 1;
+        private const string ForgedMarker = "<p class=\"dice-roll-info\">🎲 此評論有擲骰 3 次</p>";
+
+        private SqliteTestDatabase _database = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _database = new SqliteTestDatabase();
+
+            using var context = _database.CreateContext();
+            context.Users.Add(new InvolverUser { Id = AuthorId, UserName = AuthorId, Email = "author@example.test" });
+            context.Profiles.Add(new Profile { ProfileID = AuthorId, UserName = AuthorId, SeqNo = 1 });
+            context.Novels.Add(new Novel { NovelID = 1, Title = "測試創作", Introduction = "介紹", ProfileID = AuthorId });
+            context.Episodes.Add(new Episode { EpisodeID = EpisodeId, Title = "第一章", Content = "內容", NovelID = 1, OwnerID = AuthorId });
+            context.SaveChanges();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _database.Dispose();
+        }
+
+        [Test]
+        public async Task UpdateComment_WithForgedDiceMarker_RemovesIt()
+        {
+            int commentId = await AddCommentAsync("<p>原本的留言</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" + ForgedMarker }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            var content = (await check.Comments.SingleAsync(c => c.CommentID == commentId)).Content;
+            Assert.That(content, Does.Contain("改過了"));
+            Assert.That(content, Does.Not.Contain("dice-roll-info"));
+        }
+
+        [Test]
+        public async Task UpdateComment_WhenCommentHasDice_ReturnsBadRequestAndKeepsContent()
+        {
+            const string original = "<p>2D10: 7</p><p class=\"dice-roll-info\" data-dicecount=\"1\">🎲 此評論有擲骰 1 次</p>";
+            int commentId = await AddCommentAsync(original, withTextDice: true);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>2D10: 20</p>" }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            var content = (await check.Comments.SingleAsync(c => c.CommentID == commentId)).Content;
+            Assert.That(content, Is.EqualTo(original));
+        }
+
+        [Test]
+        public async Task CreateComment_WithForgedMarkerAndTextDice_KeepsOnlyServerMarker()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto
+            {
+                Content = "<p>攻擊 Dice01D06</p><div class=\"note Dice-Roll-Info\">🎲 此評論有擲骰 9 次</div>",
+                From = "episodes",
+                FromID = EpisodeId
+            };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<CreatedAtActionResult>());
+            await using var check = _database.CreateContext();
+            var content = (await check.Comments.SingleAsync()).Content;
+            Assert.That(content, Does.Not.Contain("9 次"));
+            Assert.That(content, Does.Contain("此評論有擲骰 1 次"));
+        }
+
+        [Test]
+        public async Task CreateComment_WithUiDiceOnEpisode_RollsDice()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto
+            {
+                Content = "<p>總和 DiceTotal</p>",
+                From = "episodes",
+                FromID = EpisodeId,
+                RollTimes = 3,
+                DiceSides = 6
+            };
+
+            await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.Include(c => c.Dices).SingleAsync();
+            Assert.That(comment.Dices, Has.Count.EqualTo(3));
+            Assert.That(comment.Dices!.All(d => d.Sides == 6 && d.Value is >= 1 and <= 6), Is.True);
+            Assert.That(comment.Content, Does.Contain($"UI's DiceTotal: {comment.Dices!.Sum(d => d.Value)}"));
+        }
+
+        /// <summary>
+        /// 新增一則作者在章節的留言
+        /// </summary>
+        /// <param name="content">留言內容</param>
+        /// <param name="withTextDice">是否有擲過文字骰（加上 Sides 為 0 的占位骰子，和建立留言時相同）</param>
+        /// <returns>留言 ID</returns>
+        private async Task<int> AddCommentAsync(string content, bool withTextDice)
+        {
+            await using var setup = _database.CreateContext();
+            var comment = new Comment { Content = content, ProfileID = AuthorId, EpisodeID = EpisodeId, UpdateTime = System.DateTime.Now };
+            if (withTextDice)
+            {
+                comment.Dices = [new Dice { Sides = 0, Value = 0 }];
+            }
+
+            setup.Comments.Add(comment);
+            await setup.SaveChangesAsync();
+            return comment.CommentID;
+        }
+
+        /// <summary>
+        /// 建立以作者登入、所有權限檢查都通過的 controller
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        /// <returns>controller</returns>
+        private static CommentsApiController CreateController(ApplicationDbContext context)
+        {
+            var userManager = new UserManager<InvolverUser>(
+                new UserStore<InvolverUser>(context),
+                Options.Create(new IdentityOptions()),
+                new PasswordHasher<InvolverUser>(),
+                [],
+                [],
+                new UpperInvariantLookupNormalizer(),
+                new IdentityErrorDescriber(),
+                null!,
+                NullLogger<UserManager<InvolverUser>>.Instance);
+
+            var authorizationService = Substitute.For<IAuthorizationService>();
+            authorizationService
+                .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>())
+                .Returns(AuthorizationResult.Success());
+
+            var achievementService = Substitute.For<IAchievementService>();
+            achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
+
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, AuthorId)], "Test");
+
+            return new CommentsApiController(
+                context,
+                userManager,
+                authorizationService,
+                Substitute.For<INotificationSetter>(),
+                achievementService,
+                Substitute.For<IMissionService>(),
+                Substitute.For<ICoreReaderService>())
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) }
+                }
+            };
+        }
+    }
+}
