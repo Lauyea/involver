@@ -277,6 +277,20 @@ describe('playBattleAsync', () => {
     assert.ok(played.comments.every((c) => !c.text.includes('Dice')));
   });
 
+  test('playBattleAsync_WithMultiDiceCommands_CountsDiceNotCommands', async () => {
+    const request = createRequest();
+    const played = await playBattleAsync(request, simulateBattle(request), createSiteRoll(createRandom(7)));
+    const rolledComments = played.comments.filter((c) => c.diceCount > 0);
+    assert.ok(rolledComments.length > 0);
+    for (const comment of rolledComments) {
+      const matches = [...comment.text.matchAll(/(\d+)D(\d+): (\d+)/g)];
+      assert.equal(comment.diceCount, matches.reduce((sum, m) => sum + Number(m[1]), 0));
+    }
+
+    // 戰力是 2D6，至少有一則留言的顆數比指令數多
+    assert.ok(rolledComments.some((c) => c.diceCount > [...c.text.matchAll(/\d+D\d+: \d+/g)].length));
+  });
+
   test('playBattleAsync_WithDamageSkill_WritesParenthesizedDamage', async () => {
     const request = createRequest();
     request.combatants[0].skills = [{ name: '誓約之劍', startRound: 1, duration: 0, damageBonus: '1D6' }];

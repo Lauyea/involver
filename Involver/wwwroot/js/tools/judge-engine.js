@@ -1161,7 +1161,7 @@ export const simulateBattle = (request) => {
  * @param {Object} request - 對戰設定
  * @param {Object} simulated - simulateBattle 的結果（寫在開場）
  * @param {Function} rollAsync - (text) => Promise<string>，回傳擲完骰的文字（Dice 指令換成「1D06: 3」）
- * @returns {Promise<{comments: Array<{text: string, diceCount: number}>, rounds: number, summary: string}>} 留言與結果
+ * @returns {Promise<{comments: Array<{text: string, diceCount: number}>, rounds: number, summary: string}>} 留言與結果；diceCount 是這則留言擲出的骰子顆數
  */
 export const playBattleAsync = async (request, simulated, rollAsync) => {
   const setup = createBattleSetup(request);
@@ -1183,9 +1183,11 @@ export const playBattleAsync = async (request, simulated, rollAsync) => {
     const head = pending.length > 0 ? [...pending.map((p) => `結果｜${p}`), '※'] : [];
     pending = [];
     const rolled = await rollAsync([...head, ...lines].join('\n'));
-    const values = [...rolled.matchAll(/(\d+)D(\d+): (\d+)/g)].map((m) => Number(m[3]));
-    comments.push({ text: rolled, diceCount: values.length });
-    return values;
+    const matches = [...rolled.matchAll(/(\d+)D(\d+): (\d+)/g)];
+    // 和網站的系統擲骰標記相同，算擲出的骰子顆數（5D10 算 5 顆），不是指令數
+    const diceCount = matches.reduce((sum, m) => sum + Number(m[1]), 0);
+    comments.push({ text: rolled, diceCount });
+    return matches.map((m) => Number(m[3]));
   };
 
   /**

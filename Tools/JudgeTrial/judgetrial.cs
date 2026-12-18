@@ -264,9 +264,9 @@ async Task<int> SeedAsync(Scenario scenario)
         var entity = new Comment { Content = html, ProfileID = AuthorId, EpisodeID = battle.EpisodeID, UpdateTime = time, Dices = [] };
         if (diceCount > 0)
         {
-            // 和 CommentsApiController 的文字擲骰相同：放一筆 Sides = 0 的紀錄，內文最後加上擲骰次數
+            // 和 CommentsApiController 的文字擲骰相同：放一筆 Sides = 0 的紀錄，內文最後加上擲出的骰子顆數
             entity.Dices.Add(new Dice { Sides = 0, Value = 0 });
-            entity.Content += $"<p class='dice-roll-info' data-dicecount='{diceCount}'>🎲 此評論有擲骰 {diceCount} 次</p>";
+            entity.Content += $"<p class='dice-roll-info' data-dicecount='{diceCount}'>🎲 此評論擲了 {diceCount} 顆骰子</p>";
         }
 
         context.Comments.Add(entity);
