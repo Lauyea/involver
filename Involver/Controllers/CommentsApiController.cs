@@ -215,7 +215,7 @@ public class CommentsApiController(
             commentDtos.Add(new CommentDto
             {
                 CommentID = comment.CommentID,
-                Content = CustomHtmlSanitizer.SanitizeHtml(comment.Content.Replace("\r\n", "<br />")),
+                Content = SanitizeCommentContent(comment.Content.Replace("\r\n", "<br />"), comment.Dices),
                 UpdateTime = TimePeriodHelper.Get(comment.UpdateTime),
                 FullUpdateTime = comment.UpdateTime.ToString("yyyy/MM/dd HH:mm:ss"),
                 ProfileID = comment.ProfileID,
@@ -301,12 +301,16 @@ public class CommentsApiController(
                 return BadRequest("Invalid 'from' parameter.");
         }
 
+        // 先消毒再移除使用者自己寫的系統骰標記（Issue #301）：消毒會還原屬性裡的字元參照，
+        // 避免 class="dice&#45;roll-info" 這類寫法躲過檢查；之後才擲骰並附上網站自己的標記
+        comment.Content = DiceHelper.RemoveSystemDiceMarkers(CustomHtmlSanitizer.SanitizeHtml(comment.Content));
+
         // Dice roll logic
         comment.Dices = [];
         bool hasDices = false;
 
-        // Handle UI-based dice rolls
-        if (createDto.RollTimes > 0 && createDto.DiceSides > 0 && createDto.From.Equals("episode", StringComparison.CurrentCultureIgnoreCase))
+        // Handle UI-based dice rolls（介面擲骰只在章節留言區提供，from 是 "episodes"）
+        if (createDto.RollTimes > 0 && createDto.DiceSides > 0 && createDto.From.Equals("episodes", StringComparison.OrdinalIgnoreCase))
         {
             hasDices = true;
             Random random = new();
@@ -327,20 +331,11 @@ public class CommentsApiController(
 
         // Handle text-based dice rolls
         string contentWithDiceRolls = comment.Content;
-        int textDiceCount = DiceHelper.ReplaceRollDiceString(ref contentWithDiceRolls);
+        int textDiceCount = DiceHelper.ReplaceRollDiceString(ref contentWithDiceRolls, out int textDiceRolled);
         comment.Content = contentWithDiceRolls;
 
-        // 檢查並移除使用者自行輸入的骰子資訊標籤
-        string textToSanitize = comment.Content;
-
-        // 支援 class="dice-roll-info" 或 class='dice-roll-info'，
-        // 並允許有其他屬性
-        var diceRollInfoTagPattern = new System.Text.RegularExpressions.Regex(
-            @"<p[^>]*class\s*=\s*(""dice-roll-info""|'dice-roll-info')[^>]*>.*?<\/p>",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
-
-        comment.Content = diceRollInfoTagPattern.Replace(textToSanitize, "");
-
+        // 介面擲骰的顆數（在加上文字擲骰的占位骰子之前算）
+        int uiDiceRolled = comment.Dices.Count;
 
         if (textDiceCount > 0)
         {
@@ -350,8 +345,13 @@ public class CommentsApiController(
             {
                 comment.Dices.Add(new Dice { Sides = 0, Value = 0 });
             }
+        }
 
-            comment.Content += $"<p class='dice-roll-info' data-dicecount='{textDiceCount}'>🎲 此評論有擲骰 {textDiceCount} 次</p>";
+        // 系統擲骰標記：指令骰與介面擲骰合計擲出的骰子顆數（Issue #301）
+        int totalDiceRolled = textDiceRolled + uiDiceRolled;
+        if (totalDiceRolled > 0)
+        {
+            comment.Content += $"<p class='dice-roll-info' data-dicecount='{totalDiceRolled}'>🎲 此評論擲了 {totalDiceRolled} 顆骰子</p>";
         }
 
         context.Comments.Add(comment);
@@ -446,7 +446,14 @@ public class CommentsApiController(
             return Forbid();
         }
 
-        comment.Content = CustomHtmlSanitizer.SanitizeHtml(updateDto.Content);
+        // 有擲骰的留言不能編輯（畫面上也不顯示編輯），伺服器同樣擋下，系統骰的結果與標記才不會被改掉（Issue #301）
+        if (await context.Dices.AnyAsync(d => d.CommentID == comment.CommentID, cancellationToken))
+        {
+            return BadRequest("有擲骰的留言不能編輯。");
+        }
+
+        // 和建立留言一樣，先消毒再移除使用者寫的系統骰標記，防止靠編輯偽造擲骰標記
+        comment.Content = DiceHelper.RemoveSystemDiceMarkers(CustomHtmlSanitizer.SanitizeHtml(updateDto.Content));
         comment.UpdateTime = System.DateTime.Now;
 
         context.Entry(comment).State = EntityState.Modified;
@@ -601,6 +608,19 @@ public class CommentsApiController(
     private async Task<string> GetCoreReaderLabelAsync(int? seriesId, CancellationToken cancellationToken)
     {
         return seriesId == null ? null : await coreReaderService.GetLabelAsync(seriesId.Value, cancellationToken);
+    }
+
+    /// <summary>
+    /// 消毒要顯示的留言內容。沒有擲過骰的留言，再移除系統骰標記：
+    /// 舊資料可能在修正前靠編輯偽造了擲骰標記，顯示時一律拿掉（Issue #301）。
+    /// </summary>
+    /// <param name="content">資料庫裡的留言內容</param>
+    /// <param name="dices">這則留言的骰子；null 或空集合表示沒有擲過骰</param>
+    /// <returns>可以直接輸出的 HTML</returns>
+    private static string SanitizeCommentContent(string content, ICollection<Dice> dices)
+    {
+        var sanitized = CustomHtmlSanitizer.SanitizeHtml(content);
+        return dices is { Count: > 0 } ? sanitized : DiceHelper.RemoveSystemDiceMarkers(sanitized);
     }
 
     /// <summary>

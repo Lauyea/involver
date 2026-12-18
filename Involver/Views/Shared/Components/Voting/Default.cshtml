@@ -181,6 +181,19 @@
                 <div class="modal-body">
                     <form @@submit.prevent="createVotingAsync">
 
+                        @* 投票範本（Issue #301）：選了就預填下面的欄位，作者仍可修改 *@
+                        <div class="mb-3">
+                            <label class="form-label" for="new-voting-template">套用範本</label>
+                            <select id="new-voting-template" v-model="selectedTemplateKey" @@change="applyVotingTemplate" class="form-select" aria-describedby="new-voting-template-help">
+                                <option value="">不套用</option>
+                                <option v-for="template in votingTemplates" :key="template.key" :value="template.key">{{ template.name }}</option>
+                            </select>
+                            <div id="new-voting-template-help" class="form-text">
+                                @* 兩句中間不留空白，中文句號後面才不會多一格 *@
+                                <template v-if="selectedTemplate">{{ selectedTemplate.description }}</template>選了範本會覆寫下面已經填的內容，套用後仍可修改。
+                            </div>
+                        </div>
+
                         <div class="mb-3">
                             <label class="form-label" for="new-voting-title">標題</label>
                             <textarea id="new-voting-title" v-model="newVoting.title" class="form-control" rows="1" placeholder="在這裡寫些東西..."></textarea>
@@ -232,7 +245,7 @@
                         <h6>選項</h6>
                         <div v-for="(option, index) in newVoting.options" :key="index" class="mb-3">
                             <label class="form-label" :for="'new-voting-option-' + index">選項 {{ index + 1 }}</label>
-                            <input :id="'new-voting-option-' + index" v-model="option.content" class="form-control" placeholder="選項內容..." />
+                            <input :id="'new-voting-option-' + index" v-model="option.content" class="form-control" :placeholder="option.placeholder || '選項內容...'" />
                         </div>
 
                         <div class="d-flex justify-content-start">
