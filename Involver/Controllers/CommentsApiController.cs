@@ -141,8 +141,6 @@ public class CommentsApiController(
         var commentIds = paginatedComments.Select(c => c.CommentID).ToList();
         var profileIds = paginatedComments.Select(c => c.ProfileID).Distinct().ToList();
 
-        var users = await context.Users.Where(u => profileIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, cancellationToken);
-
         var messageCounts = await context.Messages
             .Where(m => commentIds.Contains(m.CommentID))
             .GroupBy(m => m.CommentID)
@@ -210,8 +208,6 @@ public class CommentsApiController(
                 involverInfoString = $"月 Involve: {involverInfo.MonthlyValue:0.##} In幣 | 總 Involve: {involverInfo.TotalValue:0.##} In幣";
             }
 
-            users.TryGetValue(comment.ProfileID, out var user);
-
             commentDtos.Add(new CommentDto
             {
                 CommentID = comment.CommentID,
@@ -220,9 +216,7 @@ public class CommentsApiController(
                 FullUpdateTime = comment.UpdateTime.ToString("yyyy/MM/dd HH:mm:ss"),
                 ProfileID = comment.ProfileID,
                 UserName = comment.Profile.UserName,
-                UserImageUrl = !string.IsNullOrEmpty(comment.Profile.ImageUrl)
-                    ? comment.Profile.ImageUrl
-                    : $"https://www.gravatar.com/avatar/{StringExtensions.ToMd5(user.Email)}?d=retro",
+                UserImageUrl = ImagePlaceholder.AvatarOrDefault(comment.Profile.ImageUrl, comment.ProfileID),
                 InvolverInfo = involverInfoString,
                 CoreReaderLabel = coreReaderIds.Contains(comment.ProfileID) ? coreReaderLabel : null,
                 Dices = ToDiceDtos(comment.Dices),
@@ -389,9 +383,7 @@ public class CommentsApiController(
             FullUpdateTime = comment.UpdateTime.ToString("yyyy/MM/dd HH:mm:ss"),
             ProfileID = comment.ProfileID,
             UserName = commenterProfile.UserName,
-            UserImageUrl = !string.IsNullOrEmpty(commenterProfile.ImageUrl)
-                ? commenterProfile.ImageUrl
-                : $"https://www.gravatar.com/avatar/{StringExtensions.ToMd5(user.Email)}?d=retro",
+            UserImageUrl = ImagePlaceholder.AvatarOrDefault(commenterProfile.ImageUrl, comment.ProfileID),
             InvolverInfo = null, // To be implemented
             CoreReaderLabel = await GetNewCommentCoreReaderLabelAsync(comment, cancellationToken),
             Dices = ToDiceDtos(comment.Dices),

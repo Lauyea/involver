@@ -23,7 +23,7 @@ public class ProfileHeaderViewModel
     public required string UserName { get; init; }
 
     /// <summary>
-    /// 頭像網址（沒有設定時為 Gravatar）
+    /// 頭像網址（沒有設定時為依使用者 ID 產生的預設頭像）
     /// </summary>
     public required string AvatarUrl { get; init; }
 

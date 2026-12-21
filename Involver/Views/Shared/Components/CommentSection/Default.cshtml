@@ -245,7 +245,7 @@
                     <div v-else>
                         <div>
                             <div v-for="message in messages" :key="message.messageID" class="d-flex media border p-3 shadow-sm rounded mb-3">
-                                <img loading="lazy" :src="message.profile.imageUrl || ('https://www.gravatar.com/avatar/' + message.profile.emailMd5 + '?d=retro')" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" class="comment-avatar flex-shrink-0">
+                                <img loading="lazy" :src="message.profile.imageUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" class="comment-avatar flex-shrink-0">
                                 <div class="flex-grow-1 ms-3 media-body">
                                     <b>
                                         <a :href="'/Identity/Profile?id=' + message.profileID">{{ message.profile.userName }}</a> &nbsp;

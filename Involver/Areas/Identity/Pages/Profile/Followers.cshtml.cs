@@ -49,15 +49,7 @@ public class FollowersModel(
         {
             if (follow.Follower == null) continue;
 
-            string imageUrl = follow.Follower.ImageUrl;
-            if (string.IsNullOrEmpty(imageUrl))
-            {
-                var user = await UserManager.FindByIdAsync(follow.FollowerID);
-                if (user != null)
-                {
-                    imageUrl = "https://www.gravatar.com/avatar/" + user.Email.ToMd5() + "?d=retro";
-                }
-            }
+            string imageUrl = ImagePlaceholder.AvatarOrDefault(follow.Follower.ImageUrl, follow.FollowerID);
 
             followerViewModels.Add(new FollowerViewModel
             {

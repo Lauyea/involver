@@ -79,14 +79,8 @@ public class InvolversModel(
                 MonthlyValue = involving.MonthlyValue,
                 TotalValue = involving.TotalValue,
                 LastTime = involving.LastTime,
-                ImageUrl = involving.Involver.ImageUrl
+                ImageUrl = ImagePlaceholder.AvatarOrDefault(involving.Involver.ImageUrl, involving.InvolverID)
             };
-
-            if (string.IsNullOrEmpty(vm.ImageUrl))
-            {
-                var user = await UserManager.FindByIdAsync(involving.InvolverID);
-                if (user != null) vm.ImageUrl = "https://www.gravatar.com/avatar/" + user.Email.ToMd5() + "?d=retro";
-            }
 
             involverViewModels.Add(vm);
         }
