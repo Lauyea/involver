@@ -41,18 +41,6 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
             .AsNoTracking()
             .ToDictionaryAsync(p => p.ProfileID, cancellationToken);
 
-        // 沒有設定頭像的人和評論區一樣用 Gravatar
-        var missingImageIds = actors.Values
-            .Where(a => string.IsNullOrEmpty(a.ImageUrl))
-            .Select(a => a.ProfileID)
-            .ToList();
-
-        var emails = await context.Users
-            .Where(u => missingImageIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.Email })
-            .AsNoTracking()
-            .ToDictionaryAsync(u => u.Id, u => u.Email, cancellationToken);
-
         return notifications.Select(n =>
         {
             var (icon, tone) = Describe(n.Type);
@@ -65,9 +53,8 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
                 if (actors.TryGetValue(n.ActorID, out var actor))
                 {
                     actorName = actor.UserName;
-                    actorImageUrl = !string.IsNullOrEmpty(actor.ImageUrl)
-                        ? actor.ImageUrl
-                        : $"https://www.gravatar.com/avatar/{(emails.GetValueOrDefault(actor.ProfileID) ?? string.Empty).ToMd5()}?d=retro";
+                    // 沒有設定頭像的人和評論區一樣用依 ID 產生的預設頭像
+                    actorImageUrl = ImagePlaceholder.AvatarOrDefault(actor.ImageUrl, actor.ProfileID);
                 }
                 else
                 {

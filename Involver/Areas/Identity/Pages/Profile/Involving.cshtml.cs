@@ -87,12 +87,7 @@ public class InvolvingModel(
                 vm.Title = involving.Profile.UserName;
                 vm.LinkPage = "./Index";
                 vm.LinkID = involving.ProfileID;
-                vm.ImageUrl = involving.Profile.ImageUrl;
-                if (string.IsNullOrEmpty(vm.ImageUrl))
-                {
-                    var user = await UserManager.FindByIdAsync(involving.ProfileID);
-                    if (user != null) vm.ImageUrl = "https://www.gravatar.com/avatar/" + user.Email.ToMd5() + "?d=retro";
-                }
+                vm.ImageUrl = ImagePlaceholder.AvatarOrDefault(involving.Profile.ImageUrl, involving.ProfileID);
             }
             else if (involving.NovelID != null && involving.Novel != null)
             {

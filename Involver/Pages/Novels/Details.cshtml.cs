@@ -286,7 +286,7 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
     }
 
     /// <summary>
-    /// 累計支持最多的 Involvers；沒有設定頭像的人和評論區一樣用 Gravatar
+    /// 累計支持最多的 Involvers；沒有設定頭像的人和評論區一樣用依 ID 產生的預設頭像
     /// </summary>
     /// <param name="novelId">作品 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -304,23 +304,11 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
             return;
         }
 
-        var missingImageIds = involvers
-            .Where(i => string.IsNullOrEmpty(i.ImageUrl))
-            .Select(i => i.InvolverID)
-            .ToList();
-        var emails = await Context.Users
-            .Where(u => missingImageIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.Email })
-            .AsNoTracking()
-            .ToDictionaryAsync(u => u.Id, u => u.Email, cancellationToken);
-
         TopInvolvers = involvers
             .Select(i => new TopInvolver(
                 i.InvolverID,
                 i.UserName,
-                !string.IsNullOrEmpty(i.ImageUrl)
-                    ? i.ImageUrl
-                    : $"https://www.gravatar.com/avatar/{(emails.GetValueOrDefault(i.InvolverID) ?? string.Empty).ToMd5()}?d=retro",
+                ImagePlaceholder.AvatarOrDefault(i.ImageUrl, i.InvolverID),
                 i.TotalValue))
             .ToList();
     }

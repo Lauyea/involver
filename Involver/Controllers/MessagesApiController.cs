@@ -4,7 +4,7 @@ using DataAccess.Models;
 
 using Involver.Authorization.Message;
 using Involver.Common;
-using Involver.Extensions; // Add this using for .ToMd5()
+using Involver.Extensions;
 using Involver.Helpers; // Add this using for TimePeriodHelper
 using Involver.Services;
 using Involver.Services.NotificationSetterService;
@@ -50,7 +50,6 @@ public class MessagesApiController(
             .ToListAsync(); // Not AsNoTracking because we need to pass entities to authorization service
 
         var userIds = messages.Select(m => m.ProfileID).Distinct().ToList();
-        var users = await context.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u);
         var currentUserId = userManager.GetUserId(User);
 
         // 和評論一樣，標示作品所屬系列的核心讀者（Issue #340）
@@ -77,8 +76,7 @@ public class MessagesApiController(
                 Profile = new
                 {
                     message.Profile.UserName,
-                    message.Profile.ImageUrl,
-                    EmailMd5 = users.TryGetValue(message.ProfileID, out InvolverUser value) ? value.Email.ToMd5() : string.Empty
+                    ImageUrl = ImagePlaceholder.AvatarOrDefault(message.Profile.ImageUrl, message.ProfileID)
                 },
                 CoreReaderLabel = coreReaderIds.Contains(message.ProfileID) ? coreReaderLabel : null,
                 Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
@@ -153,8 +151,7 @@ public class MessagesApiController(
             Profile = new
             {
                 createdMessage.Profile.UserName,
-                createdMessage.Profile.ImageUrl,
-                EmailMd5 = user.Email.ToMd5()
+                ImageUrl = ImagePlaceholder.AvatarOrDefault(createdMessage.Profile.ImageUrl, createdMessage.ProfileID)
             },
             CoreReaderLabel = await GetCoreReaderLabelAsync(createdMessage.CommentID, createdMessage.ProfileID, CancellationToken.None),
             Agrees = createdMessage.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
@@ -361,10 +358,6 @@ public class MessagesApiController(
 
         await context.SaveChangesAsync();
 
-        // Refetch the user to get the email for the MD5 hash
-        var user = await userManager.FindByIdAsync(message.ProfileID);
-        if (user == null) { return NotFound(); } // Should not happen
-
         var result = new
         {
             message.MessageID,
@@ -375,8 +368,7 @@ public class MessagesApiController(
             Profile = new
             {
                 message.Profile.UserName,
-                message.Profile.ImageUrl,
-                EmailMd5 = user.Email.ToMd5()
+                ImageUrl = ImagePlaceholder.AvatarOrDefault(message.Profile.ImageUrl, message.ProfileID)
             },
             Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
             IsAgreedByCurrentUser = userManager.GetUserId(User) != null && message.Agrees.Any(a => a.ProfileID == userManager.GetUserId(User)),

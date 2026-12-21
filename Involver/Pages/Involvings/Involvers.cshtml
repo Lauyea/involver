@@ -89,8 +89,7 @@
                                                 }
                                                 else
                                                 {
-                                                    var user = await userManager.FindByIdAsync(involving.Involver.ProfileID);
-                                                    <img loading="lazy" src="https://www.gravatar.com/avatar/@user.Email.ToMd5()?d=retro"
+                                                    <img loading="lazy" src="@ImagePlaceholder.Identicon(involving.Involver.ProfileID)"
                                                          alt="Avatar"
                                                          class="rounded-circle me-2"
                                                          style="width: 40px; height: 40px; object-fit: cover;">
