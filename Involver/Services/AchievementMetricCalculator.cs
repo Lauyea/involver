@@ -104,8 +104,9 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
                 .CountAsync(f => f.FollowerID == profileId && f.ProfileID != null, cancellationToken),
             AchievementMetric.NovelsFollowed => await context.Follows
                 .CountAsync(f => f.FollowerID == profileId && f.NovelID != null, cancellationToken),
-            AchievementMetric.DiceRolled => await context.Dices
-                .CountAsync(d => d.Comment!.ProfileID == profileId, cancellationToken),
+            AchievementMetric.DiceRolled => await context.Comments
+                .Where(c => c.ProfileID == profileId)
+                .SumAsync(c => c.DiceRolledCount, cancellationToken),
             AchievementMetric.DiceCritical => await context.Dices
                 .CountAsync(d => d.Comment!.ProfileID == profileId && d.Sides == 20 && d.Value == 20, cancellationToken),
             AchievementMetric.DiceFumble => await context.Dices

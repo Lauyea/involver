@@ -179,6 +179,32 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetValueAsync_DiceRolled_SumsDiceRolledCountOfOwnComments()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var episode = AddEpisode(context, AddNovel(context));
+                context.Comments.AddRange(
+                    // 指令骰 5 顆，沒有骰子資料列
+                    new Comment { Content = "指令骰", ProfileID = UserId, EpisodeID = episode.EpisodeID, DiceRolledCount = 5 },
+                    // 介面擲骰 2 顆
+                    new Comment
+                    {
+                        Content = "介面擲骰",
+                        ProfileID = UserId,
+                        EpisodeID = episode.EpisodeID,
+                        DiceRolledCount = 2,
+                        Dices = [new Dice { Sides = 6, Value = 3 }, new Dice { Sides = 6, Value = 4 }]
+                    },
+                    new Comment { Content = "沒擲骰", ProfileID = UserId, EpisodeID = episode.EpisodeID },
+                    new Comment { Content = "別人的骰", ProfileID = OtherId, EpisodeID = episode.EpisodeID, DiceRolledCount = 9 });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.DiceRolled), Is.EqualTo(7));
+        }
+
+        [Test]
         public async Task GetValueAsync_AgreesGiven_ExcludesOwnCommentsAndMessages()
         {
             using (var context = _database.CreateContext())

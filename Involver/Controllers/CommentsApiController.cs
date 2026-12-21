@@ -215,7 +215,7 @@ public class CommentsApiController(
             commentDtos.Add(new CommentDto
             {
                 CommentID = comment.CommentID,
-                Content = SanitizeCommentContent(comment.Content.Replace("\r\n", "<br />"), comment.Dices),
+                Content = SanitizeCommentContent(comment.Content.Replace("\r\n", "<br />"), comment.DiceRolledCount),
                 UpdateTime = TimePeriodHelper.Get(comment.UpdateTime),
                 FullUpdateTime = comment.UpdateTime.ToString("yyyy/MM/dd HH:mm:ss"),
                 ProfileID = comment.ProfileID,
@@ -225,7 +225,8 @@ public class CommentsApiController(
                     : $"https://www.gravatar.com/avatar/{StringExtensions.ToMd5(user.Email)}?d=retro",
                 InvolverInfo = involverInfoString,
                 CoreReaderLabel = coreReaderIds.Contains(comment.ProfileID) ? coreReaderLabel : null,
-                Dices = comment.Dices?.Select(d => new { d.Value, d.Sides }).ToList<object>() ?? [],
+                Dices = ToDiceDtos(comment.Dices),
+                HasRolledDice = comment.DiceRolledCount > 0,
                 MessagesCount = messageCounts.TryGetValue(comment.CommentID, out var count) ? count : 0,
                 AgreesCount = agreeCounts.TryGetValue(comment.CommentID, out var agreeCount) ? agreeCount : 0,
                 IsAgreedByCurrentUser = agreedCommentIds.Contains(comment.CommentID),
@@ -307,12 +308,10 @@ public class CommentsApiController(
 
         // Dice roll logic
         comment.Dices = [];
-        bool hasDices = false;
 
         // Handle UI-based dice rolls（介面擲骰只在章節留言區提供，from 是 "episodes"）
         if (createDto.RollTimes > 0 && createDto.DiceSides > 0 && createDto.From.Equals("episodes", StringComparison.OrdinalIgnoreCase))
         {
-            hasDices = true;
             Random random = new();
             for (int i = 0; i < createDto.RollTimes; i++)
             {
@@ -331,25 +330,16 @@ public class CommentsApiController(
 
         // Handle text-based dice rolls
         string contentWithDiceRolls = comment.Content;
-        int textDiceCount = DiceHelper.ReplaceRollDiceString(ref contentWithDiceRolls, out int textDiceRolled);
+        DiceHelper.ReplaceRollDiceString(ref contentWithDiceRolls, out int textDiceRolled);
         comment.Content = contentWithDiceRolls;
 
-        // 介面擲骰的顆數（在加上文字擲骰的占位骰子之前算）
-        int uiDiceRolled = comment.Dices.Count;
-
-        if (textDiceCount > 0)
-        {
-            hasDices = true;
-            // Add a placeholder to indicate text-based roll, as in original logic
-            if (!comment.Dices.Any(d => d.Sides == 0) && comment.Dices.Count == 0)
-            {
-                comment.Dices.Add(new Dice { Sides = 0, Value = 0 });
-            }
-        }
+        // 指令骰與介面擲骰合計擲出的骰子顆數：留言上的這個欄位決定留言能不能編輯、顯示時保不保留系統骰標記
+        int totalDiceRolled = textDiceRolled + comment.Dices.Count;
+        comment.DiceRolledCount = totalDiceRolled;
+        bool hasDices = totalDiceRolled > 0;
 
         // 系統擲骰標記：指令骰與介面擲骰合計擲出的骰子顆數（Issue #301）
-        int totalDiceRolled = textDiceRolled + uiDiceRolled;
-        if (totalDiceRolled > 0)
+        if (hasDices)
         {
             comment.Content += $"<p class='dice-roll-info' data-dicecount='{totalDiceRolled}'>🎲 此評論擲了 {totalDiceRolled} 顆骰子</p>";
         }
@@ -404,7 +394,8 @@ public class CommentsApiController(
                 : $"https://www.gravatar.com/avatar/{StringExtensions.ToMd5(user.Email)}?d=retro",
             InvolverInfo = null, // To be implemented
             CoreReaderLabel = await GetNewCommentCoreReaderLabelAsync(comment, cancellationToken),
-            Dices = comment.Dices?.Select(d => new { d.Value, d.Sides }).ToList<object>() ?? [],
+            Dices = ToDiceDtos(comment.Dices),
+            HasRolledDice = hasDices,
             MessagesCount = 0, // New comment has no messages
             AgreesCount = 0,
             IsAgreedByCurrentUser = false,
@@ -447,7 +438,7 @@ public class CommentsApiController(
         }
 
         // 有擲骰的留言不能編輯（畫面上也不顯示編輯），伺服器同樣擋下，系統骰的結果與標記才不會被改掉（Issue #301）
-        if (await context.Dices.AnyAsync(d => d.CommentID == comment.CommentID, cancellationToken))
+        if (comment.DiceRolledCount > 0)
         {
             return BadRequest("有擲骰的留言不能編輯。");
         }
@@ -615,12 +606,26 @@ public class CommentsApiController(
     /// 舊資料可能在修正前靠編輯偽造了擲骰標記，顯示時一律拿掉（Issue #301）。
     /// </summary>
     /// <param name="content">資料庫裡的留言內容</param>
-    /// <param name="dices">這則留言的骰子；null 或空集合表示沒有擲過骰</param>
+    /// <param name="diceRolledCount">這則留言擲了幾顆骰子（<see cref="Comment.DiceRolledCount"/>）；0 表示沒有擲過骰</param>
     /// <returns>可以直接輸出的 HTML</returns>
-    private static string SanitizeCommentContent(string content, ICollection<Dice> dices)
+    private static string SanitizeCommentContent(string content, int diceRolledCount)
     {
         var sanitized = CustomHtmlSanitizer.SanitizeHtml(content);
-        return dices is { Count: > 0 } ? sanitized : DiceHelper.RemoveSystemDiceMarkers(sanitized);
+        return diceRolledCount > 0 ? sanitized : DiceHelper.RemoveSystemDiceMarkers(sanitized);
+    }
+
+    /// <summary>
+    /// 介面擲骰的點數，給留言底下的骰子列顯示。
+    /// 面數 0 的是舊版指令骰留下的空骰，不是真的擲出的骰子，不回傳。
+    /// </summary>
+    /// <param name="dices">這則留言的骰子；可以是 null</param>
+    /// <returns>每顆骰子的點數與面數</returns>
+    private static List<object> ToDiceDtos(ICollection<Dice> dices)
+    {
+        return dices?
+            .Where(d => d.Sides > 0)
+            .Select(d => new { d.Value, d.Sides })
+            .ToList<object>() ?? [];
     }
 
     /// <summary>

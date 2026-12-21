@@ -509,6 +509,9 @@ namespace DataAccess.Migrations
                         .HasMaxLength(16384)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int>("DiceRolledCount")
+                        .HasColumnType("int");
+
                     b.Property<int?>("EpisodeID")
                         .HasColumnType("int");
 

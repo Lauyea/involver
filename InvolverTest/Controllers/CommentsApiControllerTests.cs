@@ -117,6 +117,73 @@ namespace InvolverTest.Controllers
         }
 
         [Test]
+        public async Task CreateComment_WithTextDice_SavesDiceRolledCountWithoutPlaceholderDice()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto { Content = "<p>攻擊 Dice05D06，防禦 Dice02D10</p>", From = "episodes", FromID = EpisodeId };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.Include(c => c.Dices).SingleAsync();
+            Assert.That(comment.DiceRolledCount, Is.EqualTo(7));
+            Assert.That(comment.Dices, Is.Empty);
+            Assert.That(await check.Dices.CountAsync(), Is.Zero);
+            var created = GetCreatedComment(result);
+            Assert.That(created.HasRolledDice, Is.True);
+        }
+
+        [Test]
+        public async Task CreateComment_WithoutDice_LeavesDiceRolledCountZero()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto { Content = "<p>單純留言</p>", From = "episodes", FromID = EpisodeId };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync()).DiceRolledCount, Is.Zero);
+            var created = GetCreatedComment(result);
+            Assert.That(created.HasRolledDice, Is.False);
+        }
+
+        [Test]
+        public async Task GetComments_WithLegacyPlaceholderDice_ReturnsLockedCommentWithoutPlaceholder()
+        {
+            const string marker = "<p class=\"dice-roll-info\" data-dicecount=\"1\">🎲 此評論有擲骰 1 次</p>";
+            await using (var setup = _database.CreateContext())
+            {
+                // 改版前的指令骰留言：一顆空骰，回填後 DiceRolledCount 是 1
+                setup.Comments.Add(new Comment
+                {
+                    Content = "<p>2D10: 7</p>" + marker,
+                    ProfileID = AuthorId,
+                    EpisodeID = EpisodeId,
+                    UpdateTime = System.DateTime.Now,
+                    DiceRolledCount = 1,
+                    Dices = [new Dice { Sides = 0, Value = 0 }]
+                });
+                setup.Comments.Add(new Comment { Content = "<p>沒擲骰</p>" + marker, ProfileID = AuthorId, EpisodeID = EpisodeId, UpdateTime = System.DateTime.Now });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.GetCommentsAsync("episodes", EpisodeId, cancellationToken: CancellationToken.None);
+
+            var comments = (List<CommentDto>)((OkObjectResult)result).Value!;
+            Assert.That(comments, Has.Count.EqualTo(2));
+            Assert.That(comments[0].HasRolledDice, Is.True);
+            Assert.That(comments[0].Dices, Is.Empty);
+            Assert.That(comments[0].Content, Does.Contain("dice-roll-info"));
+            Assert.That(comments[1].HasRolledDice, Is.False);
+            Assert.That(comments[1].Content, Does.Not.Contain("dice-roll-info"));
+        }
+
+        [Test]
         public async Task CreateComment_WithUiDiceOnEpisode_RollsDice()
         {
             await using var context = _database.CreateContext();
@@ -160,13 +227,25 @@ namespace InvolverTest.Controllers
             var comment = await check.Comments.SingleAsync();
             Assert.That(comment.Content, Does.Contain("data-dicecount=\"10\"").Or.Contain("data-dicecount='10'"));
             Assert.That(comment.Content, Does.Contain("此評論擲了 10 顆骰子"));
+            Assert.That(comment.DiceRolledCount, Is.EqualTo(10));
+        }
+
+        /// <summary>
+        /// 取出建立留言 API 回傳的留言（回傳值是匿名型別，用反射取 Comment 屬性）
+        /// </summary>
+        /// <param name="result">CreateCommentAsync 的結果</param>
+        /// <returns>回傳給前端的留言</returns>
+        private static CommentDto GetCreatedComment(IActionResult result)
+        {
+            var value = ((CreatedAtActionResult)result).Value!;
+            return (CommentDto)value.GetType().GetProperty("Comment")!.GetValue(value)!;
         }
 
         /// <summary>
         /// 新增一則作者在章節的留言
         /// </summary>
         /// <param name="content">留言內容</param>
-        /// <param name="withTextDice">是否有擲過文字骰（加上 Sides 為 0 的占位骰子，和建立留言時相同）</param>
+        /// <param name="withTextDice">是否有擲過文字骰（DiceRolledCount 設成 1，不建立骰子資料列，和建立留言時相同）</param>
         /// <returns>留言 ID</returns>
         private async Task<int> AddCommentAsync(string content, bool withTextDice)
         {
@@ -174,7 +253,7 @@ namespace InvolverTest.Controllers
             var comment = new Comment { Content = content, ProfileID = AuthorId, EpisodeID = EpisodeId, UpdateTime = System.DateTime.Now };
             if (withTextDice)
             {
-                comment.Dices = [new Dice { Sides = 0, Value = 0 }];
+                comment.DiceRolledCount = 1;
             }
 
             setup.Comments.Add(comment);

@@ -18,6 +18,11 @@ namespace Involver.Models.ViewModels.Api
         /// </summary>
         public string CoreReaderLabel { get; set; }
         public List<object> Dices { get; set; }
+
+        /// <summary>
+        /// 這則留言擲過骰（指令骰或介面擲骰）；擲過骰的留言不能編輯
+        /// </summary>
+        public bool HasRolledDice { get; set; }
         public int MessagesCount { get; set; }
         public int AgreesCount { get; set; }
         public bool IsAgreedByCurrentUser { get; set; }
