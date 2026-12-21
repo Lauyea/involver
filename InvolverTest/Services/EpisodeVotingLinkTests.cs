@@ -92,6 +92,29 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetCandidatesAsync_WhenVotingLinkedByOtherEpisode_ExcludesIt()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: Now.AddDays(-10));
+                AddVoting(context, 1, episodeId: 1, endedAt: Now.AddDays(-9));
+                AddVoting(context, 2, episodeId: 1, endedAt: Now.AddDays(-9));
+                AddVoting(context, 3, episodeId: 1, endedAt: Now.AddDays(-9));
+                AddEpisode(context, 2, novelId: 1, publishAt: Now.AddDays(-8), basedOnVotingId: 1);
+                AddEpisode(context, 3, novelId: 1, publishAt: Now.AddDays(-7), basedOnVotingId: 2, deleted: true);
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var creating = await EpisodeVotingLink.GetCandidatesAsync(query, novelId: 1, episodeId: null);
+            var editingSecond = await EpisodeVotingLink.GetCandidatesAsync(query, novelId: 1, episodeId: 2);
+
+            // 一場投票只對應一個章節：第 2 集用掉的投票 1 不列出；已刪除章節的標記不算；編輯第 2 集時自己的標記仍可選
+            Assert.That(creating.Select(c => c.VotingId), Is.EqualTo(new[] { 3, 2 }));
+            Assert.That(editingSecond.Select(c => c.VotingId), Is.EqualTo(new[] { 3, 2, 1 }));
+        }
+
+        [Test]
         public async Task GetDefaultVotingIdAsync_WhenPreviousEpisodeHasEndedVotings_ReturnsLatestEnded()
         {
             using (var context = _database.CreateContext())
@@ -223,7 +246,7 @@ namespace InvolverTest.Services
         /// <summary>
         /// 新增章節；發布時間與更新時間相同
         /// </summary>
-        private static void AddEpisode(ApplicationDbContext context, int id, int novelId, DateTime publishAt, bool deleted = false)
+        private static void AddEpisode(ApplicationDbContext context, int id, int novelId, DateTime publishAt, bool deleted = false, int? basedOnVotingId = null)
         {
             context.Episodes.Add(new Episode
             {
@@ -235,6 +258,7 @@ namespace InvolverTest.Services
                 PublishAt = publishAt,
                 UpdateTime = publishAt,
                 IsDeleted = deleted,
+                BasedOnVotingID = basedOnVotingId,
             });
         }
 

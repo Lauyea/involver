@@ -240,13 +240,36 @@ namespace InvolverTest.Services
             Assert.That(endedIds, Is.EqualTo(new[] { VotingId }));
         }
 
+        [Test]
+        public async Task EndDueInNovelAsync_EndsOnlyDueVotingsOfThatNovel()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Novels.Add(new Novel { NovelID = 2, Title = "別的作品", Introduction = "介紹介紹", ProfileID = AuthorId, CreateTime = new DateTime(2026, 1, 1) });
+                setup.Episodes.Add(new Episode { EpisodeID = 3, Title = "別的作品第一集", Content = "內容", NovelID = 2, OwnerID = AuthorId, PublishAt = Now.AddDays(-5), UpdateTime = new DateTime(2026, 11, 1) });
+                await setup.SaveChangesAsync();
+            }
+
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: []);
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 9, 9, 0, 0), votes: [], votingId: 2);
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: [], votingId: 3, episodeId: 3);
+
+            await using var context = _database.CreateContext();
+            var ended = await CreateService(context).EndDueInNovelAsync(1, Now);
+
+            // 還沒到期的（2）和別的作品的（3）都不結束
+            Assert.That(ended, Is.EqualTo(1));
+            var endedIds = await context.Votings.Where(v => v.End).Select(v => v.VotingID).ToListAsync();
+            Assert.That(endedIds, Is.EqualTo(new[] { VotingId }));
+        }
+
         /// <summary>
         /// 建立以台北時間為伺服器時區的投票結束服務
         /// </summary>
         private VotingEndService CreateService(ApplicationDbContext context) => new(context, Taipei);
 
         /// <summary>
-        /// 在第二集新增一場投票（選項 0「向左走」、選項 1「向右走」）與投票者的票，總票數與 In 幣和票一致
+        /// 在章節（預設第二集）新增一場投票（選項 0「向左走」、選項 1「向右走」）與投票者的票，總票數與 In 幣和票一致
         /// </summary>
         /// <param name="votes">投票者與選的選項（0 或 1）</param>
         private async Task AddVotingAsync(
@@ -257,7 +280,8 @@ namespace InvolverTest.Services
             int? coinLimit = null,
             DateTime? votedAt = null,
             int voteValue = 1,
-            int votingId = VotingId)
+            int votingId = VotingId,
+            int episodeId = 2)
         {
             await using var context = _database.CreateContext();
             var options = new[]
@@ -275,7 +299,7 @@ namespace InvolverTest.Services
                 VotingID = votingId,
                 Title = "下一步",
                 OwnerID = AuthorId,
-                EpisodeID = 2,
+                EpisodeID = episodeId,
                 Policy = PolicyType.Equality,
                 Limit = limit,
                 DeadLine = deadLine,

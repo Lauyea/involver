@@ -1,0 +1,38 @@
+@model Involver.Models.ViewModels.ReaderNavViewModel
+@*
+    章節頁的上一章、目錄、下一章（Issue #403）：正文結尾與留言區後面各放一個，讀完留言不用捲回正文就能去下一章。
+*@
+
+<nav class="reader-nav" aria-label="@Model.AriaLabel">
+    @if (Model.Previous != null)
+    {
+        <a class="reader-nav__link reader-nav__link--prev" asp-page="/Episodes/Details" asp-route-id="@Model.Previous.EpisodeId">
+            <span class="reader-nav__label"><i class="fas fa-chevron-left" aria-hidden="true"></i>上一章</span>
+            <span class="reader-nav__title">@Model.Previous.Title</span>
+        </a>
+    }
+    else
+    {
+        <span class="reader-nav__link reader-nav__link--prev reader-nav__link--disabled">
+            <span class="reader-nav__label"><i class="fas fa-chevron-left" aria-hidden="true"></i>上一章</span>
+            <span class="reader-nav__title">這是第一章</span>
+        </span>
+    }
+    <a class="reader-nav__toc" asp-page="/Novels/Details" asp-route-id="@Model.NovelId" asp-fragment="EpisodesHead" aria-label="章節目錄" title="章節目錄">
+        <i class="fas fa-list-ol" aria-hidden="true"></i>
+    </a>
+    @if (Model.Next != null)
+    {
+        <a class="reader-nav__link reader-nav__link--next" asp-page="/Episodes/Details" asp-route-id="@Model.Next.EpisodeId">
+            <span class="reader-nav__label">下一章<i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+            <span class="reader-nav__title">@Model.Next.Title</span>
+        </a>
+    }
+    else
+    {
+        <span class="reader-nav__link reader-nav__link--next reader-nav__link--disabled">
+            <span class="reader-nav__label">下一章<i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+            <span class="reader-nav__title">已是最新一章</span>
+        </span>
+    }
+</nav>

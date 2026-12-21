@@ -174,6 +174,14 @@ const createCommentSectionApp = (el) => createApp({
     },
     methods: {
         /**
+         * 介面擲骰的骰子。指令骰只留一顆面數 0 的佔位骰（用來鎖住編輯），結果已經在正文的標籤裡，不另外畫（Issue #403）
+         * @param {Object} comment - 留言
+         * @returns {Array<{value: number, sides: number}>} 面數不是 0 的骰子
+         */
+        getUiDices(comment) {
+            return (comment.dices || []).filter(dice => dice.sides !== 0);
+        },
+        /**
          * Builds the options passed to the shared CKEditor factory (ckeditor-setup.js).
          * @param {HTMLElement|null} wordCountContainer - The element that hosts the word count.
          * @returns {Object} Options for createClassicEditorAsync.
