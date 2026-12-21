@@ -60,6 +60,17 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     public Episode NextEpisode { get; set; }
 
     /// <summary>
+    /// 章節導覽（上一章、目錄、下一章）的資料；正文結尾與留言區後面共用（Issue #403）
+    /// </summary>
+    /// <param name="ariaLabel">導覽的無障礙名稱</param>
+    /// <returns>章節導覽的資料</returns>
+    public ReaderNavViewModel GetReaderNav(string ariaLabel) => new(
+        Novel.NovelID,
+        PreviousEpisode == null ? null : new ReaderNavViewModel.EpisodeLink(PreviousEpisode.EpisodeID, PreviousEpisode.Title),
+        NextEpisode == null ? null : new ReaderNavViewModel.EpisodeLink(NextEpisode.EpisodeID, NextEpisode.Title),
+        ariaLabel);
+
+    /// <summary>
     /// 這一篇依哪次投票的結果寫成（作者標記）；沒有標記或讀者看不到那場投票時為 null
     /// </summary>
     public BasedOnVotingLink BasedOnVoting { get; private set; }

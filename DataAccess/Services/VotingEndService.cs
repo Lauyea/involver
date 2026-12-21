@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.NovelModel;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -33,12 +34,7 @@ namespace DataAccess.Services
         /// <returns>這次結束的投票數</returns>
         public async Task<int> EndDueAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
         {
-            var nowLocal = ToLocal(nowUtc);
-            var dueIds = await context.Votings
-                .Where(v => !v.End
-                    && ((v.Limit == LimitType.Time && v.DeadLine != null && v.DeadLine <= nowLocal)
-                        || (v.Limit == LimitType.Number && v.NumberLimit != null && v.TotalNumber >= v.NumberLimit)
-                        || (v.Limit == LimitType.Value && v.CoinLimit != null && v.TotalCoins >= v.CoinLimit)))
+            var dueIds = await DueVotings(ToLocal(nowUtc))
                 .OrderBy(v => v.VotingID)
                 .Select(v => v.VotingID)
                 .Take(BatchSize)
@@ -65,6 +61,33 @@ namespace DataAccess.Services
             if (failures.Count > 0)
             {
                 throw new AggregateException($"結束了 {ended} 場投票，{failures.Count} 場失敗。", failures);
+            }
+
+            return ended;
+        }
+
+        /// <summary>
+        /// 結束一部作品所有該結束的投票。新增或編輯章節時，「依投票寫成」只列出已結束的投票，
+        /// 投票剛到期、排程還沒跑時要先結束，否則作者選不到（Issue #403）
+        /// </summary>
+        /// <param name="novelId">作品 ID</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次結束的投票數</returns>
+        public async Task<int> EndDueInNovelAsync(int novelId, DateTime nowUtc, CancellationToken cancellationToken = default)
+        {
+            var dueIds = await DueVotings(ToLocal(nowUtc))
+                .Where(v => v.Episode!.NovelID == novelId)
+                .Select(v => v.VotingID)
+                .ToListAsync(cancellationToken);
+
+            var ended = 0;
+            foreach (var votingId in dueIds)
+            {
+                if (await EndIfDueAsync(votingId, nowUtc, cancellationToken))
+                {
+                    ended++;
+                }
             }
 
             return ended;
@@ -250,6 +273,18 @@ namespace DataAccess.Services
                 .Where(v => v.NormalOptionID != null && v.NormalOption!.VotingID == votingId)
                 .MaxAsync(v => v.CreatedAt, cancellationToken);
         }
+
+        /// <summary>
+        /// 還沒結束、但已經過了期限，或已經達到票數、In 幣上限的投票
+        /// </summary>
+        /// <param name="nowLocal">現在時間（伺服器時間，投票期限用的時區）</param>
+        /// <returns>該結束的投票查詢</returns>
+        private IQueryable<Voting> DueVotings(DateTime nowLocal)
+            => context.Votings
+                .Where(v => !v.End
+                    && ((v.Limit == LimitType.Time && v.DeadLine != null && v.DeadLine <= nowLocal)
+                        || (v.Limit == LimitType.Number && v.NumberLimit != null && v.TotalNumber >= v.NumberLimit)
+                        || (v.Limit == LimitType.Value && v.CoinLimit != null && v.TotalCoins >= v.CoinLimit)));
 
         /// <summary>
         /// 把伺服器時間換算成 UTC

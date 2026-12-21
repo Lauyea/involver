@@ -91,7 +91,7 @@
                     <p v-if="comment.involverInfo" class="small text-body-secondary mb-2"><small>{{ comment.involverInfo }}</small></p>
                     
                     <!-- Content -->
-                    <div v-if="!comment.isEditing" class="ck-content mt-2" v-html="comment.content"></div>
+                    <div v-if="!comment.isEditing" class="ck-content comment-body mt-2" v-html="comment.content"></div>
                     
                     <!-- Editor -->
                     <div v-if="comment.isEditing" class="mt-2">
@@ -106,12 +106,9 @@
                     </div>
 
                     <!-- Dices -->
-                    <div class="comment-dice" v-if="comment.dices && comment.dices.length > 0">
-                        <template v-for="dice in comment.dices">
-                            <i class="fas fa-dice-d20"></i> &nbsp;
-                            <template v-if="dice.sides !== 0 && dice.value !== 0">
-                                {{ dice.value }} / {{ dice.sides }} &nbsp;
-                            </template>
+                    <div class="comment-dice" v-if="getUiDices(comment).length > 0">
+                        <template v-for="dice in getUiDices(comment)">
+                            <i class="fas fa-dice-d20" aria-hidden="true"></i> &nbsp;{{ dice.value }} / {{ dice.sides }} &nbsp;
                         </template>
                     </div>
 

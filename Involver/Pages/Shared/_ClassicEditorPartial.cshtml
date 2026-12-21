@@ -9,22 +9,38 @@
     import { createClassicEditorAsync } from '/js/ckeditor-setup.js';
 
     const editorTextarea = document.getElementById('@editorId');
+    const wordCountContainer = document.getElementById('@wordCountDivId');
     const maxLength = @maxLength;
 
     try {
         const editor = await createClassicEditorAsync(editorTextarea, {
             maxLength,
             onLimitExceeded: () => alert(`輸入字元超過最大限制: ${maxLength}`),
-            wordCountContainer: document.getElementById('@wordCountDivId')
+            wordCountContainer
         });
 
         // form-validation.js 送出表單前會透過 window.editor 同步內容與檢查是否為空
         window.editor = editor;
 
+        // 伺服器的上限算的是含格式（HTML 標籤）的長度，比畫面上的字元數多；一起顯示，作者才知道離上限多遠（Issue #403）
+        const htmlLength = document.createElement('div');
+        htmlLength.className = 'editor-html-length';
+        wordCountContainer?.append(htmlLength);
+
+        /**
+         * 把編輯器內容同步到 textarea，並更新含格式的長度
+         */
+        const syncContent = () => {
+            const data = editor.getData();
+            editorTextarea.value = data;
+            const isOver = data.length > maxLength;
+            htmlLength.textContent = `含格式 ${data.length.toLocaleString()} / ${maxLength.toLocaleString()} 字元${isOver ? '，超過上限' : ''}`;
+            htmlLength.classList.toggle('text-danger', isOver);
+        };
+
         // 監聽 'change:data' 事件，即時同步內容到 textarea
-        editor.model.document.on('change:data', () => {
-            editorTextarea.value = editor.getData();
-        });
+        editor.model.document.on('change:data', syncContent);
+        syncContent();
     } catch (error) {
         console.error('CKEditor 初始化失敗：', error);
     }

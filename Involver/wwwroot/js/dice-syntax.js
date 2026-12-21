@@ -177,7 +177,7 @@ export function getPlainText(html) {
 
 /**
  * 去掉所有屬性後重新序列化 HTML，避免連結網址等屬性裡的文字被算成擲骰指令。
- * 伺服器實際處理的是含屬性的 HTML；這裡只用來比較「文字裡的指令有沒有被標籤切開」。
+ * 伺服器只擲 HTML 文字裡的指令，屬性裡的不擲（Issue #403）；這裡用來比較「文字裡的指令有沒有被標籤切開」。
  * @param {string} html - 編輯器的 HTML 內容
  * @returns {string} 沒有屬性的 HTML
  */
