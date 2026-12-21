@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 
 using Involver.Helpers;
 
@@ -31,7 +31,7 @@ namespace InvolverTest.Helpers
 
             // Assert
             Assert.That(result == 1);
-            Assert.That("5D10: " == strToDice[..6]);
+            Assert.That(strToDice, Does.Match("^<span class=\"dice-inline\">5D10: \\d+</span>$"));
         }
 
         [Test]
@@ -46,7 +46,7 @@ namespace InvolverTest.Helpers
 
             // Assert
             Assert.That(result == 1);
-            Assert.That("10D10: " == strToDice[..7]);
+            Assert.That(strToDice, Does.Match("^<span class=\"dice-inline\">10D10: \\d+</span>$"));
         }
 
         [Test]
@@ -61,7 +61,7 @@ namespace InvolverTest.Helpers
 
             // Assert
             Assert.That(result == 5);
-            Assert.That("<p>5D10: " == strToDice[..9]);
+            Assert.That(strToDice, Does.StartWith("<p><span class=\"dice-inline\">5D10: "));
         }
 
         [Test]
@@ -75,12 +75,12 @@ namespace InvolverTest.Helpers
             // Act
             for (int i = 0; i < 100; i++)
             {
-                string strToDice = "Dice01D03";// EX: "1D3: 2"
+                string strToDice = "Dice01D03";// EX: "<span class="dice-inline">1D03: 2</span>"
 
                 var result = DiceHelper.ReplaceRollDiceString(
                     ref strToDice);
 
-                var lastNumber = strToDice[6];
+                var lastNumber = strToDice[^8];
 
                 if (lastNumber == '1')
                 {
@@ -152,6 +152,52 @@ namespace InvolverTest.Helpers
 
             Assert.That(replacements, Is.EqualTo(2));
             Assert.That(diceRolled, Is.EqualTo(7));
+        }
+
+        [Test]
+        public void ReplaceRollDiceString_WithCommandsInFormattedText_WrapsEachResultInSystemTag()
+        {
+            string html = "<p>攻擊 <strong>Dice01D20</strong> 與 Dice02D06。</p><p>1D20: 20</p>";
+
+            var replacements = DiceHelper.ReplaceRollDiceString(ref html, out _);
+
+            Assert.That(replacements, Is.EqualTo(2));
+            Assert.That(html, Does.Match("^<p>攻擊 <strong><span class=\"dice-inline\">1D20: \\d+</span></strong> 與 <span class=\"dice-inline\">2D06: \\d+</span>。</p><p>1D20: 20</p>$"));
+        }
+
+        [Test]
+        public void ReplaceRollDiceString_WithCommandInAttribute_DoesNotRollIt()
+        {
+            string html = "<p><a href=\"https://example.com/Dice01D20\" title=\"Dice01D20\">連結</a></p>";
+            var original = html;
+
+            var replacements = DiceHelper.ReplaceRollDiceString(ref html, out int diceRolled);
+
+            Assert.That(replacements, Is.Zero);
+            Assert.That(diceRolled, Is.Zero);
+            Assert.That(html, Is.EqualTo(original));
+        }
+
+        [Test]
+        public void RemoveSystemDiceMarkers_WithForgedInlineResult_RemovesIt()
+        {
+            var sanitized = CustomHtmlSanitizer.SanitizeHtml("<p>擲出 <span class=\"dice-inline\">1D20: 20</span></p>");
+
+            var result = DiceHelper.RemoveSystemDiceMarkers(sanitized);
+
+            Assert.That(result, Does.Not.Contain("dice-inline"));
+            Assert.That(result, Does.Not.Contain("1D20: 20"));
+        }
+
+        [Test]
+        public void ReplaceRollDiceString_AfterRemovingForgedTags_KeepsOnlyServerTags()
+        {
+            var html = DiceHelper.RemoveSystemDiceMarkers(
+                CustomHtmlSanitizer.SanitizeHtml("<p><span class=\"dice-inline\">1D20: 20</span> Dice01D20</p>"));
+
+            DiceHelper.ReplaceRollDiceString(ref html, out _);
+
+            Assert.That(html, Does.Match("^<p> <span class=\"dice-inline\">1D20: \\d+</span></p>$"));
         }
     }
 }

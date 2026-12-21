@@ -96,39 +96,7 @@
         <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Episode, Model.Episode.EpisodeID.ToString())" />
     }
 
-    <nav class="reader-nav" aria-label="章節導覽">
-        @if (Model.PreviousEpisode != null)
-        {
-            <a class="reader-nav__link reader-nav__link--prev" asp-page="./Details" asp-route-id="@Model.PreviousEpisode.EpisodeID">
-                <span class="reader-nav__label"><i class="fas fa-chevron-left" aria-hidden="true"></i>上一章</span>
-                <span class="reader-nav__title">@Model.PreviousEpisode.Title</span>
-            </a>
-        }
-        else
-        {
-            <span class="reader-nav__link reader-nav__link--prev reader-nav__link--disabled">
-                <span class="reader-nav__label"><i class="fas fa-chevron-left" aria-hidden="true"></i>上一章</span>
-                <span class="reader-nav__title">這是第一章</span>
-            </span>
-        }
-        <a class="reader-nav__toc" asp-page="/Novels/Details" asp-route-id="@Model.Novel.NovelID" asp-fragment="EpisodesHead" aria-label="章節目錄" title="章節目錄">
-            <i class="fas fa-list-ol" aria-hidden="true"></i>
-        </a>
-        @if (Model.NextEpisode != null)
-        {
-            <a class="reader-nav__link reader-nav__link--next" asp-page="./Details" asp-route-id="@Model.NextEpisode.EpisodeID">
-                <span class="reader-nav__label">下一章<i class="fas fa-chevron-right" aria-hidden="true"></i></span>
-                <span class="reader-nav__title">@Model.NextEpisode.Title</span>
-            </a>
-        }
-        else
-        {
-            <span class="reader-nav__link reader-nav__link--next reader-nav__link--disabled">
-                <span class="reader-nav__label">下一章<i class="fas fa-chevron-right" aria-hidden="true"></i></span>
-                <span class="reader-nav__title">已是最新一章</span>
-            </span>
-        }
-    </nav>
+    <partial name="_ReaderNavPartial" model='Model.GetReaderNav("章節導覽")' />
     <div class="reader__share">
         <div class="fb-share-button" data-href="https://involver.tw/Episodes/Details?id=@Model.Episode.EpisodeID" data-layout="button_count"></div>
     </div>
@@ -154,6 +122,8 @@
     <h2 id="episode-comments-title" class="content-section-title">評論</h2>
     @await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID })
 </section>
+@* 讀完留言直接去下一章（Issue #403）：安科讀者的動線是正文 → 投票 → 留言 → 下一章 *@
+<partial name="_ReaderNavPartial" model='Model.GetReaderNav("留言後的章節導覽")' />
 
 </div>
 

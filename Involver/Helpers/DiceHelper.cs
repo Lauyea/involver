@@ -1,4 +1,4 @@
-﻿using System.Text;
+using System.Text;
 
 using HtmlAgilityPack;
 
@@ -9,9 +9,20 @@ namespace Involver.Helpers
         /// <summary>
         /// 系統骰（網站擲出、讀者用來確認結果真的隨機）的顯示用 class：留言結尾的擲骰標記與介面擲骰的點數。
         /// 使用者送出的內容不能帶這些 class，否則可以偽造系統骰（Issue #301）。
-        /// 指令骰（DiceXXDYY 取代成的文字）可以手寫是刻意的設計，不在此列。
+        /// 指令骰（DiceXXDYY）的結果也包在系統標籤裡（<see cref="InlineResultClass"/>，Issue #403）：
+        /// 作者仍然可以手寫「1D20: 20」，但手寫的沒有標籤，讀者分得出來。
         /// </summary>
-        public static readonly IReadOnlyList<string> SystemDiceClasses = ["dice-roll-info", "comment-dice"];
+        public static readonly IReadOnlyList<string> SystemDiceClasses = ["dice-roll-info", "comment-dice", InlineResultClass];
+
+        /// <summary>
+        /// 指令骰結果的標籤 class：伺服器把 DiceXXDYY 換成結果時包在這個 class 的 span 裡（Issue #403）
+        /// </summary>
+        public const string InlineResultClass = "dice-inline";
+
+        /// <summary>
+        /// 擲骰指令的開頭
+        /// </summary>
+        private const string CommandPrefix = "Dice";
 
         /// <summary>
         /// 介面擲骰一次最多擲幾顆（留言視窗的「次數」欄位上限）。
@@ -100,66 +111,97 @@ namespace Involver.Helpers
 
         /// <summary>
         /// 取代留言內容中的擲骰指令字串，回傳成功取代的數量，並給出總共擲了幾顆骰子（Issue #301）。
+        /// 只取代文字裡的指令，結果包在 <see cref="InlineResultClass"/> 的標籤裡，讀者分得出哪些結果是網站擲的（Issue #403）；
+        /// 連結網址、圖片說明這類屬性裡的指令不擲，標籤放不進屬性。
+        /// 要傳入 <see cref="RemoveSystemDiceMarkers"/> 處理過的 HTML，使用者自己寫的同名標籤才不會被當成網站擲的。
         /// </summary>
-        /// <param name="strToDice">要處理的留言內容字串。</param>
+        /// <param name="strToDice">要處理的留言內容 HTML。</param>
         /// <param name="diceRolled">所有指令合計擲出的骰子顆數，例如 Dice05D10 算 5 顆。</param>
         /// <returns>成功取代的指令數量。</returns>
         public static int ReplaceRollDiceString(ref string strToDice, out int diceRolled)
         {
             diceRolled = 0;
-            Random random = new();
-            int start = 0;
-            int replacements = 0;
 
-            // 使用 while 迴圈來尋找所有 "Dice" 關鍵字
-            while ((start < strToDice.Length) && (start = strToDice.IndexOf("Dice", start)) != -1)
+            // 沒有指令就不必解析 HTML（正式環境只有一顆核心）
+            if (string.IsNullOrEmpty(strToDice) || !strToDice.Contains(CommandPrefix, StringComparison.Ordinal))
             {
-                // 檢查格式是否為 DiceXXDYY (共9個字元)
-                if (strToDice.Length >= start + 9 && strToDice[start + 6] == 'D')
+                return 0;
+            }
+
+            var doc = new HtmlDocument();
+            doc.LoadHtml(strToDice);
+            var random = new Random();
+            var replacements = 0;
+            foreach (var textNode in doc.DocumentNode.Descendants().OfType<HtmlTextNode>().ToList())
+            {
+                // HtmlTextNode.Text 是原始的 HTML 文字（字元參照沒有還原），寫回時原樣輸出，所以可以直接放進標籤
+                var text = textNode.Text;
+                var count = RollCommandsInText(ref text, random, out int rolled);
+                if (count > 0)
                 {
-                    // 嘗試解析擲骰次數與骰子面數
-                    if (int.TryParse(strToDice.Substring(start + 4, 2), out int rollTimes) &&
-                        int.TryParse(strToDice.Substring(start + 7, 2), out int diceSides))
+                    textNode.Text = text;
+                    replacements += count;
+                    diceRolled += rolled;
+                }
+            }
+
+            if (replacements > 0)
+            {
+                strToDice = doc.DocumentNode.OuterHtml;
+            }
+
+            return replacements;
+        }
+
+        /// <summary>
+        /// 擲一段文字裡的 DiceXXDYY 指令，換成包在 <see cref="InlineResultClass"/> 標籤裡的結果，例如「5D10: 27」。
+        /// 格式是 Dice 加上兩位數的顆數、D、兩位數的面數（共 9 個字元），顆數與面數都要大於 0；
+        /// 前端的 dice-syntax.js 依同樣的規則提醒寫錯的指令。
+        /// </summary>
+        /// <param name="text">一個文字節點的原始 HTML 文字</param>
+        /// <param name="random">亂數產生器</param>
+        /// <param name="diceRolled">這段文字擲出的骰子顆數</param>
+        /// <returns>取代的指令數量</returns>
+        private static int RollCommandsInText(ref string text, Random random, out int diceRolled)
+        {
+            diceRolled = 0;
+            var replacements = 0;
+            var builder = new StringBuilder(text.Length);
+            var copied = 0;
+            var start = 0;
+
+            while ((start = text.IndexOf(CommandPrefix, start, StringComparison.Ordinal)) != -1)
+            {
+                if (text.Length >= start + 9
+                    && text[start + 6] == 'D'
+                    && int.TryParse(text.AsSpan(start + 4, 2), out int rollTimes)
+                    && int.TryParse(text.AsSpan(start + 7, 2), out int diceSides)
+                    && rollTimes > 0
+                    && diceSides > 0)
+                {
+                    var diceValue = 0;
+                    for (var i = 0; i < rollTimes; i++)
                     {
-                        // 確保數值有效
-                        if (rollTimes > 0 && diceSides > 0)
-                        {
-                            int diceValue = 0;
-                            for (int i = 0; i < rollTimes; i++)
-                            {
-                                diceValue += random.Next(1, diceSides + 1);
-                            }
-
-                            string strToBeChanged = strToDice.Substring(start, 9);
-                            string changingStr = $"{rollTimes:D1}D{diceSides:D2}: {diceValue}";
-
-                            // 使用 StringBuilder 以提升效率
-                            var stringBuilder = new StringBuilder(strToDice);
-                            stringBuilder.Replace(strToBeChanged, changingStr, start, strToBeChanged.Length);
-                            strToDice = stringBuilder.ToString();
-
-                            replacements++;
-                            diceRolled += rollTimes;
-                            // 從取代後字串的結尾繼續搜尋
-                            start += changingStr.Length;
-                        }
-                        else
-                        {
-                            // 如果 rollTimes 或 diceSides 為 0，則跳過此 "Dice"
-                            start++;
-                        }
+                        diceValue += random.Next(1, diceSides + 1);
                     }
-                    else
-                    {
-                        // 解析數字失敗，跳過
-                        start++;
-                    }
+
+                    builder.Append(text, copied, start - copied);
+                    builder.Append($"<span class=\"{InlineResultClass}\">{rollTimes:D1}D{diceSides:D2}: {diceValue}</span>");
+                    replacements++;
+                    diceRolled += rollTimes;
+                    start += 9;
+                    copied = start;
                 }
                 else
                 {
-                    // 格式不符，跳過
                     start++;
                 }
+            }
+
+            if (replacements > 0)
+            {
+                builder.Append(text, copied, text.Length - copied);
+                text = builder.ToString();
             }
 
             return replacements;

@@ -323,6 +323,22 @@ public class VotingsApiController(
             return Unauthorized();
         }
 
+        // 只有章節的作者能在這一章舉辦投票（Issue #403），和章節頁顯示「新增投票」按鈕的條件一致
+        var episode = await context.Episodes
+            .Where(e => e.EpisodeID == votingVM.EpisodeId)
+            .Select(e => new { e.OwnerID, e.IsDeleted })
+            .AsNoTracking()
+            .FirstOrDefaultAsync();
+        if (episode == null || episode.IsDeleted)
+        {
+            return NotFound("找不到章節。");
+        }
+
+        if (episode.OwnerID != profile.ProfileID)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "只有章節的作者可以舉辦投票。");
+        }
+
         // Server-side check to enforce policy for non-professional users
         if (!profile.Professional)
         {
@@ -344,7 +360,7 @@ public class VotingsApiController(
             End = false
         };
 
-        var validOptions = votingVM.Options.Where(o => !string.IsNullOrWhiteSpace(o.Content)).ToList();
+        var validOptions = (votingVM.Options ?? []).Where(o => !string.IsNullOrWhiteSpace(o.Content)).ToList();
 
         if (validOptions.Count < 2)
         {
@@ -458,6 +474,20 @@ public class VotingsApiController(
             votedOptionIds = [.. votedIds];
         }
 
+        // 依這場投票寫成的章節（Issue #403）：投票結束後在投票區連過去。一場投票只對應一個章節，
+        // 舊資料有兩章標記同一場時取較早的；已刪除或還沒發布的章節不顯示
+        var votingIds = votings.Select(v => v.VotingID).ToList();
+        var nowUtc = DateTime.UtcNow;
+        var basedOnEpisodes = (await context.Episodes
+                .Where(e => e.BasedOnVotingID != null && votingIds.Contains(e.BasedOnVotingID.Value))
+                .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                .OrderBy(e => e.EpisodeID)
+                .Select(e => new { VotingId = e.BasedOnVotingID.Value, e.EpisodeID, e.Title })
+                .AsNoTracking()
+                .ToListAsync())
+            .DistinctBy(e => e.VotingId)
+            .ToDictionary(e => e.VotingId, e => new { e.EpisodeID, e.Title });
+
         int GetVotesCount(int optionId) => voteCounts.TryGetValue(optionId, out var count) ? count : 0;
 
         var result = votings.Select(v => new
@@ -482,7 +512,8 @@ public class VotingsApiController(
                 // 自己投的選項：分享投票時，分享文字帶上自己的選擇（Issue #298）
                 Mine = votedOptionIds.Contains(o.NormalOptionID)
             }),
-            Voted = v.NormalOptions.Any(o => votedOptionIds.Contains(o.NormalOptionID))
+            Voted = v.NormalOptions.Any(o => votedOptionIds.Contains(o.NormalOptionID)),
+            BasedOnEpisode = basedOnEpisodes.GetValueOrDefault(v.VotingID),
         });
 
         return Ok(result);

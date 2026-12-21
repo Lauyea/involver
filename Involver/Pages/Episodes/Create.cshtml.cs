@@ -22,7 +22,8 @@ public class CreateModel(
     ApplicationDbContext context,
     IAuthorizationService authorizationService,
     UserManager<InvolverUser> userManager,
-    IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+    IAchievementService achievementService,
+    VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 新增章節的表單；「依哪次投票寫成」預設選同作品上一集已結束的投票
@@ -42,7 +43,7 @@ public class CreateModel(
             return Forbid();
         }
 
-        BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, Novel.NovelID, null, null, cancellationToken);
+        BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, votingEndService, Novel.NovelID, null, null, cancellationToken);
         BasedOnVoting.VotingId = await EpisodeVotingLink.GetDefaultVotingIdAsync(Context, Novel.NovelID, BasedOnVoting.Options, DateTime.UtcNow, cancellationToken);
 
         return Page();
@@ -78,7 +79,7 @@ public class CreateModel(
         if (Novel != null)
         {
             // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，送來的值一律不採用
-            BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, Novel.NovelID, null, null, cancellationToken);
+            BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, votingEndService, Novel.NovelID, null, null, cancellationToken);
             if (BasedOnVoting.Options.Count == 0)
             {
                 BasedOnVoting.VotingId = null;

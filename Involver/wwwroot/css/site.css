@@ -1902,6 +1902,11 @@ a.tag-badge {
     grid-area: main;
 }
 
+/* 編輯器下方「含格式 X / 上限」（_ClassicEditorPartial，Issue #403）：和 CKEditor 的字元數同樣大小 */
+.editor-html-length {
+    font-size: .875rem;
+}
+
 .editor-form__sidebar {
     display: flex;
     flex-direction: column;
@@ -2649,6 +2654,34 @@ nav.comment-pager {
     font-size: .8em;
     margin-right: .5em;
     padding: 0 .35em;
+}
+
+/* 連續的計算過程（例如判定幫手貼上的結果表，每一行是一段）：像引用一樣左邊線連成一條，只在第一段顯示標籤（Issue #403）。
+   段落間距改成同樣大小的內距，邊線才不會在段落之間斷開；:has() 是 Baseline Widely available，只影響外觀，不需要 fallback */
+.calc-note:has(+ .calc-note) {
+    margin-bottom: 0;
+    padding-bottom: 1rem;
+}
+
+.calc-note + .calc-note::before {
+    content: none;
+}
+
+/* 指令骰的結果（Issue #403）：伺服器把 DiceXXDYY 換成結果時包上這個 class，使用者自己寫的會在送出與顯示時移除（DiceHelper.SystemDiceClasses）。
+   有底色的膠囊加 🎲，和作者手打的「1D20: 20」分得出來。只在留言內文（.comment-body）顯示成標籤：
+   回覆、章節與文章的內容不會移除這個 class，在那裡套用的話就能偽造 */
+.comment-body .dice-inline {
+    background: var(--md-secondary-container);
+    border-radius: 999px;
+    color: var(--md-on-secondary-container);
+    font-variant-numeric: tabular-nums;
+    padding: 0 .5em;
+    white-space: nowrap;
+}
+
+.comment-body .dice-inline::before {
+    content: '🎲';
+    margin-right: .25em;
 }
 
 /* 系統附加的擲骰標記：字和計算過程一樣，但保留底色與左邊框，作者用樣式下拉做不出這個外觀，分得出是系統產生的 */

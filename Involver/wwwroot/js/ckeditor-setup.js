@@ -147,6 +147,27 @@ const HTML_SUPPORT_ALLOW = [
   }
 ];
 
+/** CKEditor 清單項目的識別屬性；每個約 50 字元，只在編輯器裡用，載入時會重新產生 */
+const LIST_ITEM_ID_ATTRIBUTE = 'data-list-item-id';
+
+/**
+ * 移除輸出 HTML 裡清單項目的識別屬性（Issue #403）。伺服器的長度上限算的是送出的 HTML，
+ * 三項清單就多了約 150 字元，畫面上的字數卻看不出來，作品簡介因此超過上限。
+ * 用瀏覽器的 HTML 解析器處理，不用字串比對；template 的內容不會執行腳本或載入圖片。
+ * @param {string} html - 編輯器輸出的 HTML
+ * @returns {string} 移除識別屬性後的 HTML；沒有時原樣回傳
+ */
+const removeListItemIds = (html) => {
+  if (!html.includes(LIST_ITEM_ID_ATTRIBUTE)) {
+    return html;
+  }
+
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  template.content.querySelectorAll(`[${LIST_ITEM_ID_ATTRIBUTE}]`).forEach((element) => element.removeAttribute(LIST_ITEM_ID_ATTRIBUTE));
+  return template.innerHTML;
+};
+
 /**
  * 取得頂端 sticky 導覽列 (#TopHead) 的高度，讓編輯器的 sticky 工具列不會被遮住。
  * @returns {number} 導覽列高度 (px)
@@ -258,6 +279,11 @@ export async function createClassicEditorAsync(element, { maxLength, onLimitExce
       }
     }
   });
+
+  // 之後所有的 getData()（同步到表單、送出前的檢查）都不含清單項目的識別屬性
+  editor.data.on('get', (evt) => {
+    evt.return = removeListItemIds(evt.return);
+  }, { priority: 'low' });
 
   if (wordCountContainer) {
     wordCountContainer.appendChild(editor.plugins.get('WordCount').wordCountContainer);

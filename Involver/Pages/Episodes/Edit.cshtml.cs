@@ -21,7 +21,8 @@ public class EditModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
-IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IAchievementService achievementService,
+    VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Episode Episode { get; set; }
@@ -73,7 +74,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         }
 
         BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
-            Context, Episode.NovelID, Episode.EpisodeID, Episode.BasedOnVotingID, cancellationToken);
+            Context, votingEndService, Episode.NovelID, Episode.EpisodeID, Episode.BasedOnVotingID, cancellationToken);
         BasedOnVoting.VotingId = Episode.BasedOnVotingID;
 
         IsSchedulePending = !Episode.IsPublished(DateTime.UtcNow);
@@ -109,7 +110,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         if (before != null)
         {
             BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
-                Context, before.NovelID, id, before.BasedOnVotingID, cancellationToken);
+                Context, votingEndService, before.NovelID, id, before.BasedOnVotingID, cancellationToken);
             if (BasedOnVoting.Options.Count == 0)
             {
                 BasedOnVoting.VotingId = before.BasedOnVotingID;

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Pages.Episodes;
 using Involver.Services;
@@ -139,7 +140,7 @@ namespace InvolverTest.Pages.Episodes
             };
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
 
-            return new EditModel(context, _authorizationService, userManager, _achievementService)
+            return new EditModel(context, _authorizationService, userManager, _achievementService, new VotingEndService(context, TimeZoneInfo.Utc))
             {
                 PageContext = new PageContext(actionContext),
                 // 模擬 [BindProperty] 綁定的結果
