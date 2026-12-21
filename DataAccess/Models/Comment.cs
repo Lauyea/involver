@@ -25,6 +25,12 @@ namespace DataAccess.Models
         public bool Block { get; set; }
 
         /// <summary>
+        /// 這則留言擲了幾顆骰子（指令骰加介面擲骰）。大於 0 的留言不能編輯，顯示時保留系統骰標記。
+        /// 舊留言由 migration 回填：指令骰只記 1 顆，介面擲骰照顆數記。
+        /// </summary>
+        public int DiceRolledCount { get; set; }
+
+        /// <summary>
         /// FK to Profile
         /// </summary>
         [Required]

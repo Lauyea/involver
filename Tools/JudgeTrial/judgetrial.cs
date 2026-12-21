@@ -261,11 +261,10 @@ async Task<int> SeedAsync(Scenario scenario)
     {
         var html = string.Concat(comment.GetProperty("text").GetString()!.Split('\n').Select(line => $"<p>{WebUtility.HtmlEncode(line)}</p>"));
         var diceCount = comment.GetProperty("diceCount").GetInt32();
-        var entity = new Comment { Content = html, ProfileID = AuthorId, EpisodeID = battle.EpisodeID, UpdateTime = time, Dices = [] };
+        var entity = new Comment { Content = html, ProfileID = AuthorId, EpisodeID = battle.EpisodeID, UpdateTime = time, DiceRolledCount = diceCount };
         if (diceCount > 0)
         {
-            // 和 CommentsApiController 的文字擲骰相同：放一筆 Sides = 0 的紀錄，內文最後加上擲出的骰子顆數
-            entity.Dices.Add(new Dice { Sides = 0, Value = 0 });
+            // 和 CommentsApiController 的文字擲骰相同：記下擲出的骰子顆數，內文最後加上系統擲骰標記
             entity.Content += $"<p class='dice-roll-info' data-dicecount='{diceCount}'>🎲 此評論擲了 {diceCount} 顆骰子</p>";
         }
 
