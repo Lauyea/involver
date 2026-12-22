@@ -9,6 +9,10 @@
 //   node .claude/hooks/guard-git.mjs --mark-reviewed
 // 會把目前暫存內容的 tree hash 寫進 git 目錄（各 worktree 分開）。review 之後又改了程式碼，
 // tree hash 就對不上，要重新確認後再記錄一次。
+//
+// 計算行數（git add 之後執行，所有 Agent 都適用，算法和擋 commit 時相同）：
+//   node .claude/hooks/guard-git.mjs --count
+// 印出暫存內容的程式碼變更行數，以及有沒有超過門檻。算不出來或沒有暫存檔案時結束代碼是 1，不會顯示成 0 行。
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -108,26 +112,56 @@ const decide = (decision, reason) => {
  * 測試不算：測試寫得越多越容易超過門檻，等於鼓勵少寫測試。
  * @param {string} cwd - 指令執行的目錄
  * @param {boolean} includeUnstaged - git commit -a 時連未 staged 的變更一起算
- * @returns {number} 變更行數，取不到時回傳 0
+ * @returns {number} 變更行數
+ * @throws git 執行失敗時（例如不在儲存庫裡）
  */
 const countCodeLines = (cwd, includeUnstaged) => {
+  const output = execFileSync('git', [
+    'diff', includeUnstaged ? 'HEAD' : '--cached', '--numstat', '--',
+    // 一律從儲存庫根目錄算（top）：在子目錄執行 git commit 時，相對路徑的 pathspec 會漏算或排除不到
+    ':(top,glob)**/*.cs', ':(top,glob)**/*.cshtml', ':(top,glob)**/*.js', ':(top,glob)**/*.css',
+    ':(top,exclude)InvolverTest',
+    ':(top,exclude,glob)**/Migrations/*.Designer.cs',
+    ':(top,exclude,glob)**/*ModelSnapshot.cs',
+    ':(top,exclude)Involver/wwwroot/lib',
+  ], { cwd, encoding: 'utf8' });
+  return output.split('\n')
+    .map((line) => line.split('\t'))
+    .reduce((sum, [added, deleted]) => sum + (Number(added) || 0) + (Number(deleted) || 0), 0);
+};
+
+/**
+ * 計算程式碼變更行數，失敗時當成 0：hook 自己出錯時不擋 commit
+ * @param {string} cwd - 指令執行的目錄
+ * @param {boolean} includeUnstaged - git commit -a 時連未 staged 的變更一起算
+ * @returns {number} 變更行數，取不到時回傳 0
+ */
+const countCodeLinesOrZero = (cwd, includeUnstaged) => {
   try {
-    const output = execFileSync('git', [
-      'diff', includeUnstaged ? 'HEAD' : '--cached', '--numstat', '--',
-      // 一律從儲存庫根目錄算（top）：在子目錄執行 git commit 時，相對路徑的 pathspec 會漏算或排除不到
-      ':(top,glob)**/*.cs', ':(top,glob)**/*.cshtml', ':(top,glob)**/*.js', ':(top,glob)**/*.css',
-      ':(top,exclude)InvolverTest',
-      ':(top,exclude,glob)**/Migrations/*.Designer.cs',
-      ':(top,exclude,glob)**/*ModelSnapshot.cs',
-      ':(top,exclude)Involver/wwwroot/lib',
-    ], { cwd, encoding: 'utf8' });
-    return output.split('\n')
-      .map((line) => line.split('\t'))
-      .reduce((sum, [added, deleted]) => sum + (Number(added) || 0) + (Number(deleted) || 0), 0);
+    return countCodeLines(cwd, includeUnstaged);
   } catch {
     return 0;
   }
 };
+
+if (process.argv.includes('--count')) {
+  const cwd = process.cwd();
+  try {
+    if (!execFileSync('git', ['diff', '--cached', '--name-only'], { cwd, encoding: 'utf8' }).trim()) {
+      console.error('沒有暫存的檔案，無法計算：先 git add 要 commit 的檔案。');
+      process.exit(1);
+    }
+
+    const lines = countCodeLines(cwd, false);
+    console.log(lines > REVIEW_THRESHOLD
+      ? `程式碼變更 ${lines} 行，超過 ${REVIEW_THRESHOLD} 行：commit 前要先 code review。`
+      : `程式碼變更 ${lines} 行，沒有超過 ${REVIEW_THRESHOLD} 行。有 High／Critical 的區塊時仍要 code review。`);
+    process.exit(0);
+  } catch {
+    console.error('計算失敗，不能當成 0 行：請確認在儲存庫裡執行，以及上面 git 的錯誤訊息。');
+    process.exit(1);
+  }
+}
 
 if (process.argv.includes('--mark-reviewed')) {
   const cwd = process.cwd();
@@ -139,7 +173,7 @@ if (process.argv.includes('--mark-reviewed')) {
   }
 
   writeFileSync(markerPath, `${tree}\n`, 'utf8');
-  console.log(`已記錄 review：暫存內容 ${tree.slice(0, 12)}（程式碼變更 ${countCodeLines(cwd, false)} 行）。之後再修改並 git add，要重新記錄。`);
+  console.log(`已記錄 review：暫存內容 ${tree.slice(0, 12)}（程式碼變更 ${countCodeLinesOrZero(cwd, false)} 行）。之後再修改並 git add，要重新記錄。`);
   process.exit(0);
 }
 
@@ -179,7 +213,7 @@ if (isCommit) {
   } else {
     const cwd = input?.cwd || process.cwd();
     const commitsAll = /\s(?:-[a-zA-Z]*a[a-zA-Z]*|--all)(?:\s|$)/.test(commitSegment);
-    const lines = countCodeLines(cwd, commitsAll);
+    const lines = countCodeLinesOrZero(cwd, commitsAll);
     // 沒超過門檻、或暫存內容已經記錄過 review，就不輸出：使用者已經在對話裡同意 commit，不必再點一次
     if (lines > REVIEW_THRESHOLD) {
       if (commitsAll) {
