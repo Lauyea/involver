@@ -20,6 +20,12 @@ jobs:
       uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
+    - name: Frontend lint
+      # 檢查所有 CSS、JS 與 .cshtml 的前端規範（Tools/FrontendLint/felint.cs）；不需要先建置方案，放在前面讓問題早一點失敗
+      working-directory: Tools/FrontendLint
+      run: |
+        dotnet run felint.cs -- --self-test
+        dotnet run felint.cs -- --all
     - name: Restore dependencies
       run: dotnet restore
     - name: Build
