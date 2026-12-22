@@ -1,0 +1,155 @@
+#nullable enable
+
+using System.ComponentModel.DataAnnotations;
+
+using DataAccess.Common;
+
+namespace Involver.Models.ViewModels.Api
+{
+    /// <summary>
+    /// 開放安價或修改截止時間的請求內容（Issue #403）
+    /// </summary>
+    public class OpenAnkaDto
+    {
+        /// <summary>
+        /// 截止時間（伺服器時間，和投票期限相同），要晚於現在
+        /// </summary>
+        [Required]
+        public DateTime? Deadline { get; set; }
+    }
+
+    /// <summary>
+    /// 作者過濾並抽選安價的請求內容（Issue #403）
+    /// </summary>
+    public class DrawAnkaDto
+    {
+        /// <summary>
+        /// 每則安價的過濾結果；沒有列出的安價視為不採用
+        /// </summary>
+        public List<AnkaReviewDto> Reviews { get; set; } = [];
+    }
+
+    /// <summary>
+    /// 一則安價的過濾結果
+    /// </summary>
+    public class AnkaReviewDto
+    {
+        /// <summary>
+        /// 安價的回覆 ID
+        /// </summary>
+        public int MessageId { get; set; }
+
+        /// <summary>
+        /// 是否採用
+        /// </summary>
+        public bool Adopted { get; set; }
+
+        /// <summary>
+        /// 沒有採用的理由，可以不填
+        /// </summary>
+        [StringLength(Parameters.AnkaRejectReasonLength)]
+        public string? Reason { get; set; }
+    }
+
+    /// <summary>
+    /// 留言上顯示的安價狀態（Issue #403）。抽選之前只公開則數，抽選後才公開名單與擲骰結果
+    /// </summary>
+    public class AnkaSummaryDto
+    {
+        /// <summary>
+        /// 截止時間，顯示用（yyyy/MM/dd HH:mm）
+        /// </summary>
+        public string Deadline { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 截止時間，給 datetime-local 輸入框用（yyyy-MM-ddTHH:mm）
+        /// </summary>
+        public string DeadlineInput { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 是否還在開放期間
+        /// </summary>
+        public bool IsOpen { get; set; }
+
+        /// <summary>
+        /// 目前的安價則數
+        /// </summary>
+        public int Count { get; set; }
+
+        /// <summary>
+        /// 目前的使用者在這則留言底下已經提過安價
+        /// </summary>
+        public bool HasCurrentUserAnka { get; set; }
+
+        /// <summary>
+        /// 目前的使用者是開放安價的作者，可以修改截止時間與抽選
+        /// </summary>
+        public bool CanManage { get; set; }
+
+        /// <summary>
+        /// 是否已經抽選
+        /// </summary>
+        public bool IsDrawn { get; set; }
+
+        /// <summary>
+        /// 抽選時間，顯示用；還沒抽選時為 null
+        /// </summary>
+        public string? DrawnAt { get; set; }
+
+        /// <summary>
+        /// 擲骰的面數，也就是採用的則數；還沒抽選時為 0
+        /// </summary>
+        public int Sides { get; set; }
+
+        /// <summary>
+        /// 擲出的點數，也就是抽中的編號；還沒抽選時為 0
+        /// </summary>
+        public int DrawnNumber { get; set; }
+
+        /// <summary>
+        /// 採用的安價，依編號排列；還沒抽選時是空的
+        /// </summary>
+        public List<AnkaEntryDto> Entries { get; set; } = [];
+
+        /// <summary>
+        /// 沒有採用的則數；還沒抽選時為 0
+        /// </summary>
+        public int RejectedCount { get; set; }
+    }
+
+    /// <summary>
+    /// 抽選名單上的一則安價
+    /// </summary>
+    public class AnkaEntryDto
+    {
+        /// <summary>
+        /// 編號，從 1 開始，依送出順序
+        /// </summary>
+        public int Number { get; set; }
+
+        /// <summary>
+        /// 安價的回覆 ID
+        /// </summary>
+        public int MessageId { get; set; }
+
+        /// <summary>
+        /// 提出安價的讀者名稱；帳號刪除時為 null
+        /// </summary>
+        public string? UserName { get; set; }
+
+        /// <summary>
+        /// 安價內容（純文字）；抽選後才被封鎖的安價為 null
+        /// </summary>
+        public string? Content { get; set; }
+
+        /// <summary>
+        /// 抽選後才被封鎖，內容不顯示
+        /// </summary>
+        public bool IsBlocked { get; set; }
+
+        /// <summary>
+        /// 是否被抽中
+        /// </summary>
+        public bool IsDrawn { get; set; }
+    }
+}

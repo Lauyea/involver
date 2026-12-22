@@ -5,6 +5,7 @@
 
 <div class="comment-app" data-comment-section
      id="@Model.InstanceId"
+     data-can-open-anka="@Model.CanOpenAnka.ToString().ToLower()"
      data-from="@Model.From" 
      data-from-id="@Model.FromID" 
      data-is-order-fixed="@Model.IsCommentOrderFixed.ToString().ToLower()"
@@ -112,6 +113,37 @@
                         </template>
                     </div>
 
+                    @* 開放安價（Issue #403）：抽選前只公開則數，抽選後公開編號名單與擲骰結果 *@
+                    <section v-if="comment.anka" class="anka-panel" :aria-label="'安價，' + getAnkaStatusText(comment.anka)">
+                        <p class="anka-panel__status">
+                            <span class="anka-badge" :class="{ 'anka-badge--open': comment.anka.isOpen }">{{ comment.anka.isOpen ? '安價開放中' : '安價已截止' }}</span>
+                            <span>{{ getAnkaStatusText(comment.anka) }}</span>
+                        </p>
+                        <template v-if="comment.anka.isDrawn">
+                            <p class="anka-panel__roll">🎲 1D{{ comment.anka.sides }}：{{ comment.anka.drawnNumber }}　抽中 #{{ comment.anka.drawnNumber }}</p>
+                            <ul class="anka-panel__list">
+                                <li v-for="entry in comment.anka.entries" :key="entry.messageId" class="anka-panel__item" :class="{ 'anka-panel__item--drawn': entry.isDrawn }">
+                                    <span class="anka-panel__number">#{{ entry.number }}</span>
+                                    <span class="anka-panel__text">
+                                        <span class="anka-panel__user">{{ entry.userName || '已刪除的帳號' }}</span>
+                                        <span v-if="entry.isBlocked" class="text-body-secondary">（已封鎖）</span>
+                                        <span v-else class="anka-panel__content">{{ entry.content }}</span>
+                                    </span>
+                                    <span v-if="entry.isDrawn" class="anka-badge anka-badge--drawn">抽中</span>
+                                </li>
+                            </ul>
+                            <p v-if="comment.anka.rejectedCount > 0" class="anka-panel__note">另有 {{ comment.anka.rejectedCount }} 則沒有採用，理由在留言裡。</p>
+                        </template>
+                        <div class="anka-panel__actions">
+                            <button v-if="comment.anka.canManage && !comment.anka.isOpen && !comment.anka.isDrawn" type="button" class="btn btn-primary btn-sm" @@click="getMessagesAsync(comment)">
+                                <i class="fas fa-dice" aria-hidden="true"></i> 過濾並抽選
+                            </button>
+                            <button v-else type="button" class="btn btn-outline-primary btn-sm" @@click="getMessagesAsync(comment)">
+                                {{ comment.anka.isOpen && !comment.anka.canManage && !comment.anka.hasCurrentUserAnka ? '提出安價' : '查看安價' }}
+                            </button>
+                        </div>
+                    </section>
+
                     <!-- Control Menu -->
                     <div class="comment-actions">
                         <!-- Agree Button -->
@@ -124,7 +156,7 @@
                             <i class="far fa-comments" aria-hidden="true"></i><span aria-hidden="true">留言 {{ comment.messagesCount }}</span>
                         </button>
                         <!-- Dropdown Menu -->
-                        <div v-if="comment.canEdit || comment.canBlock" class="dropdown d-inline-flex ms-auto">
+                        <div v-if="comment.canEdit || comment.canBlock || canOpenAnkaOn(comment)" class="dropdown d-inline-flex ms-auto">
                             <button type="button" class="comment-action" data-bs-toggle="dropdown" aria-expanded="false" aria-label="更多操作"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button>
                             <div class="dropdown-menu dropdown-menu-end">
                                 <button v-if="comment.canEdit && !comment.hasRolledDice" @@click="toggleCommentEdit(comment)" class="dropdown-item">
@@ -136,6 +168,19 @@
                                 <button v-if="comment.canBlock" @@click="updateCommentBlockAsync(comment)" class="dropdown-item">
                                     <i class="fas fa-lock"></i> {{ comment.isBlocked ? '解除封鎖' : '封鎖' }}
                                 </button>
+                                <template v-if="canOpenAnkaOn(comment)">
+                                    <button v-if="!comment.anka" type="button" @@click="showAnkaModal(comment)" class="dropdown-item">
+                                        <i class="fas fa-hand-paper" aria-hidden="true"></i> 開放安價
+                                    </button>
+                                    <template v-else-if="comment.anka.isOpen">
+                                        <button type="button" @@click="showAnkaModal(comment)" class="dropdown-item">
+                                            <i class="far fa-clock" aria-hidden="true"></i> 修改安價截止時間
+                                        </button>
+                                        <button type="button" @@click="closeAnkaAsync(comment)" class="dropdown-item">
+                                            <i class="fas fa-stop-circle" aria-hidden="true"></i> 立即截止安價
+                                        </button>
+                                    </template>
+                                </template>
                             </div>
                         </div>
                     </div>
@@ -168,44 +213,82 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
                 <div class="modal-body">
-                    <div class="mb-3">
-                        <label for="@(Model.InstanceId)-comment-editor">評論內容</label>
-                        <textarea id="@(Model.InstanceId)-comment-editor" ref="commentEditor"></textarea>
-                        <div ref="commentWordCount" class="d-flex justify-content-end text-body-secondary small mt-1"></div>
+                    @* 預設是簡單輸入框；切到「完整編輯器」分頁才載入 CKEditor，並顯示開放安價與介面擲骰（Issue #403）。樣式沿用首頁的分頁標籤 *@
+                    <div class="feed-tabs comment-compose__tabs" role="tablist" aria-label="編輯方式">
+                        <button type="button" role="tab" id="@(Model.InstanceId)-compose-tab-simple" class="feed-tabs__tab comment-compose__tab"
+                                :class="{ 'feed-tabs__tab--active': !isFullEditor }" :aria-selected="!isFullEditor ? 'true' : 'false'"
+                                :tabindex="!isFullEditor ? 0 : -1" aria-controls="@(Model.InstanceId)-compose-panel-simple"
+                                @@click="setFullEditorAsync(false)" @@keydown="onComposeTabKeydown">
+                            <i class="fas fa-pen feed-tabs__icon" aria-hidden="true"></i><span class="feed-tabs__label">簡單</span>
+                        </button>
+                        <button type="button" role="tab" id="@(Model.InstanceId)-compose-tab-full" class="feed-tabs__tab comment-compose__tab"
+                                :class="{ 'feed-tabs__tab--active': isFullEditor }" :aria-selected="isFullEditor ? 'true' : 'false'"
+                                :tabindex="isFullEditor ? 0 : -1" aria-controls="@(Model.InstanceId)-compose-panel-full"
+                                @@click="setFullEditorAsync(true)" @@keydown="onComposeTabKeydown">
+                            <i class="fas fa-pen-fancy feed-tabs__icon" aria-hidden="true"></i><span class="feed-tabs__label">完整編輯器</span>
+                        </button>
+                    </div>
+                    <p v-if="isMainEditorLoading" class="text-body-secondary small" role="status">載入編輯器中…</p>
+
+                    <div v-show="!isFullEditor" id="@(Model.InstanceId)-compose-panel-simple" class="mb-3" role="tabpanel" aria-labelledby="@(Model.InstanceId)-compose-tab-simple">
+                        <label class="form-label" for="@(Model.InstanceId)-comment-text">評論內容</label>
+                        <textarea id="@(Model.InstanceId)-comment-text" ref="commentTextarea" v-model="newCommentText" class="form-control" rows="5" :maxlength="maxLength" aria-describedby="@(Model.InstanceId)-comment-text-help"></textarea>
+                        <p id="@(Model.InstanceId)-comment-text-help" class="form-text mb-0"><i class="fas fa-dice" aria-hidden="true"></i> 輸入 <code>Dice01D20</code> 可以擲骰，顆數與面數都寫兩位數，例如 2 顆 6 面骰寫成 <code>Dice02D06</code>。有擲骰的評論送出後不能編輯。</p>
                     </div>
 
-                    <hr />
+                    <div v-show="isFullEditor" id="@(Model.InstanceId)-compose-panel-full" role="tabpanel" aria-labelledby="@(Model.InstanceId)-compose-tab-full">
+                        <div class="mb-3">
+                            <label for="@(Model.InstanceId)-comment-editor">評論內容</label>
+                            <textarea id="@(Model.InstanceId)-comment-editor" ref="commentEditor"></textarea>
+                            <div ref="commentWordCount" class="d-flex justify-content-end text-body-secondary small mt-1"></div>
+                        </div>
 
-                    <h5><i class="fas fa-dice"></i> 擲骰選項</h5>
-                    <p class="text-body-secondary small">您可以透過文字指令或下方的介面進行擲骰。</p>
+                        @* 開放安價（Issue #403）：只有作品作者在章節留言區看得到 *@
+                        <div v-if="canOpenAnka" class="anka-open-field mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" v-model="newCommentAnka.enabled" id="@(Model.InstanceId)-anka-enabled" aria-describedby="@(Model.InstanceId)-anka-help">
+                                <label class="form-check-label" for="@(Model.InstanceId)-anka-enabled"><i class="fas fa-hand-paper" aria-hidden="true"></i> 開放安價</label>
+                            </div>
+                            <p id="@(Model.InstanceId)-anka-help" class="form-text mb-2">讀者回覆這則評論時可以勾選「這是安價」，每人一則。截止後由你勾選採用的安價，網站擲骰抽出一則，名單與結果公開在評論底下。</p>
+                            <div v-if="newCommentAnka.enabled">
+                                <label class="form-label" for="@(Model.InstanceId)-anka-deadline">截止時間</label>
+                                <input id="@(Model.InstanceId)-anka-deadline" v-model="newCommentAnka.deadline" type="datetime-local" class="form-control anka-open-field__deadline" required>
+                            </div>
+                        </div>
 
-                    <div class="card mt-3">
-                        <div class="card-body">
-                            <div class="row">
-                                <div class="col-md-6">
-                                    <h6><i class="fas fa-keyboard"></i> 文字指令</h6>
-                                    <p class="small text-body-secondary">在內容中輸入 <code>Dice(次數)D(面數)</code>，次數與面數都寫兩位數，例如 2 顆 6 面骰寫成 <code>Dice02D06</code>。最大為 99D99，超過 99 顆請拆成兩次（<code>Dice50D10 Dice50D10</code>）。送出時如果有疑似寫錯的指令，會先提醒你。</p>
-                                </div>
-                                <div class="col-md-6" v-if="from.toLowerCase() === 'episodes'">
-                                    <h6><i class="fas fa-mouse-pointer"></i> 介面擲骰</h6>
-                                    <div class="row align-items-center">
-                                        <div class="col-auto">
-                                            <label class="text-body-secondary small" for="@(Model.InstanceId)-roll-times">次數</label>
-                                            <input type="number" v-model.number="newCommentDice.rollTimes" class="form-control mb-2" id="@(Model.InstanceId)-roll-times" placeholder="次數 (0-12)" min="0" max="12" title="最多12次">
-                                        </div>
-                                        <div class="col-auto">
-                                            <label class="text-body-secondary small" for="@(Model.InstanceId)-dice-sides">面數</label>
-                                            <input type="number" v-model.number="newCommentDice.diceSides" class="form-control mb-2" id="@(Model.InstanceId)-dice-sides" placeholder="面數 (0-999)" min="0" max="999" title="最多999面">
-                                        </div>
+                        <hr />
+
+                        <h5><i class="fas fa-dice"></i> 擲骰選項</h5>
+                        <p class="text-body-secondary small">您可以透過文字指令或下方的介面進行擲骰。</p>
+
+                        <div class="card mt-3">
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <h6><i class="fas fa-keyboard"></i> 文字指令</h6>
+                                        <p class="small text-body-secondary">在內容中輸入 <code>Dice(次數)D(面數)</code>，次數與面數都寫兩位數，例如 2 顆 6 面骰寫成 <code>Dice02D06</code>。最大為 99D99，超過 99 顆請拆成兩次（<code>Dice50D10 Dice50D10</code>）。送出時如果有疑似寫錯的指令，會先提醒你。</p>
                                     </div>
-                                    <p class="small text-body-secondary">在內容中使用 <code>DiceTotal</code> 來顯示擲骰總和。</p>
+                                    <div class="col-md-6" v-if="from.toLowerCase() === 'episodes'">
+                                        <h6><i class="fas fa-mouse-pointer"></i> 介面擲骰</h6>
+                                        <div class="row align-items-center">
+                                            <div class="col-auto">
+                                                <label class="text-body-secondary small" for="@(Model.InstanceId)-roll-times">次數</label>
+                                                <input type="number" v-model.number="newCommentDice.rollTimes" class="form-control mb-2" id="@(Model.InstanceId)-roll-times" placeholder="次數 (0-12)" min="0" max="12" title="最多12次">
+                                            </div>
+                                            <div class="col-auto">
+                                                <label class="text-body-secondary small" for="@(Model.InstanceId)-dice-sides">面數</label>
+                                                <input type="number" v-model.number="newCommentDice.diceSides" class="form-control mb-2" id="@(Model.InstanceId)-dice-sides" placeholder="面數 (0-999)" min="0" max="999" title="最多999面">
+                                            </div>
+                                        </div>
+                                        <p class="small text-body-secondary">在內容中使用 <code>DiceTotal</code> 來顯示擲骰總和。</p>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
                     
-                    <div class="alert alert-danger mt-3" role="alert" v-if="from.toLowerCase() === 'episodes'">
-                        <i class="fas fa-exclamation-triangle"></i> <strong>注意：</strong> 任何包含擲骰的評論送出後將無法編輯。
+                        <div class="alert alert-danger mt-3" role="alert" v-if="from.toLowerCase() === 'episodes'">
+                            <i class="fas fa-exclamation-triangle"></i> <strong>注意：</strong> 任何包含擲骰的評論送出後將無法編輯。
+                        </div>
                     </div>
 
                     @* 送出前的骰子語法提醒（Issue #301）：不擋送出，作者可以回去修改或照樣送出 *@
@@ -230,6 +313,27 @@
         </div>
     </div>
 
+    @* 開放安價或修改截止時間（Issue #403） *@
+    <div class="modal fade" id="@(Model.InstanceId)-anka-modal" ref="ankaModal" tabindex="-1" aria-labelledby="@(Model.InstanceId)-anka-modal-title">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="@(Model.InstanceId)-anka-modal-title">{{ ankaModalComment && ankaModalComment.anka ? '修改安價截止時間' : '開放安價' }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-body-secondary small">讀者回覆這則評論時可以勾選「這是安價」，每人一則。截止後安價不能再編輯或刪除，由你勾選採用的安價後，網站擲骰抽出一則。</p>
+                    <label class="form-label" for="@(Model.InstanceId)-anka-modal-deadline">截止時間</label>
+                    <input id="@(Model.InstanceId)-anka-modal-deadline" v-model="ankaModalDeadline" type="datetime-local" class="form-control" required>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary" @@click="updateAnkaDeadlineAsync()">儲存</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Messages Modal -->
     <div class="modal fade" id="@(Model.InstanceId)-message-modal" ref="messageModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-scrollable modal-lg">
@@ -243,8 +347,16 @@
                         <div class="spinner-border" role="status"><span class="visually-hidden">載入中</span></div>
                     </div>
                     <div v-else>
+                        @* 安價的狀態與作者的抽選說明（Issue #403） *@
+                        <div v-if="currentAnka" class="anka-panel anka-panel--modal mb-3">
+                            <p class="anka-panel__status">
+                                <span class="anka-badge" :class="{ 'anka-badge--open': currentAnka.isOpen }">{{ currentAnka.isOpen ? '安價開放中' : '安價已截止' }}</span>
+                                <span>{{ getAnkaStatusText(currentAnka) }}</span>
+                            </p>
+                            <p v-if="isAnkaDrawMode" class="anka-panel__note mb-0">勾選要採用的安價，沒採用的可以填一句理由。按「擲骰抽選」後，網站依送出順序替採用的安價編號，擲骰抽出一則；名單、理由與結果會公開，之後不能再改。</p>
+                        </div>
                         <div>
-                            <div v-for="message in messages" :key="message.messageID" class="d-flex media border p-3 shadow-sm rounded mb-3">
+                            <div v-for="message in messages" :key="message.messageID" class="d-flex media border p-3 shadow-sm rounded mb-3" :class="{ 'anka-message--drawn': message.isAnkaDrawn }">
                                 <img loading="lazy" :src="message.profile.imageUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" class="comment-avatar flex-shrink-0">
                                 <div class="flex-grow-1 ms-3 media-body">
                                     <b>
@@ -254,8 +366,24 @@
                                         </span>
                                         <small :title="message.updateTime">{{ message.updateTimeRelative }}</small>
                                     </b>
+                                    <span v-if="message.isAnka" class="anka-badge ms-2" :class="{ 'anka-badge--drawn': message.isAnkaDrawn }">{{ getAnkaMessageLabel(message) }}</span>
+                                    <div v-if="message.isBlocked" class="anka-message__blocked">
+                                        <span class="text-body-secondary small"><i class="fas fa-eye-slash" aria-hidden="true"></i> 本留言已被封鎖。</span>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary ms-2 py-0 px-1" @@click="message.isBlockedContentVisible = !message.isBlockedContentVisible">
+                                            {{ message.isBlockedContentVisible ? '隱藏' : '顯示' }}
+                                        </button>
+                                    </div>
                                     <div v-if="!message.isEditing">
-                                        <div v-text="message.content" style="white-space: pre-wrap;"></div>
+                                        <div v-if="!message.isBlocked || message.isBlockedContentVisible" v-text="message.content" style="white-space: pre-wrap;"></div>
+                                        <p v-if="message.isAnkaAdopted === false && message.ankaRejectReason" class="anka-message__reason">未採用的理由：{{ message.ankaRejectReason }}</p>
+                                        @* 作者過濾安價：預設採用，已封鎖的不能採用 *@
+                                        <div v-if="isAnkaDrawMode && message.isAnka && ankaReviews[message.messageID]" class="anka-review">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" v-model="ankaReviews[message.messageID].adopted" :disabled="message.isBlocked" :id="'@(Model.InstanceId)-anka-adopt-' + message.messageID">
+                                                <label class="form-check-label" :for="'@(Model.InstanceId)-anka-adopt-' + message.messageID">採用</label>
+                                            </div>
+                                            <input v-if="!ankaReviews[message.messageID].adopted" v-model="ankaReviews[message.messageID].reason" type="text" class="form-control form-control-sm anka-review__reason" maxlength="100" placeholder="沒採用的理由（可不填，最多 100 字）" aria-label="沒採用的理由">
+                                        </div>
                                         <p class="mt-2">
                                             <button type="button" class="comment-action" :class="{ 'comment-action--active': message.isAgreedByCurrentUser }" @@click="updateMessageAgreeAsync(message)"
                                                     :aria-pressed="message.isAgreedByCurrentUser ? 'true' : 'false'" :aria-label="'讚，目前 ' + message.agrees.length + ' 個'">
@@ -267,6 +395,9 @@
                                             </button>
                                             <button v-if="message.canDelete" type="button" class="btn btn-sm text-danger" @@click="deleteMessageAsync(message)" aria-label="刪除留言">
                                                 <i class="far fa-trash-alt"></i>
+                                            </button>
+                                            <button v-if="message.canBlock" type="button" class="btn btn-sm" @@click="updateMessageBlockAsync(message)" :aria-label="message.isBlocked ? '解除封鎖留言' : '封鎖留言'">
+                                                <i class="fas fa-lock" aria-hidden="true"></i> {{ message.isBlocked ? '解除封鎖' : '封鎖' }}
                                             </button>
                                         </p>
                                     </div>
@@ -282,10 +413,26 @@
                                 </div>
                             </div>
                         </div>
+                        <div v-if="isAnkaDrawMode" class="anka-review__actions mb-4">
+                            <button type="button" class="btn btn-primary" @@click="createAnkaDrawAsync()" :disabled="isDrawingAnka">
+                                <i class="fas fa-dice" aria-hidden="true"></i> 擲骰抽選
+                            </button>
+                            <span class="text-body-secondary small">採用 {{ adoptedAnkaCount }} 則</span>
+                        </div>
                         <form @@submit.prevent="createNewMessageAsync">
                             <div class="mb-3">
                                 <label for="@(Model.InstanceId)-message-content" class="form-label">新增留言</label>
                                 <textarea v-model="newMessageContent" id="@(Model.InstanceId)-message-content" class="form-control" rows="3"></textarea>
+                            </div>
+                            @* 讀者提出安價（Issue #403）：開放期間、不是作者時顯示，每人一則 *@
+                            <div v-if="currentAnka && currentAnka.isOpen && !currentAnka.canManage" class="mb-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" v-model="newMessageIsAnka" :disabled="currentAnka.hasCurrentUserAnka" id="@(Model.InstanceId)-message-is-anka" aria-describedby="@(Model.InstanceId)-message-is-anka-help">
+                                    <label class="form-check-label" for="@(Model.InstanceId)-message-is-anka">這是安價</label>
+                                </div>
+                                <p id="@(Model.InstanceId)-message-is-anka-help" class="form-text mb-0">
+                                    {{ currentAnka.hasCurrentUserAnka ? '你已經提過安價了，每人一則。' : `每人一則，${currentAnka.deadline} 截止；截止後不能編輯或刪除。` }}
+                                </p>
                             </div>
                             <div class="mb-3">
                                 <button type="submit" class="btn btn-primary">送出</button>

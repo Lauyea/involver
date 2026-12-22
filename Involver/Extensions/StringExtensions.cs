@@ -87,10 +87,11 @@ namespace Involver.Extensions
         /// 已經是 HTML 的內容原樣傳回，避免重複跳脫。
         /// </summary>
         /// <param name="text">純文字或 HTML 內容</param>
+        /// <param name="alwaysEncode">一律當成純文字跳脫，不判斷是不是 HTML（例如簡單輸入框送出的留言，使用者打的標籤要原樣顯示）</param>
         /// <returns>可以放進 CKEditor 的 HTML；空字串或 null 時傳回原值</returns>
-        public static string PlainTextToHtml(this string text)
+        public static string PlainTextToHtml(this string text, bool alwaysEncode = false)
         {
-            if (string.IsNullOrWhiteSpace(text) || HtmlTagRegex.IsMatch(text))
+            if (string.IsNullOrWhiteSpace(text) || (!alwaysEncode && HtmlTagRegex.IsMatch(text)))
             {
                 return text;
             }

@@ -1,7 +1,10 @@
+using System.Security.Claims;
+
 using DataAccess.Common;
 using DataAccess.Data;
 
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Views.Shared.Components.CommentSection
 {
@@ -36,6 +39,7 @@ namespace Involver.Views.Shared.Components.CommentSection
         public async Task<IViewComponentResult> InvokeAsync(string from, int fromID, string ownerId = null, string anchorId = DefaultAnchorId)
         {
             bool isCommentOrderFixed = false;
+            bool canOpenAnka = false;
             switch (from.ToLower())
             {
                 case "articles":
@@ -49,12 +53,17 @@ namespace Involver.Views.Shared.Components.CommentSection
                 case "episodes":
                     var episode = await _context.Episodes.FindAsync([fromID], HttpContext.RequestAborted);
                     if (episode != null) isCommentOrderFixed = episode.IsCommentOrderFixed;
+                    // 開放安價（Issue #403）：只有作品作者在章節留言區看得到；伺服器在 API 另外檢查
+                    var userId = UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier);
+                    canOpenAnka = episode != null && userId != null && await _context.Novels
+                        .AnyAsync(n => n.NovelID == episode.NovelID && n.ProfileID == userId, HttpContext.RequestAborted);
                     break;
             }
 
             var model = new CommentSectionViewModel
             {
                 AnchorId = anchorId,
+                CanOpenAnka = canOpenAnka,
                 From = from,
                 FromID = fromID,
                 InstanceId = $"comments-{from.ToLower()}-{fromID}",
@@ -76,6 +85,11 @@ namespace Involver.Views.Shared.Components.CommentSection
         /// 評論區標頭的錨點 id（預設 CommentHead）
         /// </summary>
         public string AnchorId { get; set; }
+
+        /// <summary>
+        /// 目前的使用者是章節所屬作品的作者，可以在自己的留言開放安價（Issue #403）
+        /// </summary>
+        public bool CanOpenAnka { get; set; }
 
         /// <summary>
         /// 評論的來源類型（articles、novels、episodes）

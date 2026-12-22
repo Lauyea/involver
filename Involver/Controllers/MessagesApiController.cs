@@ -26,7 +26,8 @@ public class MessagesApiController(
     INotificationSetter notificationSetter,
     IAchievementService achievementService,
     IMissionService missionService,
-    ICoreReaderService coreReaderService) : ControllerBase
+    ICoreReaderService coreReaderService,
+    IAnkaService ankaService) : ControllerBase
 {
     /// <summary>
     /// 取得回覆列表的路由名稱，新增回覆後的 Location 標頭用
@@ -59,12 +60,22 @@ public class MessagesApiController(
             ? []
             : await coreReaderService.FilterCoreReadersAsync(seriesId!.Value, userIds, cancellationToken);
 
+        // 安價截止後不能編輯或刪除；抽選後替採用的安價編號（Issue #403）
+        var ankaDeadline = await context.Comments
+            .Where(c => c.CommentID == commentId)
+            .Select(c => c.AnkaDeadline)
+            .FirstOrDefaultAsync(cancellationToken);
+        var isAnkaClosed = ankaDeadline != null && ankaDeadline <= ankaService.Now;
+        var ankaNumbers = AnkaService.NumberAdopted(messages.Where(m => m.IsAnka));
+
         var result = new List<object>();
 
         foreach (var message in messages)
         {
-            var canUpdate = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Update)).Succeeded;
-            var canDelete = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded;
+            var isLocked = message.IsAnka && isAnkaClosed;
+            var canUpdate = !isLocked && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Update)).Succeeded;
+            var canDelete = !isLocked && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded;
+            var canBlock = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Block)).Succeeded;
 
             result.Add(new
             {
@@ -82,17 +93,39 @@ public class MessagesApiController(
                 Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
                 IsAgreedByCurrentUser = currentUserId != null && message.Agrees.Any(a => a.ProfileID == currentUserId),
                 CanUpdate = canUpdate,
-                CanDelete = canDelete
+                CanDelete = canDelete,
+                CanBlock = canBlock,
+                IsBlocked = message.Block,
+                message.IsAnka,
+                message.IsAnkaAdopted,
+                message.AnkaRejectReason,
+                message.IsAnkaDrawn,
+                AnkaNumber = ankaNumbers.TryGetValue(message.MessageID, out var number) ? number : (int?)null
             });
         }
 
         return result;
     }
 
+    /// <summary>
+    /// 新增回覆的請求內容
+    /// </summary>
     public class MessageCreateDto
     {
+        /// <summary>
+        /// 回覆的評論 ID
+        /// </summary>
         public int CommentId { get; set; }
+
+        /// <summary>
+        /// 回覆內容（純文字）
+        /// </summary>
         public string Content { get; set; }
+
+        /// <summary>
+        /// 讀者把這則回覆標記為安價（Issue #403）
+        /// </summary>
+        public bool IsAnka { get; set; }
     }
 
     // POST: api/MessagesApi
@@ -115,12 +148,23 @@ public class MessagesApiController(
             return Forbid();
         }
 
+        // 安價：還在開放期間、不是作者、每人一則（Issue #403）
+        if (messageDto.IsAnka)
+        {
+            var check = await ankaService.CanSubmitAsync(messageDto.CommentId, user.Id);
+            if (!check.Succeeded)
+            {
+                return check.ToActionResult(this);
+            }
+        }
+
         var message = new Message
         {
             ProfileID = userManager.GetUserId(User),
             CommentID = messageDto.CommentId,
             Content = CustomHtmlSanitizer.SanitizeHtml(messageDto.Content),
-            UpdateTime = DateTime.Now
+            UpdateTime = DateTime.Now,
+            IsAnka = messageDto.IsAnka
         };
 
         var isAuthorized = await authorizationService.AuthorizeAsync(User, message, MessageOperations.Create);
@@ -130,7 +174,15 @@ public class MessagesApiController(
         }
 
         context.Messages.Add(message);
-        await context.SaveChangesAsync();
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateException) when (message.IsAnka)
+        {
+            // 連點送出時，唯一索引擋下同一位讀者的第二則安價
+            return Conflict(new { error = "你已經提過安價了，每人一則。" });
+        }
 
         // 通知評論者與之前留言過的人；網址由 NotificationSetter 依評論所在的頁面組出
         await notificationSetter.ForReplyAsync(message);
@@ -157,7 +209,14 @@ public class MessagesApiController(
             Agrees = createdMessage.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
             IsAgreedByCurrentUser = false, // A newly created message won't be agreed by the creator yet
             CanUpdate = true, // Creator can always update
-            CanDelete = true // Creator can always delete
+            CanDelete = true, // Creator can always delete
+            CanBlock = (await authorizationService.AuthorizeAsync(User, createdMessage, MessageOperations.Block)).Succeeded,
+            IsBlocked = false,
+            createdMessage.IsAnka,
+            createdMessage.IsAnkaAdopted,
+            createdMessage.AnkaRejectReason,
+            createdMessage.IsAnkaDrawn,
+            AnkaNumber = (int?)null
         };
 
         return CreatedAtRoute(GetMessagesRouteName, new { commentId = createdMessage.CommentID }, result);
@@ -308,6 +367,12 @@ public class MessagesApiController(
             return Forbid();
         }
 
+        // 安價截止後不能刪除（管理員也一樣），違規內容改用封鎖（Issue #403）
+        if (await ankaService.IsMessageLockedAsync(message))
+        {
+            return BadRequest(new { error = "安價截止後不能刪除，違規內容請用封鎖。" });
+        }
+
         // Agrees 對回覆的 FK 是 NO ACTION，要先刪掉按讚，否則有人按過讚的回覆會刪除失敗
         await using var transaction = await context.Database.BeginTransactionAsync();
 
@@ -348,6 +413,12 @@ public class MessagesApiController(
             return Forbid();
         }
 
+        // 安價截止後不能編輯（Issue #403）
+        if (await ankaService.IsMessageLockedAsync(message))
+        {
+            return BadRequest(new { error = "安價截止後不能編輯。" });
+        }
+
         if (string.IsNullOrEmpty(messageUpdateDto.Content))
         {
             return BadRequest("Content cannot be empty.");
@@ -373,10 +444,43 @@ public class MessagesApiController(
             Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
             IsAgreedByCurrentUser = userManager.GetUserId(User) != null && message.Agrees.Any(a => a.ProfileID == userManager.GetUserId(User)),
             CanUpdate = true, // If we got here, it's true
-            CanDelete = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded
+            CanDelete = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded,
+            CanBlock = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Block)).Succeeded,
+            IsBlocked = message.Block,
+            message.IsAnka,
+            message.IsAnkaAdopted,
+            message.AnkaRejectReason,
+            message.IsAnkaDrawn,
+            AnkaNumber = (int?)null
         };
 
         return result;
     }
 
+    /// <summary>
+    /// 封鎖或解除封鎖回覆。安價截止後不能刪除，違規內容用封鎖處理（Issue #403）
+    /// </summary>
+    /// <param name="id">回覆 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    [HttpPost("{id}/block")]
+    [Authorize]
+    public async Task<IActionResult> ToggleBlockAsync(int id, CancellationToken cancellationToken)
+    {
+        var message = await context.Messages.FindAsync([id], cancellationToken);
+        if (message == null)
+        {
+            return NotFound();
+        }
+
+        var isAuthorized = await authorizationService.AuthorizeAsync(User, message, MessageOperations.Block);
+        if (!isAuthorized.Succeeded)
+        {
+            return Forbid();
+        }
+
+        message.Block = !message.Block;
+        await context.SaveChangesAsync(cancellationToken);
+
+        return Ok(new { isBlocked = message.Block });
+    }
 }

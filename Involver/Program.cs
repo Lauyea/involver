@@ -182,6 +182,7 @@ services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<ISeriesService, SeriesService>();
 services.AddScoped<ISideStoryService, SideStoryService>();
 services.AddScoped<ICoreReaderService, CoreReaderService>();
+services.AddScoped<IAnkaService, AnkaService>();
 services.AddScoped<ICharacterRecruitmentService, CharacterRecruitmentService>();
 services.AddScoped<IResultCitationService, ResultCitationService>();
 services.AddScoped<Involver.Services.ContentLists.IContentListService, Involver.Services.ContentLists.ContentListService>();

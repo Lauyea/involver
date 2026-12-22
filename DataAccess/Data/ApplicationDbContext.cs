@@ -328,6 +328,14 @@ namespace DataAccess.Data
                 .HasIndex(c => c.UpdateTime);
             modelBuilder.Entity<Message>()
                 .HasIndex(m => m.UpdateTime);
+            // 同一則開放安價的留言底下，每位讀者只能有一則安價（Issue #403）；網站先檢查，這裡擋住連點送出的第二則。
+            // 這個索引有篩選條件，涵蓋不了一般回覆，所以明確保留 CommentID 的索引，EF 才不會當成重複而刪掉
+            modelBuilder.Entity<Message>()
+                .HasIndex(m => m.CommentID);
+            modelBuilder.Entity<Message>()
+                .HasIndex(m => new { m.CommentID, m.ProfileID })
+                .IsUnique()
+                .HasFilter("[IsAnka] = 1 AND [ProfileID] IS NOT NULL");
 
             modelBuilder.Entity<Notification>()
                 .HasIndex(n => n.CreatedDate);

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
@@ -39,6 +40,7 @@ namespace InvolverTest.Controllers
     public class CommentsApiControllerTests
     {
         private const string AuthorId = "author";
+        private const string ReaderId = "reader";
         private const int EpisodeId = 1;
         private const string ForgedMarker = "<p class=\"dice-roll-info\">🎲 此評論有擲骰 3 次</p>";
 
@@ -241,6 +243,87 @@ namespace InvolverTest.Controllers
             return (CommentDto)value.GetType().GetProperty("Comment")!.GetValue(value)!;
         }
 
+        [Test]
+        public async Task CreateComment_WithPlainText_EscapesAndKeepsLineBreaksAndRollsDice()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto { Content = "第一行 a & b < 3\n第二行 Dice01D20 <b>不是粗體</b>", From = "episodes", FromID = EpisodeId, IsPlainText = true };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<CreatedAtActionResult>());
+            await using var check = _database.CreateContext();
+            var content = (await check.Comments.SingleAsync()).Content;
+            Assert.That(content, Does.StartWith("<p>第一行 a &amp; b &lt; 3<br>第二行 "));
+            Assert.That(content, Does.Not.Contain("Dice01D20"));
+            Assert.That(content, Does.Contain("&lt;b&gt;不是粗體&lt;/b&gt;"));
+            Assert.That(content, Does.Contain("此評論擲了 1 顆骰子"));
+        }
+
+        [Test]
+        public async Task CreateComment_WithAnkaDeadlineByAuthor_OpensAnka()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var deadline = System.DateTime.Now.AddDays(1);
+            var dto = new CreateCommentDto { Content = "<p>主角下一步？</p>", From = "episodes", FromID = EpisodeId, AnkaDeadline = deadline };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<CreatedAtActionResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync()).AnkaDeadline, Is.EqualTo(deadline));
+        }
+
+        [Test]
+        public async Task CreateComment_WithAnkaDeadlineByReader_ReturnsForbiddenAndSavesNothing()
+        {
+            await AddReaderAsync();
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+            var dto = new CreateCommentDto { Content = "<p>我也想開</p>", From = "episodes", FromID = EpisodeId, AnkaDeadline = System.DateTime.Now.AddDays(1) };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<ObjectResult>().With.Property(nameof(ObjectResult.StatusCode)).EqualTo(StatusCodes.Status403Forbidden));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task DeleteComment_AfterAnkaDeadlineWithAnkas_ReturnsBadRequestAndKeepsComment()
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>安價</p>", withTextDice: false);
+            await using (var setup = _database.CreateContext())
+            {
+                var comment = await setup.Comments.SingleAsync();
+                comment.AnkaDeadline = System.DateTime.Now.AddMinutes(-1);
+                setup.Messages.Add(new Message { CommentID = commentId, ProfileID = ReaderId, Content = "往北走", IsAnka = true });
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.DeleteCommentAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(c => c.CommentID == commentId), Is.True);
+        }
+
+        /// <summary>
+        /// 新增一位讀者
+        /// </summary>
+        private async Task AddReaderAsync()
+        {
+            await using var setup = _database.CreateContext();
+            setup.Users.Add(new InvolverUser { Id = ReaderId, UserName = ReaderId, Email = "reader@example.test" });
+            setup.Profiles.Add(new Profile { ProfileID = ReaderId, UserName = ReaderId, SeqNo = 2 });
+            await setup.SaveChangesAsync();
+        }
+
         /// <summary>
         /// 新增一則作者在章節的留言
         /// </summary>
@@ -266,7 +349,8 @@ namespace InvolverTest.Controllers
         /// </summary>
         /// <param name="context">資料庫</param>
         /// <returns>controller</returns>
-        private static CommentsApiController CreateController(ApplicationDbContext context)
+        /// <param name="userId">登入的使用者，預設是作者</param>
+        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -287,7 +371,7 @@ namespace InvolverTest.Controllers
             var achievementService = Substitute.For<IAchievementService>();
             achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
 
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, AuthorId)], "Test");
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "Test");
 
             return new CommentsApiController(
                 context,
@@ -296,7 +380,8 @@ namespace InvolverTest.Controllers
                 Substitute.For<INotificationSetter>(),
                 achievementService,
                 Substitute.For<IMissionService>(),
-                Substitute.For<ICoreReaderService>())
+                Substitute.For<ICoreReaderService>(),
+                new AnkaService(context, TimeProvider.System))
             {
                 ControllerContext = new ControllerContext
                 {

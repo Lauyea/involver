@@ -498,6 +498,12 @@ namespace DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("CommentID"));
 
+                    b.Property<DateTime?>("AnkaDeadline")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("AnkaDrawnAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("ArticleID")
                         .HasColumnType("int");
 
@@ -1152,6 +1158,10 @@ namespace DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("MessageID"));
 
+                    b.Property<string>("AnkaRejectReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
                     b.Property<bool>("Block")
                         .HasColumnType("bit");
 
@@ -1162,6 +1172,15 @@ namespace DataAccess.Migrations
                         .IsRequired()
                         .HasMaxLength(1024)
                         .HasColumnType("nvarchar(1024)");
+
+                    b.Property<bool>("IsAnka")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("IsAnkaAdopted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsAnkaDrawn")
+                        .HasColumnType("bit");
 
                     b.Property<string>("ProfileID")
                         .HasColumnType("nvarchar(450)");
@@ -1176,6 +1195,10 @@ namespace DataAccess.Migrations
                     b.HasIndex("ProfileID");
 
                     b.HasIndex("UpdateTime");
+
+                    b.HasIndex("CommentID", "ProfileID")
+                        .IsUnique()
+                        .HasFilter("[IsAnka] = 1 AND [ProfileID] IS NOT NULL");
 
                     b.ToTable("Messages");
                 });

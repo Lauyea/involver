@@ -35,5 +35,15 @@ namespace Involver.Models.ViewModels.Api
         /// </summary>
         [Range(0, DiceHelper.MaxUiDiceSides)]
         public int DiceSides { get; set; }
+
+        /// <summary>
+        /// 內容是簡單輸入框送出的純文字（Issue #403）；伺服器轉成 HTML 段落後再照一般流程消毒與擲骰
+        /// </summary>
+        public bool IsPlainText { get; set; }
+
+        /// <summary>
+        /// 開放安價的截止時間（Issue #403）；null 表示不開放。只有作品作者在章節留言區可以用
+        /// </summary>
+        public DateTime? AnkaDeadline { get; set; }
     }
 }

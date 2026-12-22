@@ -29,7 +29,8 @@ public class CommentsApiController(
     INotificationSetter notificationSetter,
     IAchievementService achievementService,
     IMissionService missionService,
-    ICoreReaderService coreReaderService) : ControllerBase
+    ICoreReaderService coreReaderService,
+    IAnkaService ankaService) : ControllerBase
 {
 
     /// <summary>
@@ -192,13 +193,19 @@ public class CommentsApiController(
             ? []
             : await coreReaderService.FilterCoreReadersAsync(seriesId!.Value, profileIds, cancellationToken);
 
+        // 開放安價的狀態（Issue #403）
+        var ankaSummaries = await ankaService.GetSummariesAsync(paginatedComments, currentUserID, cancellationToken);
+
         var commentDtos = new List<CommentDto>();
 
         foreach (var comment in paginatedComments)
         {
             var isOwner = currentUserID != null && currentUserID == comment.ProfileID;
             var canEdit = (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Update)).Succeeded;
-            var canDelete = (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Delete)).Succeeded;
+            ankaSummaries.TryGetValue(comment.CommentID, out var anka);
+            // 安價截止後，底下有安價的留言不能刪除，否則安價會一起被刪掉（Issue #403）
+            var isAnkaLocked = anka is { IsOpen: false, Count: > 0 };
+            var canDelete = !isAnkaLocked && (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Delete)).Succeeded;
             var canBlock = (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Block)).Succeeded;
 
             string involverInfoString = null;
@@ -227,7 +234,8 @@ public class CommentsApiController(
                 CanEdit = canEdit,
                 CanDelete = canDelete,
                 CanBlock = canBlock,
-                IsBlocked = comment.Block
+                IsBlocked = comment.Block,
+                Anka = anka
             });
         }
 
@@ -260,7 +268,8 @@ public class CommentsApiController(
 
         var comment = new Comment
         {
-            Content = createDto.Content,
+            // 簡單輸入框送出的是純文字，先轉成 HTML 段落（跳脫特殊字元、換行轉 <br>），之後和編輯器的內容走同一套消毒與擲骰
+            Content = createDto.IsPlainText ? createDto.Content.PlainTextToHtml(alwaysEncode: true) : createDto.Content,
             ProfileID = user.Id,
             UpdateTime = System.DateTime.Now
         };
@@ -294,6 +303,24 @@ public class CommentsApiController(
                 break;
             default:
                 return BadRequest("Invalid 'from' parameter.");
+        }
+
+        // 開放安價（Issue #403）：只有作品作者能在章節留言開放，截止時間要晚於現在
+        if (createDto.AnkaDeadline is DateTime ankaDeadline)
+        {
+            if (comment.EpisodeID is not int ankaEpisodeId)
+            {
+                return BadRequest(new { error = "只有章節的留言可以開放安價。" });
+            }
+            if (!await ankaService.IsEpisodeAuthorAsync(ankaEpisodeId, user.Id, cancellationToken))
+            {
+                return StatusCode(StatusCodes.Status403Forbidden, new { error = "只有作者能開放安價。" });
+            }
+            if (ankaDeadline <= ankaService.Now)
+            {
+                return BadRequest(new { error = "安價的截止時間要晚於現在。" });
+            }
+            comment.AnkaDeadline = ankaDeadline;
         }
 
         // 先消毒再移除使用者自己寫的系統骰標記（Issue #301）：消毒會還原屬性裡的字元參照，
@@ -394,7 +421,8 @@ public class CommentsApiController(
             CanEdit = true, // User can always edit their own new comment
             CanDelete = true, // User can always delete their own new comment
             CanBlock = (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Block)).Succeeded,
-            IsBlocked = comment.Block
+            IsBlocked = comment.Block,
+            Anka = (await ankaService.GetSummariesAsync([comment], user.Id, cancellationToken)).GetValueOrDefault(comment.CommentID)
         };
 
         var response = new
@@ -460,10 +488,15 @@ public class CommentsApiController(
         return Ok(new { Toasts = Array.Empty<Toast>() });
     }
 
+    /// <summary>
+    /// 刪除留言，連同底下的回覆與按讚
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpDelete("{id}")]
-    public async Task<IActionResult> DeleteCommentAsync(int id)
+    public async Task<IActionResult> DeleteCommentAsync(int id, CancellationToken cancellationToken)
     {
-        var comment = await context.Comments.FindAsync(id);
+        var comment = await context.Comments.FindAsync([id], cancellationToken);
         if (comment == null)
         {
             return NotFound();
@@ -475,17 +508,23 @@ public class CommentsApiController(
             return Forbid();
         }
 
+        // 安價截止後，底下有安價的留言不能刪除（管理員也一樣），違規內容改用封鎖（Issue #403）
+        if (await ankaService.IsCommentLockedAsync(comment, cancellationToken))
+        {
+            return BadRequest(new { error = "安價截止後不能刪除這則留言，違規內容請用封鎖。" });
+        }
+
         // Agrees 對留言與回覆的 FK 是 NO ACTION（避免與 Profile 形成多重串聯刪除路徑），
         // 要先刪掉這則留言及其回覆的按讚，否則有人按過讚的留言會刪除失敗
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
         await context.Agrees
             .Where(a => a.CommentID == id || a.Message.CommentID == id)
-            .ExecuteDeleteAsync();
+            .ExecuteDeleteAsync(cancellationToken);
 
         context.Comments.Remove(comment);
-        await context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return NoContent();
     }
@@ -651,6 +690,65 @@ public class CommentsApiController(
         }
 
         return await GetCoreReaderLabelAsync(seriesId, cancellationToken);
+    }
+
+    /// <summary>
+    /// 在自己的章節留言開放安價，或在開放期間修改截止時間（Issue #403）
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="openDto">截止時間</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    [HttpPut("{id}/anka")]
+    [Authorize]
+    public async Task<IActionResult> OpenAnkaAsync(int id, [FromBody] OpenAnkaDto openDto, CancellationToken cancellationToken)
+    {
+        var userId = userManager.GetUserId(User);
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await ankaService.OpenAsync(id, userId, openDto.Deadline!.Value, cancellationToken);
+        return result.ToActionResult(this);
+    }
+
+    /// <summary>
+    /// 提早截止安價（Issue #403）
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    [HttpPost("{id}/anka/close")]
+    [Authorize]
+    public async Task<IActionResult> CloseAnkaAsync(int id, CancellationToken cancellationToken)
+    {
+        var userId = userManager.GetUserId(User);
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await ankaService.CloseAsync(id, userId, cancellationToken);
+        return result.ToActionResult(this);
+    }
+
+    /// <summary>
+    /// 截止後由作者過濾安價，網站從採用的安價擲骰抽出一則；名單與結果公開在留言底下（Issue #403）
+    /// </summary>
+    /// <param name="id">留言 ID</param>
+    /// <param name="drawDto">每則安價的過濾結果</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    [HttpPost("{id}/anka/draw")]
+    [Authorize]
+    public async Task<IActionResult> DrawAnkaAsync(int id, [FromBody] DrawAnkaDto drawDto, CancellationToken cancellationToken)
+    {
+        var userId = userManager.GetUserId(User);
+        if (userId == null)
+        {
+            return Unauthorized();
+        }
+
+        var result = await ankaService.DrawAsync(id, userId, drawDto.Reviews, cancellationToken);
+        return result.ToActionResult(this);
     }
 
     [HttpPost("{id}/block")]

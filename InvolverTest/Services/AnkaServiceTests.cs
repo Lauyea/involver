@@ -1,0 +1,475 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+
+using DataAccess.Data;
+using DataAccess.Models;
+using DataAccess.Models.NovelModel;
+
+using Involver.Models.ViewModels.Api;
+using Involver.Services;
+
+using InvolverTest.Infrastructure;
+
+using Microsoft.EntityFrameworkCore;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Services
+{
+    /// <summary>
+    /// AnkaService 的測試（Issue #403）：開放安價的權限、讀者每人一則、截止後鎖住、過濾與抽選
+    /// </summary>
+    [TestFixture]
+    public class AnkaServiceTests
+    {
+        private const string AuthorId = "author";
+        private const string ReaderA = "reader-a";
+        private const string ReaderB = "reader-b";
+        private const string ReaderC = "reader-c";
+        private const int EpisodeId = 1;
+
+        /// <summary>
+        /// 測試的「現在」：2026/12/20 12:00（台灣時間）
+        /// </summary>
+        private static readonly DateTime Now = new(2026, 12, 20, 12, 0, 0);
+
+        private SqliteTestDatabase _database = null!;
+
+        [SetUp]
+        public void SetUp()
+        {
+            _database = new SqliteTestDatabase();
+
+            using var context = _database.CreateContext();
+            int seqNo = 1;
+            foreach (var id in new[] { AuthorId, ReaderA, ReaderB, ReaderC })
+            {
+                context.Users.Add(new InvolverUser { Id = id, UserName = id, Email = $"{id}@example.test" });
+                context.Profiles.Add(new Profile { ProfileID = id, UserName = id, SeqNo = seqNo++ });
+            }
+            context.Novels.Add(new Novel { NovelID = 1, Title = "測試創作", Introduction = "介紹", ProfileID = AuthorId });
+            context.Episodes.Add(new Episode { EpisodeID = EpisodeId, Title = "第一章", Content = "內容", NovelID = 1, OwnerID = AuthorId });
+            context.SaveChanges();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _database.Dispose();
+        }
+
+        [Test]
+        public async Task OpenAsync_ByAuthorOnOwnEpisodeComment_SetsDeadline()
+        {
+            int commentId = await AddCommentAsync(AuthorId, deadline: null);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).OpenAsync(commentId, AuthorId, Now.AddDays(1));
+
+            Assert.That(result.Succeeded, Is.True);
+            Assert.That(await GetDeadlineAsync(commentId), Is.EqualTo(Now.AddDays(1)));
+        }
+
+        [Test]
+        public async Task OpenAsync_OnReaderComment_ReturnsForbidden()
+        {
+            int commentId = await AddCommentAsync(ReaderA, deadline: null);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).OpenAsync(commentId, ReaderA, Now.AddDays(1));
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Forbidden));
+            Assert.That(await GetDeadlineAsync(commentId), Is.Null);
+        }
+
+        [Test]
+        public async Task OpenAsync_WithPastDeadline_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, deadline: null);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).OpenAsync(commentId, AuthorId, Now.AddMinutes(-1));
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task OpenAsync_AfterDeadlinePassed_ReturnsConflictAndKeepsDeadline()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddHours(-1));
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).OpenAsync(commentId, AuthorId, Now.AddDays(1));
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
+            Assert.That(await GetDeadlineAsync(commentId), Is.EqualTo(Now.AddHours(-1)));
+        }
+
+        [Test]
+        public async Task CloseAsync_WhileOpen_SetsDeadlineToNow()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).CloseAsync(commentId, AuthorId);
+
+            Assert.That(result.Succeeded, Is.True);
+            Assert.That(await GetDeadlineAsync(commentId), Is.EqualTo(Now));
+        }
+
+        [Test]
+        public async Task CanSubmitAsync_WhileOpen_ReturnsOk()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).CanSubmitAsync(commentId, ReaderA);
+
+            Assert.That(result.Succeeded, Is.True);
+        }
+
+        [Test]
+        public async Task CanSubmitAsync_WhenReaderAlreadySubmitted_ReturnsConflict()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).CanSubmitAsync(commentId, ReaderA);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
+        }
+
+        [Test]
+        public async Task CanSubmitAsync_AfterDeadline_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).CanSubmitAsync(commentId, ReaderA);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task CanSubmitAsync_ByAuthor_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).CanSubmitAsync(commentId, AuthorId);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task CanSubmitAsync_OnCommentWithoutAnka_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, deadline: null);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).CanSubmitAsync(commentId, ReaderA);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task SaveChanges_SecondAnkaBySameReader_ThrowsDbUpdateException()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await AddAnkaAsync(commentId, ReaderA, "往北走");
+
+            Assert.ThrowsAsync<DbUpdateException>(() => AddAnkaAsync(commentId, ReaderA, "往南走"));
+        }
+
+        [Test]
+        public async Task SaveChanges_AnkasOfDeletedAccounts_AreAllowed()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await AddAnkaAsync(commentId, null, "往北走");
+
+            Assert.DoesNotThrowAsync(() => AddAnkaAsync(commentId, null, "往南走"));
+        }
+
+        [Test]
+        public async Task IsMessageLockedAsync_AnkaAfterDeadline_ReturnsTrue()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int messageId = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+            var message = await context.Messages.SingleAsync(m => m.MessageID == messageId);
+
+            Assert.That(await CreateService(context).IsMessageLockedAsync(message), Is.True);
+        }
+
+        [Test]
+        public async Task IsMessageLockedAsync_AnkaBeforeDeadline_ReturnsFalse()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(1));
+            int messageId = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+            var message = await context.Messages.SingleAsync(m => m.MessageID == messageId);
+
+            Assert.That(await CreateService(context).IsMessageLockedAsync(message), Is.False);
+        }
+
+        [Test]
+        public async Task IsMessageLockedAsync_OrdinaryReplyAfterDeadline_ReturnsFalse()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            await using var context = _database.CreateContext();
+            var message = new Message { CommentID = commentId, ProfileID = ReaderA, Content = "閒聊", IsAnka = false };
+
+            Assert.That(await CreateService(context).IsMessageLockedAsync(message), Is.False);
+        }
+
+        [Test]
+        public async Task DrawAsync_BeforeDeadline_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(1));
+            int messageId = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(messageId)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task DrawAsync_ByReader_ReturnsForbidden()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int messageId = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, ReaderA, [Adopt(messageId)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Forbidden));
+        }
+
+        [Test]
+        public async Task DrawAsync_WithAdoptedAnkas_DrawsOneAdoptedAndSavesReasons()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "炸掉城門");
+            int third = await AddAnkaAsync(commentId, ReaderC, "往南走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId,
+                [Adopt(first), new AnkaReviewDto { MessageId = second, Adopted = false, Reason = "  違反守則  " }, Adopt(third)]);
+
+            Assert.That(result.Succeeded, Is.True);
+            await using var check = _database.CreateContext();
+            var ankas = await check.Messages.Where(m => m.CommentID == commentId).OrderBy(m => m.MessageID).ToListAsync();
+            Assert.That(ankas.Select(m => m.IsAnkaAdopted), Is.EqualTo(new bool?[] { true, false, true }));
+            Assert.That(ankas[1].AnkaRejectReason, Is.EqualTo("違反守則"));
+            Assert.That(ankas.Count(m => m.IsAnkaDrawn), Is.EqualTo(1));
+            Assert.That(ankas[1].IsAnkaDrawn, Is.False);
+            Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.EqualTo(Now));
+        }
+
+        [Test]
+        public async Task DrawAsync_WithUnlistedAnka_TreatsItAsRejected()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "往南走");
+            await using var context = _database.CreateContext();
+
+            await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
+
+            await using var check = _database.CreateContext();
+            var unlisted = await check.Messages.SingleAsync(m => m.MessageID == second);
+            Assert.That(unlisted.IsAnkaAdopted, Is.False);
+            Assert.That(unlisted.IsAnkaDrawn, Is.False);
+            Assert.That((await check.Messages.SingleAsync(m => m.MessageID == first)).IsAnkaDrawn, Is.True);
+        }
+
+        [Test]
+        public async Task DrawAsync_Twice_ReturnsConflictAndKeepsResult()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "往南走");
+            await using (var context = _database.CreateContext())
+            {
+                await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
+            }
+            await using var again = _database.CreateContext();
+
+            var result = await CreateService(again).DrawAsync(commentId, AuthorId, [Adopt(second)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync(m => m.MessageID == first)).IsAnkaDrawn, Is.True);
+            Assert.That((await check.Messages.SingleAsync(m => m.MessageID == second)).IsAnkaAdopted, Is.False);
+        }
+
+        [Test]
+        public async Task DrawAsync_AdoptingBlockedAnka_ReturnsInvalidAndSavesNothing()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int messageId = await AddAnkaAsync(commentId, ReaderA, "違規內容", isBlocked: true);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(messageId)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.Null);
+        }
+
+        [Test]
+        public async Task DrawAsync_WithNoneAdopted_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int messageId = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [new AnkaReviewDto { MessageId = messageId, Adopted = false }]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task DrawAsync_WithMessageOfAnotherComment_ReturnsInvalid()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int otherCommentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int otherMessageId = await AddAnkaAsync(otherCommentId, ReaderB, "往南走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(otherMessageId)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+        }
+
+        [Test]
+        public async Task GetSummariesAsync_BeforeDraw_ShowsCountOnly()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+            var comment = await context.Comments.SingleAsync();
+
+            var summary = (await CreateService(context).GetSummariesAsync([comment], ReaderA))[commentId];
+
+            Assert.That(summary.IsOpen, Is.True);
+            Assert.That(summary.Count, Is.EqualTo(1));
+            Assert.That(summary.HasCurrentUserAnka, Is.True);
+            Assert.That(summary.CanManage, Is.False);
+            Assert.That(summary.Entries, Is.Empty);
+        }
+
+        [Test]
+        public async Task GetSummariesAsync_AfterDraw_ListsAdoptedByOrderWithDrawnNumber()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "炸掉城門");
+            int third = await AddAnkaAsync(commentId, ReaderC, "往南走");
+            await using (var context = _database.CreateContext())
+            {
+                await CreateService(context).DrawAsync(commentId, AuthorId,
+                    [Adopt(first), new AnkaReviewDto { MessageId = second, Adopted = false }, Adopt(third)]);
+            }
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.SingleAsync();
+
+            var summary = (await CreateService(check).GetSummariesAsync([comment], null))[commentId];
+
+            Assert.That(summary.IsDrawn, Is.True);
+            Assert.That(summary.Sides, Is.EqualTo(2));
+            Assert.That(summary.RejectedCount, Is.EqualTo(1));
+            Assert.That(summary.Entries.Select(e => (e.Number, e.MessageId)), Is.EqualTo(new[] { (1, first), (2, third) }));
+            Assert.That(summary.DrawnNumber, Is.EqualTo(summary.Entries.Single(e => e.IsDrawn).Number));
+        }
+
+        [Test]
+        public async Task GetSummariesAsync_AnkaBlockedAfterDraw_HidesContentButKeepsNumber()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "往南走");
+            await using (var context = _database.CreateContext())
+            {
+                await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first), Adopt(second)]);
+                var blocked = await context.Messages.SingleAsync(m => m.MessageID == first);
+                blocked.Block = true;
+                await context.SaveChangesAsync();
+            }
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.SingleAsync();
+
+            var summary = (await CreateService(check).GetSummariesAsync([comment], null))[commentId];
+
+            var entry = summary.Entries.Single(e => e.MessageId == first);
+            Assert.That(entry.Number, Is.EqualTo(1));
+            Assert.That(entry.IsBlocked, Is.True);
+            Assert.That(entry.Content, Is.Null);
+            Assert.That(summary.Sides, Is.EqualTo(2));
+        }
+
+        /// <summary>
+        /// 採用一則安價的過濾結果
+        /// </summary>
+        /// <param name="messageId">安價的回覆 ID</param>
+        private static AnkaReviewDto Adopt(int messageId) => new() { MessageId = messageId, Adopted = true };
+
+        /// <summary>
+        /// 建立「現在」固定為 <see cref="Now"/> 的服務
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        private static AnkaService CreateService(ApplicationDbContext context)
+        {
+            var utcNow = new DateTimeOffset(Now.AddHours(-8), TimeSpan.Zero);
+            return new AnkaService(context, new FixedTimeProvider(utcNow));
+        }
+
+        /// <summary>
+        /// 新增一則章節留言
+        /// </summary>
+        /// <param name="profileId">留言者</param>
+        /// <param name="deadline">安價截止時間；null 表示沒有開放安價</param>
+        /// <returns>留言 ID</returns>
+        private async Task<int> AddCommentAsync(string profileId, DateTime? deadline)
+        {
+            await using var setup = _database.CreateContext();
+            var comment = new Comment { Content = "<p>安價</p>", ProfileID = profileId, EpisodeID = EpisodeId, UpdateTime = Now.AddDays(-1), AnkaDeadline = deadline };
+            setup.Comments.Add(comment);
+            await setup.SaveChangesAsync();
+            return comment.CommentID;
+        }
+
+        /// <summary>
+        /// 新增一則安價回覆
+        /// </summary>
+        /// <param name="commentId">開放安價的留言</param>
+        /// <param name="profileId">提出的讀者；null 表示帳號已刪除</param>
+        /// <param name="content">安價內容</param>
+        /// <param name="isBlocked">是否已封鎖</param>
+        /// <returns>回覆 ID</returns>
+        private async Task<int> AddAnkaAsync(int commentId, string? profileId, string content, bool isBlocked = false)
+        {
+            await using var setup = _database.CreateContext();
+            var message = new Message { CommentID = commentId, ProfileID = profileId, Content = content, IsAnka = true, Block = isBlocked, UpdateTime = Now.AddHours(-2) };
+            setup.Messages.Add(message);
+            await setup.SaveChangesAsync();
+            return message.MessageID;
+        }
+
+        /// <summary>
+        /// 讀出留言的安價截止時間
+        /// </summary>
+        /// <param name="commentId">留言 ID</param>
+        private async Task<DateTime?> GetDeadlineAsync(int commentId)
+        {
+            await using var check = _database.CreateContext();
+            return (await check.Comments.SingleAsync(c => c.CommentID == commentId)).AnkaDeadline;
+        }
+    }
+}
