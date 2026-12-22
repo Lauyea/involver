@@ -51,4 +51,4 @@ Tools/<PascalCase 名稱>/<小寫短名>.cs
    - 錯誤的用法（缺參數、不存在的 ID）要回傳 2 或 1，訊息看得懂。
 2. 在 `Tools/README.md` 的表格加一行（資料夾、用途、主要用法）。
 3. 工具與某個 skill 的流程有關時，在那個 skill 的 SKILL.md 加上使用時機，並跑 `Tools/AgentSkills` 的 `check`。
-4. 工具的 `.cs` 也算進 code review 門檻。新工具常常超過 200 行，不要用估的：依 `issue-to-pr`「變更超過 200 行」的指令實際計算（新檔案要先 `git add` 才算得到），超過就先 code review，再詢問 commit。
+4. 工具的 `.cs` 也算進 code review 門檻。新工具常常超過 200 行，不要用估的：在儲存庫根目錄執行 `node .claude/hooks/guard-git.mjs --count` 實際計算（新檔案要先 `git add` 才算得到），超過就先 code review，再詢問 commit。

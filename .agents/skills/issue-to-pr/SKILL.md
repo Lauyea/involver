@@ -7,16 +7,11 @@ description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始
 
 ## 1. 開始之前
 
-- 讀 issue 的完整內容與討論：
+- 讀 issue 的完整內容與討論，並記錄下來供 commit 前比對（所有 Agent 都要執行）：
   ```
-  gh issue view <編號> --json title,body,state,labels,comments,updatedAt
+  cd Tools/IssueWatch && dotnet run issuewatch.cs -- start <編號>
   ```
-  用 `--json`，因為 `--comments` 在非互動的環境可能沒有輸出。做的過程中內文和留言可能被修改或新增，所以同時記下修改時間，commit 前用它判斷有沒有變（見第 4 節「issue 與 PR 的留言」）：
-  ```
-  gh api "repos/{owner}/{repo}/issues/<編號>" --jq '.updated_at'
-  gh api "repos/{owner}/{repo}/issues/<編號>/comments" --paginate --jq '.[] | [.id, .updated_at] | @tsv'
-  ```
-  第一行是 issue 最後變動的時間（內文、留言、標籤等任何變動都會更新），第二行是每則留言的 ID 與修改時間（`{owner}/{repo}` 照寫，`gh` 會自己代入；jq 運算式不要用雙引號，PowerShell 會拆掉）。
+  它印出內文與每則留言，來自 GitHub 的內容每一行前面都有 `> `。不能執行時（例如沙箱不能寫入 `.git`），改用 `gh issue view <編號> --json title,body,state,labels,comments` 讀（`--comments` 在非互動的環境可能沒有輸出），commit 前再重讀一次，並告訴使用者。
 - 檢查 issue 是否相依其他 issue（內文提到的 `#編號`，例如「接在 #237 的創作者中心上」）。每一個都要實際查，不要從資料夾結構猜：
   ```
   gh issue view <相依編號> --json state,title
@@ -85,11 +80,15 @@ cd Tools/FrontendLint && dotnet run felint.cs      # 改到的 CSS / JS 行
 
 ### issue 與 PR 的留言
 
-做的過程中，使用者或其他人可能修改 issue 的內文、修改或新增留言。**詢問使用者是否 commit 前**，重跑第 1 節的兩行 `gh api`，和開始時記下的修改時間比對：
+做的過程中，使用者或其他人可能修改 issue 的內文、修改或新增留言。**詢問使用者是否 commit 前**，和開始時的記錄比對：
 
-- **完全相同**：issue 沒有變，不必重讀，在詢問 commit 時寫一句「issue 內文與留言沒有變動」。
-- **留言清單有不同**（某則留言的時間變了、多了或少了留言）：重讀留言，`gh issue view <編號> --json comments`。不要只看留言數量：留言可能是被編輯，而不是新增。
-- **只有 issue 的時間變了**：可能是內文被修改，也可能只是加了標籤。重讀內文確認，`gh issue view <編號> --json body`。
+```
+cd Tools/IssueWatch && dotnet run issuewatch.cs -- check <編號>
+```
+
+- **沒有變動**（包括只改標籤）：把印出的那句話寫進詢問 commit 的訊息。
+- **有變動**：讀它列出的差異，照下面「內容有變時」處理，再執行 `start` 重新記錄。
+- **無法比對**（沒有記錄、`gh` 失敗）：重讀整個 issue 並告訴使用者，不能當成沒有變動。
 
 **開 PR 前**：和 commit 在同一個回合連著做（例如使用者說「commit + push + 開 PR」）就不必再查；隔了一個回合以上才開 PR，再比對一次。
 
@@ -142,11 +141,11 @@ gh api repos/{owner}/{repo}/pulls/<PR 編號>/comments
 
 符合下面任一條件，commit 前就先做一次 code review。變更越大、出錯的代價越高，越值得在 commit 前多看一次：commit 之後才發現要多一輪 PR 修改，而 High／Critical 的錯不容易被發現。
 
-1. 先把要 commit 的檔案 `git add`，再算行數。只算程式碼，不算測試（`InvolverTest/`）、migration 的 Designer 與 snapshot、`wwwroot/lib`、文件：
+1. 先把要 commit 的檔案 `git add`，再在儲存庫根目錄算行數（所有 Agent 都要執行，不是只給 Claude Code 的 hook 用）：
    ```
-   git diff --cached --numstat -- ':(top,glob)**/*.cs' ':(top,glob)**/*.cshtml' ':(top,glob)**/*.js' ':(top,glob)**/*.css' ':(top,exclude)InvolverTest' ':(top,exclude,glob)**/Migrations/*.Designer.cs' ':(top,exclude,glob)**/*ModelSnapshot.cs' ':(top,exclude)Involver/wwwroot/lib'
+   node .claude/hooks/guard-git.mjs --count
    ```
-   `top` 讓路徑一律從儲存庫根目錄算，在子目錄執行結果也一樣。把每一行前兩欄（新增、刪除）加總。測試不算，是因為測試寫得越多越容易超過門檻，等於鼓勵少寫測試；`Tools/` 的程式照算。
+   只算程式碼，不算測試（`InvolverTest/`）、migration 的 Designer 與 snapshot、`wwwroot/lib`、文件；`Tools/` 的程式照算。測試不算，是因為測試寫得越多越容易超過門檻，等於鼓勵少寫測試。計算失敗時不能當成 0 行，不能執行就當成超過 200 行處理。
 2. 依上一節判斷風險等級。
 3. 符合任一條件就 review：
    - 程式碼變更超過 200 行。
