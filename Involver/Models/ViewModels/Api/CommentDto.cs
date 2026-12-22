@@ -30,5 +30,10 @@ namespace Involver.Models.ViewModels.Api
         public bool CanDelete { get; set; }
         public bool CanBlock { get; set; }
         public bool IsBlocked { get; set; }
+
+        /// <summary>
+        /// 開放安價的狀態（Issue #403）；沒有開放安價時為 null
+        /// </summary>
+        public AnkaSummaryDto Anka { get; set; }
     }
 }

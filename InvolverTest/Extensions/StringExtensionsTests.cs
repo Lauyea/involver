@@ -94,5 +94,13 @@ namespace InvolverTest.Extensions
 
             Assert.That(result, Is.EqualTo(expected));
         }
+
+        [Test]
+        public void PlainTextToHtml_WithAlwaysEncode_EscapesHtmlTags()
+        {
+            var result = "<b>不是粗體</b>".PlainTextToHtml(alwaysEncode: true);
+
+            Assert.That(result, Is.EqualTo("<p>&lt;b&gt;不是粗體&lt;/b&gt;</p>"));
+        }
     }
 }

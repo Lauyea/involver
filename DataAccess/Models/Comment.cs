@@ -31,6 +31,18 @@ namespace DataAccess.Models
         public int DiceRolledCount { get; set; }
 
         /// <summary>
+        /// 開放安價的截止時間（伺服器時間，和投票期限相同）。有值表示作者在這則留言開放了安價（Issue #403）
+        /// </summary>
+        [DataType(DataType.DateTime)]
+        public DateTime? AnkaDeadline { get; set; }
+
+        /// <summary>
+        /// 安價抽選的時間。有值表示已經過濾並抽選，名單與結果不能再改
+        /// </summary>
+        [DataType(DataType.DateTime)]
+        public DateTime? AnkaDrawnAt { get; set; }
+
+        /// <summary>
         /// FK to Profile
         /// </summary>
         [Required]

@@ -117,6 +117,11 @@ namespace DataAccess.Common
 
         public const int MessageLength = 1024;
 
+        /// <summary>
+        /// 安價沒有採用的理由，最多幾個字（Issue #403）
+        /// </summary>
+        public const int AnkaRejectReasonLength = 100;
+
         public const string Novels = "Novels";
 
         public const string Feedbacks = "Feedbacks";
