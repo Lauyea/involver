@@ -50,15 +50,7 @@ public class FollowCreatorsModel(
         {
             if (follow.Profile == null) continue;
 
-            string imageUrl = follow.Profile.ImageUrl;
-            if (string.IsNullOrEmpty(imageUrl))
-            {
-                var user = await UserManager.FindByIdAsync(follow.ProfileID);
-                if (user != null)
-                {
-                    imageUrl = "https://www.gravatar.com/avatar/" + user.Email.ToMd5() + "?d=retro";
-                }
-            }
+            string imageUrl = ImagePlaceholder.AvatarOrDefault(follow.Profile.ImageUrl, follow.ProfileID);
 
             creatorViewModels.Add(new FollowedCreatorViewModel
             {

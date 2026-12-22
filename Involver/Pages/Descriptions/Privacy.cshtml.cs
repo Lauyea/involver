@@ -17,7 +17,7 @@ namespace Involver.Pages.Descriptions
         public HelpPageHeaderViewModel Header { get; } = new(
             "隱私權政策",
             "這份政策說明 Involver 蒐集哪些資料、用在哪裡、會交給誰，以及你可以怎麼管理自己的資料。",
-            new DateOnly(2026, 11, 25));
+            new DateOnly(2026, 12, 21));
 
         /// <summary>
         /// 顯示隱私權政策

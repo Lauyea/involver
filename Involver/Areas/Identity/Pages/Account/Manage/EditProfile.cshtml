@@ -25,7 +25,7 @@
         <div class="mb-3">
             <label asp-for="Input.ImageUrl" class="form-label"></label>
             <input asp-for="Input.ImageUrl" class="form-control" type="url" placeholder="https://" data-image-preview="avatar-preview" aria-describedby="image-url-help" />
-            <div id="image-url-help" class="form-text">沒有設定時使用 Gravatar 的頭像。</div>
+            <div id="image-url-help" class="form-text">沒有設定時，使用依帳號產生的方格圖案頭像。</div>
             <span asp-validation-for="Input.ImageUrl" class="text-danger"></span>
         </div>
         <div class="mb-3">

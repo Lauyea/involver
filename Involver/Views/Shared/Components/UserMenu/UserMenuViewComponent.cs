@@ -2,6 +2,7 @@ using DataAccess.Data;
 
 using Involver.Authorization.Admin;
 using Involver.Extensions;
+using Involver.Helpers;
 using Involver.Models.ViewModels.Navigation;
 
 using Microsoft.AspNetCore.Authorization;
@@ -38,16 +39,8 @@ public class UserMenuViewComponent(
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
 
-        // 和個人檔案、評論區一樣，沒有設定頭像時用 Gravatar
-        if (string.IsNullOrEmpty(imageUrl))
-        {
-            var email = await context.Users
-                .Where(u => u.Id == userId)
-                .Select(u => u.Email)
-                .AsNoTracking()
-                .FirstOrDefaultAsync(cancellationToken);
-            imageUrl = $"https://www.gravatar.com/avatar/{(email ?? string.Empty).ToMd5()}?d=retro";
-        }
+        // 和個人檔案、評論區一樣，沒有設定頭像時用依 ID 產生的預設頭像
+        imageUrl = ImagePlaceholder.AvatarOrDefault(imageUrl, userId);
 
         var canAccessAdmin = (await authorizationService.AuthorizeAsync(UserClaimsPrincipal, AdminPolicies.Access)).Succeeded;
 

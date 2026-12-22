@@ -4,6 +4,7 @@ using DataAccess.Data;
 using Involver.Areas.Identity.Pages.Profile;
 using Involver.Authorization.Profile;
 using Involver.Extensions;
+using Involver.Helpers;
 using Involver.Models.ViewModels.Profiles;
 
 using Microsoft.AspNetCore.Authorization;
@@ -55,12 +56,7 @@ public class ProfileHeaderViewComponent(
         var isFollowing = userId != null && !isOwner && await context.Follows
             .AnyAsync(f => f.ProfileID == profileId && f.FollowerID == userId, cancellationToken);
 
-        var avatarUrl = profile.ImageUrl;
-        if (string.IsNullOrEmpty(avatarUrl))
-        {
-            var user = await userManager.FindByIdAsync(profileId);
-            avatarUrl = $"https://www.gravatar.com/avatar/{(user?.Email ?? string.Empty).ToMd5()}?d=retro";
-        }
+        var avatarUrl = ImagePlaceholder.AvatarOrDefault(profile.ImageUrl, profileId);
 
         var canBan = (await authorizationService.AuthorizeAsync(UserClaimsPrincipal, profile, ProfileOperations.Ban)).Succeeded;
 
