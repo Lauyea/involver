@@ -393,7 +393,7 @@ Report Health()
         }
     }
 
-    // 全庫的格式與前端規範檢查（CI 只檢查 PR 改到的行）
+    // 全庫的格式與前端規範檢查（CI 執行 FormatCheck 時只檢查 PR 改到的行）
     var format = RunTool("FormatCheck", "fmtcheck.cs", "--all");
     var frontend = RunTool("FrontendLint", "felint.cs", "--all");
     var skills = Run(Path.Combine(root, "Tools", "AgentSkills"), "dotnet", "run", "skills.cs", "--", "check");

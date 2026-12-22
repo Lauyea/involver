@@ -1,6 +1,6 @@
 name: 'Ops report: master health'
 
-# master 健康檢查（#271）：build、test，以及全庫的 FormatCheck、FrontendLint、AgentSkills 檢查（PR 的 CI 只檢查改到的行）。
+# master 健康檢查（#271）：build、test，以及全庫的 FormatCheck、FrontendLint、AgentSkills 檢查（PR 的 CI 執行 FormatCheck 時只檢查改到的行）。
 # 和上一次的數字比較（health-metrics artifact），警告或違規增加時才算要處理。
 # 報告寫進 job summary 與 issue「開發維運排程報告」的內文（只保留最新結果），有要處理的事才另外留言。只產生報告，不修改程式碼。
 on:
