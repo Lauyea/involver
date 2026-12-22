@@ -154,7 +154,8 @@
   * **手寫 migration SQL 一律包 `EXEC(N'...')`**，部署前跑 `Tools/MigrationCheck`（原因見 `ef-migration` skill）。
   * **實體 In 幣（綠界儲值）尚未上線**：`ECPay:Enabled` 預設必須維持 `false`，金流程式不要當成已上線的功能。
   * 會寫入資料的工具與測試只能連本機資料庫。
-  * **worktree 要改 schema 或大量改資料時，用自己的資料庫副本**：本機的 `Involver` 是所有 session 共用的。副本名稱寫進 worktree 的 `.claude/dev-database.local`，不要改 `.claude/launch.json`。開完 PR 後刪掉副本與快照（步驟見 `run-involver` skill）。
+  * **worktree 裡沒有 `Involver/appsettings.json` 與 `appsettings.Development.json` 時，從主目錄複製過來**：這兩個檔案被 gitignore。Claude Code 建立的 worktree 會依 `.worktreeinclude` 自動複製；Antigravity 等其他工具或手動 `git worktree add` 不會，少了它們用 Visual Studio、`dotnet run`、`dotnet ef` 會報「尚未初始化 ConnectionString 屬性」（見 `run-involver` skill）。
+  * **worktree 要改 schema 或大量改資料時，用自己的資料庫副本**：本機的 `Involver` 是所有 session 共用的。副本名稱寫進 worktree 的 `.claude/dev-database.local`，worktree 裡 `Involver/appsettings.Development.json` 的資料庫也改成副本（Visual Studio、`dotnet run`、`dotnet ef` 讀這個檔案），不要改 `.claude/launch.json`。開完 PR 後刪掉副本與快照（步驟見 `run-involver` skill）。
   * **PR 要標明風險等級並附驗收證據**：讓使用者依等級決定要看多深，不必每個 PR 都從頭重現（等級見下一節，PR 模板見 `issue-to-pr` skill）。
   * **在自己的 server 上截圖驗證**：能在瀏覽器看到的變更，在自己的分支或 worktree 啟動 dev server，打開改到的頁面截圖，截圖就是 PR 驗收證據的依據（做法見 `issue-to-pr` skill）。
 

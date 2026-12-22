@@ -1,0 +1,7 @@
+# Claude Code 建立 worktree 時（桌面版的平行 session、claude --worktree、isolation: worktree 的 subagent），
+# 從主目錄複製這些被 gitignore 的檔案過去。語法同 .gitignore；只有符合這裡的規則、而且被 gitignore 的檔案才會複製。
+# 讀的是主目錄工作區的這個檔案（不是新 worktree 分支上的版本），主目錄要 pull 到含有它的 master。
+# 連線字串在 appsettings.Development.json：沒有它，不經過 .claude/dev-server.mjs 啟動（Visual Studio、dotnet run、dotnet ef）會報
+# 「尚未初始化 ConnectionString 屬性」。worktree 改用資料庫副本時，複製過去的檔案要一起改（見 run-involver skill）。
+Involver/appsettings.json
+Involver/appsettings.Development.json
