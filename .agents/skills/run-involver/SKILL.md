@@ -10,8 +10,11 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
 - 本機 SQL Server Express：`.\SQLEXPRESS`，資料庫 `Involver`。
 - schema 要是最新的：`dotnet ef database update --project DataAccess --startup-project Involver`。
 - 沒有 user secrets（SendGrid、外部登入等）也可以啟動；缺少的功能會停用。
-- **在 git worktree 裡**（例如 `.claude/worktrees/` 底下）：`Involver/appsettings.json` 與 `appsettings.Development.json` 被 gitignore，worktree 裡沒有。從主儲存庫複製這兩個檔案過來（不會進 commit）。連線字串不用改：`.claude/dev-server.mjs` 會自己設定（見下一節）。
-- **連哪個資料庫由 `.claude/dev-server.mjs` 決定**：預設是共用的 `Involver`；worktree 根目錄的 `.claude/dev-database.local`（gitignore）寫了副本名稱，就連那個副本。啟動時第一行會印出 `資料庫：<名稱>`，先確認連對了。不要在 `.claude/launch.json` 設定連線字串，那會讓每個 worktree 都連到同一個資料庫。
+- **在 git worktree 裡**（例如 `.claude/worktrees/` 底下）：`Involver/appsettings.json` 與 `appsettings.Development.json` 被 gitignore，不在版控裡。
+  - Claude Code 建立的 worktree（桌面版的平行 session、`claude --worktree`、`isolation: worktree` 的 subagent）會依根目錄的 `.worktreeinclude` 自動從主目錄複製這兩個檔案，不用自己處理。讀的是主目錄工作區裡的 `.worktreeinclude`，不是新 worktree 分支上的版本，所以主目錄要 pull 到含有這個檔案的 master。
+  - 用其他方式建立的 worktree（直接 `git worktree add`、其他 Agent）不會讀 `.worktreeinclude`，worktree 裡沒有這兩個檔案，要從主目錄手動複製過來（不會進 commit）。少了 `appsettings.Development.json`，用 Visual Studio、`dotnet run` 或 `dotnet ef` 會報「尚未初始化 ConnectionString 屬性」。
+  - 用 `.claude/dev-server.mjs` 啟動時不讀檔案裡的連線字串，它會自己設定（見下一節）。
+- **用 `.claude/dev-server.mjs` 啟動時，連哪個資料庫由它決定**：預設是共用的 `Involver`；worktree 根目錄的 `.claude/dev-database.local`（gitignore）寫了副本名稱，就連那個副本。啟動時第一行會印出 `資料庫：<名稱>`，先確認連對了。不要在 `.claude/launch.json` 設定連線字串，那會讓每個 worktree 都連到同一個資料庫。
 
 ## 啟動
 
@@ -50,8 +53,15 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
    dotnet run dbsnap.cs -- backup before-<編號>
    dotnet run dbsnap.cs -- restore before-<編號> --as Involver_<編號>
    ```
-2. 在 **worktree 根目錄**建立 `.claude/dev-database.local`，內容只有一行 `Involver_<編號>`。之後 `preview_start` 與 `node .claude/dev-server.mjs` 都會連到副本，不用改 `.claude/launch.json`。
-3. migration 與其他 `dotnet ef` 指令要明確指定副本：
+2. 在 **worktree 根目錄**做兩件事，兩個檔案都被 gitignore，不會進 commit：
+   - 建立 `.claude/dev-database.local`，內容只有一行 `Involver_<編號>`。之後 `preview_start` 與 `node .claude/dev-server.mjs` 都會連到副本，不用改 `.claude/launch.json`。
+   - 把 `Involver/appsettings.Development.json` 連線字串裡的 `Database=Involver` 改成 `Database=Involver_<編號>`（PowerShell）：
+     ```
+     (Get-Content Involver/appsettings.Development.json -Raw) -replace 'Database=Involver;', 'Database=Involver_<編號>;' | Set-Content Involver/appsettings.Development.json -Encoding utf8 -NoNewline
+     Select-String 'Database=' Involver/appsettings.Development.json
+     ```
+     這個檔案是從主目錄複製過來的（見「前置條件」），原本連共用的 `Involver`。Visual Studio、`dotnet run`、`dotnet ef` 不經過 dev-server，讀的是這個檔案；不改的話，用這些方式啟動或下 migration 指令會連到共用的 `Involver`。第二行確認改到了；沒有印出 `Involver_<編號>`，代表你的連線字串寫法不同（例如 `Initial Catalog=`），直接編輯檔案。只改 worktree 裡的檔案，主目錄的不要動。
+3. migration 與其他 `dotnet ef` 指令還是明確指定副本（萬一上一步漏改，也不會寫到共用的 `Involver`）：
    ```
    dotnet ef database update --project DataAccess --startup-project Involver --connection "Server=.\SQLEXPRESS;Database=Involver_<編號>;Trusted_Connection=True;MultipleActiveResultSets=true;TrustServerCertificate=True"
    ```
@@ -61,7 +71,7 @@ description: 在本機啟動 Involver 網站、用不同身分登入並在瀏覽
    dotnet run dbsnap.cs -- drop Involver_<編號>
    dotnet run dbsnap.cs -- delete before-<編號>
    ```
-   `.claude/dev-database.local` 會跟著 worktree 一起刪掉，不用另外處理。
+   `.claude/dev-database.local` 與 worktree 裡的 `appsettings.Development.json` 會跟著 worktree 一起刪掉，不用另外處理。刪掉副本後還要繼續用這個 worktree，就刪掉 `.claude/dev-database.local`，並把 `appsettings.Development.json` 的資料庫改回 `Involver`。
 
 PR 合併後，共用的 `Involver` 由使用者（或主 session）從 master 執行 `dotnet ef database update` 套用。
 
