@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI、CI 失敗時怎麼修。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
+description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、風險等級的判斷標準、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI、CI 失敗時怎麼修。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
 ---
 
 # Issue → PR
@@ -107,16 +107,47 @@ gh api repos/{owner}/{repo}/pulls/<PR 編號>/comments
 
 逐則處理或回覆，沒處理的要在回報裡說明原因。這不是要你開完 PR 就去查，「開完 PR 只回報連結」的規則不變。
 
+### 風險等級
+
+人工驗收是產出速度的瓶頸，所以依風險決定使用者要花多少注意力。commit 前就要判斷，因為它決定要不要 code review，也是之後 PR 要寫的等級。寫成 `<等級> - <範圍>`，例如 `Low - 外觀`、`High - Agent`、`Critical - 資料`：等級說要花多少注意力，範圍說改到什麼，兩者各自判斷。
+
+**等級**：看出錯的代價。
+
+| 等級 | 判斷 | 使用者驗收方式 |
+|---|---|---|
+| `None` | 不改變任何行為 | 看摘要與 CI 結果 |
+| `Low` | 出錯容易發現，影響單一頁面或單一步驟，還原就好 | 看截圖或 diff |
+| `Medium` | 影響一個完整功能或全站共用的部分，但可以還原 | 照驗收重點操作，或看驗收證據 |
+| `High` | 會寫入資料、改變計算結果，或改變之後所有 Agent 的做事方式；出錯不容易發現 | 讀驗收重點列出的關鍵檔案或措辭（最多 3 個） |
+| `Critical` | 不可逆或攸關安全 | 逐行讀，必要時實際操作 |
+
+**範圍**：固定用這 8 個詞。下表的常見等級只是起點，依實際改到的行為判斷，和常見等級不同時在 PR 寫一句理由。
+
+| 範圍 | 包含 | 常見等級 |
+|---|---|---|
+| `文件` | `README`、`docs/`、程式碼註解 | `None` |
+| `外觀` | CSS、文字、版面、不送出資料的前端互動 | 單一頁面 `Low`；全站共用的版面（`_Layout.cshtml`、全域的 `site.css`、共用 partial）`Medium` |
+| `功能` | 頁面邏輯、讀取的查詢、不涉及權限的 API、View Component | `Medium`；只改一個查詢條件或排序 `Low` |
+| `資料` | 寫入流程、虛擬 In 幣與成就、統計與排行、封鎖、後台的批次工具、migration 與資料回填、實體 In 幣與金流 | `High`；migration、回填、永久刪除資料（例如刪除帳號）、實體 In 幣與金流 `Critical` |
+| `安全` | 登入與權限（`Areas/Identity`）、HTML 消毒、Data Protection 與秘密設定、安全性事件與監控的記錄條件 | 記錄條件 `High`；其他 `Critical`。在 Identity 頁面只改顯示的連結算 `Low - 外觀` |
+| `部署` | `Program.cs` 的中介軟體與服務註冊、`appsettings`、`.github/workflows`、`infra/` 的 Bicep | `Critical`；只加新設定值且有預設值 `Medium` |
+| `工具` | `Tools/`、測試 | `None`；會寫入資料庫的工具 `Low` |
+| `Agent` | `AGENTS.md`、`CLAUDE.md`、`.agents/skills/`、`.claude/` 的 hooks 與設定 | 措辭與錯字 `Low`；調整流程細節 `Medium`；新增或改變必守的規則、改 hook 的阻擋條件 `High`；放寬安全相關的 hook 或權限 `Critical` |
+
+- **規模加級**：程式碼變更（算法同下一節的 200 行門檻，不算測試）超過 1,000 行，至少算 `Medium`。
+- **分區標示**：有兩個以上的區塊時，每個區塊各自判斷，整體等級取最高的，讓使用者只細看高等級的部分。
+- 判斷不了就選高一級。commit 之後內容又改了，就重新判斷。
+
 ### Code review：超過 200 行或風險 High／Critical
 
-commit 前先判斷風險等級，符合下面任一條件就先做一次 code review。變更越大、出錯的代價越高，越值得在 commit 前多看一次：commit 之後才發現要多一輪 PR 修改，而 High／Critical 的錯不容易被發現。
+符合下面任一條件，commit 前就先做一次 code review。變更越大、出錯的代價越高，越值得在 commit 前多看一次：commit 之後才發現要多一輪 PR 修改，而 High／Critical 的錯不容易被發現。
 
 1. 先把要 commit 的檔案 `git add`，再算行數。只算程式碼，不算測試（`InvolverTest/`）、migration 的 Designer 與 snapshot、`wwwroot/lib`、文件：
    ```
    git diff --cached --numstat -- ':(top,glob)**/*.cs' ':(top,glob)**/*.cshtml' ':(top,glob)**/*.js' ':(top,glob)**/*.css' ':(top,exclude)InvolverTest' ':(top,exclude,glob)**/Migrations/*.Designer.cs' ':(top,exclude,glob)**/*ModelSnapshot.cs' ':(top,exclude)Involver/wwwroot/lib'
    ```
    `top` 讓路徑一律從儲存庫根目錄算，在子目錄執行結果也一樣。把每一行前兩欄（新增、刪除）加總。測試不算，是因為測試寫得越多越容易超過門檻，等於鼓勵少寫測試；`Tools/` 的程式照算。
-2. 依第 6 節與 AGENTS.md「PR 風險等級」判斷風險等級（`<等級> - <範圍>`，有多個區塊就各自判斷）。這就是之後 PR 要寫的等級，開 PR 時沿用；commit 之後內容又改了，就重新判斷。
+2. 依上一節判斷風險等級。
 3. 符合任一條件就 review：
    - 程式碼變更超過 200 行。
    - 有任何區塊是 `High` 或 `Critical`。例外：只改文字（`.md`）的 `Agent`、`文件` 區塊不必 review，`/code-review` 看不出措辭的問題，改在 PR 的驗收重點列出要讀的措辭。改到 hook 的程式（`.claude/hooks/*.mjs`）照樣要 review。
@@ -189,11 +220,9 @@ Closes #<編號>
 <有 migration 時寫「部署時勾選 run_migration」；有新設定值時寫出設定名稱與預設值>
 ```
 
-- **風險等級**：沿用第 4 節 commit 前判斷的等級，依 AGENTS.md「PR 風險等級」寫成 `<等級> - <範圍>`。寫 PR 時才發現等級比 commit 前判斷的高，而且升到 `High`／`Critical`，要先補做第 4 節的 code review 再開 PR。等級是 `None`／`Low`／`Medium`／`High`／`Critical`；範圍只用 `文件`、`外觀`、`功能`、`資料`、`安全`、`部署`、`工具`、`Agent` 這 8 個詞。判斷不了就選高一級。
-  - 等級與範圍各自判斷，不必符合範圍的常見等級，例如 `Critical - 功能`、`Low - Agent` 都可以。和 AGENTS.md 表上的常見等級不同時，理由要寫出為什麼，例如在 `Areas/Identity` 只改顯示的連結，要寫出沒碰到登入或權限。
-  - 程式碼變更超過 1,000 行（算法同第 4 節的 200 行門檻，同樣不算測試）至少算 `Medium`。
-  - PR 有兩個以上的區塊時，每個區塊各寫一行，第一行寫整體（取最高的等級）；只有一個區塊時只寫第一行。
-  - 範例：第一行寫 `Critical - 資料：新增 migration 並回填既有資料`，下面列 `Critical - 資料：migration 與回填 SQL（Migrations/…_Flywheel.cs）`、`High - 功能：章節建立與投票結束的寫入流程`、`Medium - 功能：後台指標頁`。
+- **風險等級**：沿用第 4 節 commit 前判斷的等級。寫 PR 時才發現應該更高，而且升到 `High`／`Critical`，要先補做 code review 再開 PR。
+  - 有兩個以上的區塊時，第一行寫整體（取最高的等級），下面每個區塊各一行；只有一個區塊時只寫第一行。例如第一行寫 `Critical - 資料：新增 migration 並回填既有資料`，下面列 `Critical - 資料：migration 與回填 SQL（Migrations/…_Flywheel.cs）`、`High - 功能：章節建立與投票結束的寫入流程`、`Medium - 功能：後台指標頁`。
+  - 和範圍表上的常見等級不同時，理由要寫出為什麼，例如在 `Areas/Identity` 只改顯示的連結，要寫出沒碰到登入或權限。
   - 範圍是 `Agent` 時，理由要寫出 Agent 之後會有什麼不同的做法，例如「改 `infra/` 的 PR 會標成 `Critical - 部署`」。
 - **驗收重點**：替使用者先想好要看哪裡，依等級給不同的內容：
   - `Critical`：列出要逐行讀的檔案，以及需要實際操作的步驟。
