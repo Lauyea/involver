@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 
 using Involver.Helpers;
 
@@ -157,6 +158,36 @@ namespace InvolverTest.Helpers
             Assert.That("1個月前" == result);
         }
 
+        [TestCase("00:00:00", "剛剛")]
+        [TestCase("00:00:29", "剛剛")]
+        [TestCase("00:00:30", "1分鐘前")]
+        [TestCase("00:03:00", "3分鐘前")]
+        [TestCase("00:59:29", "59分鐘前")]
+        [TestCase("00:59:30", "1小時前")]
+        [TestCase("01:00:00", "1小時前")]
+        [TestCase("01:00:01", "1小時前")]
+        [TestCase("01:30:00", "2小時前")]
+        [TestCase("23:00:00", "23小時前")]
+        [TestCase("23:00:01", "1天前")]
+        [TestCase("23:59:59", "1天前")]
+        [TestCase("1.00:00:00", "1天前")]
+        [TestCase("1.23:59:59", "1天前")]
+        [TestCase("2.00:00:00", "2天前")]
+        [TestCase("29.00:00:00", "29天前")]
+        [TestCase("30.00:00:00", "1個月前")]
+        [TestCase("364.00:00:00", "12個月前")]
+        [TestCase("365.00:00:00", "1年前")]
+        public void Get_AtUnitBoundary_ReturnsExpectedText(string elapsed, string expected)
+        {
+            // Arrange
+            DateTime now = new(2026, 1, 1, 12, 0, 0);
+            DateTime time = now - TimeSpan.Parse(elapsed, CultureInfo.InvariantCulture);
 
+            // Act
+            string result = TimePeriodHelper.Get(time, now);
+
+            // Assert
+            Assert.That(result, Is.EqualTo(expected));
+        }
     }
 }
