@@ -229,6 +229,10 @@ export async function createClassicEditorAsync(element, { maxLength, onLimitExce
   // 先等編輯器樣式載入，避免工具列在沒有樣式的狀態下閃一下
   await loadEditorStylesheetAsync();
 
+  // 窄畫面的工具列收合按鈕時，瀏覽器會在建立過程中自己把頁面往上捲約 1,000 px，所以先記下位置，建立後捲回去。
+  // 要在樣式載入後才記，使用者在等待期間自己捲動才不會被拉回來
+  const scrollTopBeforeCreate = window.scrollY;
+
   const editor = await ClassicEditor.create(element, {
     licenseKey: 'GPL',
     language: 'zh',
@@ -279,6 +283,11 @@ export async function createClassicEditorAsync(element, { maxLength, onLimitExce
       }
     }
   });
+
+  if (window.scrollY !== scrollTopBeforeCreate) {
+    // <html> 預設是平滑捲動，指定 instant 才不會看到畫面來回移動
+    window.scrollTo({ top: scrollTopBeforeCreate, behavior: 'instant' });
+  }
 
   // 之後所有的 getData()（同步到表單、送出前的檢查）都不含清單項目的識別屬性
   editor.data.on('get', (evt) => {
