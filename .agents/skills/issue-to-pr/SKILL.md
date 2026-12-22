@@ -1,6 +1,6 @@
 ---
 name: issue-to-pr
-description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、風險等級的判斷標準、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／驗收證據、Closes #N），以及開完 PR 不查 CI、CI 失敗時怎麼修。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
+description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始做一個 issue、建立分支、commit、開 PR、寫 PR 說明時使用。涵蓋分支命名、master 保護、commit 前取得同意、測試與檢查工具、風險等級的判斷標準、code review 條件（超過 200 行或風險 High／Critical）、commit 前比對 issue 內文與留言有沒有變動、修改 PR 前讀 review 留言、PR 模板（摘要／風險等級／驗收重點／變更／假設／驗收證據、Closes #N），以及開完 PR 不查 CI、CI 失敗時怎麼修。Use when starting work on an issue, committing, pushing, or opening/describing a PR.
 ---
 
 # Issue → PR
@@ -25,7 +25,7 @@ description: Involver 從 GitHub issue 到 Pull Request 的完整流程：開始
   - 已關閉而且 master 找得到對應的 commit：可以做，並找出那個功能實際放在哪裡（例如創作者中心在 `Involver/Pages/Creator`），計畫要接在既有的程式上。
   - 還沒合併：先告訴使用者，不要自己先做一份骨架，之後合併會衝突。
 - 範圍不清楚，或 issue 裡有多個階段時，先和使用者確認這次要做哪些。
-- 讀完 issue 內文與留言、建立分支之前，依 AGENTS.md 第 9 節列出「目標／做法／假設」，等使用者確認。
+- 讀完 issue 內文與留言、建立分支之前，依第 4 節「風險等級」預估等級，再照 AGENTS.md 第 9 節處理：`None`／`Low` 直接做；`Medium` 以上列出「目標／做法／假設」等使用者確認，issue 裡已經有使用者寫好或確認過的三段就不用再問。
 
 ## 2. 分支
 
@@ -109,7 +109,7 @@ gh api repos/{owner}/{repo}/pulls/<PR 編號>/comments
 
 ### 風險等級
 
-人工驗收是產出速度的瓶頸，所以依風險決定使用者要花多少注意力。commit 前就要判斷，因為它決定要不要 code review，也是之後 PR 要寫的等級。寫成 `<等級> - <範圍>`，例如 `Low - 外觀`、`High - Agent`、`Critical - 資料`：等級說要花多少注意力，範圍說改到什麼，兩者各自判斷。
+人工驗收是產出速度的瓶頸，所以依風險決定使用者要花多少注意力。實作前先預估，決定要不要等使用者確認才動手（見 AGENTS.md 第 9 節）；commit 前依實際的變更再判斷一次，因為它決定要不要 code review，也是之後 PR 要寫的等級。寫成 `<等級> - <範圍>`，例如 `Low - 外觀`、`High - Agent`、`Critical - 資料`：等級說要花多少注意力，範圍說改到什麼，兩者各自判斷。
 
 **等級**：看出錯的代價。
 
@@ -166,6 +166,7 @@ gh api repos/{owner}/{repo}/pulls/<PR 編號>/comments
 ## 5. Commit
 
 - **commit 前要先取得使用者同意**：告訴使用者分支、要 commit 的檔案與 commit 訊息，以及第 4 節的變更行數、風險等級、review 結果與 issue 留言的比對結果，等使用者確認。
+  - 實作前沒有等使用者確認的 `None`／`Low` 變更，這時列出「目標／做法／假設」，這是使用者第一次檢查方向的機會。
   - 一律在對話中詢問。使用者已經明確說可以 commit（例如「commit + push」）就不用再問一次。
   - 在 Claude Code 裡，`.claude/hooks/guard-git.mjs` 不會再跳確認視窗：使用者在對話裡同意就直接 commit。程式碼變更超過 200 行時，暫存內容要和 `--mark-reviewed` 記錄的相符才放行，否則 commit 會被擋下並說明原因。
   - hook 是在整行指令執行前判斷，所以 `git add`、`--mark-reviewed` 和 `git commit` 要分成不同的指令執行，不要用 `&&` 串在同一行。超過 200 行時也不要用 `git commit -a`。
@@ -206,6 +207,10 @@ Closes #<編號>
 - **<區塊>**：<具體變更，提到重要的檔案或類別>
 - **沿用的套件與 Helper**：<例如「Markdig 解析匯入的 Markdown」「`CsvHelper.Escape`」；新寫了解析器或通用的工具函式時，寫出為什麼現有的不適用；沒有新寫這類程式就省略這一行>
 
+## 假設
+
+- <需求沒寫明、由 Agent 自己判斷的地方，包含範圍外不做的事>
+
 ## 驗收證據
 
 - 建置成功
@@ -230,6 +235,7 @@ Closes #<編號>
   - `Medium`：寫出要點開的頁面與操作，讓使用者看證據就能判斷。
   - `Low`：指出要看哪幾張截圖或哪段 diff。
   - `None`：可以省略這一節。
+- **假設**：實作前沒有等使用者確認的 `None`／`Low` 變更一定要寫，沒有就寫「無」；使用者已經確認過的可以省略這一節。「目標」與「做法」寫在「摘要」與「變更」，不必另外重複。
 - **驗收證據**：寫實際跑過、看到的結果，不是預期的結果。證據要具體到使用者不必自己重現，例如「`/Novels/Create` 深色模式送出後顯示成功訊息，375 px 沒有水平捲動」，而不是「UI 正常」。
 - 依各 Agent 的規定附上署名（例如「🤖 Generated with ...」）。
 
