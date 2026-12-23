@@ -46,6 +46,7 @@ ISeriesService seriesService,
 ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
 IResultCitationService citationService,
+IAnkaService ankaService,
 VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
@@ -380,7 +381,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     }
 
     /// <summary>
-    /// 章節作者複製章節與自己的評論、底下的回覆成 Markdown
+    /// 章節作者複製章節與自己的評論、安價結果、底下的回覆成 Markdown
     /// </summary>
     /// <param name="id">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -421,6 +422,8 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             .OrderBy(m => m.UpdateTime)
             .ToListAsync(cancellationToken);
 
+        var ankaSummaries = await ankaService.GetSummariesAsync(comments, currentUser.Id, cancellationToken);
+
         // Markdown builder
         var converter = new Converter();
         var sb = new StringBuilder();
@@ -443,9 +446,20 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             sb.AppendLine(MarkdownExportHelper.FromStoredContent(converter, comment.Content));
             sb.AppendLine();
 
+            // 安價另外列出（Issue #403），不和一般回覆混在一起
+            var hasAnka = ankaSummaries.TryGetValue(comment.CommentID, out var ankaSummary);
+            if (hasAnka)
+            {
+                var ankas = messages.Where(m => m.CommentID == comment.CommentID && m.IsAnka);
+                sb.AppendLine("#### 安價");
+                sb.AppendLine();
+                sb.AppendLine(MarkdownExportHelper.FormatAnka(converter, ankaSummary, ankas));
+                sb.AppendLine();
+            }
+
             // 找出屬於此 comment 的 messages
             var relatedMessages = messages
-                .Where(m => m.CommentID == comment.CommentID)
+                .Where(m => m.CommentID == comment.CommentID && !(hasAnka && m.IsAnka))
                 .OrderBy(m => m.UpdateTime)
                 .ToList();
 
@@ -455,7 +469,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
                 sb.AppendLine();
                 foreach (var message in relatedMessages)
                 {
-                    sb.AppendLine($"- {message.Profile.UserName}：{MarkdownExportHelper.FromStoredContent(converter, message.Content)}");
+                    sb.AppendLine($"- {MarkdownExportHelper.FormatReply(converter, message)}");
                 }
 
                 sb.AppendLine();
