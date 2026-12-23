@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
@@ -33,12 +34,13 @@ using NUnit.Framework;
 namespace InvolverTest.Pages.Episodes
 {
     /// <summary>
-    /// 章節頁（/Episodes/Details）的測試：上一章／下一章要跳過已刪除的章節
+    /// 章節頁（/Episodes/Details）的測試：上一章／下一章要跳過已刪除的章節、複製 Markdown 的內容
     /// </summary>
     [TestFixture]
     public class DetailsModelTests
     {
         private const string AuthorId = "author";
+        private const string ReaderId = "reader";
         private const int NovelId = 1;
 
         private SqliteTestDatabase _database = null!;
@@ -114,6 +116,101 @@ namespace InvolverTest.Pages.Episodes
             Assert.That(page.NextEpisode?.EpisodeID, Is.EqualTo(3));
         }
 
+        [Test]
+        public async Task OnGetMarkdownAsync_WithDrawnAnka_ListsAnkaSeparatelyFromReplies()
+        {
+            SeedEpisodes((1, false));
+            SeedReader();
+            SeedComment(
+                DateTime.Now.AddHours(-1),
+                DateTime.Now,
+                new Message { Content = "往北走", ProfileID = ReaderId, IsAnka = true, IsAnkaAdopted = true, IsAnkaDrawn = true },
+                new Message { Content = "期待下一章", ProfileID = ReaderId });
+
+            var markdown = await GetMarkdownAsync();
+
+            var replies = markdown[markdown.IndexOf("#### 回覆", StringComparison.Ordinal)..];
+            Assert.That(markdown, Does.Contain("#### 安價"));
+            Assert.That(markdown, Does.Contain("- **#1 抽中** reader：往北走"));
+            Assert.That(replies, Does.Contain("- reader：期待下一章"));
+            Assert.That(replies, Does.Not.Contain("往北走"));
+        }
+
+        [Test]
+        public async Task OnGetMarkdownAsync_WithBlockedReplyAndDeletedAccount_HidesContentAndKeepsReply()
+        {
+            SeedEpisodes((1, false));
+            SeedReader();
+            SeedComment(
+                null,
+                null,
+                new Message { Content = "違規內容", ProfileID = ReaderId, Block = true },
+                new Message { Content = "帳號刪除前的回覆", ProfileID = null });
+
+            var markdown = await GetMarkdownAsync();
+
+            Assert.That(markdown, Does.Contain("- reader：（已封鎖）"));
+            Assert.That(markdown, Does.Not.Contain("違規內容"));
+            Assert.That(markdown, Does.Contain("- 已刪除的帳號：帳號刪除前的回覆"));
+            Assert.That(markdown, Does.Not.Contain("#### 安價"));
+        }
+
+        [Test]
+        public async Task OnGetMarkdownAsync_WhenNotAuthor_ReturnsForbid()
+        {
+            SeedEpisodes((1, false));
+            _userManager.GetUserAsync(Arg.Any<ClaimsPrincipal>()).Returns(new InvolverUser { Id = ReaderId });
+            using var context = _database.CreateContext();
+
+            var result = await CreatePage(context).OnGetMarkdownAsync(1, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<ForbidResult>());
+        }
+
+        /// <summary>
+        /// 以作者身分取得第 1 章的 Markdown
+        /// </summary>
+        /// <returns>Markdown 內容</returns>
+        private async Task<string> GetMarkdownAsync()
+        {
+            _userManager.GetUserAsync(Arg.Any<ClaimsPrincipal>()).Returns(new InvolverUser { Id = AuthorId });
+            using var context = _database.CreateContext();
+            var result = await CreatePage(context).OnGetMarkdownAsync(1, CancellationToken.None);
+            return ((ContentResult)result).Content!;
+        }
+
+        /// <summary>
+        /// 建立一位讀者
+        /// </summary>
+        private void SeedReader()
+        {
+            using var context = _database.CreateContext();
+            context.Users.Add(new InvolverUser { Id = ReaderId, UserName = ReaderId });
+            context.Profiles.Add(new Profile { ProfileID = ReaderId, UserName = ReaderId, SeqNo = 2 });
+            context.SaveChanges();
+        }
+
+        /// <summary>
+        /// 在第 1 章建立作者的評論與底下的回覆
+        /// </summary>
+        /// <param name="ankaDeadline">安價截止時間；沒有開放安價時為 null</param>
+        /// <param name="ankaDrawnAt">安價抽選時間；還沒抽選時為 null</param>
+        /// <param name="messages">回覆</param>
+        private void SeedComment(DateTime? ankaDeadline, DateTime? ankaDrawnAt, params Message[] messages)
+        {
+            using var context = _database.CreateContext();
+            context.Comments.Add(new Comment
+            {
+                Content = "<p>接下來往哪走？</p>",
+                ProfileID = AuthorId,
+                EpisodeID = 1,
+                AnkaDeadline = ankaDeadline,
+                AnkaDrawnAt = ankaDrawnAt,
+                Messages = messages.ToList(),
+            });
+            context.SaveChanges();
+        }
+
         /// <summary>
         /// 在測試小說底下建立章節
         /// </summary>
@@ -169,6 +266,7 @@ namespace InvolverTest.Pages.Episodes
                 new SideStoryService(context),
                 Substitute.For<ICharacterRecruitmentService>(),
                 Substitute.For<IResultCitationService>(),
+                new AnkaService(context, TimeProvider.System),
                 new VotingEndService(context, TimeZoneInfo.Local))
             {
                 PageContext = new PageContext(actionContext),
