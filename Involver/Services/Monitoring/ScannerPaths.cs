@@ -45,7 +45,8 @@ public static class ScannerPaths
     ];
 
     /// <summary>
-    /// 秘密設定掃描器常試探的目錄或檔名（任何一段完全相同就算），例如 /Env、/assets/env、/config/env/production.js
+    /// 秘密設定掃描器常試探的目錄或檔名（任何一段完全相同就算），例如 /Env、/assets/env、/config/env/production.js，
+    /// 以及本站沒有的 ASP.NET 診斷頁、API 文件與前端框架設定檔。之後網站真的用到其中的檔名（例如 PWA 的 manifest.json）時，要從這裡移除
     /// </summary>
     private static readonly string[] Segments =
     [
@@ -58,6 +59,19 @@ public static class ScannerPaths
         "aws.json",
         "api_key.json",
         "secrets.json",
+        "elmah.axd",
+        "trace.axd",
+        "swagger.json",
+        "openapi.json",
+        "openid-configuration",
+        "app-config.json",
+        "runtime-config.js",
+        "runtime-config.json",
+        "firebase-config.json",
+        "asset-manifest.json",
+        "manifest.json",
+        "ngsw.json",
+        "llms.txt",
     ];
 
     /// <summary>
@@ -116,7 +130,7 @@ public static class ScannerPaths
 
     /// <summary>
     /// 路徑中的一段是否為秘密設定掃描器的目標：隱藏檔（.s3cfg、.aws、.mcp.json，<c>.well-known</c> 除外）、
-    /// env 目錄或檔案、appsettings 與常見的金鑰設定檔
+    /// env 目錄或檔案、appsettings、常見的金鑰設定檔，以及本站沒有的診斷頁與框架設定檔
     /// </summary>
     /// <param name="segment">路徑中的一段</param>
     /// <returns>是否為掃描器的目標</returns>

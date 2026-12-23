@@ -49,6 +49,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Content", "內容政策" },
         { "InCoin", "In 幣說明" },
         { "Voting", "投票說明" },
+        { "Error", "發生錯誤" },
         { "Index", "列表" },
         { "Create", "新增" },
         { "Edit", "編輯" },

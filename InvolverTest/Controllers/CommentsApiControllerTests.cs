@@ -185,6 +185,46 @@ namespace InvolverTest.Controllers
             Assert.That(comments[1].Content, Does.Not.Contain("dice-roll-info"));
         }
 
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("unknown")]
+        public async Task GetComments_WithMissingOrUnknownFrom_ReturnsBadRequest(string? from)
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.GetCommentsAsync(from!, EpisodeId, cancellationToken: CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+        }
+
+        [Test]
+        public async Task GetComments_WithNullSortBy_ReturnsOldestFirst()
+        {
+            int firstId = await AddCommentAsync("<p>第一則</p>", withTextDice: false);
+            int secondId = await AddCommentAsync("<p>第二則</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.GetCommentsAsync("episodes", EpisodeId, sortBy: null!, focusId: secondId, cancellationToken: CancellationToken.None);
+
+            var comments = (List<CommentDto>)((OkObjectResult)result).Value!;
+            Assert.That(comments.Select(c => c.CommentID), Is.EqualTo(new[] { firstId, secondId }));
+        }
+
+        [Test]
+        public async Task CreateComment_WithoutFrom_ReturnsBadRequestAndSavesNothing()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.CreateCommentAsync(new CreateCommentDto { Content = "<p>留言</p>" }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(), Is.False);
+        }
+
         [Test]
         public async Task CreateComment_WithUiDiceOnEpisode_RollsDice()
         {
