@@ -60,8 +60,8 @@ public class CommentsApiController(
         // 作品所屬的系列，用來標示系列的核心讀者（Issue #340）
         int? seriesId = null;
 
-        // 只取需要的欄位，不載入文章或章節全文
-        switch (from.ToLower())
+        // 只取需要的欄位，不載入文章或章節全文。沒有帶 from 時是 null，和不認得的值一樣回 400
+        switch (from?.ToLower())
         {
             case "articles":
                 var article = await context.Articles
@@ -118,7 +118,7 @@ public class CommentsApiController(
         // 從通知或分享連結（#comment-123）進來時，直接載入那則評論所在的頁
         if (focusId is int targetId && await commentsQuery.AnyAsync(c => c.CommentID == targetId, cancellationToken))
         {
-            int? before = sortBy.ToLower() switch
+            int? before = sortBy?.ToLower() switch
             {
                 "newest" => await commentsQuery.CountAsync(c => c.CommentID > targetId, cancellationToken),
                 "most_agrees" => null,
@@ -131,7 +131,7 @@ public class CommentsApiController(
             }
         }
 
-        commentsQuery = sortBy.ToLower() switch
+        commentsQuery = sortBy?.ToLower() switch
         {
             "newest" => commentsQuery.OrderByDescending(c => c.CommentID),
             "most_agrees" => commentsQuery.OrderByDescending(c => c.Agrees.Count).ThenBy(c => c.CommentID),
@@ -280,7 +280,7 @@ public class CommentsApiController(
             return Forbid();
         }
 
-        switch (createDto.From.ToLower())
+        switch (createDto.From?.ToLower())
         {
             case "articles":
                 comment.ArticleID = createDto.FromID;

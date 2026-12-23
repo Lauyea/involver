@@ -40,6 +40,11 @@ public sealed partial class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggin
     private static readonly string[] SubresourceExtensions = [".js", ".mjs", ".css", ".woff", ".woff2", ".ttf", ".otf", ".eot"];
 
     /// <summary>
+    /// Source map 的副檔名
+    /// </summary>
+    private const string SourceMapExtension = ".map";
+
+    /// <summary>
     /// 是否為壞掉的站內連結：GET 或 HEAD、回 404、Referer 是同一個網站，而且不是 API 或爬蟲試探的路徑
     /// </summary>
     /// <remarks>
@@ -51,6 +56,10 @@ public sealed partial class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggin
     /// <item>
     /// 請求 JS、CSS 或字型，但沒有瀏覽器載入子資源時的 <c>Sec-Fetch-Dest</c>（例如把 CDN 樣式表裡的 <c>../webfonts/</c>
     /// 用頁面網址解析成 /webfonts/…，或把 import map 的模組名稱 chart.js 當成 /chart.js）
+    /// </item>
+    /// <item>
+    /// Source map（.map）：發佈時刻意排除（見 Involver.csproj），一定是 404。只有開發者工具與掃描器會抓，
+    /// 而且檔名帶指紋，JS 或 CSS 改過就會多出新路徑，逐漸占滿未處理壞連結的上限
     /// </item>
     /// </list>
     /// </remarks>
@@ -68,6 +77,7 @@ public sealed partial class BrokenLinkLoggingMiddleware(ILogger<BrokenLinkLoggin
             || ScannerPaths.IsScannerOrSecretProbePath(request.Path)
             || EndsWithJsLiteral(request.Path)
             || IsFingerprintedAsset(request.Path)
+            || request.Path.Value?.EndsWith(SourceMapExtension, StringComparison.OrdinalIgnoreCase) == true
             || IsSubresourceWithoutBrowserFetch(request))
         {
             return false;
