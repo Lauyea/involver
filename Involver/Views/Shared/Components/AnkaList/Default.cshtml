@@ -1,0 +1,24 @@
+@model Involver.Views.Shared.Components.AnkaList.AnkaListViewModel
+
+@* 沒有安價時也要掛載：作者在這一頁開放第一則安價後，列表會直接出現 *@
+<div data-anka-list data-episode-id="@Model.EpisodeId" data-has-anka="@Model.HasAnka.ToString().ToLower()" class="anka-list" v-cloak>
+    <section v-if="ankas.length > 0" class="content-sheet" aria-labelledby="anka-list-title">
+        <h2 id="anka-list-title" class="content-section-title">這一章的安價</h2>
+        <ul class="anka-list__items">
+            <li v-for="(anka, index) in ankas" :key="anka.commentId">
+                <a class="anka-list__item" :href="getCommentLink(anka)" @@click="showComment($event, anka)">
+                    <span class="anka-list__title">{{ anka.preview || `第 ${index + 1} 個安價` }}</span>
+                    <span class="anka-list__meta">
+                        <span class="anka-badge" :class="{ 'anka-badge--open': anka.isOpen }">{{ getStatusText(anka) }}</span>
+                        <span v-if="anka.isOpen" class="anka-list__countdown"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(anka) }}</span>
+                        <span>{{ anka.count }} 則</span>
+                        <span v-if="anka.hasCurrentUserAnka"><i class="fas fa-check me-1" aria-hidden="true"></i>你提過了</span>
+                        <span v-else-if="anka.isOpen && anka.hasCurrentUserAnka === false">你還沒提</span>
+                    </span>
+                </a>
+            </li>
+        </ul>
+    </section>
+</div>
+
+<script src="~/js/components/anka-list.js" type="module" asp-append-version="true"></script>

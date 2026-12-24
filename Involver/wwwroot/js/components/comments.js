@@ -31,6 +31,22 @@ const getAnkaDefaultDeadline = (now = new Date()) => {
 const addAnkaEnd = (anka) => anka && { ...anka, endsAt: getCountdownEnd(anka.remainingMilliseconds) };
 
 /**
+ * 解析網址的評論錨點：#comment-123 或 #comment-123-messages
+ * @returns {{focusId: number|null, shouldOpenMessages: boolean}} 評論 ID（不是評論錨點時為 null）、是否要打開留言
+ */
+const getHashTarget = () => {
+    const match = /^#comment-(\d+)(-messages)?$/.exec(window.location.hash);
+    return { focusId: match ? parseInt(match[1], 10) : null, shouldOpenMessages: Boolean(match && match[2]) };
+};
+
+/**
+ * 通知同一頁的安價列表（anka-list.js）重新載入：開放、截止、抽選安價，或提出、刪除安價之後呼叫（Issue #420）
+ */
+const notifyAnkaChanged = () => {
+    document.dispatchEvent(new CustomEvent('involver:anka-changed'));
+};
+
+/**
  * 把簡單輸入框的純文字轉成編輯器可以載入的 HTML：跳脫特殊字元，換行轉成 <br>（和伺服器的 PlainTextToHtml 相同）
  * @param {string} text - 純文字
  * @returns {string} HTML；空字串時傳回空字串
@@ -143,7 +159,9 @@ const createCommentSectionApp = (el) => createApp({
             /** @type {boolean} - 抽選送出中，避免連點 */
             isDrawingAnka: false,
             /** @type {number} - 安價倒數用的現在時間（毫秒時間戳記），有開放中的安價時每秒更新（Issue #420） */
-            now: Date.now()
+            now: Date.now(),
+            /** @type {number} - 最近一次載入評論的編號 */
+            commentsRequestId: 0
         };
     },
     watch: {
@@ -215,6 +233,7 @@ const createCommentSectionApp = (el) => createApp({
     },
     beforeUnmount() {
         this.ankaTimer.stop();
+        window.removeEventListener('hashchange', this.showHashCommentAsync);
     },
     mounted() {
         this.from = el.dataset.from;
@@ -229,16 +248,31 @@ const createCommentSectionApp = (el) => createApp({
         }
         
         // 通知或分享連結：#comment-123 捲動到評論，#comment-123-messages 再打開留言
-        const hashMatch = /^#comment-(\d+)(-messages)?$/.exec(window.location.hash);
-        const focusId = hashMatch ? parseInt(hashMatch[1], 10) : null;
-        const shouldOpenMessages = Boolean(hashMatch && hashMatch[2]);
+        const { focusId, shouldOpenMessages } = getHashTarget();
+        this.getCommentsAsync(1, focusId).then(() => this.scrollToHash(focusId, shouldOpenMessages));
+        window.addEventListener('hashchange', this.showHashCommentAsync);
 
-        this.getCommentsAsync(1, focusId).then(() => {
+        const commentModalEl = this.$refs.commentModal;
+        if (commentModalEl) {
+            // 預設是簡單輸入框；CKEditor 到切換成完整版時才載入（Issue #403）
+            commentModalEl.addEventListener('shown.bs.modal', () => {
+                this.mainEditor?.setData('');
+                this.$refs.commentTextarea?.focus();
+            });
+        }
+    },
+    methods: {
+        /**
+         * 評論載入後捲動到網址的錨點
+         * @param {number|null} focusId - 要定位的評論 ID；不是評論錨點時為 null
+         * @param {boolean} shouldOpenMessages - 是否打開這則評論的留言
+         */
+        scrollToHash(focusId, shouldOpenMessages) {
             this.$nextTick(() => {
                 const hash = window.location.hash;
                 if (!hash) return;
 
-                const scrollToHash = () => {
+                const scroll = () => {
                     // 不是評論錨點時，評論載入後版面可能位移，再捲動一次到原本的錨點
                     if (!focusId) {
                         document.getElementById(decodeURIComponent(hash.substring(1)))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -261,12 +295,13 @@ const createCommentSectionApp = (el) => createApp({
                     }
                 };
 
+                // 延遲載入的圖片（頭像）離畫面太遠時不會開始下載，等它們的話永遠不會捲動
                 const images = el.querySelectorAll('img');
-                const loadingImages = Array.from(images).filter(img => !img.complete);
+                const loadingImages = Array.from(images).filter(img => !img.complete && img.loading !== 'lazy');
 
                 if (loadingImages.length === 0) {
                     // All images are loaded or there are no images, scroll now
-                    scrollToHash();
+                    scroll();
                 } else {
                     // Wait for the remaining images to load
                     const promises = loadingImages.map(img =>
@@ -277,22 +312,35 @@ const createCommentSectionApp = (el) => createApp({
                     );
                     Promise.all(promises).then(() => {
                         // Add a small delay for rendering after image load
-                        setTimeout(scrollToHash, 100);
+                        setTimeout(scroll, 100);
                     });
                 }
             });
-        });
+        },
+        /**
+         * 留在同一頁點了評論的連結（例如章節的安價列表，Issue #420）：評論不在目前這一頁時先載入它所在的頁，再捲過去
+         */
+        async showHashCommentAsync() {
+            const { focusId, shouldOpenMessages } = getHashTarget();
+            if (!focusId) return;
 
-        const commentModalEl = this.$refs.commentModal;
-        if (commentModalEl) {
-            // 預設是簡單輸入框；CKEditor 到切換成完整版時才載入（Issue #403）
-            commentModalEl.addEventListener('shown.bs.modal', () => {
-                this.mainEditor?.setData('');
-                this.$refs.commentTextarea?.focus();
-            });
-        }
-    },
-    methods: {
+            // 還在載入別頁時也要重新載入，否則晚一點回來的那一頁會把畫面換掉
+            if (this.isLoading || !this.comments.some(comment => comment.commentID === focusId)) {
+                // 依讚數排序時伺服器算不出評論在第幾頁，改成依時間排序
+                if (this.sortBy === 'most_agrees') {
+                    this.sortBy = 'oldest';
+                }
+                await this.getCommentsAsync(1, focusId);
+
+                // 「只看作者」把這則評論篩掉了：取消篩選（authorOnly 的 watch 先載入第 1 頁），再載入它所在的頁
+                if (this.authorOnly && !this.comments.some(comment => comment.commentID === focusId)) {
+                    this.authorOnly = false;
+                    await this.$nextTick();
+                    await this.getCommentsAsync(1, focusId);
+                }
+            }
+            this.scrollToHash(focusId, shouldOpenMessages);
+        },
         /**
          * 作者能不能在這則評論開放安價或修改截止時間：作品作者自己的評論
          * @param {Object} comment - 評論
@@ -440,6 +488,7 @@ const createCommentSectionApp = (el) => createApp({
                 return;
             }
             bootstrap.Modal.getInstance(this.$refs.ankaModal)?.hide();
+            notifyAnkaChanged();
             await this.getCommentsAsync(this.pagination.currentPage);
         },
         /**
@@ -453,6 +502,7 @@ const createCommentSectionApp = (el) => createApp({
                 alert(await getErrorMessageAsync(response, '無法截止安價，請重試。'));
                 return;
             }
+            notifyAnkaChanged();
             await this.getCommentsAsync(this.pagination.currentPage);
         },
         /**
@@ -483,6 +533,7 @@ const createCommentSectionApp = (el) => createApp({
                     alert(await getErrorMessageAsync(response, '抽選失敗，請重試。'));
                     return;
                 }
+                notifyAnkaChanged();
                 await this.getCommentsAsync(this.pagination.currentPage);
                 const comment = this.comments.find(c => c.commentID === commentId);
                 if (comment) {
@@ -547,10 +598,15 @@ const createCommentSectionApp = (el) => createApp({
          * @param {number|null} [focusId=null] - 要定位的評論 ID；有值時後端會改回傳這則評論所在的頁。
          */
         async getCommentsAsync(page = 1, focusId = null) {
+            // 上一個請求還沒回來就換頁或跳到別則評論時，只採用最後一次的回應
+            const requestId = ++this.commentsRequestId;
             this.isLoading = true;
             try {
                 const response = await fetch(this.getCommentsUrl(page, focusId));
                 if (!response.ok) throw new Error('Failed to fetch comments');
+
+                const data = await response.json();
+                if (requestId !== this.commentsRequestId) return;
 
                 const paginationHeader = JSON.parse(response.headers.get('X-Pagination'));
                 this.pagination = {
@@ -560,13 +616,14 @@ const createCommentSectionApp = (el) => createApp({
                     hasPreviousPage: paginationHeader.HasPreviousPage
                 };
 
-                const data = await response.json();
                 this.now = Date.now();
                 this.comments = data.map(c => ({ ...c, anka: addAnkaEnd(c.anka), isEditing: false, isBlockedContentVisible: false }));
             } catch (error) {
                 console.error(error);
             } finally {
-                this.isLoading = false;
+                if (requestId === this.commentsRequestId) {
+                    this.isLoading = false;
+                }
             }
         },
         /**
@@ -742,6 +799,10 @@ const createCommentSectionApp = (el) => createApp({
                     this.showToasts(data.toasts);
                 }
 
+                if (this.newCommentAnka.enabled) {
+                    notifyAnkaChanged();
+                }
+
                 // Use the new total pages from the API response
                 await this.getCommentsAsync(data.newTotalPages || 1);
 
@@ -849,6 +910,7 @@ const createCommentSectionApp = (el) => createApp({
                     this.currentAnka.count++;
                     this.currentAnka.hasCurrentUserAnka = true;
                     this.newMessageIsAnka = false;
+                    notifyAnkaChanged();
                 }
                 // Update the count on the comment object
                 this.currentCommentForMessages.messagesCount++;
@@ -927,6 +989,7 @@ const createCommentSectionApp = (el) => createApp({
                 if (message.isAnka && this.currentAnka) {
                     this.currentAnka.count--;
                     this.currentAnka.hasCurrentUserAnka = false;
+                    notifyAnkaChanged();
                 }
             } catch (error) {
                 console.error(error);
@@ -1049,6 +1112,9 @@ const createCommentSectionApp = (el) => createApp({
                     throw new Error('Bad request');
                 }
                 if (!response.ok) throw new Error('Failed to delete comment');
+                if (comment.anka) {
+                    notifyAnkaChanged();
+                }
             } catch (error) {
                 console.error(error);
                 this.comments = originalComments;
@@ -1070,6 +1136,9 @@ const createCommentSectionApp = (el) => createApp({
                 if (!response.ok) throw new Error('Failed to toggle block');
                 const data = await response.json();
                 comment.isBlocked = data.isBlocked;
+                if (comment.anka) {
+                    notifyAnkaChanged();
+                }
             } catch (error) {
                 console.error(error);
                 comment.isBlocked = originalIsBlocked;
@@ -1142,6 +1211,9 @@ const createCommentSectionApp = (el) => createApp({
                     throw new Error('Forbid');
                 }
                 if (!response.ok) throw new Error('Failed to save comment');
+                if (comment.anka) {
+                    notifyAnkaChanged();
+                }
 
                 const data = await response.json();
 

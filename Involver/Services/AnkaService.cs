@@ -6,6 +6,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 
+using Involver.Extensions;
 using Involver.Models.ViewModels.Api;
 
 using Microsoft.EntityFrameworkCore;
@@ -87,6 +88,15 @@ public interface IAnkaService
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>以留言 ID 為鍵的安價狀態</returns>
     Task<Dictionary<int, AnkaSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Comment> comments, string? currentUserId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 取得一章裡所有開放過安價的留言，依留言順序排列；已封鎖的留言不列出（Issue #420）
+    /// </summary>
+    /// <param name="episodeId">章節 ID</param>
+    /// <param name="currentUserId">目前的使用者；未登入時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>安價列表；章節不存在，或排定中、目前的使用者還看不到時為 null</returns>
+    Task<List<EpisodeAnkaDto>?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -133,6 +143,11 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
     /// 顯示時間的格式
     /// </summary>
     private const string DisplayFormat = "yyyy/MM/dd HH:mm";
+
+    /// <summary>
+    /// 章節的安價列表顯示留言開頭的幾個字
+    /// </summary>
+    private const int EpisodeAnkaPreviewLength = 40;
 
     /// <summary>
     /// 抽選後採用的安價編號：依回覆 ID 排序，從 1 開始
@@ -383,8 +398,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             {
                 Deadline = deadline.ToString(DisplayFormat),
                 DeadlineInput = deadline.ToString("yyyy-MM-ddTHH:mm"),
-                // 無條件進位：畫面倒數到 0 時，伺服器一定已經截止
-                RemainingMilliseconds = deadline > now ? (long)Math.Ceiling((deadline - now).TotalMilliseconds) : 0,
+                RemainingMilliseconds = GetRemainingMilliseconds(deadline, now),
                 IsOpen = deadline > now,
                 Count = ankas.Count,
                 HasCurrentUserAnka = currentUserId != null && ankas.Any(m => m.ProfileID == currentUserId),
@@ -418,6 +432,59 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
 
         return summaries;
     }
+
+    /// <inheritdoc />
+    public async Task<List<EpisodeAnkaDto>?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default)
+    {
+        var episode = await context.Episodes
+            .Where(e => e.EpisodeID == episodeId)
+            .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // 排定中、尚未發布的章節只有作者看得到（Issue #270）
+        bool isAuthor = episode != null && currentUserId != null && episode.AuthorId == currentUserId;
+        if (episode == null || (episode.PublishAt > timeProvider.GetUtcNow().UtcDateTime && !isAuthor))
+        {
+            return null;
+        }
+
+        var ankas = await context.Comments
+            .Where(c => c.EpisodeID == episodeId && c.AnkaDeadline != null && !c.Block)
+            .OrderBy(c => c.CommentID)
+            .Select(c => new
+            {
+                c.CommentID,
+                c.Content,
+                Deadline = c.AnkaDeadline!.Value,
+                IsDrawn = c.AnkaDrawnAt != null,
+                Count = c.Messages!.Count(m => m.IsAnka),
+                HasCurrentUserAnka = currentUserId != null && c.Messages!.Any(m => m.IsAnka && m.ProfileID == currentUserId)
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        var now = Now;
+        return [.. ankas.Select(a => new EpisodeAnkaDto
+        {
+            CommentId = a.CommentID,
+            Preview = a.Content.ToPlainTextPreview(EpisodeAnkaPreviewLength),
+            IsOpen = a.Deadline > now,
+            IsDrawn = a.IsDrawn,
+            RemainingMilliseconds = GetRemainingMilliseconds(a.Deadline, now),
+            Count = a.Count,
+            HasCurrentUserAnka = currentUserId == null || isAuthor ? null : a.HasCurrentUserAnka
+        })];
+    }
+
+    /// <summary>
+    /// 距離截止還有幾毫秒。無條件進位：畫面倒數到 0 時，伺服器一定已經截止
+    /// </summary>
+    /// <param name="deadline">截止時間（伺服器時間）</param>
+    /// <param name="now">現在時間（伺服器時間）</param>
+    /// <returns>剩餘毫秒數；已經截止時為 0</returns>
+    private static long GetRemainingMilliseconds(DateTime deadline, DateTime now) =>
+        deadline > now ? (long)Math.Ceiling((deadline - now).TotalMilliseconds) : 0;
 
     /// <summary>
     /// 確認留言存在、在章節上，而且是作品作者自己的留言
