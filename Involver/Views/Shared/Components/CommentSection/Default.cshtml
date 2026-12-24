@@ -117,6 +117,7 @@
                     <section v-if="comment.anka" class="anka-panel" :aria-label="'安價，' + getAnkaStatusText(comment.anka)">
                         <p class="anka-panel__status">
                             <span class="anka-badge" :class="{ 'anka-badge--open': comment.anka.isOpen }">{{ comment.anka.isOpen ? '安價開放中' : '安價已截止' }}</span>
+                            <span v-if="comment.anka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getAnkaCountdownText(comment.anka) }}</span>
                             <span>{{ getAnkaStatusText(comment.anka) }}</span>
                         </p>
                         <template v-if="comment.anka.isDrawn">
@@ -124,12 +125,10 @@
                             <ul class="anka-panel__list">
                                 <li v-for="entry in comment.anka.entries" :key="entry.messageId" class="anka-panel__item" :class="{ 'anka-panel__item--drawn': entry.isDrawn }">
                                     <span class="anka-panel__number">#{{ entry.number }}</span>
-                                    <span class="anka-panel__text">
-                                        <span class="anka-panel__user">{{ entry.userName || '已刪除的帳號' }}</span>
-                                        <span v-if="entry.isBlocked" class="text-body-secondary">（已封鎖）</span>
-                                        <span v-else class="anka-panel__content">{{ entry.content }}</span>
-                                    </span>
+                                    <span class="anka-panel__user">{{ entry.userName || '已刪除的帳號' }}</span>
                                     <span v-if="entry.isDrawn" class="anka-badge anka-badge--drawn">抽中</span>
+                                    <span v-if="entry.isBlocked" class="anka-panel__content text-body-secondary">（已封鎖）</span>
+                                    <span v-else class="anka-panel__content">{{ entry.content }}</span>
                                 </li>
                             </ul>
                             <p v-if="comment.anka.rejectedCount > 0" class="anka-panel__note">另有 {{ comment.anka.rejectedCount }} 則沒有採用，理由在留言裡。</p>
@@ -351,6 +350,7 @@
                         <div v-if="currentAnka" class="anka-panel anka-panel--modal mb-3">
                             <p class="anka-panel__status">
                                 <span class="anka-badge" :class="{ 'anka-badge--open': currentAnka.isOpen }">{{ currentAnka.isOpen ? '安價開放中' : '安價已截止' }}</span>
+                                <span v-if="currentAnka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getAnkaCountdownText(currentAnka) }}</span>
                                 <span>{{ getAnkaStatusText(currentAnka) }}</span>
                             </p>
                             <p v-if="isAnkaDrawMode" class="anka-panel__note mb-0">勾選要採用的安價，沒採用的可以填一句理由。按「擲骰抽選」後，網站依送出順序替採用的安價編號，擲骰抽出一則；名單、理由與結果會公開，之後不能再改。</p>

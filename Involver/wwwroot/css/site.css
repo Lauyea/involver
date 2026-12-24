@@ -2382,9 +2382,17 @@ nav.comment-pager {
 
 .voting-card__head {
     align-items: center;
-    display: flex;
-    gap: 8px;
-    justify-content: space-between;
+    column-gap: 8px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    row-gap: 4px;
+}
+
+.voting-card__policy {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    grid-column: 1 / -1;
+    margin: 0;
 }
 
 .voting-card__title {
@@ -2803,6 +2811,11 @@ nav.comment-pager {
     margin-bottom: 8px;
 }
 
+.anka-panel__countdown {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
 .anka-panel__roll {
     font-variant-numeric: tabular-nums;
     font-weight: 600;
@@ -2818,11 +2831,13 @@ nav.comment-pager {
     padding: 0;
 }
 
+/* 第一列是編號、使用者名稱與「抽中」標籤，內容在下一列，標籤不會擠到內容的寬度（Issue #420） */
 .anka-panel__item {
-    align-items: flex-start;
+    align-items: center;
     border-radius: 8px;
-    display: flex;
-    gap: 8px;
+    column-gap: 8px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
     padding: 4px 8px;
 }
 
@@ -2832,22 +2847,29 @@ nav.comment-pager {
 }
 
 .anka-panel__number {
-    flex-shrink: 0;
     font-variant-numeric: tabular-nums;
     font-weight: 600;
     min-width: 2.5em;
 }
 
-.anka-panel__text {
-    flex-grow: 1;
+.anka-panel__user {
+    font-weight: 600;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/* 內容和使用者名稱對齊；手機寬度時從最左邊開始，用滿整列 */
+.anka-panel__content {
+    grid-column: 2 / -1;
     min-width: 0;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
 }
 
-.anka-panel__user {
-    display: block;
-    font-weight: 600;
+@media (max-width: 575.98px) {
+    .anka-panel__content {
+        grid-column: 1 / -1;
+    }
 }
 
 .anka-panel__note {

@@ -1,5 +1,6 @@
 import { createApp, markRaw } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
+import { createCountdownTimer, getCountdownEnd, getCountdownText } from '/js/countdown.js';
 import { checkDiceSyntax } from '/js/dice-syntax.js';
 
 /** 介面擲骰的次數上限（DiceHelper.MaxUiRollTimes） */
@@ -21,6 +22,13 @@ const getAnkaDefaultDeadline = (now = new Date()) => {
     const pad = (value) => String(value).padStart(2, '0');
     return `${deadline.getFullYear()}-${pad(deadline.getMonth() + 1)}-${pad(deadline.getDate())}T${pad(deadline.getHours())}:${pad(deadline.getMinutes())}`;
 };
+
+/**
+ * 替安價狀態加上倒數的結束時間，收到 API 回應時馬上呼叫
+ * @param {Object|null} anka - API 的安價狀態；沒有開放安價時為 null
+ * @returns {Object|null} 加上 endsAt（瀏覽器時鐘的毫秒時間戳記）的安價狀態
+ */
+const addAnkaEnd = (anka) => anka && { ...anka, endsAt: getCountdownEnd(anka.remainingMilliseconds) };
 
 /**
  * 把簡單輸入框的純文字轉成編輯器可以載入的 HTML：跳脫特殊字元，換行轉成 <br>（和伺服器的 PlainTextToHtml 相同）
@@ -133,10 +141,20 @@ const createCommentSectionApp = (el) => createApp({
             /** @type {Object<number, {adopted: boolean, reason: string}>} - 作者過濾安價的勾選與理由，以回覆 ID 為鍵 */
             ankaReviews: {},
             /** @type {boolean} - 抽選送出中，避免連點 */
-            isDrawingAnka: false
+            isDrawingAnka: false,
+            /** @type {number} - 安價倒數用的現在時間（毫秒時間戳記），有開放中的安價時每秒更新（Issue #420） */
+            now: Date.now()
         };
     },
     watch: {
+        // 整個評論區共用一個計時器：換頁或重新載入後還有開放中的安價就繼續用，沒有了就停掉
+        hasOpenAnka(hasOpen) {
+            if (hasOpen) {
+                this.ankaTimer.start();
+            } else {
+                this.ankaTimer.stop();
+            }
+        },
         authorOnly(newValue, oldValue) {
             if (newValue !== oldValue) {
                 this.getCommentsAsync(1);
@@ -150,6 +168,13 @@ const createCommentSectionApp = (el) => createApp({
          */
         currentAnka() {
             return this.currentCommentForMessages?.anka || null;
+        },
+        /**
+         * 這一頁有沒有開放中的安價，有的話才需要倒數
+         * @returns {boolean} 是否有開放中的安價
+         */
+        hasOpenAnka() {
+            return this.comments.some(comment => comment.anka?.isOpen);
         },
         /**
          * 作者在截止後、抽選前打開回覆視窗時，顯示過濾與抽選的介面
@@ -184,6 +209,12 @@ const createCommentSectionApp = (el) => createApp({
             }
             return pages;
         }
+    },
+    created() {
+        this.ankaTimer = createCountdownTimer(() => this.updateAnkaCountdown());
+    },
+    beforeUnmount() {
+        this.ankaTimer.stop();
     },
     mounted() {
         this.from = el.dataset.from;
@@ -283,6 +314,87 @@ const createCommentSectionApp = (el) => createApp({
                 return `${anka.deadline} 截止，共 ${anka.count} 則，等待作者抽選`;
             }
             return `${anka.deadline} 截止，${anka.drawnAt} 抽選，採用 ${anka.sides} 則`;
+        },
+        /**
+         * 開放中的安價還剩多少時間
+         * @param {Object} anka - 評論的安價狀態
+         * @returns {string} 例如「9分 32秒」
+         */
+        getAnkaCountdownText(anka) {
+            return getCountdownText(anka.endsAt, this.now);
+        },
+        /**
+         * 每秒更新安價倒數；時間到就先把畫面改成已截止，再向伺服器確認
+         */
+        updateAnkaCountdown() {
+            this.now = Date.now();
+            const expired = this.comments.filter(comment => comment.anka?.isOpen && comment.anka.endsAt <= this.now);
+            if (expired.length === 0) return;
+
+            expired.forEach(comment => {
+                comment.anka.isOpen = false;
+            });
+            this.updateExpiredAnkasAsync(expired[0].commentID);
+
+            // 正在看這則安價的回覆：截止後不能再編輯，作者的抽選名單也要包含視窗打開之後才提出的安價
+            // 視窗淡入期間還沒有 show 這個 class，所以載入中也算開著
+            const current = this.currentCommentForMessages;
+            const isModalOpen = this.isLoadingMessages || this.$refs.messageModal.classList.contains('show');
+            if (isModalOpen && expired.some(comment => comment.commentID === current.commentID)) {
+                this.updateMessagesAfterAnkaExpiredAsync(current);
+            }
+        },
+        /**
+         * 倒數結束後重新取得這一頁的安價狀態：則數可能已經變多，作者也可能延長了截止時間。
+         * 只更新安價相關的欄位，不重畫整個評論區，讀者正在做的事不會被打斷
+         * @param {number} commentId - 倒數結束的評論
+         */
+        async updateExpiredAnkasAsync(commentId) {
+            try {
+                const response = await fetch(this.getCommentsUrl(this.pagination.currentPage, commentId));
+                if (!response.ok) throw new Error('Failed to refresh ankas');
+                const latest = new Map((await response.json()).map(c => [c.commentID, c]));
+                this.now = Date.now();
+                this.comments.filter(comment => comment.anka && latest.has(comment.commentID)).forEach(comment => {
+                    const { anka, canDelete } = latest.get(comment.commentID);
+                    comment.anka = addAnkaEnd(anka);
+                    comment.canDelete = canDelete;
+                });
+            } catch (error) {
+                // 畫面已經改成截止，少了最新的則數而已，不打擾讀者
+                console.error(error);
+            }
+        },
+        /**
+         * 回覆視窗開著時安價截止：重新取得回覆，保留還能編輯的回覆正在編輯的內容
+         * @param {Object} comment - 截止的評論
+         */
+        async updateMessagesAfterAnkaExpiredAsync(comment) {
+            try {
+                const messages = await this.getMessageListAsync(comment.commentID);
+                if (this.currentCommentForMessages.commentID !== comment.commentID) return;
+
+                const previous = new Map(this.messages.map(m => [m.messageID, m]));
+                this.messages = messages.map(m => {
+                    const { isEditing = false, editableContent = '', isBlockedContentVisible = false } = previous.get(m.messageID) || {};
+                    return { ...m, isEditing: isEditing && m.canUpdate, editableContent, isBlockedContentVisible };
+                });
+                this.initializeAnkaReviews();
+            } catch (error) {
+                console.error(error);
+                if (this.isAnkaDrawMode) {
+                    alert('安價已截止，但無法載入最新的安價。請關閉視窗後再打開一次。');
+                }
+            }
+        },
+        /**
+         * 作者過濾安價：預設全部採用，已封鎖的不採用。不在過濾與抽選時不做事
+         */
+        initializeAnkaReviews() {
+            if (!this.isAnkaDrawMode) return;
+            this.ankaReviews = Object.fromEntries(this.messages
+                .filter(m => m.isAnka)
+                .map(m => [m.messageID, { adopted: !m.isBlocked, reason: '' }]));
         },
         /**
          * 回覆上的安價標籤
@@ -420,6 +532,16 @@ const createCommentSectionApp = (el) => createApp({
             };
         },
         /**
+         * 取得一頁評論的 API 網址，帶上目前的排序與篩選
+         * @param {number} page - 頁碼
+         * @param {number|null} [focusId=null] - 要定位的評論 ID；有值時後端會改回傳這則評論所在的頁
+         * @returns {string} API 網址
+         */
+        getCommentsUrl(page, focusId = null) {
+            const focusParam = focusId ? `&focusId=${focusId}` : '';
+            return `/api/v1/comments?from=${this.from}&fromID=${this.fromID}&page=${page}&sortBy=${this.sortBy}&authorOnly=${this.authorOnly}&ownerId=${this.ownerId}${focusParam}`;
+        },
+        /**
          * Fetches comments from the server for a given page and sorting preference.
          * @param {number} [page=1] - The page number to fetch.
          * @param {number|null} [focusId=null] - 要定位的評論 ID；有值時後端會改回傳這則評論所在的頁。
@@ -427,9 +549,7 @@ const createCommentSectionApp = (el) => createApp({
         async getCommentsAsync(page = 1, focusId = null) {
             this.isLoading = true;
             try {
-                const focusParam = focusId ? `&focusId=${focusId}` : '';
-                const url = `/api/v1/comments?from=${this.from}&fromID=${this.fromID}&page=${page}&sortBy=${this.sortBy}&authorOnly=${this.authorOnly}&ownerId=${this.ownerId}${focusParam}`;
-                const response = await fetch(url);
+                const response = await fetch(this.getCommentsUrl(page, focusId));
                 if (!response.ok) throw new Error('Failed to fetch comments');
 
                 const paginationHeader = JSON.parse(response.headers.get('X-Pagination'));
@@ -441,7 +561,8 @@ const createCommentSectionApp = (el) => createApp({
                 };
 
                 const data = await response.json();
-                this.comments = data.map(c => ({ ...c, isEditing: false, isBlockedContentVisible: false }));
+                this.now = Date.now();
+                this.comments = data.map(c => ({ ...c, anka: addAnkaEnd(c.anka), isEditing: false, isBlockedContentVisible: false }));
             } catch (error) {
                 console.error(error);
             } finally {
@@ -650,6 +771,16 @@ const createCommentSectionApp = (el) => createApp({
             }
         },
         /**
+         * 取得一則評論的回覆
+         * @param {number} commentId - 評論 ID
+         * @returns {Promise<Array<Object>>} 回覆
+         */
+        async getMessageListAsync(commentId) {
+            const response = await fetch(`/api/v1/messages/ByComment/${commentId}`);
+            if (!response.ok) throw new Error('Failed to fetch messages');
+            return response.json();
+        },
+        /**
          * Opens the message modal for a specific comment and fetches its messages.
          * @param {Object} comment - The comment object to show messages for.
          */
@@ -664,17 +795,10 @@ const createCommentSectionApp = (el) => createApp({
             modal.show();
 
             try {
-                const response = await fetch(`/api/v1/messages/ByComment/${comment.commentID}`);
-                if (!response.ok) throw new Error('Failed to fetch messages');
-                const messagesData = await response.json();
+                const messagesData = await this.getMessageListAsync(comment.commentID);
                 // Add client-side state properties to each message
                 this.messages = messagesData.map(m => ({ ...m, isEditing: false, editableContent: '', isBlockedContentVisible: false }));
-                // 作者過濾安價：預設全部採用，已封鎖的不採用
-                if (this.isAnkaDrawMode) {
-                    this.ankaReviews = Object.fromEntries(this.messages
-                        .filter(m => m.isAnka)
-                        .map(m => [m.messageID, { adopted: !m.isBlocked, reason: '' }]));
-                }
+                this.initializeAnkaReviews();
             } catch (error) {
                 console.error(error);
                 alert('無法載入訊息');
@@ -688,6 +812,12 @@ const createCommentSectionApp = (el) => createApp({
         async createNewMessageAsync() {
             if (!this.newMessageContent.trim()) {
                 alert('訊息內容不能為空');
+                return;
+            }
+            // 勾了「這是安價」但送出前剛好截止：先說明，不要默默變成一般留言
+            if (this.newMessageIsAnka && !this.currentAnka?.isOpen) {
+                this.newMessageIsAnka = false;
+                alert('安價已截止，這則內容沒有送出。要當成一般留言的話，請再按一次「送出」。');
                 return;
             }
             try {

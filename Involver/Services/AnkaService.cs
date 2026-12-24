@@ -373,6 +373,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             .GroupBy(m => m.CommentID)
             .ToDictionary(g => g.Key, g => g.ToList());
 
+        var now = Now;
         var summaries = new Dictionary<int, AnkaSummaryDto>();
         foreach (var comment in ankaComments)
         {
@@ -382,7 +383,9 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             {
                 Deadline = deadline.ToString(DisplayFormat),
                 DeadlineInput = deadline.ToString("yyyy-MM-ddTHH:mm"),
-                IsOpen = deadline > Now,
+                // 無條件進位：畫面倒數到 0 時，伺服器一定已經截止
+                RemainingMilliseconds = deadline > now ? (long)Math.Ceiling((deadline - now).TotalMilliseconds) : 0,
+                IsOpen = deadline > now,
                 Count = ankas.Count,
                 HasCurrentUserAnka = currentUserId != null && ankas.Any(m => m.ProfileID == currentUserId),
                 CanManage = currentUserId != null && currentUserId == comment.ProfileID,
