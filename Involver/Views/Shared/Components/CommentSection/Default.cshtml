@@ -1,3 +1,4 @@
+@using DataAccess.Common
 @model Involver.Views.Shared.Components.CommentSection.CommentSectionViewModel
 
 @* 呼叫 API 用的 anti-forgery token，放在 Vue 掛載點外面，不依賴頁面剛好有 POST 表單 *@
@@ -122,6 +123,7 @@
                         </p>
                         <template v-if="comment.anka.isDrawn">
                             <p class="anka-panel__roll">🎲 1D{{ comment.anka.sides }}：{{ comment.anka.drawnNumber }}　抽中 #{{ comment.anka.drawnNumber }}</p>
+                            <p class="anka-panel__note">編號依送出的順序，名單與備註在抽選前就決定了。</p>
                             <ul class="anka-panel__list">
                                 <li v-for="entry in comment.anka.entries" :key="entry.messageId" class="anka-panel__item" :class="{ 'anka-panel__item--drawn': entry.isDrawn }">
                                     <span class="anka-panel__number">#{{ entry.number }}</span>
@@ -129,6 +131,7 @@
                                     <span v-if="entry.isDrawn" class="anka-badge anka-badge--drawn">抽中</span>
                                     <span v-if="entry.isBlocked" class="anka-panel__content text-body-secondary">（已封鎖）</span>
                                     <span v-else class="anka-panel__content">{{ entry.content }}</span>
+                                    <span v-if="entry.note" class="anka-panel__adopt-note">作者備註：{{ entry.note }}</span>
                                 </li>
                             </ul>
                             <p v-if="comment.anka.rejectedCount > 0" class="anka-panel__note">另有 {{ comment.anka.rejectedCount }} 則沒有採用，理由在留言裡。</p>
@@ -353,7 +356,7 @@
                                 <span v-if="currentAnka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getAnkaCountdownText(currentAnka) }}</span>
                                 <span>{{ getAnkaStatusText(currentAnka) }}</span>
                             </p>
-                            <p v-if="isAnkaDrawMode" class="anka-panel__note mb-0">勾選要採用的安價，沒採用的可以填一句理由。按「擲骰抽選」後，網站依送出順序替採用的安價編號，擲骰抽出一則；名單、理由與結果會公開，之後不能再改。</p>
+                            <p v-if="isAnkaDrawMode" class="anka-panel__note mb-0">勾選要採用的安價，再按「擲骰抽選」抽出一則。名單、備註、理由與結果會公開，之後不能再改。</p>
                         </div>
                         <div>
                             <div v-for="message in messages" :key="message.messageID" class="d-flex media border p-3 shadow-sm rounded mb-3" :class="{ 'anka-message--drawn': message.isAnkaDrawn }">
@@ -375,14 +378,15 @@
                                     </div>
                                     <div v-if="!message.isEditing">
                                         <div v-if="!message.isBlocked || message.isBlockedContentVisible" v-text="message.content" style="white-space: pre-wrap;"></div>
-                                        <p v-if="message.isAnkaAdopted === false && message.ankaRejectReason" class="anka-message__reason">未採用的理由：{{ message.ankaRejectReason }}</p>
+                                        <p v-if="message.ankaReviewNote" class="anka-message__reason">{{ message.isAnkaAdopted ? '作者備註' : '未採用的理由' }}：{{ message.ankaReviewNote }}</p>
                                         @* 作者過濾安價：預設採用，已封鎖的不能採用 *@
                                         <div v-if="isAnkaDrawMode && message.isAnka && ankaReviews[message.messageID]" class="anka-review">
                                             <div class="form-check">
                                                 <input class="form-check-input" type="checkbox" v-model="ankaReviews[message.messageID].adopted" :disabled="message.isBlocked" :id="'@(Model.InstanceId)-anka-adopt-' + message.messageID">
                                                 <label class="form-check-label" :for="'@(Model.InstanceId)-anka-adopt-' + message.messageID">採用</label>
                                             </div>
-                                            <input v-if="!ankaReviews[message.messageID].adopted" v-model="ankaReviews[message.messageID].reason" type="text" class="form-control form-control-sm anka-review__reason" maxlength="100" placeholder="沒採用的理由（可不填，最多 100 字）" aria-label="沒採用的理由">
+                                            <input v-if="ankaReviews[message.messageID].adopted" key="note" v-model="ankaReviews[message.messageID].note" type="text" class="form-control form-control-sm anka-review__reason" maxlength="@Parameters.AnkaReviewNoteLength" placeholder="備註（可不填），例如：用觀察 3" aria-label="採用的備註">
+                                            <input v-else key="reason" v-model="ankaReviews[message.messageID].reason" type="text" class="form-control form-control-sm anka-review__reason" maxlength="@Parameters.AnkaReviewNoteLength" placeholder="沒採用的理由（可不填）" aria-label="沒採用的理由">
                                         </div>
                                         <p class="mt-2">
                                             <button type="button" class="comment-action" :class="{ 'comment-action--active': message.isAgreedByCurrentUser }" @@click="updateMessageAgreeAsync(message)"

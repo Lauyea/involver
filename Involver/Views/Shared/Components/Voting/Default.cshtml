@@ -6,7 +6,7 @@
 <div id="voting-app" data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()"
      data-is-authenticated="@Model.IsAuthenticated.ToString().ToLower()" data-return-path="@Model.ReturnPath"
      data-login-url="@Model.LoginUrl" data-register-url="@Model.RegisterUrl"
-     data-novel-title="@Model.NovelTitle" data-episode-title="@Model.EpisodeTitle" data-max-text-length="@DataAccess.Common.Parameters.SmallContentLength">
+     data-novel-title="@Model.NovelTitle" data-episode-title="@Model.EpisodeTitle" data-max-title-length="@DataAccess.Common.Parameters.SmallContentLength" data-max-option-length="@DataAccess.Common.Parameters.VotingOptionContentLength">
     <section class="content-sheet" aria-labelledby="voting-title">
         <div class="content-section-head">
             <h2 id="voting-title" class="content-section-title">投票</h2>
@@ -205,7 +205,7 @@
                             <textarea id="new-voting-title" v-model="newVoting.title" class="form-control" rows="1" placeholder="在這裡寫些東西..."
                                       maxlength="@DataAccess.Common.Parameters.SmallContentLength" aria-describedby="new-voting-title-count"></textarea>
                             @* 標題與選項的上限和資料庫欄位一致（Issue #403） *@
-                            <div id="new-voting-title-count" class="form-text">{{ getRemainingTextLength(newVoting.title) }}</div>
+                            <div id="new-voting-title-count" class="form-text">{{ getRemainingTextLength(newVoting.title, maxTitleLength) }}</div>
                         </div>
 
                         <div class="row">
@@ -255,8 +255,8 @@
                         <div v-for="(option, index) in newVoting.options" :key="index" class="mb-3">
                             <label class="form-label" :for="'new-voting-option-' + index">選項 {{ index + 1 }}</label>
                             <input :id="'new-voting-option-' + index" v-model="option.content" class="form-control" :placeholder="option.placeholder || '選項內容...'"
-                                   maxlength="@DataAccess.Common.Parameters.SmallContentLength" :aria-describedby="'new-voting-option-count-' + index" />
-                            <div :id="'new-voting-option-count-' + index" class="form-text">{{ getRemainingTextLength(option.content) }}</div>
+                                   maxlength="@DataAccess.Common.Parameters.VotingOptionContentLength" :aria-describedby="'new-voting-option-count-' + index" />
+                            <div :id="'new-voting-option-count-' + index" class="form-text">{{ getRemainingTextLength(option.content, maxOptionLength) }}</div>
                         </div>
 
                         <div class="d-flex justify-content-start">

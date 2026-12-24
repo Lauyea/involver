@@ -28,7 +28,7 @@ namespace Involver.Models.ViewModels
         /// <summary>
         /// 選項內容；空白的選項會被略過，所以這裡只檢查上限，至少 2 個字由 API 檢查（Issue #403）
         /// </summary>
-        [StringLength(Parameters.SmallContentLength, ErrorMessage = "每個選項最多 {1} 個字。")]
+        [StringLength(Parameters.VotingOptionContentLength, ErrorMessage = "每個選項最多 {1} 個字。")]
         public string Content { get; set; }
     }
 

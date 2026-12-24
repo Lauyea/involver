@@ -1158,7 +1158,7 @@ namespace DataAccess.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("MessageID"));
 
-                    b.Property<string>("AnkaRejectReason")
+                    b.Property<string>("AnkaReviewNote")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
@@ -1563,8 +1563,8 @@ namespace DataAccess.Migrations
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("NormalOptionID"));
 
                     b.Property<string>("Content")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
 
                     b.Property<string>("OwnerID")
                         .HasColumnType("nvarchar(max)");

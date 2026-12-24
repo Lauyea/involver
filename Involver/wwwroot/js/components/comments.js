@@ -154,7 +154,7 @@ const createCommentSectionApp = (el) => createApp({
             ankaModalDeadline: '',
             /** @type {boolean} - 讀者這則回覆是安價 */
             newMessageIsAnka: false,
-            /** @type {Object<number, {adopted: boolean, reason: string}>} - 作者過濾安價的勾選與理由，以回覆 ID 為鍵 */
+            /** @type {Object<number, {adopted: boolean, note: string, reason: string}>} - 作者過濾安價的勾選、採用的備註與不採用的理由（分開暫存，改勾選時不會混在一起），以回覆 ID 為鍵 */
             ankaReviews: {},
             /** @type {boolean} - 抽選送出中，避免連點 */
             isDrawingAnka: false,
@@ -442,7 +442,7 @@ const createCommentSectionApp = (el) => createApp({
             if (!this.isAnkaDrawMode) return;
             this.ankaReviews = Object.fromEntries(this.messages
                 .filter(m => m.isAnka)
-                .map(m => [m.messageID, { adopted: !m.isBlocked, reason: '' }]));
+                .map(m => [m.messageID, { adopted: !m.isBlocked, note: '', reason: '' }]));
         },
         /**
          * 回覆上的安價標籤
@@ -519,7 +519,7 @@ const createCommentSectionApp = (el) => createApp({
             const reviews = Object.entries(this.ankaReviews).map(([messageId, review]) => ({
                 messageId: Number(messageId),
                 adopted: review.adopted,
-                reason: review.adopted ? null : review.reason.trim() || null
+                note: (review.adopted ? review.note : review.reason).trim() || null
             }));
 
             this.isDrawingAnka = true;

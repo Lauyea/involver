@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -328,6 +329,15 @@ namespace InvolverTest.Controllers
             Assert.That(result.Result, Is.InstanceOf<BadRequestObjectResult>());
             await using var check = _database.CreateContext();
             Assert.That(await check.Votings.CountAsync(), Is.EqualTo(1));
+        }
+
+        [TestCase(60, true)]
+        [TestCase(61, false)]
+        public void CreateOptionViewModel_ContentLength_IsLimitedTo60(int length, bool isValid)
+        {
+            var option = new CreateOptionViewModel { Content = new string('字', length) };
+
+            Assert.That(Validator.TryValidateObject(option, new ValidationContext(option), null, validateAllProperties: true), Is.EqualTo(isValid));
         }
 
         [Test]

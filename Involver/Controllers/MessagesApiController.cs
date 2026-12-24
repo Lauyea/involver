@@ -98,7 +98,7 @@ public class MessagesApiController(
                 IsBlocked = message.Block,
                 message.IsAnka,
                 message.IsAnkaAdopted,
-                message.AnkaRejectReason,
+                message.AnkaReviewNote,
                 message.IsAnkaDrawn,
                 AnkaNumber = ankaNumbers.TryGetValue(message.MessageID, out var number) ? number : (int?)null
             });
@@ -214,7 +214,7 @@ public class MessagesApiController(
             IsBlocked = false,
             createdMessage.IsAnka,
             createdMessage.IsAnkaAdopted,
-            createdMessage.AnkaRejectReason,
+            createdMessage.AnkaReviewNote,
             createdMessage.IsAnkaDrawn,
             AnkaNumber = (int?)null
         };
@@ -449,7 +449,7 @@ public class MessagesApiController(
             IsBlocked = message.Block,
             message.IsAnka,
             message.IsAnkaAdopted,
-            message.AnkaRejectReason,
+            message.AnkaReviewNote,
             message.IsAnkaDrawn,
             AnkaNumber = (int?)null
         };

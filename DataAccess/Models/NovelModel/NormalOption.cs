@@ -19,7 +19,7 @@ namespace DataAccess.Models.NovelModel
         [Column(TypeName = "money")]
         public decimal TotalCoins { get; set; }
 
-        [StringLength(Parameters.SmallContentLength, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 2)]
+        [StringLength(Parameters.VotingOptionContentLength, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 2)]
         [Display(Name = "選項內容")]
         public string? Content { get; set; }
 

@@ -323,9 +323,9 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
                 return new AnkaResult(AnkaOutcome.Invalid, "過濾結果裡有不屬於這次安價的回覆。");
             }
 
-            if (review.Reason?.Trim().Length > Parameters.AnkaRejectReasonLength)
+            if (review.Note?.Trim().Length > Parameters.AnkaReviewNoteLength)
             {
-                return new AnkaResult(AnkaOutcome.Invalid, $"理由最多 {Parameters.AnkaRejectReasonLength} 個字。");
+                return new AnkaResult(AnkaOutcome.Invalid, $"備註與理由最多 {Parameters.AnkaReviewNoteLength} 個字。");
             }
         }
 
@@ -338,7 +338,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             }
 
             anka.IsAnkaAdopted = adopted;
-            anka.AnkaRejectReason = adopted || string.IsNullOrWhiteSpace(review?.Reason) ? null : review.Reason.Trim();
+            anka.AnkaReviewNote = string.IsNullOrWhiteSpace(review?.Note) ? null : review.Note.Trim();
         }
 
         var adoptedAnkas = ankas.Where(m => m.IsAnkaAdopted == true).ToList();
@@ -421,6 +421,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
                         MessageId = m.MessageID,
                         UserName = m.Profile?.UserName,
                         Content = m.Block ? null : m.Content,
+                        Note = m.AnkaReviewNote,
                         IsBlocked = m.Block,
                         IsDrawn = m.IsAnkaDrawn
                     })];
