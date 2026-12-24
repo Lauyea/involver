@@ -441,6 +441,83 @@ namespace InvolverTest.Services
             Assert.That(summary.Sides, Is.EqualTo(2));
         }
 
+        [Test]
+        public async Task GetEpisodeAnkasAsync_WithSeveralAnkas_ListsUnblockedInCommentOrder()
+        {
+            int closed = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int plain = await AddCommentAsync(AuthorId, deadline: null);
+            int open = await AddCommentAsync(AuthorId, Now.AddMinutes(10));
+            int blocked = await AddCommentAsync(AuthorId, Now.AddMinutes(10));
+            await AddAnkaAsync(open, ReaderA, "往北走");
+            await AddAnkaAsync(open, ReaderB, "往南走");
+            await using (var setup = _database.CreateContext())
+            {
+                (await setup.Comments.SingleAsync(c => c.CommentID == blocked)).Block = true;
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContext();
+
+            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+
+            Assert.That(ankas!.Select(a => a.CommentId), Is.EqualTo(new[] { closed, open }));
+            Assert.That(ankas!.Select(a => a.CommentId), Has.None.EqualTo(plain));
+            Assert.That(ankas!.Select(a => (a.IsOpen, a.RemainingMilliseconds, a.Count, a.HasCurrentUserAnka)),
+                Is.EqualTo(new (bool, long, int, bool?)[] { (false, 0, 0, false), (true, 600_000, 2, true) }));
+            Assert.That(ankas![0].Preview, Is.EqualTo("安價"));
+        }
+
+        [TestCase(null)]
+        [TestCase(AuthorId)]
+        public async Task GetEpisodeAnkasAsync_ByAnonymousOrAuthor_DoesNotTellWhetherSubmitted(string? userId)
+        {
+            await AddCommentAsync(AuthorId, Now.AddMinutes(10));
+            await using var context = _database.CreateContext();
+
+            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
+
+            Assert.That(ankas!.Single().HasCurrentUserAnka, Is.Null);
+        }
+
+        [Test]
+        public async Task GetEpisodeAnkasAsync_AfterDraw_IsDrawn()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int anka = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+            await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(anka)]);
+
+            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+
+            Assert.That(ankas!.Single().IsDrawn, Is.True);
+        }
+
+        [TestCase(null, false)]
+        [TestCase(ReaderA, false)]
+        [TestCase(AuthorId, true)]
+        public async Task GetEpisodeAnkasAsync_ScheduledEpisode_VisibleOnlyToAuthor(string? userId, bool isVisible)
+        {
+            await AddCommentAsync(AuthorId, Now.AddMinutes(10));
+            await using (var setup = _database.CreateContext())
+            {
+                // PublishAt 是 UTC：比測試的「現在」晚一小時
+                (await setup.Episodes.SingleAsync()).PublishAt = Now.AddHours(-8).AddHours(1);
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContext();
+
+            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
+
+            Assert.That(ankas != null, Is.EqualTo(isVisible));
+        }
+
+        [Test]
+        public async Task GetEpisodeAnkasAsync_UnknownEpisode_ReturnsNull()
+        {
+            await using var context = _database.CreateContext();
+
+            Assert.That(await CreateService(context).GetEpisodeAnkasAsync(EpisodeId + 1, null), Is.Null);
+        }
+
         /// <summary>
         /// 採用一則安價的過濾結果
         /// </summary>

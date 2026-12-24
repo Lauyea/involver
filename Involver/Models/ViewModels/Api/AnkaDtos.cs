@@ -158,4 +158,45 @@ namespace Involver.Models.ViewModels.Api
         /// </summary>
         public bool IsDrawn { get; set; }
     }
+
+    /// <summary>
+    /// 章節頁安價列表的一列（Issue #420）：一章可以有好幾個安價，留言會分頁，讀者從列表找得到全部
+    /// </summary>
+    public class EpisodeAnkaDto
+    {
+        /// <summary>
+        /// 開放安價的留言 ID，列表用它連到留言
+        /// </summary>
+        public int CommentId { get; set; }
+
+        /// <summary>
+        /// 留言開頭的幾個字（純文字）；留言只有圖片時是空字串
+        /// </summary>
+        public string Preview { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 是否還在開放期間
+        /// </summary>
+        public bool IsOpen { get; set; }
+
+        /// <summary>
+        /// 是否已經抽選
+        /// </summary>
+        public bool IsDrawn { get; set; }
+
+        /// <summary>
+        /// 距離截止還有幾毫秒，倒數用；已經截止時為 0
+        /// </summary>
+        public long RemainingMilliseconds { get; set; }
+
+        /// <summary>
+        /// 目前的安價則數
+        /// </summary>
+        public int Count { get; set; }
+
+        /// <summary>
+        /// 目前的使用者提過安價了沒有；未登入或是作者自己時為 null，不顯示
+        /// </summary>
+        public bool? HasCurrentUserAnka { get; set; }
+    }
 }
