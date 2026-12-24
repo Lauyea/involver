@@ -366,6 +366,33 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetSummariesAsync_WhileOpen_ReturnsRemainingMillisecondsRoundedUp()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddSeconds(90).AddTicks(1));
+            await using var context = _database.CreateContext();
+            var comment = await context.Comments.SingleAsync();
+
+            var summary = (await CreateService(context).GetSummariesAsync([comment], null))[commentId];
+
+            Assert.That(summary.IsOpen, Is.True);
+            Assert.That(summary.RemainingMilliseconds, Is.EqualTo(90_001));
+        }
+
+        [TestCase(0)]
+        [TestCase(-90)]
+        public async Task GetSummariesAsync_AtOrAfterDeadline_ReturnsClosedWithZeroRemaining(int secondsFromNow)
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddSeconds(secondsFromNow));
+            await using var context = _database.CreateContext();
+            var comment = await context.Comments.SingleAsync();
+
+            var summary = (await CreateService(context).GetSummariesAsync([comment], null))[commentId];
+
+            Assert.That(summary.IsOpen, Is.False);
+            Assert.That(summary.RemainingMilliseconds, Is.Zero);
+        }
+
+        [Test]
         public async Task GetSummariesAsync_AfterDraw_ListsAdoptedByOrderWithDrawnNumber()
         {
             int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));

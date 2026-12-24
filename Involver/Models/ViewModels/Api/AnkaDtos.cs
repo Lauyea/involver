@@ -67,6 +67,12 @@ namespace Involver.Models.ViewModels.Api
         public string DeadlineInput { get; set; } = string.Empty;
 
         /// <summary>
+        /// 距離截止還有幾毫秒，倒數用；已經截止時為 0。
+        /// 給剩餘時間而不是截止時間，倒數才不會受瀏覽器的時區與時鐘影響（Issue #420）
+        /// </summary>
+        public long RemainingMilliseconds { get; set; }
+
+        /// <summary>
         /// 是否還在開放期間
         /// </summary>
         public bool IsOpen { get; set; }

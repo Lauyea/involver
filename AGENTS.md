@@ -94,6 +94,7 @@
 | 匯出 CSV | `CsvHelper` | `Helpers/CsvHelper.cs` |
 | 產生圖片 | 瀏覽器的 Canvas（不在伺服器繪圖，正式環境只有一顆核心） | `wwwroot/js/tools/create-cover.js` |
 | 前端呼叫 API、帶 anti-forgery token | `sendJsonAsync`、`getCsrfHeaders` | `wwwroot/js/api-client.js` |
+| 倒數計時（伺服器給剩餘毫秒數，不受瀏覽器時區影響） | `getCountdownEnd`、`getCountdownText`、`createCountdownTimer` | `wwwroot/js/countdown.js` |
 | 圖表 | Chart.js＋`createChart`（套用主題色與深色模式） | `wwwroot/js/charts/chart-theme.js` |
 | 標籤輸入 | Tagify | `wwwroot/js/components/tag-input.js` |
 | 富文字編輯器 | CKEditor 5 | `wwwroot/js/ckeditor-setup.js` |
