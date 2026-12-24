@@ -39,7 +39,8 @@ const app = createApp({
             loginPromptVotingId: null, // 顯示登入引導的投票
             novelTitle: '',
             episodeTitle: '',
-            maxTextLength: 20, // 投票標題與選項的字數上限（Parameters.SmallContentLength），由 data-max-text-length 帶入
+            maxTitleLength: 20, // 投票標題的字數上限（Parameters.SmallContentLength），由 data-max-title-length 帶入
+            maxOptionLength: 60, // 投票選項的字數上限（Parameters.VotingOptionContentLength），由 data-max-option-length 帶入
             shareVotingId: null, // 分享 modal 正在分享的投票
             shareText: '', // 分享文字，讀者可以修改
             shareError: '', // 分享 modal 裡的錯誤訊息
@@ -58,7 +59,8 @@ const app = createApp({
         this.registerUrl = el.dataset.registerUrl;
         this.novelTitle = el.dataset.novelTitle || '';
         this.episodeTitle = el.dataset.episodeTitle || '';
-        this.maxTextLength = parseInt(el.dataset.maxTextLength, 10) || this.maxTextLength;
+        this.maxTitleLength = parseInt(el.dataset.maxTitleLength, 10) || this.maxTitleLength;
+        this.maxOptionLength = parseInt(el.dataset.maxOptionLength, 10) || this.maxOptionLength;
         this.bindShareModalEvents();
         await this.fetchVotingsAsync();
         this.restorePendingVote();
@@ -226,15 +228,16 @@ const app = createApp({
         /**
          * 投票標題或選項還可以輸入幾個字的提示（Issue #403）
          * @param {string} text - 目前輸入的文字
+         * @param {number} maxLength - 字數上限
          * @returns {string} 例如「還可以輸入 12 字」
          */
-        getRemainingTextLength(text) {
-            return `還可以輸入 ${Math.max(this.maxTextLength - (text || '').length, 0)} 字`;
+        getRemainingTextLength(text, maxLength) {
+            return `還可以輸入 ${Math.max(maxLength - (text || '').length, 0)} 字`;
         },
         async createVotingAsync() {
             const title = this.newVoting.title.trim();
-            if (title.length < 2 || title.length > this.maxTextLength) {
-                alert(`投票標題要有 2 到 ${this.maxTextLength} 個字。`);
+            if (title.length < 2 || title.length > this.maxTitleLength) {
+                alert(`投票標題要有 2 到 ${this.maxTitleLength} 個字。`);
                 return;
             }
 
@@ -247,8 +250,8 @@ const app = createApp({
 
             for (const opt of validOptions) {
                 const length = opt.content.trim().length;
-                if (length < 2 || length > this.maxTextLength) {
-                    alert(`每個選項要有 2 到 ${this.maxTextLength} 個字。`);
+                if (length < 2 || length > this.maxOptionLength) {
+                    alert(`每個選項要有 2 到 ${this.maxOptionLength} 個字。`);
                     return;
                 }
             }

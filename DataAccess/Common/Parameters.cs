@@ -16,7 +16,10 @@ namespace DataAccess.Common
         /// </summary>
         public const int ArticlePageSize = 12;
 
-        public const int VotingOptionContentLength = 15;
+        /// <summary>
+        /// 投票選項最多幾個字：放得下「選了會怎樣」，所以比標題長（Issue #420）
+        /// </summary>
+        public const int VotingOptionContentLength = 60;
 
         /// <summary>
         /// 每部小說最多的標籤數
@@ -118,9 +121,9 @@ namespace DataAccess.Common
         public const int MessageLength = 1024;
 
         /// <summary>
-        /// 安價沒有採用的理由，最多幾個字（Issue #403）
+        /// 作者過濾安價時寫的話（採用的備註或不採用的理由），最多幾個字（Issue #403、#420）
         /// </summary>
-        public const int AnkaRejectReasonLength = 100;
+        public const int AnkaReviewNoteLength = 100;
 
         public const string Novels = "Novels";
 

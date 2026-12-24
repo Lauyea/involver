@@ -67,7 +67,7 @@ public static class MarkdownExportHelper
     }
 
     /// <summary>
-    /// 把一則評論的安價轉成 Markdown：狀態、擲骰結果、採用名單，以及沒有採用的安價與理由；還沒抽選時只列出目前的安價
+    /// 把一則評論的安價轉成 Markdown：狀態、擲骰結果、採用名單與備註，以及沒有採用的安價與理由；還沒抽選時只列出目前的安價
     /// </summary>
     /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
     /// <param name="summary">安價狀態，編號與擲骰結果以它為準</param>
@@ -105,6 +105,10 @@ public static class MarkdownExportHelper
             var entry = entryById[anka.MessageID];
             var label = entry.IsDrawn ? $"**#{entry.Number} 抽中**" : $"#{entry.Number}";
             sb.AppendLine($"- {label} {FormatReply(converter, anka)}");
+            if (!string.IsNullOrWhiteSpace(entry.Note))
+            {
+                sb.AppendLine($"  - 作者備註：{FromPlainText(converter, entry.Note)}");
+            }
         }
 
         var rejected = ordered.Where(m => !entryById.ContainsKey(m.MessageID)).ToList();
@@ -116,9 +120,9 @@ public static class MarkdownExportHelper
             foreach (var anka in rejected)
             {
                 sb.AppendLine($"- {FormatReply(converter, anka)}");
-                if (!string.IsNullOrWhiteSpace(anka.AnkaRejectReason))
+                if (!string.IsNullOrWhiteSpace(anka.AnkaReviewNote))
                 {
-                    sb.AppendLine($"  - 未採用的理由：{FromPlainText(converter, anka.AnkaRejectReason)}");
+                    sb.AppendLine($"  - 未採用的理由：{FromPlainText(converter, anka.AnkaReviewNote)}");
                 }
             }
         }

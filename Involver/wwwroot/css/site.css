@@ -2866,7 +2866,16 @@ nav.comment-pager {
     white-space: pre-wrap;
 }
 
+/* 作者採用時的備註，和內容對齊 */
+.anka-panel__adopt-note {
+    font-size: .875rem;
+    grid-column: 2 / -1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 @media (max-width: 575.98px) {
+    .anka-panel__adopt-note,
     .anka-panel__content {
         grid-column: 1 / -1;
     }

@@ -45,10 +45,10 @@ namespace Involver.Models.ViewModels.Api
         public bool Adopted { get; set; }
 
         /// <summary>
-        /// 沒有採用的理由，可以不填
+        /// 採用時的備註，或沒有採用的理由，抽選後公開；可以不填
         /// </summary>
-        [StringLength(Parameters.AnkaRejectReasonLength)]
-        public string? Reason { get; set; }
+        [StringLength(Parameters.AnkaReviewNoteLength)]
+        public string? Note { get; set; }
     }
 
     /// <summary>
@@ -147,6 +147,11 @@ namespace Involver.Models.ViewModels.Api
         /// 安價內容（純文字）；抽選後才被封鎖的安價為 null
         /// </summary>
         public string? Content { get; set; }
+
+        /// <summary>
+        /// 作者採用時寫的備註；沒有填時為 null
+        /// </summary>
+        public string? Note { get; set; }
 
         /// <summary>
         /// 抽選後才被封鎖，內容不顯示

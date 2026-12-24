@@ -259,16 +259,55 @@ namespace InvolverTest.Services
             await using var context = _database.CreateContext();
 
             var result = await CreateService(context).DrawAsync(commentId, AuthorId,
-                [Adopt(first), new AnkaReviewDto { MessageId = second, Adopted = false, Reason = "  違反守則  " }, Adopt(third)]);
+                [Adopt(first), new AnkaReviewDto { MessageId = second, Adopted = false, Note = "  違反守則  " }, Adopt(third)]);
 
             Assert.That(result.Succeeded, Is.True);
             await using var check = _database.CreateContext();
             var ankas = await check.Messages.Where(m => m.CommentID == commentId).OrderBy(m => m.MessageID).ToListAsync();
             Assert.That(ankas.Select(m => m.IsAnkaAdopted), Is.EqualTo(new bool?[] { true, false, true }));
-            Assert.That(ankas[1].AnkaRejectReason, Is.EqualTo("違反守則"));
+            Assert.That(ankas[1].AnkaReviewNote, Is.EqualTo("違反守則"));
             Assert.That(ankas.Count(m => m.IsAnkaDrawn), Is.EqualTo(1));
             Assert.That(ankas[1].IsAnkaDrawn, Is.False);
             Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.EqualTo(Now));
+        }
+
+        [Test]
+        public async Task DrawAsync_WithNotes_SavesTrimmedNotesAndListsAdoptedOnes()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "炸掉城門");
+            int third = await AddAnkaAsync(commentId, ReaderC, "往南走");
+            await using var context = _database.CreateContext();
+
+            await CreateService(context).DrawAsync(commentId, AuthorId,
+            [
+                new AnkaReviewDto { MessageId = first, Adopted = true, Note = "  用觀察 3  " },
+                new AnkaReviewDto { MessageId = second, Adopted = false, Note = "違反守則" },
+                new AnkaReviewDto { MessageId = third, Adopted = true, Note = "  " }
+            ]);
+
+            await using var check = _database.CreateContext();
+            var notes = await check.Messages.OrderBy(m => m.MessageID).Select(m => m.AnkaReviewNote).ToListAsync();
+            Assert.That(notes, Is.EqualTo(new[] { "用觀察 3", "違反守則", null }));
+            var comment = await check.Comments.SingleAsync();
+            var summary = (await CreateService(check).GetSummariesAsync([comment], null))[commentId];
+            Assert.That(summary.Entries.Select(e => e.Note), Is.EqualTo(new[] { "用觀察 3", null }));
+        }
+
+        [Test]
+        public async Task DrawAsync_WithTooLongNote_ReturnsInvalidAndDoesNotDraw()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int anka = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId,
+                [new AnkaReviewDto { MessageId = anka, Adopted = true, Note = new string('字', 101) }]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.Null);
         }
 
         [Test]

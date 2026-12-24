@@ -68,7 +68,7 @@ public class MarkdownExportHelperTests
     {
         var rejected = CreateMessage(2, "炸掉城門");
         rejected.IsAnkaAdopted = false;
-        rejected.AnkaRejectReason = "和 <b>設定</b> *衝突*";
+        rejected.AnkaReviewNote = "和 <b>設定</b> *衝突*";
         var summary = new AnkaSummaryDto
         {
             Deadline = "2026/12/20 12:00",
@@ -102,6 +102,24 @@ public class MarkdownExportHelperTests
         Assert.That(lines[6], Does.StartWith("  - 未採用的理由：和 "));
         Assert.That(lines[6], Does.Contain("\\*衝突\\*"));
         Assert.That(lines[6], Does.Not.Contain("**設定**"));
+    }
+
+    [Test]
+    public void FormatAnka_WithAdoptNote_ListsNoteUnderAdoptedAnka()
+    {
+        var summary = new AnkaSummaryDto
+        {
+            IsDrawn = true,
+            Sides = 1,
+            DrawnNumber = 1,
+            Entries = [new AnkaEntryDto { Number = 1, MessageId = 1, IsDrawn = true, Note = "用 *觀察* 3" }]
+        };
+
+        var markdown = MarkdownExportHelper.FormatAnka(new Converter(), summary, [CreateMessage(1, "往北走")]);
+
+        var lines = markdown.Split('\n').Select(l => l.TrimEnd()).ToList();
+        Assert.That(lines[^2], Is.EqualTo("- **#1 抽中** reader：往北走"));
+        Assert.That(lines[^1], Is.EqualTo("  - 作者備註：用 \\*觀察\\* 3"));
     }
 
     [TestCase(true, "2026/12/20 12:00 截止，目前 1 則")]

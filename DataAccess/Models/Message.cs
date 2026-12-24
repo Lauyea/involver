@@ -35,10 +35,11 @@ namespace DataAccess.Models
         public bool? IsAnkaAdopted { get; set; }
 
         /// <summary>
-        /// 沒有採用的理由，作者可以不填
+        /// 作者過濾安價時寫的話，可以不填：採用時是備註（例如判定要用的數值），沒有採用時是理由，用 <see cref="IsAnkaAdopted"/> 區分。
+        /// 和抽選一起送出，之後不能改，所以看得出是抽選前寫的（Issue #403、#420）
         /// </summary>
-        [StringLength(Parameters.AnkaRejectReasonLength)]
-        public string? AnkaRejectReason { get; set; }
+        [StringLength(Parameters.AnkaReviewNoteLength)]
+        public string? AnkaReviewNote { get; set; }
 
         /// <summary>
         /// 這則安價是否被擲骰抽中
