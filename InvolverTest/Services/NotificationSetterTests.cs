@@ -342,6 +342,89 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ForVotingOpenedAsync_WithFollowersAndParticipants_NotifiesEachOnceExceptAuthor()
+        {
+            var deadline = new DateTime(2026, 12, 27, 21, 40, 0);
+            await using (var context = _database.CreateContext())
+            {
+                // reader 有追蹤；reader2 在前一回合提過安價；reader3 投過這一章的投票；作者自己也投過票
+                AddFollow(context, ReaderId);
+                AddAnkaComment(context, 20, "<p>第一回合</p>", deadline.AddDays(-1));
+                context.Messages.Add(new Message { CommentID = 20, ProfileID = Reader2Id, Content = "往南走", IsAnka = true });
+                AddVotingComment(context, 21, "<p>第二回合</p>", "要不要開門", deadline.AddHours(-1), Reader3Id, AuthorId);
+                AddVotingComment(context, 22, "<p>第三回合：門開了</p>", "先救<b>誰</b>", deadline);
+                await context.SaveChangesAsync();
+
+                await new NotificationSetter(context).ForVotingOpenedAsync(22);
+            }
+
+            await using var verify = _database.CreateContext();
+            var notifications = await verify.Notifications.ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(notifications.Select(n => n.ProfileID), Is.EquivalentTo(new[] { ReaderId, Reader2Id, Reader3Id }));
+                Assert.That(notifications.Select(n => n.Type), Has.All.EqualTo(NotificationType.VotingOpened));
+                Assert.That(notifications[0].Title, Is.EqualTo($"在《&lt;b&gt;小說&lt;/b&gt;》〈第一章〉開放投票「先救&lt;b&gt;誰&lt;/b&gt;」，{deadline:MM/dd HH:mm} 截止"));
+                Assert.That(notifications[0].Excerpt, Is.EqualTo("第三回合：門開了"));
+                Assert.That(notifications[0].Url, Is.EqualTo("/Episodes/Details?id=1#voting-220"));
+            });
+        }
+
+        [Test]
+        public async Task ForVotingOpenedAsync_WithUnreadAnkaNotice_ReplacesItWithLatestRound()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                await context.SaveChangesAsync();
+            }
+
+            await OpenAnkaAsync(20, "<p>第一回合</p>");
+            await OpenVotingAsync(21, "<p>第二回合</p>");
+            await using (var context = _database.CreateContext())
+            {
+                var unread = await context.Notifications.SingleAsync();
+                Assert.That((unread.Type, unread.Url, unread.Excerpt), Is.EqualTo((NotificationType.VotingOpened, "/Episodes/Details?id=1#voting-210", "第二回合")));
+            }
+
+            await OpenAnkaAsync(22, "<p>第三回合</p>");
+            await using var verify = _database.CreateContext();
+            var latest = await verify.Notifications.SingleAsync();
+            Assert.That((latest.Type, latest.Url, latest.Excerpt), Is.EqualTo((NotificationType.AnkaOpened, "/Episodes/Details?id=1#comment-22", "第三回合")));
+        }
+
+        [Test]
+        public async Task ForVotingOpenedAsync_BeforeNewEpisodeNoticeIsSent_SkipsOnlyFirstRound()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                (await context.Episodes.SingleAsync()).PublishAt = DateTime.UtcNow.AddMinutes(-1);
+                await context.SaveChangesAsync();
+            }
+
+            await OpenVotingAsync(20, "<p>第一回合</p>");
+            int afterFirst = await CountNotificationsAsync();
+            await OpenAnkaAsync(21, "<p>第二回合</p>");
+
+            Assert.That((afterFirst, await CountNotificationsAsync()), Is.EqualTo((0, 1)));
+        }
+
+        [Test]
+        public async Task ForVotingOpenedAsync_OnCommentWithoutVoting_DoesNotNotify()
+        {
+            await using var context = _database.CreateContext();
+            AddFollow(context, ReaderId);
+            AddAnkaComment(context, 20, "<p>第一回合</p>", DateTime.Now.AddMinutes(10));
+            await context.SaveChangesAsync();
+
+            await new NotificationSetter(context).ForVotingOpenedAsync(20);
+
+            Assert.That(await CountNotificationsAsync(), Is.Zero);
+        }
+
+        [Test]
         public async Task ForAnkaDeadlineChangedAsync_WithReadAndUnread_UpdatesOnlyUnreadTitle()
         {
             await using (var context = _database.CreateContext())
@@ -402,6 +485,47 @@ namespace InvolverTest.Services
             AddAnkaComment(context, commentId, content, DateTime.Now.AddMinutes(10), episodeId);
             await context.SaveChangesAsync();
             await new NotificationSetter(context).ForAnkaOpenedAsync(commentId);
+        }
+
+        /// <summary>
+        /// 新增作者在章節的評論，裡面有一場投票；投票 ID 是評論 ID 的 10 倍
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="content">評論內容（HTML）</param>
+        /// <param name="title">投票標題</param>
+        /// <param name="deadline">截止時間</param>
+        /// <param name="voterIds">投過票的人</param>
+        private static void AddVotingComment(ApplicationDbContext context, int commentId, string content, string title, DateTime deadline, params string[] voterIds)
+            => context.Comments.Add(new Comment
+            {
+                CommentID = commentId,
+                Content = content,
+                EpisodeID = 1,
+                ProfileID = AuthorId,
+                Voting = new Voting
+                {
+                    VotingID = commentId * 10,
+                    Title = title,
+                    EpisodeID = 1,
+                    OwnerID = AuthorId,
+                    Limit = LimitType.Time,
+                    DeadLine = deadline,
+                    NormalOptions = [new NormalOption { Content = "選項", Votes = voterIds.Select(id => new Vote { OwnerID = id, Value = 0 }).ToList() }],
+                },
+            });
+
+        /// <summary>
+        /// 作者在評論裡新增一場投票並發出通知
+        /// </summary>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="content">評論內容（HTML）</param>
+        private async Task OpenVotingAsync(int commentId, string content)
+        {
+            await using var context = _database.CreateContext();
+            AddVotingComment(context, commentId, content, "往哪走", DateTime.Now.AddMinutes(10));
+            await context.SaveChangesAsync();
+            await new NotificationSetter(context).ForVotingOpenedAsync(commentId);
         }
 
         /// <summary>

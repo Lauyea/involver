@@ -1,0 +1,121 @@
+@model Involver.Views.Shared.Components.Voting.VotingCardViewModel
+
+@* 一場投票的卡片。章節頁的投票區和投票對話框各放一份，由同一個 Vue app（voting.js）處理；同一場投票可能兩邊都有，所以 id 要加前綴 *@
+<div v-for="voting in @Model.Source" :key="voting.votingID" :id="'@(Model.IdPrefix)voting-' + voting.votingID" class="card voting-card" tabindex="-1">
+    <div class="card-header voting-card__head">
+        <h3 class="voting-card__title">{{ voting.title }}</h3>
+        <span v-if="voting.policy === 0" class="work-flag work-flag--success">平等</span>
+        <span v-else-if="voting.policy === 1" class="work-flag work-flag--tertiary">自由</span>
+        @* 標籤的意思直接寫出來，放在 title 的話手機上看不到（Issue #420）。兩句都在說「一票有多重」，讓讀者看得出平等與自由是對立的 *@
+        <p v-if="voting.policy === 0" class="voting-card__policy">每個人的一票都一樣重{{ voting.threshold === 0 ? '，不需要 In 幣' : '' }}。</p>
+        <p v-else-if="voting.policy === 1" class="voting-card__policy">出多少 In 幣由你決定，出得越多，這一票越重。</p>
+    </div>
+    <div class="card-body">
+        <form v-if="!voting.voted && !voting.end" @@submit.prevent="castVoteAsync(voting.votingID)">
+            <fieldset class="vote-options">
+                <legend class="visually-hidden">{{ voting.title }}：選擇一個選項</legend>
+                <label v-for="option in voting.options" :key="option.normalOptionID" class="vote-option" :for="'@(Model.IdPrefix)option-' + option.normalOptionID">
+                    <input type="radio"
+                           :name="'@(Model.IdPrefix)voting-' + voting.votingID"
+                           :id="'@(Model.IdPrefix)option-' + option.normalOptionID"
+                           :value="option.normalOptionID"
+                           v-model.number="selectedOptions[voting.votingID]"
+                           class="form-check-input vote-option__radio" />
+                    <span class="vote-option__text">{{ option.content }}</span>
+                </label>
+            </fieldset>
+        </form>
+
+        @* 投完票後焦點移到這裡：「投票」按鈕已經不在畫面上 *@
+        <div v-else class="voting-card__results" tabindex="-1">
+            <div v-for="option in voting.options" :key="option.normalOptionID" class="vote-result">
+                <div class="vote-result__row">
+                    <span class="vote-result__text">{{ option.content }}</span>
+                    <span class="vote-result__value">{{ getDisplayText(voting, option) }}（{{ getPercent(voting, option) }}%）</span>
+                </div>
+                <div class="vote-result__track" aria-hidden="true">
+                    <div class="vote-result__bar" :style="{ width: getPercent(voting, option) + '%' }"></div>
+                </div>
+            </div>
+        </div>
+
+        @* 投票結果寫成了哪一章（Issue #403）：讀者看完結果就能去下一章，也看得到自己的投票被寫成了章節 *@
+        <p v-if="voting.end && voting.basedOnEpisode" class="mt-3 mb-0">
+            <i class="fas fa-book-open me-1" aria-hidden="true"></i>依這次投票寫成：<a :href="'/Episodes/Details?id=' + voting.basedOnEpisode.episodeID">〈{{ voting.basedOnEpisode.title }}〉<i class="fas fa-arrow-right ms-1" aria-hidden="true"></i></a>
+        </p>
+
+        @* 免費的平等投票不用選票價與幣別 *@
+        <div v-if="!voting.voted && !voting.end && !(voting.threshold === 0 && voting.policy === 0)" class="mt-3">
+            <hr />
+            <div class="d-flex justify-content-between">
+                <div class="alert alert-warning me-2" role="alert" v-if="voteSettings[voting.votingID] && voteSettings[voting.votingID].isVirtual">
+                    <p class="mb-0"><strong>使用虛擬In幣，則作者無法收益，只能增加作品的人氣。</strong></p>
+                    <a href="https://involver.tw/Involvings/StoredValue" target="_blank">想支持作者嗎？點此購買實體In幣！</a>
+                </div>
+                <div class="ms-auto" style="margin-bottom: 1.6rem;min-width: 100px;">
+                    <div>
+                        <input v-if="voting.policy === 1" type="number" class="form-control" v-model.number="voteSettings[voting.votingID].value" :min="voting.threshold">
+                        <small v-if="voting.policy === 1 && voteSettings[voting.votingID] && voteSettings[voting.votingID].value === 0" class="text-body-secondary">票價 0 為免費投票，不會使用 In 幣。</small>
+                        <p v-else class="form-control-static">票價：{{ voting.threshold }}</p>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" :name="'@(Model.IdPrefix)currency-' + voting.votingID" :id="'@(Model.IdPrefix)virtual-' + voting.votingID" :value="true" v-if="voteSettings[voting.votingID]" v-model="voteSettings[voting.votingID].isVirtual">
+                        <label class="form-check-label" :for="'@(Model.IdPrefix)virtual-' + voting.votingID">虛擬In幣</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" :name="'@(Model.IdPrefix)currency-' + voting.votingID" :id="'@(Model.IdPrefix)real-' + voting.votingID" :value="false" v-if="voteSettings[voting.votingID]" v-model="voteSettings[voting.votingID].isVirtual">
+                        <label class="form-check-label" :for="'@(Model.IdPrefix)real-' + voting.votingID">實體In幣</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card-footer text-body-secondary">
+        <div class="d-flex justify-content-between align-items-center">
+            <div class="small">
+                <div v-if="voting.end" class="text-danger">
+                    <i class="far fa-clock me-1"></i>
+                    <strong>投票已截止</strong>
+                </div>
+                <div v-else>
+                    <span v-if="voting.limit === 0 && voting.deadLine" title="這個投票有限制時間">
+                        <i class="far fa-clock me-1"></i>
+                        <strong role="timer">剩餘 {{ getCountdownText(voting) }}</strong>
+                    </span>
+                    <span v-else-if="voting.limit === 1" title="這個投票有限制投票人數上限">
+                        <i class="fas fa-users me-1"></i>
+                        {{ voting.totalNumber }} / {{ voting.numberLimit }}
+                    </span>
+                    <span v-else-if="voting.limit === 2" title="這個投票有限制總Coins上限">
+                        <i class="fas fa-coins me-1"></i>
+                        {{ voting.totalCoins }} / {{ voting.coinLimit }}
+                    </span>
+                </div>
+            </div>
+            <div class="voting-card__actions">
+                @* 分享這場投票（Issue #298）：開啟分享的 modal *@
+                <button type="button" class="btn btn-outline-primary voting-card__share" @@click="openShareModalAsync(voting)"
+                        aria-haspopup="dialog" :aria-label="'分享投票「' + voting.title + '」'" :aria-describedby="'@(Model.IdPrefix)share-status-' + voting.votingID">
+                    <i class="fas fa-share-nodes me-1" aria-hidden="true"></i>分享
+                </button>
+                <button type="button" v-if="!voting.voted && !voting.end" @@click="castVoteAsync(voting.votingID)" :disabled="isAuthenticated && (!selectedOptions[voting.votingID] || castingVotings[voting.votingID])" class="btn btn-primary voting-card__submit">
+                    <i class="fas fa-check-to-slot me-1" aria-hidden="true"></i>投票
+                </button>
+                <span v-else class="badge bg-secondary">{{ voting.end ? '投票已結束' : '您已投票' }}</span>
+            </div>
+        </div>
+        @* 分享結果訊息：modal 關掉後才顯示在卡片上。一直留在畫面上的 live region，內容變動時螢幕閱讀器才會念出來 *@
+        <p :id="'@(Model.IdPrefix)share-status-' + voting.votingID" class="voting-share__status small" role="status">{{ shareStatusVotingId === voting.votingID ? shareStatus : '' }}</p>
+        @* 未登入時按下投票：說明登入就能投，提供登入與註冊，登入後回到這場投票（Issue #296） *@
+        <div role="status">
+            <div v-if="loginPromptVotingId === voting.votingID" class="voting-login">
+                <p class="voting-login__text"><strong>登入就能投下這一票</strong>，註冊就送 @Model.Voting.SignUpBonus.ToString("N0") 虛擬 In 幣。</p>
+                <div class="voting-login__actions">
+                    <a class="btn btn-primary voting-login__button" :href="getAuthUrl(loginUrl, voting.votingID)">登入</a>
+                    <a class="btn btn-outline-primary voting-login__button" :href="getAuthUrl(registerUrl, voting.votingID)">免費註冊</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

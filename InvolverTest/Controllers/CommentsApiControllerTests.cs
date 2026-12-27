@@ -445,6 +445,25 @@ namespace InvolverTest.Controllers
             var comments = (List<CommentDto>)((OkObjectResult)result).Value!;
             Assert.That(comments.Single(c => c.CommentID == votingCommentId).CanDelete, Is.False);
             Assert.That(comments.Single(c => c.CommentID == plainCommentId).CanDelete, Is.True);
+            Assert.That(comments.Single(c => c.CommentID == votingCommentId).Voting?.Title, Is.EqualTo("接下來呢"));
+            Assert.That(comments.Single(c => c.CommentID == plainCommentId).Voting, Is.Null);
+        }
+
+        [Test]
+        public async Task GetComments_WhenCommentWithVotingIsBlocked_HidesVotingButStillCannotBeDeleted()
+        {
+            int commentId = await AddCommentWithVotingAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Comments.ExecuteUpdateAsync(s => s.SetProperty(c => c.Block, true));
+            }
+
+            await using var context = _database.CreateContext();
+            var result = await CreateController(context).GetCommentsAsync("episodes", EpisodeId);
+
+            var comment = ((List<CommentDto>)((OkObjectResult)result).Value!).Single(c => c.CommentID == commentId);
+            Assert.That(comment.Voting, Is.Null);
+            Assert.That(comment.CanDelete, Is.False);
         }
 
         /// <summary>
@@ -529,7 +548,8 @@ namespace InvolverTest.Controllers
                 achievementService,
                 Substitute.For<IMissionService>(),
                 Substitute.For<ICoreReaderService>(),
-                new AnkaService(context, TimeProvider.System))
+                new AnkaService(context, TimeProvider.System),
+                new VotingSummaryService(context, TimeProvider.System))
             {
                 ControllerContext = new ControllerContext
                 {

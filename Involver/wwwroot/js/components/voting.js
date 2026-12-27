@@ -1,33 +1,51 @@
 import { createApp } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
+import { createCountdownTimer, getCountdownEnd, getCountdownText } from '/js/countdown.js';
+import { hideModalAsync } from '/js/modal.js';
+import { CREATE_VOTING_EVENT, OPEN_VOTING_EVENT, VOTINGS_CHANGED_EVENT, notifyVotingsChanged } from '/js/voting-events.js';
 import { VOTING_TEMPLATES, findVotingTemplate, getTemplateDeadline } from '/js/components/voting-templates.js';
 
 /** 未登入時選好的選項，登入回來後還原用（sessionStorage 的 key） */
 const PENDING_VOTE_KEY = 'pendingVote';
 
+/** 這個程式發出投票事件時的來源名稱 */
+const EVENT_SOURCE = 'voting';
+
+/**
+ * 空白的新增投票表單
+ * @returns {Object} 表單內容
+ */
+const createEmptyVoting = () => ({
+    title: '',
+    policy: 0,
+    limit: 0,
+    threshold: 0,
+    numberLimit: null,
+    coinLimit: null,
+    deadLine: '',
+    options: [
+        { content: '' },
+        { content: '' },
+        { content: '' }
+    ]
+});
+
 const app = createApp({
     data() {
         return {
-            votings: [],
+            votings: [], // 這一章的投票，章節投票與評論投票（有 commentID）都在這裡
             isLoading: true,
-            error: null,
+            hasLoadError: false, // 最近一次載入失敗
+            requestId: 0, // 最近一次載入的編號：連續載入時只採用最後一次的回應
+            now: Date.now(), // 倒數用的現在時間（毫秒時間戳記），有開放中的限時投票時每秒更新
+            hasEpisodeVoting: false, // 頁面載入時這一章就有章節投票，載入完成前先顯示投票區
+            dialogVotingId: null, // 投票對話框裡的投票
             selectedOptions: {},
             voteSettings: {},
             castingVotings: {}, // 投票請求進行中的 votingID，用來防止連點
-            newVoting: {
-                title: '',
-                policy: 0,
-                limit: 0,
-                threshold: 0,
-                numberLimit: null,
-                coinLimit: null,
-                deadLine: '',
-                options: [
-                    { content: '' },
-                    { content: '' },
-                    { content: '' }
-                ]
-            },
+            newVoting: createEmptyVoting(),
+            newVotingCommentId: null, // 新增的投票要放在哪一則評論；章節投票為 null
+            isCreating: false, // 新增投票送出中，避免連點建立兩場
             votingTemplates: VOTING_TEMPLATES, // 建立投票時可以套用的範本（Issue #301）
             selectedTemplateKey: '', // 建立投票表單選的範本；空字串表示沒有套用
             episodeId: null,
@@ -49,11 +67,19 @@ const app = createApp({
             shareStatus: ''
         };
     },
+    created() {
+        this.dialogTrigger = null; // 打開投票對話框的按鈕，關閉後焦點回到這裡
+        this.createTrigger = null; // 打開新增投票的按鈕
+        this.isSwitchingDialog = false; // 投票對話框是為了打開分享或跳到評論而關閉，先不還原焦點
+        this.isSharingFromDialog = false; // 分享是從投票對話框打開的，關閉後要回到投票
+        this.countdownTimer = createCountdownTimer(() => this.updateCountdown());
+    },
     async mounted() {
         const el = document.getElementById('voting-app');
         this.episodeId = parseInt(el.dataset.episodeId, 10);
         this.isProfessional = el.dataset.isProfessional === 'true';
         this.isAuthenticated = el.dataset.isAuthenticated === 'true';
+        this.hasEpisodeVoting = el.dataset.hasEpisodeVoting === 'true';
         this.returnPath = el.dataset.returnPath;
         this.loginUrl = el.dataset.loginUrl;
         this.registerUrl = el.dataset.registerUrl;
@@ -61,31 +87,72 @@ const app = createApp({
         this.episodeTitle = el.dataset.episodeTitle || '';
         this.maxTitleLength = parseInt(el.dataset.maxTitleLength, 10) || this.maxTitleLength;
         this.maxOptionLength = parseInt(el.dataset.maxOptionLength, 10) || this.maxOptionLength;
-        this.bindShareModalEvents();
-        await this.fetchVotingsAsync();
+        this.bindModalEvents();
+        this.bindPageEvents();
+
+        if (this.hasEpisodeVoting || el.dataset.hasCommentVoting === 'true') {
+            await this.getVotingsAsync();
+        } else {
+            this.isLoading = false;
+        }
         this.restorePendingVote();
-        this.scrollToLinkedVoting();
+        this.showLinkedVotingAsync();
     },
     watch: {
-        votings(newVotings) {
-            this.$nextTick(() => {
-                newVotings.forEach(voting => {
-                    // Initialize vote settings for each new voting
-                    if (!this.voteSettings[voting.votingID]) {
-                        this.voteSettings[voting.votingID] = {
-                            isVirtual: true, // Default to virtual
-                            value: voting.threshold // Default to minimum price
-                        };
-                    }
-
-                    if (voting.limit === 0 && voting.deadLine && !voting.end) {
-                        this.countDown(voting.deadLine, `CountDownID${voting.votingID}`);
-                    }
-                });
-            });
+        // 全部投票共用一個計時器，沒有要倒數的投票時停掉
+        hasCountdown(hasCountdown) {
+            if (hasCountdown) {
+                this.countdownTimer.start();
+            } else {
+                this.countdownTimer.stop();
+            }
         }
     },
     computed: {
+        /**
+         * 章節投票：屬於整章，顯示在正文後面的投票區
+         * @returns {Array<Object>} 投票
+         */
+        episodeVotings() {
+            return this.votings.filter(voting => !voting.commentID);
+        },
+        /**
+         * 要不要顯示投票區：這一章沒有章節投票時整區不顯示（Issue #426）
+         * @returns {boolean} 有章節投票，或還在載入、載入失敗時為 true
+         */
+        isSectionVisible() {
+            return this.episodeVotings.length > 0 || (this.hasEpisodeVoting && (this.isLoading || this.hasLoadError));
+        },
+        /**
+         * 投票對話框裡的投票。用陣列是因為和投票區共用同一份卡片模板
+         * @returns {Array<Object>} 一場投票；對話框沒開或還沒載入時是空陣列
+         */
+        dialogVotings() {
+            return this.votings.filter(voting => voting.votingID === this.dialogVotingId);
+        },
+        /**
+         * 投票對話框的標題，標明是哪一種投票
+         * @returns {string} 「評論投票」「章節投票」；還沒載入時是「投票」
+         */
+        dialogTitle() {
+            const [voting] = this.dialogVotings;
+            if (!voting) return '投票';
+            return voting.commentID ? '評論投票' : '章節投票';
+        },
+        /**
+         * 投票對話框裡的投票所在的評論
+         * @returns {number|null} 評論 ID；章節投票為 null
+         */
+        dialogCommentId() {
+            return this.dialogVotings[0]?.commentID || null;
+        },
+        /**
+         * 有沒有開放中的限時投票，有的話才需要倒數
+         * @returns {boolean} 是否需要倒數
+         */
+        hasCountdown() {
+            return this.votings.some(voting => !voting.end && voting.endsAt !== null);
+        },
         /**
          * 瀏覽器是否有系統分享選單（Web Share API 不是 Baseline Widely available，沒有時改成複製文字與連結）
          * @returns {boolean} 支援時為 true
@@ -109,33 +176,46 @@ const app = createApp({
         }
     },
     methods: {
-        countDown(countDownTime, id) {
-            const countDownDate = new Date(countDownTime).getTime();
-
-            const x = setInterval(() => {
-                const now = new Date().getTime();
-                const distance = countDownDate - now;
-
-                const days = Math.floor(distance / (1000 * 60 * 60 * 24));
-                const hours = Math.floor((distance % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-                const minutes = Math.floor((distance % (1000 * 60 * 60)) / (1000 * 60));
-                const seconds = Math.floor((distance % (1000 * 60)) / 1000);
-
-                const element = document.getElementById(id);
-                if (element) {
-                    if (distance < 0) {
-                        clearInterval(x);
-                        element.innerHTML = '投票已截止';
-                        // Optionally, find the voting and set end = true
-                        const voting = this.votings.find(v => `CountDownID${v.votingID}` === id);
-                        if(voting) {
-                            voting.end = true;
-                        }
-                    } else {
-                        element.innerHTML = `剩餘: ${days}天 ${hours}時 ${minutes}分 ${seconds}秒 `;
-                    }
+        /**
+         * 綁定頁面上其他程式的事件與按鈕
+         */
+        bindPageEvents() {
+            document.addEventListener(OPEN_VOTING_EVENT, ({ detail }) => this.showVotingDialogAsync(detail.votingId, detail.trigger));
+            document.addEventListener(CREATE_VOTING_EVENT, ({ detail }) => this.showCreateVotingModal(detail.commentId, detail.trigger));
+            document.addEventListener(VOTINGS_CHANGED_EVENT, ({ detail }) => {
+                if (detail.source !== EVENT_SOURCE) {
+                    this.getVotingsAsync();
                 }
-            }, 1000);
+            });
+            // 留在同一頁點了投票的連結，例如通知
+            window.addEventListener('hashchange', () => this.showLinkedVotingAsync());
+            // 章節上方工具列的「新增投票」：章節投票
+            document.querySelectorAll('[data-create-voting]').forEach(button => {
+                button.addEventListener('click', () => this.showCreateVotingModal(null, button));
+            });
+        },
+        /**
+         * 每秒更新倒數；時間到就先改成已截止，再重新載入（票數可能變多）
+         */
+        updateCountdown() {
+            this.now = Date.now();
+            const expired = this.votings.filter(voting => !voting.end && voting.endsAt !== null && voting.endsAt <= this.now);
+            if (expired.length === 0) {
+                return;
+            }
+
+            expired.forEach(voting => {
+                voting.end = true;
+            });
+            this.getVotingsAsync();
+        },
+        /**
+         * 限時投票的剩餘時間
+         * @param {Object} voting - 投票
+         * @returns {string} 例如「1天 0時 5分 0秒」
+         */
+        getCountdownText(voting) {
+            return voting.endsAt === null ? '' : getCountdownText(voting.endsAt, this.now);
         },
         getDisplayText(voting, option) {
             return voting.policy === 1 ? `${option.totalCoins} In幣` : `${option.votesCount} 票`;
@@ -208,7 +288,9 @@ const app = createApp({
                         showMissionToast(result.missionMessage, result.missionUrl);
                     }
 
-                    this.fetchVotingsAsync(); // Refresh UI
+                    notifyVotingsChanged(EVENT_SOURCE);
+                    await this.getVotingsAsync();
+                    this.focusResults(votingId);
                 } else if (response.status === 401) {
                     // 頁面開著的時候登入過期
                     this.isAuthenticated = false;
@@ -216,9 +298,9 @@ const app = createApp({
                 } else {
                     const errorData = await response.text();
                     alert(`投票失敗: ${errorData}`);
+                    this.getVotingsAsync(); // 可能剛截止或評論剛被封鎖，畫面換成最新的狀態
                 }
             } catch (err) {
-                this.error = err.message;
                 console.error(err);
                 alert(`發生錯誤: ${err.message}`);
             } finally {
@@ -235,6 +317,10 @@ const app = createApp({
             return `還可以輸入 ${Math.max(maxLength - (text || '').length, 0)} 字`;
         },
         async createVotingAsync() {
+            if (this.isCreating) {
+                return; // 上一次還在處理中，忽略重複點擊
+            }
+
             const title = this.newVoting.title.trim();
             if (title.length < 2 || title.length > this.maxTitleLength) {
                 alert(`投票標題要有 2 到 ${this.maxTitleLength} 個字。`);
@@ -258,6 +344,7 @@ const app = createApp({
 
             const payload = {
                 episodeId: this.episodeId,
+                commentId: this.newVotingCommentId,
                 ...this.newVoting,
                 // 範本的 placeholder 只是表單提示，不送出
                 options: this.newVoting.options.map(({ content }) => ({ content }))
@@ -267,6 +354,7 @@ const app = createApp({
                 payload.deadLine = null;
             }
 
+            this.isCreating = true;
             try {
                 const response = await fetch('/api/v1/votings', {
                     method: 'POST',
@@ -280,13 +368,12 @@ const app = createApp({
                         showGlobalToasts(created.toasts);
                     }
 
-                    const modalEl = document.getElementById('createVotingModal');
-                    const modal = bootstrap.Modal.getInstance(modalEl); // 這裡可以用 getInstance 因為已經打開了
-                    if (modal) {
-                        modal.hide();
+                    this.newVoting = createEmptyVoting(); // 下一場投票從空白開始
+                    notifyVotingsChanged(EVENT_SOURCE);
+                    await Promise.all([this.getVotingsAsync(), hideModalAsync(this.$refs.createModal)]);
+                    if (!created.commentID) {
+                        this.scrollToVoting(created.votingID);
                     }
-
-                    this.fetchVotingsAsync();
                 }
                 else if (response.status === 401) {
                     alert('請先登入，才能建立投票。');
@@ -307,8 +394,10 @@ const app = createApp({
                     }
                 }
             } catch (err) {
-                this.error = err.message;
                 console.error(err);
+                alert('建立投票失敗，請重試。');
+            } finally {
+                this.isCreating = false;
             }
         },
         /**
@@ -360,16 +449,37 @@ const app = createApp({
             }
         },
         /**
-         * 網址帶 #voting-{id} 時（作品頁的投票卡、登入後回來），投票載入完才捲到那一場；瀏覽器載入時元素還不存在。
-         * html 設了 scroll-behavior: smooth，平滑捲動會被頁面載入時的其他捲動打斷，所以用 instant，並等頁面載入完成
+         * 網址帶 #voting-{id} 時（通知、首頁、作品頁、分享、登入後回來）：章節投票捲過去，評論投票打開對話框（Issue #426）
          */
-        scrollToLinkedVoting() {
+        async showLinkedVotingAsync() {
             const match = /^#voting-(\d+)$/.exec(window.location.hash);
             if (!match) {
                 return;
             }
 
-            const scroll = () => document.getElementById(`voting-${match[1]}`)?.scrollIntoView({ behavior: 'instant', block: 'start' });
+            const votingId = Number(match[1]);
+            // 頁面開著時才新增的投票，手上還沒有
+            if (!this.votings.some(v => v.votingID === votingId) && !this.hasLoadError) {
+                await this.getVotingsAsync();
+            }
+
+            if (this.episodeVotings.some(v => v.votingID === votingId)) {
+                this.scrollToVoting(votingId);
+            } else {
+                await this.showVotingDialogAsync(votingId, null);
+            }
+        },
+        /**
+         * 捲到投票區的一場投票，並把焦點移過去。
+         * html 設了 scroll-behavior: smooth，平滑捲動會被頁面載入時的其他捲動打斷，所以用 instant，並等頁面載入完成
+         * @param {number} votingId - 章節投票的 ID
+         */
+        scrollToVoting(votingId) {
+            const scroll = () => {
+                const card = document.getElementById(`voting-${votingId}`);
+                card?.scrollIntoView({ behavior: 'instant', block: 'start' });
+                card?.focus({ preventScroll: true });
+            };
             this.$nextTick(() => {
                 if (document.readyState === 'complete') {
                     scroll();
@@ -379,28 +489,127 @@ const app = createApp({
             });
         },
         /**
-         * 開啟這場投票的分享 modal，依目前的情勢產生預設的分享文字
+         * 打開投票對話框（Issue #426）。手上還沒有這場投票時，對話框先顯示載入中
+         * @param {number} votingId - 投票 ID
+         * @param {HTMLElement|null} trigger - 按下的按鈕，關閉後焦點回到這裡
+         */
+        async showVotingDialogAsync(votingId, trigger) {
+            // 按上一頁回到 #voting-編號 時，留言、分享等 modal 可能還開著。Bootstrap 一次只支援一個，先關掉
+            const otherModals = [...document.querySelectorAll('.modal.show')].filter(modalEl => modalEl !== this.$refs.votingModal);
+            if (otherModals.length > 0) {
+                this.isSharingFromDialog = false; // 分享關閉後不必再回到原本的投票
+                await Promise.all(otherModals.map(modalEl => hideModalAsync(modalEl)));
+            }
+
+            this.dialogVotingId = votingId;
+            this.dialogTrigger = trigger;
+            bootstrap.Modal.getOrCreateInstance(this.$refs.votingModal).show();
+            if (!this.votings.some(v => v.votingID === votingId)) {
+                await this.getVotingsAsync();
+            }
+        },
+        /**
+         * 投完票後把焦點移到結果：「投票」按鈕已經不在畫面上，焦點會跑回頁面最上面
+         * @param {number} votingId - 投票 ID
+         */
+        focusResults(votingId) {
+            this.$nextTick(() => this.getCard(votingId)?.querySelector('.voting-card__results')?.focus());
+        },
+        /**
+         * 目前看得到的投票卡片：對話框開著時是對話框裡的那張
+         * @param {number} votingId - 投票 ID
+         * @returns {HTMLElement|null} 卡片
+         */
+        getCard(votingId) {
+            const prefix = this.dialogVotingId === votingId ? 'dialog-' : '';
+            return document.getElementById(`${prefix}voting-${votingId}`);
+        },
+        /**
+         * 從投票對話框跳到投票所在的評論。先關掉對話框再換網址，由 comments.js 載入評論所在的頁並捲過去
+         * @param {MouseEvent} event - 點擊；按著 Ctrl、Cmd 或 Shift 是要開新分頁或視窗，不處理
+         */
+        async showDialogCommentAsync(event) {
+            if (event.ctrlKey || event.metaKey || event.shiftKey) {
+                return;
+            }
+
+            event.preventDefault();
+            const hash = `#comment-${this.dialogCommentId}`;
+            this.isSwitchingDialog = true;
+            await hideModalAsync(this.$refs.votingModal);
+            this.isSwitchingDialog = false;
+            this.dialogVotingId = null;
+            if (window.location.hash === hash) {
+                window.dispatchEvent(new HashChangeEvent('hashchange'));
+            } else {
+                window.location.hash = hash;
+            }
+        },
+        /**
+         * 開啟這場投票的分享 modal，依目前的情勢產生預設的分享文字。從投票對話框打開時，先關掉投票
          * @param {Object} voting - 投票
          */
-        openShareModal(voting) {
+        async openShareModalAsync(voting) {
             this.shareVotingId = voting.votingID;
             this.shareText = this.buildShareText(voting);
             this.shareError = '';
             this.shareStatusVotingId = null;
-            bootstrap.Modal.getOrCreateInstance(document.getElementById('shareVotingModal')).show();
+            this.isSharingFromDialog = this.dialogVotingId !== null;
+            if (this.isSharingFromDialog) {
+                this.isSwitchingDialog = true;
+                await hideModalAsync(this.$refs.votingModal);
+                this.isSwitchingDialog = false;
+            }
+            bootstrap.Modal.getOrCreateInstance(this.$refs.shareModal).show();
         },
         /**
-         * 分享 modal 的焦點：開啟後移到分享文字；關閉後回到那場投票的分享按鈕（用程式開的 modal，Bootstrap 不會自己還原焦點）
+         * modal 的焦點：用程式開的 modal，Bootstrap 不會自己還原焦點
          */
-        bindShareModalEvents() {
-            const modalEl = document.getElementById('shareVotingModal');
-            modalEl.addEventListener('shown.bs.modal', () => document.getElementById('voting-share-text')?.focus());
-            modalEl.addEventListener('hidden.bs.modal', () => {
-                document.querySelector(`#voting-${this.shareVotingId} .voting-card__share`)?.focus();
+        bindModalEvents() {
+            const { votingModal, shareModal, createModal } = this.$refs;
+
+            votingModal.addEventListener('hidden.bs.modal', () => {
+                if (this.isSwitchingDialog) {
+                    return;
+                }
+
+                const votingId = this.dialogVotingId;
+                this.dialogVotingId = null;
+                this.restoreFocus(this.dialogTrigger, `[data-open-voting="${votingId}"]`);
+            });
+
+            // 分享：開啟後移到分享文字；關閉後回到分享按鈕，從投票對話框打開的就先回到投票
+            shareModal.addEventListener('shown.bs.modal', () => document.getElementById('voting-share-text')?.focus());
+            shareModal.addEventListener('hidden.bs.modal', () => {
+                const votingId = this.shareVotingId;
                 this.shareVotingId = null;
                 this.shareText = '';
                 this.shareError = '';
+
+                const focusShareButton = () => this.getCard(votingId)?.querySelector('.voting-card__share')?.focus();
+                if (this.isSharingFromDialog) {
+                    this.isSharingFromDialog = false;
+                    votingModal.addEventListener('shown.bs.modal', focusShareButton, { once: true });
+                    bootstrap.Modal.getOrCreateInstance(votingModal).show();
+                } else {
+                    focusShareButton();
+                }
             });
+
+            createModal?.addEventListener('hidden.bs.modal', () => this.restoreFocus(this.createTrigger));
+        },
+        /**
+         * 對話框關閉後把焦點放回打開它的按鈕
+         * @param {HTMLElement|null} trigger - 按下的按鈕
+         * @param {string} [fallbackSelector] - 按鈕已經被重新繪製時，改找符合的元素
+         */
+        restoreFocus(trigger, fallbackSelector) {
+            if (!trigger) {
+                return; // 從網址打開的，沒有按鈕可以回去
+            }
+
+            const target = trigger.isConnected ? trigger : fallbackSelector && document.querySelector(fallbackSelector);
+            target?.focus();
         },
         /**
          * 分享連結：章節頁加上來源參數 ref=share，錨點直接跳到這場投票
@@ -465,8 +674,8 @@ const app = createApp({
          * @returns {string} 例如「，剩 2 天」；算不出來時是空字串
          */
         getRemainingText(voting) {
-            if (voting.limit === 0 && voting.deadLine) {
-                const hours = Math.floor((new Date(voting.deadLine).getTime() - Date.now()) / (1000 * 60 * 60));
+            if (voting.limit === 0 && voting.endsAt !== null) {
+                const hours = Math.floor((voting.endsAt - Date.now()) / (1000 * 60 * 60));
                 if (hours >= 24) {
                     return `，剩 ${Math.floor(hours / 24)} 天`;
                 }
@@ -513,7 +722,7 @@ const app = createApp({
                 }
 
                 this.showShareStatus(voting.votingID, method === 'WebShare' ? '已分享，謝謝你幫忙找人來投票！' : '已複製分享文字與連結，貼到 LINE、Discord 或社群就能分享。');
-                bootstrap.Modal.getInstance(document.getElementById('shareVotingModal'))?.hide();
+                await hideModalAsync(this.$refs.shareModal);
                 await this.createShareAsync(voting.votingID, method);
             } catch (err) {
                 console.error(err);
@@ -586,43 +795,72 @@ const app = createApp({
                 this.newVoting.options.pop();
             }
         },
-        showCreateVotingModal() {
+        /**
+         * 打開新增投票的對話框，只有作者的頁面上有
+         * @param {number|null} commentId - 投票要放在哪一則評論；章節投票為 null
+         * @param {HTMLElement|null} trigger - 按下的按鈕，關閉後焦點回到這裡
+         */
+        showCreateVotingModal(commentId, trigger) {
+            if (!this.$refs.createModal) {
+                return;
+            }
+
+            this.newVotingCommentId = commentId;
+            this.createTrigger = trigger;
             this.selectedTemplateKey = ''; // 每次打開都從「不套用」開始，才能再選同一個範本
             if (!this.isProfessional) {
                 this.newVoting.policy = 0; // Force policy to Equality for non-pro users
             }
 
-            const modalEl = document.getElementById('createVotingModal');
-            const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
-            modal.show();
+            bootstrap.Modal.getOrCreateInstance(this.$refs.createModal).show();
         },
-        async fetchVotingsAsync() {
+        /**
+         * 載入這一章的投票。失敗時保留手上的投票，不打擾讀者
+         */
+        async getVotingsAsync() {
+            const requestId = ++this.requestId;
             this.isLoading = true;
-            this.error = null;
             try {
                 const response = await fetch(`/api/v1/votings/ByEpisode/${this.episodeId}`);
-                if (response.ok) {
-                    const data = await response.json();
-                    this.votings = data;
-
-                    // 同步建立 voteSettings，避免 undefined
-                    data.forEach(voting => {
-                        if (!this.voteSettings[voting.votingID]) {
-                            this.voteSettings[voting.votingID] = {
-                                isVirtual: true,
-                                value: voting.threshold
-                            };
-                        }
-                    });
-                } else {
-                    throw new Error('Failed to fetch votings');
+                if (!response.ok) {
+                    throw new Error(`Failed to fetch votings: ${response.status}`);
                 }
+
+                const votings = await response.json();
+                if (requestId !== this.requestId) {
+                    return;
+                }
+
+                // 票價與幣別的預設值要先建立，卡片才不會讀到 undefined
+                votings.forEach(voting => {
+                    this.voteSettings[voting.votingID] ??= { isVirtual: true, value: voting.threshold };
+                });
+                this.now = Date.now();
+                this.votings = votings.map(voting => ({
+                    ...voting,
+                    endsAt: voting.remainingMilliseconds === null ? null : getCountdownEnd(voting.remainingMilliseconds)
+                }));
+                this.hasLoadError = false;
+                this.updateVotingLink();
             } catch (err) {
-                this.error = err.message;
                 console.error(err);
+                if (requestId === this.requestId) {
+                    this.hasLoadError = true;
+                }
             } finally {
-                this.isLoading = false;
+                if (requestId === this.requestId) {
+                    this.isLoading = false;
+                }
             }
+        },
+        /**
+         * 更新章節上方工具列的「前往投票」：有投票才顯示。有章節投票時到投票區，只有評論投票時到安價與投票列表
+         */
+        updateVotingLink() {
+            document.querySelectorAll('[data-voting-link]').forEach(link => {
+                link.hidden = this.votings.length === 0;
+                link.href = this.episodeVotings.length > 0 ? '#voting-app' : '#episode-rounds';
+            });
         }
     }
 });

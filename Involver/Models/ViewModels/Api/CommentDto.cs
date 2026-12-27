@@ -35,5 +35,10 @@ namespace Involver.Models.ViewModels.Api
         /// 開放安價的狀態（Issue #403）；沒有開放安價時為 null
         /// </summary>
         public AnkaSummaryDto Anka { get; set; }
+
+        /// <summary>
+        /// 放在這則留言裡的投票（Issue #426）；沒有投票，或留言被封鎖時為 null
+        /// </summary>
+        public VotingSummaryDto Voting { get; set; }
     }
 }

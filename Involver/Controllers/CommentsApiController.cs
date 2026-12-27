@@ -30,7 +30,8 @@ public class CommentsApiController(
     IAchievementService achievementService,
     IMissionService missionService,
     ICoreReaderService coreReaderService,
-    IAnkaService ankaService) : ControllerBase
+    IAnkaService ankaService,
+    IVotingSummaryService votingSummaryService) : ControllerBase
 {
 
     /// <summary>
@@ -196,7 +197,10 @@ public class CommentsApiController(
         // 開放安價的狀態（Issue #403）
         var ankaSummaries = await ankaService.GetSummariesAsync(paginatedComments, currentUserID, cancellationToken);
 
-        // 有投票的評論不能刪除（Issue #426）
+        // 放在評論裡的投票（Issue #426）
+        var votingSummaries = await votingSummaryService.GetByCommentsAsync(commentIds, currentUserID, cancellationToken);
+
+        // 有投票的評論不能刪除；評論被封鎖時不回傳摘要，所以要另外查
         var votingCommentIds = (await context.Votings
             .Where(v => v.CommentID != null && commentIds.Contains(v.CommentID.Value))
             .Select(v => v.CommentID.Value)
@@ -243,7 +247,8 @@ public class CommentsApiController(
                 CanDelete = canDelete,
                 CanBlock = canBlock,
                 IsBlocked = comment.Block,
-                Anka = anka
+                Anka = anka,
+                Voting = votingSummaries.GetValueOrDefault(comment.CommentID)
             });
         }
 

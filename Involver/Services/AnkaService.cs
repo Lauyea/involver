@@ -7,6 +7,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 
 using Involver.Extensions;
+using Involver.Helpers;
 using Involver.Models.ViewModels.Api;
 
 using Microsoft.EntityFrameworkCore;
@@ -411,7 +412,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             {
                 Deadline = deadline.ToString(DisplayFormat),
                 DeadlineInput = deadline.ToString("yyyy-MM-ddTHH:mm"),
-                RemainingMilliseconds = GetRemainingMilliseconds(deadline, now),
+                RemainingMilliseconds = CountdownHelper.GetRemainingMilliseconds(deadline, now),
                 IsOpen = deadline > now,
                 Count = ankas.Count,
                 HasCurrentUserAnka = currentUserId != null && ankas.Any(m => m.ProfileID == currentUserId),
@@ -491,22 +492,13 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
                 Preview = a.Content.ToPlainTextPreview(EpisodeAnkaPreviewLength),
                 IsOpen = a.Deadline > now,
                 IsDrawn = a.IsDrawn,
-                RemainingMilliseconds = GetRemainingMilliseconds(a.Deadline, now),
+                RemainingMilliseconds = CountdownHelper.GetRemainingMilliseconds(a.Deadline, now),
                 Count = a.Count,
                 HasCurrentUserAnka = currentUserId == null || isAuthor ? null : a.HasCurrentUserAnka
             })],
             LatestAuthorCommentId = latestAuthorCommentId
         };
     }
-
-    /// <summary>
-    /// 距離截止還有幾毫秒。無條件進位：畫面倒數到 0 時，伺服器一定已經截止
-    /// </summary>
-    /// <param name="deadline">截止時間（伺服器時間）</param>
-    /// <param name="now">現在時間（伺服器時間）</param>
-    /// <returns>剩餘毫秒數；已經截止時為 0</returns>
-    private static long GetRemainingMilliseconds(DateTime deadline, DateTime now) =>
-        deadline > now ? (long)Math.Ceiling((deadline - now).TotalMilliseconds) : 0;
 
     /// <summary>
     /// 確認留言存在、在章節上，而且是作品作者自己的留言

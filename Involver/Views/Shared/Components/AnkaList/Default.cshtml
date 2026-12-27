@@ -1,14 +1,22 @@
 @model Involver.Views.Shared.Components.AnkaList.AnkaListViewModel
 
-@* 沒有安價時也要掛載：作者在這一頁開放第一則安價後，列表會直接出現 *@
-<div data-anka-list data-episode-id="@Model.EpisodeId" data-has-anka="@Model.HasAnka.ToString().ToLower()" class="anka-list" v-cloak>
-    <section v-if="ankas.length > 0" class="content-sheet" aria-labelledby="anka-list-title">
-        <h2 id="anka-list-title" class="content-section-title">這一章的安價</h2>
+@* 沒有安價與投票時也要掛載：作者在這一頁開放第一則安價或評論投票後，列表會直接出現 *@
+<div id="episode-rounds" data-anka-list data-episode-id="@Model.EpisodeId" data-has-rounds="@Model.HasRounds.ToString().ToLower()" class="anka-list" v-cloak>
+    <section v-if="isVisible" class="content-sheet" aria-labelledby="anka-list-title">
+        <h2 id="anka-list-title" class="content-section-title">這一章的安價與投票</h2>
         <ul class="anka-list__items">
-            <li v-for="(anka, index) in ankas" :key="anka.commentId">
-                <a class="anka-list__item" :href="getCommentLink(anka.commentId)" @@click="showComment($event, anka.commentId)">
+            @* 投票直接打開對話框（voting.js），讀完正文就能投；章節投票排在最前面，其他依評論順序（Issue #426） *@
+            <li v-for="voting in episodeVotings" :key="'voting-' + voting.votingId">
+                @await Html.PartialAsync("Components/AnkaList/_VotingRow")
+            </li>
+            <li v-for="{ anka, voting, index } in commentRounds" :key="voting ? 'voting-' + voting.votingId : 'anka-' + anka.commentId">
+                <template v-if="voting">
+                    @await Html.PartialAsync("Components/AnkaList/_VotingRow")
+                </template>
+                <a v-else class="anka-list__item" :href="getCommentLink(anka.commentId)" @@click="showComment($event, anka.commentId)">
                     <span class="anka-list__title">{{ anka.preview || `第 ${index + 1} 個安價` }}</span>
                     <span class="anka-list__meta">
+                        <span class="anka-list__kind"><i class="fas fa-hand-paper me-1" aria-hidden="true"></i>安價</span>
                         <span class="anka-badge" :class="{ 'anka-badge--open': anka.isOpen }">{{ getStatusText(anka) }}</span>
                         <span v-if="anka.isOpen" class="anka-list__countdown"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(anka) }}</span>
                         <span>{{ anka.count }} 則</span>

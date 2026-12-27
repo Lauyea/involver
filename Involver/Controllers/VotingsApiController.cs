@@ -38,6 +38,7 @@ public class VotingsApiController(
     ICoinService coinService,
     IMissionService missionService,
     VotingEndService votingEndService,
+    INotificationSetter notificationSetter,
     ILogger<VotingsApiController> logger) : ControllerBase
 {
     /// <summary>
@@ -415,6 +416,12 @@ public class VotingsApiController(
             await transaction.CommitAsync(cancellationToken);
         }
 
+        // 作者在評論裡開了新的投票：和開放安價一樣馬上通知讀者（Issue #425、#426）。投票已經存檔，不因作者離開頁面而中斷
+        if (voting.CommentID is { } votingCommentId)
+        {
+            await TryNotifyVotingOpenedAsync(votingCommentId, CancellationToken.None);
+        }
+
         var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted]);
 
         var result = new
@@ -444,6 +451,25 @@ public class VotingsApiController(
 
         // Return the created voting with a 201 status code
         return Created($"/api/v1/votings/ByEpisode/{voting.EpisodeID}", result);
+    }
+
+    /// <summary>
+    /// 通知讀者作者開了新的投票。投票已經 commit，失敗時只記錄，不讓作者以為建立失敗而重送
+    /// </summary>
+    /// <param name="commentId">投票所在的評論 ID</param>
+    /// <param name="cancellationToken">取消權杖；呼叫端傳 <see cref="CancellationToken.None"/>，不因作者離開頁面而中斷</param>
+    private async Task TryNotifyVotingOpenedAsync(int commentId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await notificationSetter.ForVotingOpenedAsync(commentId, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            // 還沒寫入的通知留在 DbContext 裡，之後檢查成就時的 SaveChanges 會再寫一次、再失敗一次
+            context.ChangeTracker.Clear();
+            logger.LogError(ex, "Notifying readers about the voting on comment {CommentId} failed.", commentId);
+        }
     }
 
     /// <summary>
@@ -567,6 +593,7 @@ public class VotingsApiController(
             .DistinctBy(e => e.VotingId)
             .ToDictionary(e => e.VotingId, e => new { e.EpisodeID, e.Title });
 
+        var now = DateTime.Now;
         int GetVotesCount(int optionId) => voteCounts.TryGetValue(optionId, out var count) ? count : 0;
 
         var result = votings.Select(v => new
@@ -580,7 +607,9 @@ public class VotingsApiController(
             v.NumberLimit,
             v.CoinLimit,
             v.DeadLine,
-            v.End,
+            // 過了期限、排程還沒結束的投票也算截止，畫面不會顯示還能投
+            End = CountdownHelper.IsVotingEnded(v.End, v.Limit, v.DeadLine, now),
+            RemainingMilliseconds = CountdownHelper.GetVotingRemainingMilliseconds(v.End, v.Limit, v.DeadLine, now),
             TotalCoins = v.NormalOptions.Sum(o => o.TotalCoins),
             TotalNumber = v.NormalOptions.Sum(o => GetVotesCount(o.NormalOptionID)),
             Options = v.NormalOptions.Select(o => new
