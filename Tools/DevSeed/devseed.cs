@@ -20,6 +20,8 @@ using System.Text;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.CharacterModel;
+using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
 
@@ -69,7 +71,7 @@ var newcomer = Id(7);
 DevAccount[] accounts =
 [
     new(reader, "dev_讀者", "一般會員：有 1000 虛擬 In 幣、追蹤作者、留過言", []),
-    new(author, "dev_作者", "創作者：2 部小說（其中一部有 3 章）、2 篇文章，創作者中心有資料", []),
+    new(author, "dev_作者", "創作者：4 部小說（其中一部有 3 章，兩部是同一個系列的主線與支線）、2 篇文章，創作者中心有資料", []),
     new(professional, "dev_特約作家", "Professional = true，1 部小說", []),
     new(banned, "dev_被封鎖", "Banned = true", []),
     new(administrator, "dev_總管理員", "擁有所有 *Administrators 角色（後台全部項目）", administratorRoles),
@@ -218,8 +220,82 @@ async Task SeedAsync()
     context.Follows.Add(new Follow { FollowerID = reader, ProfileID = author, UpdateTime = now.AddDays(-10) });
     context.Follows.Add(new Follow { FollowerID = reader, Novel = novel, UpdateTime = now.AddDays(-10) });
 
+    // 其他有擁有者的資源：讓 Tools/AuthzProbe 與人工測試可以驗證「別人不能改」
+    var series = new Series
+    {
+        ProfileId = author,
+        Title = $"{TitlePrefix}測試系列",
+        Description = "【測試資料】有一部主線與一部支線的系列。",
+        CreateTime = now.AddDays(-20),
+        UpdateTime = now.AddDays(-20),
+    };
+    var mainLine = AddNovel(author, "測試主線：可以引用支線的結果", 1, 25);
+    mainLine.Series = series;
+    mainLine.SeriesRole = DataAccess.Common.NovelSeriesRole.MainLine;
+    var sideStory = AddNovel(author, "測試支線：開放角色募集", 1, 20);
+    sideStory.Series = series;
+    sideStory.SeriesRole = DataAccess.Common.NovelSeriesRole.CanonSideStory;
+    context.CharacterRecruitments.Add(new CharacterRecruitment
+    {
+        Novel = sideStory,
+        Needs = "【測試資料】需要一位嚮導。",
+        IsOpen = true,
+        CreatedAt = DateTime.UtcNow,
+        UpdatedAt = DateTime.UtcNow,
+        Submissions =
+        [
+            new CharacterSubmission
+            {
+                ProfileId = reader,
+                CharacterName = "測試嚮導",
+                ValuesJson = "[]",
+                Status = DataAccess.Common.CharacterSubmissionStatus.Adopted,
+                CreatedAt = DateTime.UtcNow,
+                ReviewedAt = DateTime.UtcNow,
+            },
+        ],
+    });
+    context.CoreReaders.Add(new CoreReader { Series = series, ProfileId = reader, CreatedAt = DateTime.UtcNow });
+
+    var feedback = AddArticle(reader, "測試意見回饋", "這是一則測試用的意見回饋。", 4);
+    feedback.Type = DataAccess.Common.ArticleType.Feedback;
+
+    // 作者在章節開放的安價，與讀者的回覆
+    var ankaComment = new Comment
+    {
+        Content = "<p>【測試留言】接下來往哪裡走？</p>",
+        ProfileID = author,
+        Episode = novel.Episodes!.First(),
+        UpdateTime = now.AddHours(-1),
+        AnkaDeadline = now.AddDays(30),
+    };
+    context.Comments.Add(ankaComment);
+    context.Messages.Add(new Message { Content = "<p>【測試回覆】往北走。</p>", ProfileID = reader, Comment = ankaComment, UpdateTime = now });
+    context.Messages.Add(new Message { Content = "<p>【測試回覆】謝謝，還有別的想法嗎？</p>", ProfileID = author, Comment = ankaComment, UpdateTime = now });
+
+    // 讀者的清單：稍後觀看，以及公開、私人、已刪除（還在復原期限內）的自訂清單各一份
+    void AddList(string title, ContentListKind kind, ContentListVisibility visibility, bool isDeleted)
+    {
+        context.ContentLists.Add(new ContentList
+        {
+            ProfileId = reader,
+            Kind = kind,
+            Visibility = visibility,
+            Title = title,
+            CreateTime = now.AddDays(-2),
+            UpdateTime = now,
+            IsDeleted = isDeleted,
+            Items = [new ContentListItem { Novel = novel, SortOrder = 1, AddedTime = now }],
+        });
+    }
+
+    AddList("稍後觀看", ContentListKind.WatchLater, ContentListVisibility.Private, isDeleted: false);
+    AddList($"{TitlePrefix}公開清單", ContentListKind.Custom, ContentListVisibility.Public, isDeleted: false);
+    AddList($"{TitlePrefix}私人清單", ContentListKind.Custom, ContentListVisibility.Private, isDeleted: false);
+    AddList($"{TitlePrefix}已刪除的清單", ContentListKind.Custom, ContentListVisibility.Private, isDeleted: true);
+
     await context.SaveChangesAsync();
-    Console.WriteLine($"已建立 {accounts.Length} 個測試帳號、3 部小說、2 篇文章。");
+    Console.WriteLine($"已建立 {accounts.Length} 個測試帳號、5 部小說、2 篇文章、1 則意見回饋、1 個系列、4 份清單。");
 }
 
 // ── 列出 ──────────────────────────────
@@ -279,6 +355,9 @@ async Task CleanAsync()
         DELETE FROM EpisodeCitations WHERE NovelId IN (SELECT Id FROM @novels)
             OR EpisodeId IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
             OR VotingId IN (SELECT v.VotingID FROM Votings v JOIN Episodes e ON e.EpisodeID = v.EpisodeID WHERE e.NovelID IN (SELECT Id FROM @novels));
+        -- 選票參照投票選項（外鍵是 NoAction），有人投過票時要先刪，章節才能連同投票一起刪除
+        DELETE FROM Votes WHERE NormalOptionID IN (SELECT o.NormalOptionID FROM NormalOptions o
+            JOIN Votings v ON v.VotingID = o.VotingID JOIN Episodes e ON e.EpisodeID = v.EpisodeID WHERE e.NovelID IN (SELECT Id FROM @novels));
         DELETE FROM Episodes WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM Novels WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM Articles WHERE ArticleID IN (SELECT Id FROM @articles);
