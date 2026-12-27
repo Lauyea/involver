@@ -17,6 +17,7 @@ using Involver.Common;
 using Involver.Controllers;
 using Involver.Models.ViewModels;
 using Involver.Services;
+using Involver.Services.NotificationSetterService;
 
 using InvolverTest.Infrastructure;
 
@@ -50,6 +51,7 @@ namespace InvolverTest.Controllers
         private SqliteTestDatabase _database = null!;
         private ICoinService _coinService = null!;
         private IMissionService _missionService = null!;
+        private INotificationSetter _notificationSetter = null!;
 
         [SetUp]
         public void SetUp()
@@ -57,6 +59,7 @@ namespace InvolverTest.Controllers
             _database = new SqliteTestDatabase();
             _coinService = Substitute.For<ICoinService>();
             _missionService = Substitute.For<IMissionService>();
+            _notificationSetter = Substitute.For<INotificationSetter>();
 
             using var context = _database.CreateContext();
             context.Users.Add(new InvolverUser { Id = ReaderId, UserName = ReaderId });
@@ -180,7 +183,7 @@ namespace InvolverTest.Controllers
                 ? new ClaimsIdentity()
                 : new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "Test");
 
-            return new VotingsApiController(context, userManager, achievementService, _coinService, _missionService, new VotingEndService(context, TimeZoneInfo.Local), NullLogger<VotingsApiController>.Instance)
+            return new VotingsApiController(context, userManager, achievementService, _coinService, _missionService, new VotingEndService(context, TimeZoneInfo.Local), _notificationSetter, NullLogger<VotingsApiController>.Instance)
             {
                 ControllerContext = new ControllerContext
                 {
@@ -363,6 +366,7 @@ namespace InvolverTest.Controllers
             Assert.That(result.Result, Is.InstanceOf<CreatedResult>());
             await using var check = _database.CreateContext();
             Assert.That((await check.Votings.SingleAsync(v => v.VotingID != FreeVotingId)).CommentID, Is.Null);
+            await _notificationSetter.DidNotReceiveWithAnyArgs().ForVotingOpenedAsync(default, default);
         }
 
         [Test]
@@ -379,6 +383,43 @@ namespace InvolverTest.Controllers
             Assert.That(voting.CommentID, Is.EqualTo(10));
             Assert.That(voting.EpisodeID, Is.EqualTo(EpisodeId));
             Assert.That(voting.NormalOptions, Has.Count.EqualTo(2));
+            await _notificationSetter.Received(1).ForVotingOpenedAsync(10, Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task CreateVoting_WhenNotifyingReadersFails_StillReturnsCreatedVoting()
+        {
+            await AddCommentAsync(10);
+            _notificationSetter.ForVotingOpenedAsync(10, Arg.Any<CancellationToken>()).Returns(Task.FromException(new InvalidOperationException("通知失敗")));
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(NewVoting(commentId: 10));
+
+            using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize((result.Result as CreatedResult)?.Value));
+            Assert.That(json.RootElement.GetProperty("CommentID").GetInt32(), Is.EqualTo(10));
+            Assert.That(json.RootElement.GetProperty("Options").EnumerateArray().Select(o => o.GetProperty("Content").GetString()), Is.EqualTo(new[] { "往北走", "往南走" }));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votings.CountAsync(v => v.CommentID == 10), Is.EqualTo(1));
+        }
+
+        [TestCase(60, false)]
+        [TestCase(-1, true)]
+        public async Task GetByEpisodeId_BeforeJobEndsVoting_UsesDeadlineToTellWhetherItEnded(int minutesLeft, bool isEnded)
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                (await setup.Votings.SingleAsync()).DeadLine = DateTime.Now.AddMinutes(minutesLeft);
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var result = await CreateController(context, null).GetByEpisodeIdAsync(EpisodeId);
+
+            using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)result.Result!).Value));
+            var voting = json.RootElement[0];
+            var remaining = voting.GetProperty("RemainingMilliseconds");
+            Assert.That(voting.GetProperty("End").GetBoolean(), Is.EqualTo(isEnded));
+            Assert.That(remaining.ValueKind == System.Text.Json.JsonValueKind.Null, Is.EqualTo(isEnded));
         }
 
         /// <summary>

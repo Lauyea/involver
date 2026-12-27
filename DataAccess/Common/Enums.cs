@@ -109,7 +109,11 @@ public enum NotificationType
 
     /// <summary>追蹤的作品，或你提過安價的章節，作者開放了新的安價（Issue #425）</summary>
     [Display(Name = "開放安價")]
-    AnkaOpened = 14
+    AnkaOpened = 14,
+
+    /// <summary>追蹤的作品，或你參加過的章節，作者在評論裡開了新的投票（Issue #426）</summary>
+    [Display(Name = "開放投票")]
+    VotingOpened = 15
 }
 
 /// <summary>

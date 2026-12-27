@@ -175,19 +175,14 @@ public static class MarkdownExportHelper
     private static string GetVotingStatus(Voting voting, IReadOnlyCollection<OptionTally> options)
     {
         var votes = options.Sum(o => o.Votes);
-        var deadLine = voting.DeadLine?.ToString("yyyy/MM/dd HH:mm");
+        var closing = CountdownHelper.GetVotingClosingText(voting.Limit, voting.DeadLine, voting.NumberLimit, voting.CoinLimit);
         if (voting.End)
         {
-            return deadLine == null ? $"投票已截止，共 {votes} 票" : $"{deadLine} 截止，共 {votes} 票";
+            return voting.Limit == LimitType.Time && closing.Length > 0 ? $"{closing}，共 {votes} 票" : $"投票已截止，共 {votes} 票";
         }
 
-        return voting.Limit switch
-        {
-            LimitType.Number => $"投票中，滿 {voting.NumberLimit} 票截止，目前 {votes} 票",
-            LimitType.Value => $"投票中，滿 {voting.CoinLimit} In 幣截止，目前 {options.Sum(o => o.Coins):0} In 幣、{votes} 票",
-            _ when deadLine != null => $"投票中，{deadLine} 截止，目前 {votes} 票",
-            _ => $"投票中，目前 {votes} 票",
-        };
+        var progress = voting.Limit == LimitType.Value ? $"目前 {options.Sum(o => o.Coins):0} In 幣、{votes} 票" : $"目前 {votes} 票";
+        return closing.Length == 0 ? $"投票中，{progress}" : $"投票中，{closing}，{progress}";
     }
 
     /// <summary>

@@ -1,0 +1,13 @@
+@* 安價與投票列表裡的一場投票。外層的 v-for 要提供 voting。按 Ctrl 或中鍵開新分頁時，用網址的 #voting-編號 打開同一場 *@
+<a class="anka-list__item" :href="'#voting-' + voting.votingId" aria-haspopup="dialog" @@click="showVoting($event, voting)">
+    <span class="anka-list__title">{{ voting.title }}</span>
+    <span class="anka-list__meta">
+        <span class="anka-list__kind"><i class="fas fa-check-to-slot me-1" aria-hidden="true"></i>{{ voting.commentId ? '評論投票' : '章節投票' }}</span>
+        <span class="anka-badge" :class="{ 'anka-badge--open': voting.isOpen }">{{ voting.isOpen ? '投票中' : '已截止' }}</span>
+        <span v-if="voting.isOpen && voting.endsAt !== null" class="anka-list__countdown"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(voting) }}</span>
+        <span v-else-if="voting.isOpen && voting.closingText">{{ voting.closingText }}</span>
+        <span>{{ voting.votesCount }} 票</span>
+        <span v-if="voting.hasVoted"><i class="fas fa-check me-1" aria-hidden="true"></i>你投過了</span>
+        <span v-else-if="voting.isOpen && voting.hasVoted === false">你還沒投</span>
+    </span>
+</a>

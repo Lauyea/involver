@@ -2,6 +2,11 @@ import { createApp, markRaw } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
 import { createCountdownTimer, getCountdownEnd, getCountdownText } from '/js/countdown.js';
 import { checkDiceSyntax } from '/js/dice-syntax.js';
+import { hideModalAsync } from '/js/modal.js';
+import { VOTINGS_CHANGED_EVENT, notifyVotingsChanged, openCreateVoting, openVoting } from '/js/voting-events.js';
+
+/** 這個程式發出投票事件時的來源名稱 */
+const EVENT_SOURCE = 'comments';
 
 /** 介面擲骰的次數上限（DiceHelper.MaxUiRollTimes） */
 const MAX_UI_ROLL_TIMES = 12;
@@ -29,6 +34,16 @@ const getAnkaDefaultDeadline = (now = new Date()) => {
  * @returns {Object|null} 加上 endsAt（瀏覽器時鐘的毫秒時間戳記）的安價狀態
  */
 const addAnkaEnd = (anka) => anka && { ...anka, endsAt: getCountdownEnd(anka.remainingMilliseconds) };
+
+/**
+ * 替評論裡的投票摘要加上倒數的結束時間，收到 API 回應時馬上呼叫
+ * @param {Object|null} voting - API 的投票摘要；沒有投票時為 null
+ * @returns {Object|null} 加上 endsAt 的投票摘要；不是限時投票或已經截止時 endsAt 為 null
+ */
+const addVotingEnd = (voting) => voting && {
+    ...voting,
+    endsAt: voting.remainingMilliseconds === null ? null : getCountdownEnd(voting.remainingMilliseconds)
+};
 
 /**
  * 解析網址的評論錨點：#comment-123 或 #comment-123-messages
@@ -148,6 +163,8 @@ const createCommentSectionApp = (el) => createApp({
             canOpenAnka: false,
             /** @type {{enabled: boolean, deadline: string}} - 新增評論時的開放安價設定 */
             newCommentAnka: { enabled: false, deadline: '' },
+            /** @type {boolean} - 評論送出後接著打開新增投票的對話框（Issue #426）；和開放安價只能選一種 */
+            isNewCommentWithVoting: false,
             /** @type {Object|null} - 開放安價或修改截止時間的對象評論 */
             ankaModalComment: null,
             /** @type {string} - 開放安價視窗的截止時間（datetime-local 格式） */
@@ -160,19 +177,19 @@ const createCommentSectionApp = (el) => createApp({
             isShowingAllMessages: false,
             /** @type {boolean} - 抽選送出中，避免連點 */
             isDrawingAnka: false,
-            /** @type {number} - 安價倒數用的現在時間（毫秒時間戳記），有開放中的安價時每秒更新（Issue #420） */
+            /** @type {number} - 安價與投票倒數用的現在時間（毫秒時間戳記），有開放中的安價或投票時每秒更新（Issue #420、#426） */
             now: Date.now(),
             /** @type {number} - 最近一次載入評論的編號 */
             commentsRequestId: 0
         };
     },
     watch: {
-        // 整個評論區共用一個計時器：換頁或重新載入後還有開放中的安價就繼續用，沒有了就停掉
-        hasOpenAnka(hasOpen) {
-            if (hasOpen) {
-                this.ankaTimer.start();
+        // 整個評論區共用一個計時器：換頁或重新載入後還有要倒數的安價或投票就繼續用，沒有了就停掉
+        hasCountdown(hasCountdown) {
+            if (hasCountdown) {
+                this.countdownTimer.start();
             } else {
-                this.ankaTimer.stop();
+                this.countdownTimer.stop();
             }
         },
         authorOnly(newValue, oldValue) {
@@ -190,11 +207,11 @@ const createCommentSectionApp = (el) => createApp({
             return this.currentCommentForMessages?.anka || null;
         },
         /**
-         * 這一頁有沒有開放中的安價，有的話才需要倒數
-         * @returns {boolean} 是否有開放中的安價
+         * 這一頁有沒有要倒數的安價或投票
+         * @returns {boolean} 是否需要倒數
          */
-        hasOpenAnka() {
-            return this.comments.some(comment => comment.anka?.isOpen);
+        hasCountdown() {
+            return this.comments.some(({ anka, voting }) => anka?.isOpen || (voting?.isOpen && voting.endsAt !== null));
         },
         /**
          * 作者在截止後、抽選前打開回覆視窗時，顯示過濾與抽選的介面
@@ -246,11 +263,12 @@ const createCommentSectionApp = (el) => createApp({
         }
     },
     created() {
-        this.ankaTimer = createCountdownTimer(() => this.updateAnkaCountdown());
+        this.countdownTimer = createCountdownTimer(() => this.updateCountdown());
     },
     beforeUnmount() {
-        this.ankaTimer.stop();
+        this.countdownTimer.stop();
         window.removeEventListener('hashchange', this.showHashCommentAsync);
+        document.removeEventListener(VOTINGS_CHANGED_EVENT, this.updateCommentStatusesAsync);
     },
     mounted() {
         this.from = el.dataset.from;
@@ -268,6 +286,8 @@ const createCommentSectionApp = (el) => createApp({
         const { focusId, shouldOpenMessages } = getHashTarget();
         this.getCommentsAsync(1, focusId).then(() => this.scrollToHash(focusId, shouldOpenMessages));
         window.addEventListener('hashchange', this.showHashCommentAsync);
+        // 新增投票、投了一票，或評論被封鎖之後，更新這一頁的投票摘要（Issue #426）
+        document.addEventListener(VOTINGS_CHANGED_EVENT, this.updateCommentStatusesAsync);
 
         const commentModalEl = this.$refs.commentModal;
         if (commentModalEl) {
@@ -364,7 +384,42 @@ const createCommentSectionApp = (el) => createApp({
          * @returns {boolean} 是否顯示開放安價的選項
          */
         canOpenAnkaOn(comment) {
-            return this.canOpenAnka && comment.profileID === this.ownerId && !(comment.anka && comment.anka.isDrawn);
+            return this.canOpenAnka && comment.profileID === this.ownerId && !comment.voting && !(comment.anka && comment.anka.isDrawn);
+        },
+        /**
+         * 作者能不能在這則評論新增投票：作品作者自己的評論，還沒有安價與投票，也沒有被封鎖（Issue #426）
+         * @param {Object} comment - 評論
+         * @returns {boolean} 是否顯示新增投票的選項
+         */
+        canCreateVotingOn(comment) {
+            return this.canOpenAnka && comment.profileID === this.ownerId && !comment.anka && !comment.voting && !comment.isBlocked;
+        },
+        /**
+         * 打開投票對話框（voting.js）
+         * @param {MouseEvent} event - 點擊
+         * @param {Object} voting - 評論裡的投票摘要
+         */
+        showVoting(event, voting) {
+            openVoting(voting.votingId, event.currentTarget);
+        },
+        /**
+         * 從評論的「更多操作」打開新增投票的對話框（voting.js）
+         * @param {Object} comment - 作者自己的評論
+         */
+        showCreateVoting(comment) {
+            // 選單項目關閉後看不到，焦點要回到打開選單的按鈕
+            openCreateVoting(comment.commentID, el.querySelector(`#comment-${comment.commentID} [data-bs-toggle="dropdown"]`));
+        },
+        /**
+         * 投票摘要的說明文字
+         * @param {Object} voting - 評論裡的投票摘要
+         * @returns {string} 例如「2026/12/24 18:00 截止，目前 3 票」
+         */
+        getVotingStatusText(voting) {
+            const votes = `${voting.isOpen ? '目前' : '共'} ${voting.votesCount} 票`;
+            // 限量、限值的投票截止後，截止條件已經沒有意義
+            const isClosingShown = voting.closingText && (voting.isOpen || !voting.closingText.startsWith('滿'));
+            return isClosingShown ? `${voting.closingText}，${votes}` : votes;
         },
         /**
          * 讀者現在能不能提出安價：開放中、不是作者、還沒提過
@@ -389,25 +444,30 @@ const createCommentSectionApp = (el) => createApp({
             return `${anka.deadline} 截止，${anka.drawnAt} 抽選，採用 ${anka.sides} 則`;
         },
         /**
-         * 開放中的安價還剩多少時間
-         * @param {Object} anka - 評論的安價狀態
+         * 開放中的安價或投票還剩多少時間
+         * @param {Object} round - 評論的安價狀態或投票摘要
          * @returns {string} 例如「9分 32秒」
          */
-        getAnkaCountdownText(anka) {
-            return getCountdownText(anka.endsAt, this.now);
+        getRemainingText(round) {
+            return getCountdownText(round.endsAt, this.now);
         },
         /**
-         * 每秒更新安價倒數；時間到就先把畫面改成已截止，再向伺服器確認
+         * 每秒更新安價與投票的倒數；時間到就先把畫面改成已截止，再向伺服器確認
          */
-        updateAnkaCountdown() {
+        updateCountdown() {
             this.now = Date.now();
-            const expired = this.comments.filter(comment => comment.anka?.isOpen && comment.anka.endsAt <= this.now);
-            if (expired.length === 0) return;
+            const isExpired = (round) => Boolean(round?.isOpen && round.endsAt !== null && round.endsAt <= this.now);
+            const expiredVotings = this.comments.filter(comment => isExpired(comment.voting));
+            const expired = this.comments.filter(comment => isExpired(comment.anka));
+            if (expired.length === 0 && expiredVotings.length === 0) return;
 
+            expiredVotings.forEach(comment => {
+                comment.voting.isOpen = false;
+            });
             expired.forEach(comment => {
                 comment.anka.isOpen = false;
             });
-            this.updateExpiredAnkasAsync(expired[0].commentID);
+            this.updateCommentStatusesAsync();
 
             // 正在看這則安價的回覆：截止後不能再編輯，作者的抽選名單也要包含視窗打開之後才提出的安價
             // 視窗淡入期間還沒有 show 這個 class，所以載入中也算開著
@@ -418,23 +478,24 @@ const createCommentSectionApp = (el) => createApp({
             }
         },
         /**
-         * 倒數結束後重新取得這一頁的安價狀態：則數可能已經變多，作者也可能延長了截止時間。
-         * 只更新安價相關的欄位，不重畫整個評論區，讀者正在做的事不會被打斷
-         * @param {number} commentId - 倒數結束的評論
+         * 重新取得這一頁的安價與投票狀態：倒數結束，或投票有變動時呼叫。則數與票數可能已經變多，作者也可能延長了安價的截止時間。
+         * 只更新安價與投票相關的欄位，不重畫整個評論區，讀者正在做的事不會被打斷
          */
-        async updateExpiredAnkasAsync(commentId) {
+        async updateCommentStatusesAsync() {
+            if (this.comments.length === 0) return;
             try {
-                const response = await fetch(this.getCommentsUrl(this.pagination.currentPage, commentId));
-                if (!response.ok) throw new Error('Failed to refresh ankas');
+                const response = await fetch(this.getCommentsUrl(this.pagination.currentPage, this.comments[0].commentID));
+                if (!response.ok) throw new Error('Failed to refresh comment statuses');
                 const latest = new Map((await response.json()).map(c => [c.commentID, c]));
                 this.now = Date.now();
-                this.comments.filter(comment => comment.anka && latest.has(comment.commentID)).forEach(comment => {
-                    const { anka, canDelete } = latest.get(comment.commentID);
+                this.comments.filter(comment => latest.has(comment.commentID)).forEach(comment => {
+                    const { anka, voting, canDelete } = latest.get(comment.commentID);
                     comment.anka = addAnkaEnd(anka);
+                    comment.voting = addVotingEnd(voting);
                     comment.canDelete = canDelete;
                 });
             } catch (error) {
-                // 畫面已經改成截止，少了最新的則數而已，不打擾讀者
+                // 少了最新的則數或票數而已，不打擾讀者
                 console.error(error);
             }
         },
@@ -642,7 +703,7 @@ const createCommentSectionApp = (el) => createApp({
                 };
 
                 this.now = Date.now();
-                this.comments = data.map(c => ({ ...c, anka: addAnkaEnd(c.anka), isEditing: false, isBlockedContentVisible: false }));
+                this.comments = data.map(c => ({ ...c, anka: addAnkaEnd(c.anka), voting: addVotingEnd(c.voting), isEditing: false, isBlockedContentVisible: false }));
             } catch (error) {
                 console.error(error);
             } finally {
@@ -657,6 +718,7 @@ const createCommentSectionApp = (el) => createApp({
         showNewCommentModal() {
             this.newCommentDice = { rollTimes: 0, diceSides: 0 };
             this.newCommentAnka = { enabled: false, deadline: getAnkaDefaultDeadline() };
+            this.isNewCommentWithVoting = false;
             this.diceSyntaxIssues = [];
             this.isFullEditor = false;
             this.newCommentText = '';
@@ -705,12 +767,26 @@ const createCommentSectionApp = (el) => createApp({
             }
 
             this.diceSyntaxIssues = [];
-            const isCreated = await this.createCommentAsync(content);
-            if (!isCreated) return;
+            const isCreatingVoting = this.isFullEditor && this.canOpenAnka && this.isNewCommentWithVoting;
+            const createdId = await this.createCommentAsync(content);
+            if (createdId === null) return;
 
-            const modal = bootstrap.Modal.getInstance(this.$refs.commentModal); // 這裡可以用 getInstance 因為已經打開了
-            if (modal) {
-                modal.hide();
+            await hideModalAsync(this.$refs.commentModal);
+            // 評論已經送出，接著設定投票；作者取消的話，之後可以從評論的「更多操作」再新增（Issue #426）
+            if (isCreatingVoting) {
+                this.showCreateVoting({ commentID: createdId });
+            }
+        },
+        /**
+         * 開放安價和新增投票只能選一種：打開其中一個就關掉另一個
+         * @param {string} round - 剛切換的選項，'anka' 或 'voting'
+         */
+        onNewCommentRoundChange(round) {
+            if (round === 'voting' && this.isNewCommentWithVoting) {
+                this.newCommentAnka.enabled = false;
+            }
+            if (round === 'anka' && this.newCommentAnka.enabled) {
+                this.isNewCommentWithVoting = false;
             }
         },
         /**
@@ -790,7 +866,7 @@ const createCommentSectionApp = (el) => createApp({
         /**
          * Creates a new comment and adds it to the list.
          * @param {string} content - The HTML content of the comment.
-         * @returns {Promise<boolean>} 是否建立成功；失敗時不關閉視窗，讓作者修改
+         * @returns {Promise<number|null>} 建立的評論 ID；失敗時為 null，不關閉視窗，讓作者修改
          */
         async createCommentAsync(content) {
             try {
@@ -810,11 +886,11 @@ const createCommentSectionApp = (el) => createApp({
                 });
                 if (response.status === 401) {
                     alert('請先登入才能發表評論。');
-                    return false;
+                    return null;
                 }
                 if (!response.ok) {
                     alert(await getErrorMessageAsync(response, '無法新增評論，請重試。'));
-                    return false;
+                    return null;
                 }
 
                 const data = await response.json();
@@ -851,10 +927,10 @@ const createCommentSectionApp = (el) => createApp({
                         }, 3000);
                     }
                 });
-                return true;
+                return data.comment.commentID;
             } catch (error) {
                 console.error(error);
-                return false;
+                return null;
             }
         },
         /**
@@ -1168,8 +1244,9 @@ const createCommentSectionApp = (el) => createApp({
                 if (!response.ok) throw new Error('Failed to toggle block');
                 const data = await response.json();
                 comment.isBlocked = data.isBlocked;
-                if (comment.anka || comment.profileID === this.ownerId) {
-                    notifyAnkaChanged();
+                // 只有作者的評論會有安價與投票，封鎖後都不列出；安價與投票列表也會收到這個事件
+                if (comment.profileID === this.ownerId) {
+                    notifyVotingsChanged(EVENT_SOURCE);
                 }
             } catch (error) {
                 console.error(error);

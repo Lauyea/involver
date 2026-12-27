@@ -118,7 +118,7 @@
                     <section v-if="comment.anka" class="anka-panel" :aria-label="'安價，' + getAnkaStatusText(comment.anka)">
                         <p class="anka-panel__status">
                             <span class="anka-badge" :class="{ 'anka-badge--open': comment.anka.isOpen }">{{ comment.anka.isOpen ? '安價開放中' : '安價已截止' }}</span>
-                            <span v-if="comment.anka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getAnkaCountdownText(comment.anka) }}</span>
+                            <span v-if="comment.anka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(comment.anka) }}</span>
                             <span>{{ getAnkaStatusText(comment.anka) }}</span>
                         </p>
                         <template v-if="comment.anka.isDrawn">
@@ -146,6 +146,23 @@
                         </div>
                     </section>
 
+                    @* 評論投票（Issue #426）：這裡只放摘要，按下按鈕在對話框投票 *@
+                    <section v-if="comment.voting" class="anka-panel" :aria-label="'投票，' + comment.voting.title">
+                        <p class="anka-panel__title">{{ comment.voting.title }}</p>
+                        <p class="anka-panel__status">
+                            <span class="anka-badge" :class="{ 'anka-badge--open': comment.voting.isOpen }">{{ comment.voting.isOpen ? '投票中' : '投票已截止' }}</span>
+                            <span v-if="comment.voting.isOpen && comment.voting.endsAt !== null" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(comment.voting) }}</span>
+                            <span>{{ getVotingStatusText(comment.voting) }}</span>
+                            <span v-if="comment.voting.hasVoted"><i class="fas fa-check me-1" aria-hidden="true"></i>你投過了</span>
+                        </p>
+                        <div class="anka-panel__actions">
+                            <button type="button" class="btn btn-sm" :class="comment.voting.isOpen && !comment.voting.hasVoted ? 'btn-primary' : 'btn-outline-primary'"
+                                    :data-open-voting="comment.voting.votingId" aria-haspopup="dialog" @@click="showVoting($event, comment.voting)">
+                                {{ comment.voting.isOpen && !comment.voting.hasVoted ? '投票' : '看結果' }}
+                            </button>
+                        </div>
+                    </section>
+
                     <!-- Control Menu -->
                     <div class="comment-actions">
                         <!-- Agree Button -->
@@ -158,7 +175,7 @@
                             <i class="far fa-comments" aria-hidden="true"></i><span aria-hidden="true">留言 {{ comment.messagesCount }}</span>
                         </button>
                         <!-- Dropdown Menu -->
-                        <div v-if="comment.canEdit || comment.canBlock || canOpenAnkaOn(comment)" class="dropdown d-inline-flex ms-auto">
+                        <div v-if="comment.canEdit || comment.canBlock || canOpenAnkaOn(comment) || canCreateVotingOn(comment)" class="dropdown d-inline-flex ms-auto">
                             <button type="button" class="comment-action" data-bs-toggle="dropdown" aria-expanded="false" aria-label="更多操作"><i class="fas fa-ellipsis-h" aria-hidden="true"></i></button>
                             <div class="dropdown-menu dropdown-menu-end">
                                 <button v-if="comment.canEdit && !comment.hasRolledDice" @@click="toggleCommentEdit(comment)" class="dropdown-item">
@@ -183,6 +200,9 @@
                                         </button>
                                     </template>
                                 </template>
+                                <button v-if="canCreateVotingOn(comment)" type="button" @@click="showCreateVoting(comment)" class="dropdown-item">
+                                    <i class="fas fa-check-to-slot" aria-hidden="true"></i> 新增投票
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -248,7 +268,7 @@
                         @* 開放安價（Issue #403）：只有作品作者在章節留言區看得到 *@
                         <div v-if="canOpenAnka" class="anka-open-field mb-3">
                             <div class="form-check form-switch">
-                                <input class="form-check-input" type="checkbox" role="switch" v-model="newCommentAnka.enabled" id="@(Model.InstanceId)-anka-enabled" aria-describedby="@(Model.InstanceId)-anka-help">
+                                <input class="form-check-input" type="checkbox" role="switch" v-model="newCommentAnka.enabled" @@change="onNewCommentRoundChange('anka')" id="@(Model.InstanceId)-anka-enabled" aria-describedby="@(Model.InstanceId)-anka-help">
                                 <label class="form-check-label" for="@(Model.InstanceId)-anka-enabled"><i class="fas fa-hand-paper" aria-hidden="true"></i> 開放安價</label>
                             </div>
                             <p id="@(Model.InstanceId)-anka-help" class="form-text mb-2">讀者回覆這則評論時可以勾選「這是安價」，每人一則。截止後由你勾選採用的安價，網站擲骰抽出一則，名單與結果公開在評論底下。</p>
@@ -256,6 +276,15 @@
                                 <label class="form-label" for="@(Model.InstanceId)-anka-deadline">截止時間</label>
                                 <input id="@(Model.InstanceId)-anka-deadline" v-model="newCommentAnka.deadline" type="datetime-local" class="form-control anka-open-field__deadline" required>
                             </div>
+                        </div>
+
+                        @* 送出後新增投票（Issue #426）：和開放安價只能選一種 *@
+                        <div v-if="canOpenAnka" class="anka-open-field mb-3">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" v-model="isNewCommentWithVoting" @@change="onNewCommentRoundChange('voting')" id="@(Model.InstanceId)-voting-enabled" aria-describedby="@(Model.InstanceId)-voting-help">
+                                <label class="form-check-label" for="@(Model.InstanceId)-voting-enabled"><i class="fas fa-check-to-slot" aria-hidden="true"></i> 送出後新增投票</label>
+                            </div>
+                            <p id="@(Model.InstanceId)-voting-help" class="form-text mb-0">評論送出後，接著設定投票的標題、選項與截止時間，投票會放在這則評論裡。一則評論只能開放安價或新增投票其中一種。</p>
                         </div>
 
                         <hr />
@@ -353,7 +382,7 @@
                         <div v-if="currentAnka" class="anka-panel anka-panel--modal mb-3">
                             <p class="anka-panel__status">
                                 <span class="anka-badge" :class="{ 'anka-badge--open': currentAnka.isOpen }">{{ currentAnka.isOpen ? '安價開放中' : '安價已截止' }}</span>
-                                <span v-if="currentAnka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getAnkaCountdownText(currentAnka) }}</span>
+                                <span v-if="currentAnka.isOpen" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(currentAnka) }}</span>
                                 <span>{{ getAnkaStatusText(currentAnka) }}</span>
                             </p>
                             <p v-if="isAnkaDrawMode" class="anka-panel__note mb-0">勾選要採用的安價，再按「擲骰抽選」抽出一則。名單、備註、理由與結果會公開，之後不能再改。</p>

@@ -86,7 +86,7 @@
                     @foreach (var voting in feed.Votings)
                     {
                         <li class="feed-voting @(voting.Urgent ? "feed-voting--urgent" : "")">
-                            <a class="feed-voting__link" asp-page="/Episodes/Details" asp-route-id="@voting.EpisodeId">
+                            <a class="feed-voting__link" asp-page="/Episodes/Details" asp-route-id="@voting.EpisodeId" asp-fragment="voting-@voting.VotingId">
                                 <span class="feed-voting__title">@voting.Title</span>
                                 <span class="feed-voting__source">《@voting.NovelTitle》@voting.EpisodeTitle</span>
                             </a>

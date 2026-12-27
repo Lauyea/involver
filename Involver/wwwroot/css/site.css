@@ -2363,6 +2363,11 @@ nav.comment-pager {
 }
 
 /* 投票（Voting View Component） */
+/* 每一章都會掛載，掛載前不要閃出模板的文字 */
+.voting-app[v-cloak] {
+    display: none;
+}
+
 .voting-head__actions {
     display: flex;
     flex-wrap: wrap;
@@ -2393,6 +2398,12 @@ nav.comment-pager {
     font-size: .875rem;
     grid-column: 1 / -1;
     margin: 0;
+}
+
+/* 用程式移過來的焦點，不是操作的目標，不畫外框 */
+.voting-card:focus,
+.voting-card__results:focus {
+    outline: none;
 }
 
 .voting-card__title {
@@ -2477,7 +2488,13 @@ nav.comment-pager {
     margin: 12px 0 0;
 }
 
+/* 投票對話框（Issue #426）：卡片直接當成對話框的內容，不再多一層外距 */
+.voting-dialog__body .voting-card {
+    margin-bottom: 0;
+}
+
 /* 按鈕之間的距離沿用 Bootstrap modal-footer 的外距 */
+.voting-dialog__footer .btn,
 .voting-share__footer .btn {
     align-items: center;
     border-radius: 999px;
@@ -2802,6 +2819,12 @@ nav.comment-pager {
     padding: 12px 16px;
 }
 
+.anka-panel__title {
+    font-weight: 600;
+    margin-bottom: 8px;
+    overflow-wrap: anywhere;
+}
+
 .anka-panel__status {
     align-items: center;
     display: flex;
@@ -3031,6 +3054,12 @@ nav.comment-pager {
     flex-wrap: wrap;
     font-size: .875rem;
     gap: 8px 12px;
+}
+
+/* 這一列是安價、評論投票還是章節投票（Issue #426） */
+.anka-list__kind {
+    color: var(--md-on-surface);
+    font-weight: 600;
 }
 
 .anka-list__countdown {

@@ -7,6 +7,7 @@ using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
+using Involver.Helpers;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -45,39 +46,68 @@ namespace Involver.Services.NotificationSetterService
         /// <inheritdoc />
         public async Task ForAnkaOpenedAsync(int commentId, CancellationToken cancellationToken = default)
         {
-            var anka = await FindAnkaAsync(commentId, cancellationToken);
+            if (await FindRoundAsync(commentId, cancellationToken) is { AnkaDeadline: not null } round)
+            {
+                await NotifyRoundOpenedAsync(round, NotificationType.AnkaOpened, round.AnkaTitle, round.Target.CommentUrl(commentId), cancellationToken);
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task ForVotingOpenedAsync(int commentId, CancellationToken cancellationToken = default)
+        {
+            if (await FindRoundAsync(commentId, cancellationToken) is { Voting: not null } round)
+            {
+                var url = $"{round.Target.DetailsUrl}#voting-{round.Voting.VotingId}";
+                await NotifyRoundOpenedAsync(round, NotificationType.VotingOpened, round.VotingTitle, url, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// 作者開了新的回合（安價或評論投票）：通知追蹤者與這一章參加過的人。同一章未讀的回合通知只保留一則，內容是最新的回合
+        /// </summary>
+        /// <param name="round">開回合的評論</param>
+        /// <param name="type">通知種類</param>
+        /// <param name="title">通知標題（HTML）</param>
+        /// <param name="url">通知連到的位置</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task NotifyRoundOpenedAsync(RoundInfo round, NotificationType type, string title, string url, CancellationToken cancellationToken)
+        {
             var nowUtc = DateTime.UtcNow;
 
             // 排定中的章節讀者還看不到，發布時會有新章節的通知
-            if (anka == null || anka.IsHidden || anka.PublishAt > nowUtc)
+            if (round.IsHidden || round.PublishAt > nowUtc)
             {
                 return;
             }
 
-            // 章節剛發布、新章節的通知還沒送出（排程每 10 分鐘一次）：追蹤者會從那一則看到第一個安價
-            var isEpisodeNoticePending = anka.NotifiedAt == null && anka.PublishAt >= nowUtc - FollowUpdateNotifier.NotifyWindow;
+            // 章節剛發布、新章節的通知還沒送出（排程每 10 分鐘一次）：追蹤者會從那一則看到第一個回合
+            var isEpisodeNoticePending = round.NotifiedAt == null && round.PublishAt >= nowUtc - FollowUpdateNotifier.NotifyWindow;
             if (isEpisodeNoticePending && !await context.Comments
-                .AnyAsync(c => c.EpisodeID == anka.EpisodeId && c.CommentID != commentId && c.AnkaDeadline != null, cancellationToken))
+                .AnyAsync(c => c.EpisodeID == round.EpisodeId && c.CommentID != round.CommentId && (c.AnkaDeadline != null || c.Voting != null), cancellationToken))
             {
                 return;
             }
 
             var followerIds = context.Follows
-                .Where(f => f.NovelID == anka.NovelId)
+                .Where(f => f.NovelID == round.NovelId)
                 .Select(f => f.FollowerID);
-            var participantIds = context.Messages
-                .Where(m => m.IsAnka && m.ProfileID != null && m.Comment.EpisodeID == anka.EpisodeId)
+            var ankaSubmitterIds = context.Messages
+                .Where(m => m.IsAnka && m.ProfileID != null && m.Comment.EpisodeID == round.EpisodeId)
                 .Select(m => m.ProfileID);
+            var voterIds = context.Votes
+                .Where(v => v.OwnerID != null && v.NormalOption.Voting.EpisodeID == round.EpisodeId)
+                .Select(v => v.OwnerID);
             // Union 會去掉重複的人
             var recipients = followerIds
-                .Union(participantIds)
-                .Where(id => id != anka.AuthorId);
+                .Union(ankaSubmitterIds)
+                .Union(voterIds)
+                .Where(id => id != round.AuthorId);
             var recipientIds = await recipients.ToListAsync(cancellationToken);
 
             // 錨點前面的網址相同就是同一章；含有「#」，不會把章節 1 和 12 當成同一章
-            var episodeUrlPrefix = $"{anka.Target.DetailsUrl}#comment-";
+            var episodeUrlPrefix = $"{round.Target.DetailsUrl}#";
             var unreadByReader = (await context.Notifications
-                    .Where(n => n.Type == NotificationType.AnkaOpened
+                    .Where(n => (n.Type == NotificationType.AnkaOpened || n.Type == NotificationType.VotingOpened)
                         && !n.IsRead
                         && n.Url.StartsWith(episodeUrlPrefix)
                         && recipients.Contains(n.ProfileID))
@@ -87,16 +117,11 @@ namespace Involver.Services.NotificationSetterService
 
             foreach (var recipientId in recipientIds)
             {
-                var notification = Create(
-                    recipientId,
-                    NotificationType.AnkaOpened,
-                    anka.NotificationTitle,
-                    ToExcerpt(anka.Content),
-                    anka.Target.CommentUrl(commentId),
-                    anka.AuthorId);
+                var notification = Create(recipientId, type, title, ToExcerpt(round.Content), url, round.AuthorId);
 
                 if (unreadByReader.TryGetValue(recipientId, out var unread))
                 {
+                    unread.Type = notification.Type;
                     unread.Title = notification.Title;
                     unread.Excerpt = notification.Excerpt;
                     unread.Url = notification.Url;
@@ -114,16 +139,16 @@ namespace Involver.Services.NotificationSetterService
         /// <inheritdoc />
         public async Task ForAnkaDeadlineChangedAsync(int commentId, CancellationToken cancellationToken = default)
         {
-            var anka = await FindAnkaAsync(commentId, cancellationToken);
-            if (anka == null)
+            var round = await FindRoundAsync(commentId, cancellationToken);
+            if (round?.AnkaDeadline == null)
             {
                 return;
             }
 
-            var url = anka.Target.CommentUrl(commentId);
+            var url = round.Target.CommentUrl(commentId);
             await context.Notifications
                 .Where(n => n.Type == NotificationType.AnkaOpened && !n.IsRead && n.Url == url)
-                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Title, anka.NotificationTitle), cancellationToken);
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Title, round.AnkaTitle), cancellationToken);
         }
 
         /// <inheritdoc />
@@ -412,10 +437,12 @@ namespace Involver.Services.NotificationSetterService
         }
 
         /// <summary>
-        /// 開放安價的評論，以及產生通知需要的章節與作品資料
+        /// 作者開了回合（安價或投票）的評論，以及產生通知需要的章節與作品資料
         /// </summary>
-        /// <param name="Content">評論內容（HTML）；安價的問題通常寫在開頭</param>
-        /// <param name="Deadline">截止時間（伺服器時間）</param>
+        /// <param name="CommentId">評論 ID</param>
+        /// <param name="Content">評論內容（HTML）；這一回合的問題通常寫在開頭</param>
+        /// <param name="AnkaDeadline">安價的截止時間（伺服器時間）；沒有開放安價時為 null</param>
+        /// <param name="Voting">放在評論裡的投票；沒有時為 null</param>
         /// <param name="EpisodeId">章節 ID</param>
         /// <param name="EpisodeTitle">章節標題</param>
         /// <param name="PublishAt">章節的發布時間（UTC）</param>
@@ -424,30 +451,59 @@ namespace Involver.Services.NotificationSetterService
         /// <param name="NovelTitle">作品標題</param>
         /// <param name="AuthorId">作品的作者</param>
         /// <param name="IsHidden">評論被封鎖，或章節、作品已刪除或被封鎖，讀者看不到</param>
-        private sealed record AnkaInfo(string Content, DateTime Deadline, int EpisodeId, string EpisodeTitle, DateTime? PublishAt, DateTime? NotifiedAt, int NovelId, string NovelTitle, string AuthorId, bool IsHidden)
+        private sealed record RoundInfo(int CommentId, string Content, DateTime? AnkaDeadline, RoundVoting Voting, int EpisodeId, string EpisodeTitle, DateTime? PublishAt, DateTime? NotifiedAt, int NovelId, string NovelTitle, string AuthorId, bool IsHidden)
         {
             /// <summary>
-            /// 安價所在的章節頁
+            /// 回合所在的章節頁
             /// </summary>
             public CommentTarget Target => new(Parameters.Episodes, EpisodeId, "章節", EpisodeTitle, AuthorId);
 
             /// <summary>
-            /// 通知的標題，畫面會接在作者名稱後面
+            /// 開放安價的通知標題，畫面會接在作者名稱後面
             /// </summary>
-            public string NotificationTitle => $"在《{Encode(NovelTitle)}》〈{Encode(EpisodeTitle)}〉開放安價，{Deadline:MM/dd HH:mm} 截止";
+            public string AnkaTitle => $"在{Work}開放安價，{AnkaDeadline:MM/dd HH:mm} 截止";
+
+            /// <summary>
+            /// 新增投票的通知標題，畫面會接在作者名稱後面
+            /// </summary>
+            public string VotingTitle => $"在{Work}開放投票「{Encode(Voting.Title)}」{(Voting.ClosingText.Length == 0 ? string.Empty : $"，{Voting.ClosingText}")}";
+
+            /// <summary>
+            /// 作品與章節的標題
+            /// </summary>
+            private string Work => $"《{Encode(NovelTitle)}》〈{Encode(EpisodeTitle)}〉";
         }
 
         /// <summary>
-        /// 讀取章節評論上的安價
+        /// 放在評論裡的投票，產生通知需要的欄位
+        /// </summary>
+        /// <param name="VotingId">投票 ID</param>
+        /// <param name="Title">投票標題</param>
+        /// <param name="Limit">限制</param>
+        /// <param name="DeadLine">期限（伺服器時間）</param>
+        /// <param name="NumberLimit">人數上限</param>
+        /// <param name="CoinLimit">In 幣上限</param>
+        private sealed record RoundVoting(int VotingId, string Title, LimitType Limit, DateTime? DeadLine, int? NumberLimit, int? CoinLimit)
+        {
+            /// <summary>
+            /// 截止條件；限時投票沒有期限時是空字串
+            /// </summary>
+            public string ClosingText => CountdownHelper.GetVotingClosingText(Limit, DeadLine, NumberLimit, CoinLimit, "MM/dd HH:mm");
+        }
+
+        /// <summary>
+        /// 讀取章節評論上的回合
         /// </summary>
         /// <param name="commentId">評論 ID</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>安價；評論不存在、不在章節上或沒有開放安價時為 null</returns>
-        private Task<AnkaInfo> FindAnkaAsync(int commentId, CancellationToken cancellationToken) => context.Comments
-            .Where(c => c.CommentID == commentId && c.AnkaDeadline != null && c.EpisodeID != null)
-            .Select(c => new AnkaInfo(
+        /// <returns>評論與它的安價或投票；評論不存在或不在章節上時為 null</returns>
+        private Task<RoundInfo> FindRoundAsync(int commentId, CancellationToken cancellationToken) => context.Comments
+            .Where(c => c.CommentID == commentId && c.EpisodeID != null)
+            .Select(c => new RoundInfo(
+                c.CommentID,
                 c.Content,
-                c.AnkaDeadline.Value,
+                c.AnkaDeadline,
+                c.Voting == null ? null : new RoundVoting(c.Voting.VotingID, c.Voting.Title, c.Voting.Limit, c.Voting.DeadLine, c.Voting.NumberLimit, c.Voting.CoinLimit),
                 c.EpisodeID.Value,
                 c.Episode.Title,
                 c.Episode.PublishAt,

@@ -12,6 +12,8 @@
     ViewData["FromId"] = Model.Episode.EpisodeID;
     Layout = "~/Pages/Shared/_Layout.cshtml";
     ViewData["ReturnRightFunction"] = false;
+    var hasEpisodeVoting = Model.Votings.Any(v => v.CommentID == null);
+    var hasCommentVoting = Model.Votings.Any(v => v.CommentID != null);
 }
 @section Styles {
     <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
@@ -60,9 +62,11 @@
                     <output class="reader-font__value" aria-live="polite">100%</output>
                     <button type="button" class="icon-btn" data-reader-font="1" aria-label="放大字級" title="放大字級"><span class="reader-font__glyph" aria-hidden="true">A</span></button>
                 </div>
-                @if (Model.CanCreateVoting || Model.Votings.Any())
+                @* 沒有投票時先藏起來：作者在這一頁新增第一場投票後，由 voting.js 顯示並更新連結（Issue #426） *@
+                <a href="@(hasEpisodeVoting ? "#voting-app" : "#episode-rounds")" class="icon-btn" data-voting-link hidden="@(!Model.Votings.Any())" aria-label="前往投票" title="前往投票"><i class="fas fa-square-poll-horizontal" aria-hidden="true"></i></a>
+                @if (Model.CanCreateVoting)
                 {
-                    <a href="#voting-app" class="icon-btn" aria-label="前往投票" title="前往投票"><i class="fas fa-square-poll-horizontal" aria-hidden="true"></i></a>
+                    <button type="button" class="icon-btn" data-create-voting aria-haspopup="dialog" aria-label="新增投票" title="新增投票"><i class="fas fa-square-plus" aria-hidden="true"></i></button>
                 }
                 <partial name="_ContentToolbarPartial" model="Model.Toolbar" />
             </div>
@@ -115,10 +119,7 @@
 
 @await Component.InvokeAsync("AnkaList", new { episodeId = Model.Episode.EpisodeID })
 
-@if (Model.CanCreateVoting || Model.Votings.Any())
-{
-    @await Component.InvokeAsync("Voting", new { episodeId = Model.Episode.EpisodeID, canCreateVoting = Model.CanCreateVoting })
-}
+@await Component.InvokeAsync("Voting", new { episodeId = Model.Episode.EpisodeID, canCreateVoting = Model.CanCreateVoting, hasEpisodeVoting, hasCommentVoting })
 
 <section class="content-sheet" aria-labelledby="episode-comments-title">
     <h2 id="episode-comments-title" class="content-section-title">評論</h2>

@@ -182,6 +182,7 @@ namespace InvolverTest.Services
             await AddNotificationAsync("/voting", type: NotificationType.VotingResult);
             await AddNotificationAsync("/episode", type: NotificationType.NewEpisode);
             await AddNotificationAsync("/anka", type: NotificationType.AnkaOpened);
+            await AddNotificationAsync("/voting-opened", type: NotificationType.VotingOpened);
             await AddNotificationAsync("/system", type: NotificationType.General);
 
             await using var context = _database.CreateContext();
@@ -191,8 +192,8 @@ namespace InvolverTest.Services
 
             Assert.Multiple(() =>
             {
-                Assert.That(updates.Select(i => i.Type), Is.EquivalentTo(new[] { NotificationType.VotingResult, NotificationType.NewEpisode, NotificationType.AnkaOpened }));
-                Assert.That(all, Has.Count.EqualTo(5));
+                Assert.That(updates.Select(i => i.Type), Is.EquivalentTo(new[] { NotificationType.VotingResult, NotificationType.NewEpisode, NotificationType.AnkaOpened, NotificationType.VotingOpened }));
+                Assert.That(all, Has.Count.EqualTo(6));
             });
         }
 
