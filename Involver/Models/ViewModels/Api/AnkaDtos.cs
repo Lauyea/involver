@@ -165,6 +165,22 @@ namespace Involver.Models.ViewModels.Api
     }
 
     /// <summary>
+    /// 章節頁的安價列表（Issue #420），以及作者最新評論的位置（Issue #425）
+    /// </summary>
+    public class EpisodeAnkaListDto
+    {
+        /// <summary>
+        /// 這一章開放過安價的留言，依留言順序排列
+        /// </summary>
+        public List<EpisodeAnkaDto> Ankas { get; set; } = [];
+
+        /// <summary>
+        /// 作者在這一章最新的評論 ID：回合制的最後一個結果不一定開放安價，不會出現在列表裡。沒有評論時為 null
+        /// </summary>
+        public int? LatestAuthorCommentId { get; set; }
+    }
+
+    /// <summary>
     /// 章節頁安價列表的一列（Issue #420）：一章可以有好幾個安價，留言會分頁，讀者從列表找得到全部
     /// </summary>
     public class EpisodeAnkaDto

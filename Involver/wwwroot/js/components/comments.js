@@ -40,7 +40,7 @@ const getHashTarget = () => {
 };
 
 /**
- * 通知同一頁的安價列表（anka-list.js）重新載入：開放、截止、抽選安價，或提出、刪除安價之後呼叫（Issue #420）
+ * 通知同一頁的安價列表（anka-list.js）重新載入：開放、截止、抽選安價，提出、刪除安價，或作者的評論有增減之後呼叫（Issue #420、#425）
  */
 const notifyAnkaChanged = () => {
     document.dispatchEvent(new CustomEvent('involver:anka-changed'));
@@ -156,6 +156,8 @@ const createCommentSectionApp = (el) => createApp({
             newMessageIsAnka: false,
             /** @type {Object<number, {adopted: boolean, note: string, reason: string}>} - 作者過濾安價的勾選、採用的備註與不採用的理由（分開暫存，改勾選時不會混在一起），以回覆 ID 為鍵 */
             ankaReviews: {},
+            /** @type {boolean} - 作者過濾安價時也列出一般留言；預設只列出安價（Issue #425） */
+            isShowingAllMessages: false,
             /** @type {boolean} - 抽選送出中，避免連點 */
             isDrawingAnka: false,
             /** @type {number} - 安價倒數用的現在時間（毫秒時間戳記），有開放中的安價時每秒更新（Issue #420） */
@@ -201,6 +203,21 @@ const createCommentSectionApp = (el) => createApp({
         isAnkaDrawMode() {
             const anka = this.currentAnka;
             return Boolean(anka && anka.canManage && !anka.isOpen && !anka.isDrawn);
+        },
+        /**
+         * 回覆視窗要列出的回覆：作者過濾安價時預設只列出安價，正在編輯的留言不隱藏；其他情況全部列出
+         * @returns {Array<Object>} 回覆
+         */
+        visibleMessages() {
+            if (!this.isAnkaDrawMode || this.isShowingAllMessages) return this.messages;
+            return this.messages.filter(message => message.isAnka || message.isEditing);
+        },
+        /**
+         * 一般留言（不是安價）的則數
+         * @returns {number} 則數
+         */
+        ordinaryMessageCount() {
+            return this.messages.filter(message => !message.isAnka).length;
         },
         /**
          * 目前勾選採用的安價則數
@@ -348,6 +365,14 @@ const createCommentSectionApp = (el) => createApp({
          */
         canOpenAnkaOn(comment) {
             return this.canOpenAnka && comment.profileID === this.ownerId && !(comment.anka && comment.anka.isDrawn);
+        },
+        /**
+         * 讀者現在能不能提出安價：開放中、不是作者、還沒提過
+         * @param {Object} anka - 評論的安價狀態
+         * @returns {boolean} 是否顯示「提出安價」
+         */
+        canSubmitAnka(anka) {
+            return anka.isOpen && !anka.canManage && !anka.hasCurrentUserAnka;
         },
         /**
          * 安價狀態的說明文字
@@ -799,7 +824,8 @@ const createCommentSectionApp = (el) => createApp({
                     this.showToasts(data.toasts);
                 }
 
-                if (this.newCommentAnka.enabled) {
+                // 作者的評論不管有沒有開放安價，都會變成列表上「作者的最新評論」
+                if (this.canOpenAnka) {
                     notifyAnkaChanged();
                 }
 
@@ -844,13 +870,15 @@ const createCommentSectionApp = (el) => createApp({
         /**
          * Opens the message modal for a specific comment and fetches its messages.
          * @param {Object} comment - The comment object to show messages for.
+         * @param {boolean} [isSubmittingAnka=false] - 從「提出安價」打開：先勾好「這是安價」，直接送出就會進入抽選（Issue #425）
          */
-        async getMessagesAsync(comment) {
+        async getMessagesAsync(comment, isSubmittingAnka = false) {
             this.currentCommentForMessages = comment;
             this.isLoadingMessages = true;
             this.messages = [];
-            this.newMessageIsAnka = false;
+            this.newMessageIsAnka = isSubmittingAnka;
             this.ankaReviews = {};
+            this.isShowingAllMessages = false;
 
             const modal = bootstrap.Modal.getOrCreateInstance(this.$refs.messageModal);
             modal.show();
@@ -906,6 +934,10 @@ const createCommentSectionApp = (el) => createApp({
                 // Add client-side state to the new message
                 this.messages.push({ ...createdMessage, isEditing: false, editableContent: '', isBlockedContentVisible: false });
                 this.newMessageContent = '';
+                // 作者過濾安價時送出的是一般留言，切換成全部才看得到剛送出的內容
+                if (this.isAnkaDrawMode) {
+                    this.isShowingAllMessages = true;
+                }
                 if (createdMessage.isAnka && this.currentAnka) {
                     this.currentAnka.count++;
                     this.currentAnka.hasCurrentUserAnka = true;
@@ -1112,7 +1144,7 @@ const createCommentSectionApp = (el) => createApp({
                     throw new Error('Bad request');
                 }
                 if (!response.ok) throw new Error('Failed to delete comment');
-                if (comment.anka) {
+                if (comment.anka || comment.profileID === this.ownerId) {
                     notifyAnkaChanged();
                 }
             } catch (error) {
@@ -1136,7 +1168,7 @@ const createCommentSectionApp = (el) => createApp({
                 if (!response.ok) throw new Error('Failed to toggle block');
                 const data = await response.json();
                 comment.isBlocked = data.isBlocked;
-                if (comment.anka) {
+                if (comment.anka || comment.profileID === this.ownerId) {
                     notifyAnkaChanged();
                 }
             } catch (error) {

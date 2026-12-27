@@ -90,13 +90,13 @@ public interface IAnkaService
     Task<Dictionary<int, AnkaSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Comment> comments, string? currentUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 取得一章裡所有開放過安價的留言，依留言順序排列；已封鎖的留言不列出（Issue #420）
+    /// 取得一章裡所有開放過安價的留言，依留言順序排列，以及作者最新的評論；已封鎖的留言不列出（Issue #420、#425）
     /// </summary>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="currentUserId">目前的使用者；未登入時為 null</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>安價列表；章節不存在，或排定中、目前的使用者還看不到時為 null</returns>
-    Task<List<EpisodeAnkaDto>?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default);
+    Task<EpisodeAnkaListDto?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -435,7 +435,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
     }
 
     /// <inheritdoc />
-    public async Task<List<EpisodeAnkaDto>?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default)
+    public async Task<EpisodeAnkaListDto?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default)
     {
         var episode = await context.Episodes
             .Where(e => e.EpisodeID == episodeId)
@@ -465,17 +465,25 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
+        var latestAuthorCommentId = await context.Comments
+            .Where(c => c.EpisodeID == episodeId && c.ProfileID == episode.AuthorId && !c.Block)
+            .MaxAsync(c => (int?)c.CommentID, cancellationToken);
+
         var now = Now;
-        return [.. ankas.Select(a => new EpisodeAnkaDto
+        return new EpisodeAnkaListDto
         {
-            CommentId = a.CommentID,
-            Preview = a.Content.ToPlainTextPreview(EpisodeAnkaPreviewLength),
-            IsOpen = a.Deadline > now,
-            IsDrawn = a.IsDrawn,
-            RemainingMilliseconds = GetRemainingMilliseconds(a.Deadline, now),
-            Count = a.Count,
-            HasCurrentUserAnka = currentUserId == null || isAuthor ? null : a.HasCurrentUserAnka
-        })];
+            Ankas = [.. ankas.Select(a => new EpisodeAnkaDto
+            {
+                CommentId = a.CommentID,
+                Preview = a.Content.ToPlainTextPreview(EpisodeAnkaPreviewLength),
+                IsOpen = a.Deadline > now,
+                IsDrawn = a.IsDrawn,
+                RemainingMilliseconds = GetRemainingMilliseconds(a.Deadline, now),
+                Count = a.Count,
+                HasCurrentUserAnka = currentUserId == null || isAuthor ? null : a.HasCurrentUserAnka
+            })],
+            LatestAuthorCommentId = latestAuthorCommentId
+        };
     }
 
     /// <summary>
