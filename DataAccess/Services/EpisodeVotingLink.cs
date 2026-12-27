@@ -51,7 +51,7 @@ namespace DataAccess.Services
 
         /// <summary>
         /// 列出作者可以選的投票：同一部作品、在這一集之前的章節上（章節沒有軟刪除）、已經結束的投票。
-        /// 一場投票只對應一個章節（Issue #403），已經被其他未刪除的章節標記的投票不列出。
+        /// 一場投票只對應一個章節（Issue #403），已經被其他未刪除的章節標記的投票不列出；所在評論被封鎖的投票也不列出（Issue #426）。
         /// 依章節由新到舊、同一章內由新到舊排序
         /// </summary>
         /// <param name="context">資料庫內容</param>
@@ -71,6 +71,7 @@ namespace DataAccess.Services
                     && !v.Episode.IsDeleted
                     && (episodeId == null || v.EpisodeID < episodeId)
                     && !context.Episodes.Any(e => e.BasedOnVotingID == v.VotingID && !e.IsDeleted && e.EpisodeID != episodeId))
+                .WhereCommentNotBlocked()
                 .OrderByDescending(v => v.EpisodeID)
                 .ThenByDescending(v => v.VotingID)
                 .Select(v => new Candidate(v.VotingID, v.Title, v.EpisodeID, v.Episode!.Title, v.EndedAt))

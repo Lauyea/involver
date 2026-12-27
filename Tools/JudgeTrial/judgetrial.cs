@@ -294,6 +294,7 @@ async Task CleanAsync()
     var ids = string.Join(",", novelIds);
     await context.Database.ExecuteSqlRawAsync($"""
         DELETE FROM Dices WHERE CommentID IN (SELECT c.CommentID FROM Comments c JOIN Episodes e ON e.EpisodeID = c.EpisodeID WHERE e.NovelID IN ({ids}));
+        UPDATE Votings SET CommentID = NULL WHERE EpisodeID IN (SELECT EpisodeID FROM Episodes WHERE NovelID IN ({ids}));
         DELETE FROM Comments WHERE EpisodeID IN (SELECT EpisodeID FROM Episodes WHERE NovelID IN ({ids})) OR NovelID IN ({ids});
         DELETE FROM EpisodeReads WHERE EpisodeId IN (SELECT EpisodeID FROM Episodes WHERE NovelID IN ({ids}));
         DELETE FROM NovelViewer WHERE NovelID IN ({ids});

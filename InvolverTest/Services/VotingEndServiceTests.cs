@@ -213,6 +213,25 @@ namespace InvolverTest.Services
             Assert.That(await context.Notifications.CountAsync(), Is.Zero);
         }
 
+        [TestCase(true, 0)]
+        [TestCase(false, 1)]
+        public async Task EndIfDueAsync_OnCommentVoting_NotifiesOnlyWhenCommentIsNotBlocked(bool isBlocked, int expectedNotifications)
+        {
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: [(ReaderId, 0)]);
+            await using (var setup = _database.CreateContext())
+            {
+                var voting = await setup.Votings.SingleAsync();
+                voting.Comment = new Comment { Content = "第一回合", ProfileID = AuthorId, EpisodeID = voting.EpisodeID, Block = isBlocked };
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var ended = await CreateService(context).EndIfDueAsync(VotingId, Now);
+
+            Assert.That(ended, Is.True);
+            Assert.That(await context.Notifications.CountAsync(), Is.EqualTo(expectedNotifications));
+        }
+
         [Test]
         public async Task EndIfDueAsync_WhenOptionsTie_SaysItIsATie()
         {

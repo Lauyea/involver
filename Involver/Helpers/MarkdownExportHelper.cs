@@ -3,7 +3,10 @@
 using System.Net;
 using System.Text;
 
+using DataAccess.Common;
 using DataAccess.Models;
+using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Models.ViewModels.Api;
 
@@ -128,6 +131,63 @@ public static class MarkdownExportHelper
         }
 
         return sb.ToString().Trim();
+    }
+
+    /// <summary>
+    /// 把一場投票轉成 Markdown：標題、狀態，以及每個選項的票數（自由投票是 In 幣）與比例；已結束的標出選中的選項（Issue #426）
+    /// </summary>
+    /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
+    /// <param name="voting">投票</param>
+    /// <param name="options">各選項的得票，不含撤銷的票；依選項的順序輸出</param>
+    /// <returns>Markdown，前後沒有空白行</returns>
+    public static string FormatVoting(Converter converter, Voting voting, IReadOnlyCollection<OptionTally> options)
+    {
+        ArgumentNullException.ThrowIfNull(voting);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var sb = new StringBuilder();
+        sb.AppendLine($"**{FromPlainText(converter, voting.Title)}**");
+        sb.AppendLine();
+        sb.AppendLine(GetVotingStatus(voting, options));
+        sb.AppendLine();
+
+        bool isLiberty = voting.Policy == PolicyType.Liberty;
+        var total = options.Sum(o => isLiberty ? o.Coins : o.Votes);
+        var leaders = voting.End ? VotingOutcome.GetLeaders(voting.Policy, options) : [];
+        foreach (var option in options)
+        {
+            var value = isLiberty ? option.Coins : option.Votes;
+            var unit = isLiberty ? "In 幣" : "票";
+            var percent = total == 0 ? 0 : value / total * 100;
+            var result = !leaders.Contains(option) ? string.Empty : leaders.Count == 1 ? "，**被選中**" : "，**一樣多票**";
+            sb.AppendLine($"- {FromPlainText(converter, option.Content ?? string.Empty)}：{value:0} {unit}（{percent:0}%）{result}");
+        }
+
+        return sb.ToString().Trim();
+    }
+
+    /// <summary>
+    /// 投票的狀態與截止條件，例如「投票中，2026/12/24 18:00 截止，目前 3 票」
+    /// </summary>
+    /// <param name="voting">投票</param>
+    /// <param name="options">各選項的得票</param>
+    /// <returns>一行說明</returns>
+    private static string GetVotingStatus(Voting voting, IReadOnlyCollection<OptionTally> options)
+    {
+        var votes = options.Sum(o => o.Votes);
+        var deadLine = voting.DeadLine?.ToString("yyyy/MM/dd HH:mm");
+        if (voting.End)
+        {
+            return deadLine == null ? $"投票已截止，共 {votes} 票" : $"{deadLine} 截止，共 {votes} 票";
+        }
+
+        return voting.Limit switch
+        {
+            LimitType.Number => $"投票中，滿 {voting.NumberLimit} 票截止，目前 {votes} 票",
+            LimitType.Value => $"投票中，滿 {voting.CoinLimit} In 幣截止，目前 {options.Sum(o => o.Coins):0} In 幣、{votes} 票",
+            _ when deadLine != null => $"投票中，{deadLine} 截止，目前 {votes} 票",
+            _ => $"投票中，目前 {votes} 票",
+        };
     }
 
     /// <summary>

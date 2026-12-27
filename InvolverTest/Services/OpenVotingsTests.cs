@@ -73,6 +73,28 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task WhereOpen_WhenCommentIsBlocked_ExcludesOnlyItsVoting()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Comments.Add(new Comment { CommentID = 1, Content = "第一回合", ProfileID = "author", EpisodeID = 1, UpdateTime = _now });
+                setup.Comments.Add(new Comment { CommentID = 2, Content = "第二回合", ProfileID = "author", EpisodeID = 1, UpdateTime = _now, Block = true });
+                await setup.SaveChangesAsync();
+            }
+
+            var onVisibleComment = Voting(2, LimitType.Time, deadLine: _now.AddDays(1));
+            onVisibleComment.CommentID = 1;
+            var onBlockedComment = Voting(3, LimitType.Time, deadLine: _now.AddDays(1));
+            onBlockedComment.CommentID = 2;
+            await AddVotingsAsync(Voting(1, LimitType.Time, deadLine: _now.AddDays(1)), onVisibleComment, onBlockedComment);
+
+            await using var context = _database.CreateContext();
+            var ids = await context.Votings.WhereOpen(_now).Select(v => v.VotingID).ToListAsync();
+
+            Assert.That(ids, Is.EquivalentTo(new[] { 1, 2 }));
+        }
+
+        [Test]
         public async Task OrderByClosingSoon_WithAndWithoutDeadLine_PutsNearestDeadLineFirst()
         {
             await AddVotingsAsync(

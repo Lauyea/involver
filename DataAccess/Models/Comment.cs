@@ -94,5 +94,10 @@ namespace DataAccess.Models
         /// Collection navigation to Dices
         /// </summary>
         public ICollection<Dice>? Dices { get; set; }
+
+        /// <summary>
+        /// 作者放在這則評論裡的投票，一則評論最多一場（Issue #426）；沒有時為 null
+        /// </summary>
+        public Voting? Voting { get; set; }
     }
 }

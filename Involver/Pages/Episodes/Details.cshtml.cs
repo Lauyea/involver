@@ -193,12 +193,13 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             .OrderBy(e => e.EpisodeID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        // 作者標記了這一篇依哪次投票寫成時，在章節開頭連回那場投票；投票所在的章節被刪除或還沒發布時不顯示
+        // 作者標記了這一篇依哪次投票寫成時，在章節開頭連回那場投票；投票所在的章節被刪除、還沒發布，或所在的評論被封鎖時不顯示
         if (Episode.BasedOnVotingID is { } basedOnVotingId)
         {
             BasedOnVoting = await Context.Votings
                 .Where(v => v.VotingID == basedOnVotingId && v.Episode!.NovelID == Novel.NovelID && !v.Episode.IsDeleted)
                 .Where(v => v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc || canSeeScheduled)
+                .WhereCommentNotBlocked()
                 .Select(v => new BasedOnVotingLink(v.VotingID, v.Title, v.EpisodeID))
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken);
@@ -223,8 +224,10 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         }
 
         // 只用來顯示，不追蹤：結束投票由 VotingEndService 以條件式更新寫入，頁面的 SaveChanges 不會再寫一次
+        // 所在評論被封鎖的投票不列出，分享預覽也不會用到它（Issue #426）
         Votings = await Context.Votings
             .Where(v => v.EpisodeID == id)
+            .WhereCommentNotBlocked()
             .Include(v => v.NormalOptions)
             .AsNoTracking()
             .ToListAsync(cancellationToken);
@@ -381,7 +384,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     }
 
     /// <summary>
-    /// 章節作者複製章節與自己的評論、安價結果、底下的回覆成 Markdown
+    /// 章節作者複製章節與自己的評論、投票與安價結果、底下的回覆成 Markdown
     /// </summary>
     /// <param name="id">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -424,6 +427,23 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
 
         var ankaSummaries = await ankaService.GetSummariesAsync(comments, currentUser.Id, cancellationToken);
 
+        // 剛到期、排程還沒結束的投票先結束，匯出的才是結果而不是「投票中」
+        await votingEndService.EndDueInNovelAsync(episode.NovelID, DateTime.UtcNow, cancellationToken);
+        var votings = await Context.Votings
+            .Where(v => v.EpisodeID == id)
+            .OrderBy(v => v.VotingID)
+            .Select(v => new
+            {
+                Voting = v,
+                // 被撤銷的票不算票數
+                Options = v.NormalOptions
+                    .OrderBy(o => o.NormalOptionID)
+                    .Select(o => new OptionTally(o.NormalOptionID, o.Content, o.Votes.Count(x => x.RevokedAt == null), o.TotalCoins))
+                    .ToList()
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
         // Markdown builder
         var converter = new Converter();
         var sb = new StringBuilder();
@@ -432,6 +452,19 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         sb.AppendLine();
         sb.AppendLine(MarkdownExportHelper.FromStoredContent(converter, fullEpisode.Content));
         sb.AppendLine();
+        // 章節投票在正文後面，評論投票跟著所在的評論（Issue #426），和頁面的順序一致
+        var episodeVotings = votings.Where(v => v.Voting.CommentID == null).ToList();
+        if (episodeVotings.Count != 0)
+        {
+            sb.AppendLine("## 投票");
+            sb.AppendLine();
+            foreach (var item in episodeVotings)
+            {
+                sb.AppendLine(MarkdownExportHelper.FormatVoting(converter, item.Voting, item.Options));
+                sb.AppendLine();
+            }
+        }
+
         sb.AppendLine("---");
         sb.AppendLine();
 
@@ -445,6 +478,15 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             sb.AppendLine();
             sb.AppendLine(MarkdownExportHelper.FromStoredContent(converter, comment.Content));
             sb.AppendLine();
+
+            // 一則評論最多一場投票
+            if (votings.FirstOrDefault(v => v.Voting.CommentID == comment.CommentID) is { } commentVoting)
+            {
+                sb.AppendLine("#### 投票");
+                sb.AppendLine();
+                sb.AppendLine(MarkdownExportHelper.FormatVoting(converter, commentVoting.Voting, commentVoting.Options));
+                sb.AppendLine();
+            }
 
             // 安價另外列出（Issue #403），不和一般回覆混在一起
             var hasAnka = ankaSummaries.TryGetValue(comment.CommentID, out var ankaSummary);

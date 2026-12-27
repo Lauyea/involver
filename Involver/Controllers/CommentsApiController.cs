@@ -196,6 +196,13 @@ public class CommentsApiController(
         // 開放安價的狀態（Issue #403）
         var ankaSummaries = await ankaService.GetSummariesAsync(paginatedComments, currentUserID, cancellationToken);
 
+        // 有投票的評論不能刪除（Issue #426）
+        var votingCommentIds = (await context.Votings
+            .Where(v => v.CommentID != null && commentIds.Contains(v.CommentID.Value))
+            .Select(v => v.CommentID.Value)
+            .ToListAsync(cancellationToken))
+            .ToHashSet();
+
         var commentDtos = new List<CommentDto>();
 
         foreach (var comment in paginatedComments)
@@ -205,7 +212,8 @@ public class CommentsApiController(
             ankaSummaries.TryGetValue(comment.CommentID, out var anka);
             // 安價截止後，底下有安價的留言不能刪除，否則安價會一起被刪掉（Issue #403）
             var isAnkaLocked = anka is { IsOpen: false, Count: > 0 };
-            var canDelete = !isAnkaLocked && (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Delete)).Succeeded;
+            var hasVoting = votingCommentIds.Contains(comment.CommentID);
+            var canDelete = !isAnkaLocked && !hasVoting && (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Delete)).Succeeded;
             var canBlock = (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Block)).Succeeded;
 
             string involverInfoString = null;
@@ -489,7 +497,7 @@ public class CommentsApiController(
     }
 
     /// <summary>
-    /// 刪除留言，連同底下的回覆與按讚
+    /// 刪除留言，連同底下的回覆與按讚。有投票的評論不能刪除（Issue #426）
     /// </summary>
     /// <param name="id">留言 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -517,6 +525,17 @@ public class CommentsApiController(
         // Agrees 對留言與回覆的 FK 是 NO ACTION（避免與 Profile 形成多重串聯刪除路徑），
         // 要先刪掉這則留言及其回覆的按讚，否則有人按過讚的留言會刪除失敗
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // 有投票的評論不能刪除（管理員也一樣）：讀者可能花了 In 幣，違規內容改用封鎖（Issue #426）
+        if (!await context.LockCommentAsync(id, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        if (await context.Votings.AnyAsync(v => v.CommentID == id, cancellationToken))
+        {
+            return BadRequest(new { error = "有投票的評論不能刪除，違規內容請用封鎖。" });
+        }
 
         await context.Agrees
             .Where(a => a.CommentID == id || a.Message.CommentID == id)

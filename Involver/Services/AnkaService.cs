@@ -33,7 +33,7 @@ public interface IAnkaService
     Task<bool> IsEpisodeAuthorAsync(int episodeId, string userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 開放安價，或在開放期間修改截止時間
+    /// 開放安價，或在開放期間修改截止時間。已經有投票的留言不能開放安價（Issue #426）
     /// </summary>
     /// <param name="commentId">作者自己的章節留言</param>
     /// <param name="userId">目前的使用者</param>
@@ -196,8 +196,21 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             return new AnkaResult(AnkaOutcome.Invalid, "截止時間要晚於現在。");
         }
 
+        // 同一則留言不能同時開安價和投票（Issue #426）：新增投票也會先鎖同一則留言，同時送出時只有一個會成功
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        if (!await context.LockCommentAsync(commentId, cancellationToken))
+        {
+            return new AnkaResult(AnkaOutcome.NotFound);
+        }
+
+        if (await context.Votings.AnyAsync(v => v.CommentID == commentId, cancellationToken))
+        {
+            return new AnkaResult(AnkaOutcome.Conflict, "這則評論已經有投票，不能再開放安價。");
+        }
+
         comment.AnkaDeadline = deadline;
         await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return AnkaResult.Ok;
     }
 

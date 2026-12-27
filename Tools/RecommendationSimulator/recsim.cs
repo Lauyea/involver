@@ -508,6 +508,9 @@ async Task CleanAsync()
     // 清單與喜歡（外鍵都是 NoAction）：清單項目要在刪清單、作品之前刪；清單與喜歡本身由下面依外鍵刪除
     await context.Database.ExecuteSqlRawAsync(DeleteContentListRowsSql);
 
+    // 評論投票參照評論（外鍵是 NoAction，Issue #426），要先解除才能刪評論
+    await context.Votings.Where(v => v.OwnerID!.StartsWith(Prefix)).ExecuteUpdateAsync(s => s.SetProperty(v => v.CommentID, (int?)null));
+
     // 其他表（例如用測試人物登入時產生的通知、任務、成就、金幣紀錄）：依外鍵逐一刪除
     await context.Database.ExecuteSqlRawAsync("""
         DECLARE @sql nvarchar(max) = N'';

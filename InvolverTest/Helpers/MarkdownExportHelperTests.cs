@@ -1,6 +1,11 @@
+using System;
+using System.Collections.Generic;
 using System.Linq;
 
+using DataAccess.Common;
 using DataAccess.Models;
+using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Helpers;
 using Involver.Models.ViewModels.Api;
@@ -134,6 +139,79 @@ public class MarkdownExportHelperTests
         Assert.That(markdown, Does.EndWith("- reader：往北走"));
         Assert.That(markdown, Does.Not.Contain("擲骰"));
     }
+
+    [Test]
+    public void FormatVoting_WhenEnded_ListsVotesAndMarksChosenOption()
+    {
+        var voting = new Voting { Title = "往*哪*走", Policy = PolicyType.Equality, Limit = LimitType.Time, DeadLine = new DateTime(2026, 12, 24, 18, 0, 0), End = true };
+
+        var markdown = MarkdownExportHelper.FormatVoting(new Converter(), voting, [new OptionTally(1, "往北走", 1, 0), new OptionTally(2, "往南走", 2, 0), new OptionTally(3, "留下", 0, 0)]);
+
+        // 標題是純文字，Markdown 符號要跳脫
+        Assert.That(GetLines(markdown), Is.EqualTo(new[]
+        {
+            "**往\\*哪\\*走**",
+            "2026/12/24 18:00 截止，共 3 票",
+            "- 往北走：1 票（33%）",
+            "- 往南走：2 票（67%），**被選中**",
+            "- 留下：0 票（0%）"
+        }));
+    }
+
+    [Test]
+    public void FormatVoting_WhenLibertyVotingTies_ShowsCoinsAndTie()
+    {
+        var voting = new Voting { Title = "支持誰", Policy = PolicyType.Liberty, Limit = LimitType.Value, CoinLimit = 60, End = true };
+
+        var markdown = MarkdownExportHelper.FormatVoting(new Converter(), voting, [new OptionTally(1, "甲", 1, 30), new OptionTally(2, "乙", 1, 30)]);
+
+        Assert.That(GetLines(markdown), Is.EqualTo(new[]
+        {
+            "**支持誰**",
+            "投票已截止，共 2 票",
+            "- 甲：30 In 幣（50%），**一樣多票**",
+            "- 乙：30 In 幣（50%），**一樣多票**"
+        }));
+    }
+
+    [TestCase(LimitType.Time, "投票中，2026/12/24 18:00 截止，目前 2 票")]
+    [TestCase(LimitType.Number, "投票中，滿 10 票截止，目前 2 票")]
+    [TestCase(LimitType.Value, "投票中，滿 100 In 幣截止，目前 20 In 幣、2 票")]
+    public void FormatVoting_WhileOpen_ShowsClosingConditionWithoutResult(LimitType limit, string expectedStatus)
+    {
+        var voting = new Voting
+        {
+            Title = "往哪走",
+            Policy = PolicyType.Equality,
+            Limit = limit,
+            DeadLine = limit == LimitType.Time ? new DateTime(2026, 12, 24, 18, 0, 0) : null,
+            NumberLimit = 10,
+            CoinLimit = 100
+        };
+
+        var markdown = MarkdownExportHelper.FormatVoting(new Converter(), voting, [new OptionTally(1, "往北走", 2, 20), new OptionTally(2, "往南走", 0, 0)]);
+
+        Assert.That(GetLines(markdown)[1], Is.EqualTo(expectedStatus));
+        Assert.That(markdown, Does.Not.Contain("被選中"));
+    }
+
+    [Test]
+    public void FormatVoting_WithoutVotes_ShowsZeroPercent()
+    {
+        var voting = new Voting { Title = "往哪走", Policy = PolicyType.Equality, End = true };
+
+        var markdown = MarkdownExportHelper.FormatVoting(new Converter(), voting, [new OptionTally(1, "往北走", 0, 0)]);
+
+        Assert.That(markdown, Does.EndWith("- 往北走：0 票（0%）"));
+    }
+
+    /// <summary>
+    /// 拆成一行一行，拿掉空白行
+    /// </summary>
+    /// <param name="markdown">Markdown</param>
+    /// <returns>有內容的行</returns>
+    private static List<string> GetLines(string markdown) =>
+        markdown.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
 
     /// <summary>
     /// 建立讀者的回覆
