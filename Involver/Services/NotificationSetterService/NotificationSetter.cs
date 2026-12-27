@@ -3,6 +3,7 @@ using System.Net;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
@@ -39,6 +40,90 @@ namespace Involver.Services.NotificationSetterService
                 comment.ProfileID));
 
             await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForAnkaOpenedAsync(int commentId, CancellationToken cancellationToken = default)
+        {
+            var anka = await FindAnkaAsync(commentId, cancellationToken);
+            var nowUtc = DateTime.UtcNow;
+
+            // 排定中的章節讀者還看不到，發布時會有新章節的通知
+            if (anka == null || anka.IsHidden || anka.PublishAt > nowUtc)
+            {
+                return;
+            }
+
+            // 章節剛發布、新章節的通知還沒送出（排程每 10 分鐘一次）：追蹤者會從那一則看到第一個安價
+            var isEpisodeNoticePending = anka.NotifiedAt == null && anka.PublishAt >= nowUtc - FollowUpdateNotifier.NotifyWindow;
+            if (isEpisodeNoticePending && !await context.Comments
+                .AnyAsync(c => c.EpisodeID == anka.EpisodeId && c.CommentID != commentId && c.AnkaDeadline != null, cancellationToken))
+            {
+                return;
+            }
+
+            var followerIds = context.Follows
+                .Where(f => f.NovelID == anka.NovelId)
+                .Select(f => f.FollowerID);
+            var participantIds = context.Messages
+                .Where(m => m.IsAnka && m.ProfileID != null && m.Comment.EpisodeID == anka.EpisodeId)
+                .Select(m => m.ProfileID);
+            // Union 會去掉重複的人
+            var recipients = followerIds
+                .Union(participantIds)
+                .Where(id => id != anka.AuthorId);
+            var recipientIds = await recipients.ToListAsync(cancellationToken);
+
+            // 錨點前面的網址相同就是同一章；含有「#」，不會把章節 1 和 12 當成同一章
+            var episodeUrlPrefix = $"{anka.Target.DetailsUrl}#comment-";
+            var unreadByReader = (await context.Notifications
+                    .Where(n => n.Type == NotificationType.AnkaOpened
+                        && !n.IsRead
+                        && n.Url.StartsWith(episodeUrlPrefix)
+                        && recipients.Contains(n.ProfileID))
+                    .ToListAsync(cancellationToken))
+                .GroupBy(n => n.ProfileID)
+                .ToDictionary(g => g.Key, g => g.MaxBy(n => n.Id));
+
+            foreach (var recipientId in recipientIds)
+            {
+                var notification = Create(
+                    recipientId,
+                    NotificationType.AnkaOpened,
+                    anka.NotificationTitle,
+                    ToExcerpt(anka.Content),
+                    anka.Target.CommentUrl(commentId),
+                    anka.AuthorId);
+
+                if (unreadByReader.TryGetValue(recipientId, out var unread))
+                {
+                    unread.Title = notification.Title;
+                    unread.Excerpt = notification.Excerpt;
+                    unread.Url = notification.Url;
+                    unread.CreatedDate = notification.CreatedDate;
+                }
+                else
+                {
+                    context.Notifications.Add(notification);
+                }
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForAnkaDeadlineChangedAsync(int commentId, CancellationToken cancellationToken = default)
+        {
+            var anka = await FindAnkaAsync(commentId, cancellationToken);
+            if (anka == null)
+            {
+                return;
+            }
+
+            var url = anka.Target.CommentUrl(commentId);
+            await context.Notifications
+                .Where(n => n.Type == NotificationType.AnkaOpened && !n.IsRead && n.Url == url)
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Title, anka.NotificationTitle), cancellationToken);
         }
 
         /// <inheritdoc />
@@ -325,6 +410,54 @@ namespace Involver.Services.NotificationSetterService
 
             return added;
         }
+
+        /// <summary>
+        /// 開放安價的評論，以及產生通知需要的章節與作品資料
+        /// </summary>
+        /// <param name="Content">評論內容（HTML）；安價的問題通常寫在開頭</param>
+        /// <param name="Deadline">截止時間（伺服器時間）</param>
+        /// <param name="EpisodeId">章節 ID</param>
+        /// <param name="EpisodeTitle">章節標題</param>
+        /// <param name="PublishAt">章節的發布時間（UTC）</param>
+        /// <param name="NotifiedAt">新章節通知送出的時間（UTC）；還沒送出時為 null</param>
+        /// <param name="NovelId">作品 ID</param>
+        /// <param name="NovelTitle">作品標題</param>
+        /// <param name="AuthorId">作品的作者</param>
+        /// <param name="IsHidden">評論被封鎖，或章節、作品已刪除或被封鎖，讀者看不到</param>
+        private sealed record AnkaInfo(string Content, DateTime Deadline, int EpisodeId, string EpisodeTitle, DateTime? PublishAt, DateTime? NotifiedAt, int NovelId, string NovelTitle, string AuthorId, bool IsHidden)
+        {
+            /// <summary>
+            /// 安價所在的章節頁
+            /// </summary>
+            public CommentTarget Target => new(Parameters.Episodes, EpisodeId, "章節", EpisodeTitle, AuthorId);
+
+            /// <summary>
+            /// 通知的標題，畫面會接在作者名稱後面
+            /// </summary>
+            public string NotificationTitle => $"在《{Encode(NovelTitle)}》〈{Encode(EpisodeTitle)}〉開放安價，{Deadline:MM/dd HH:mm} 截止";
+        }
+
+        /// <summary>
+        /// 讀取章節評論上的安價
+        /// </summary>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>安價；評論不存在、不在章節上或沒有開放安價時為 null</returns>
+        private Task<AnkaInfo> FindAnkaAsync(int commentId, CancellationToken cancellationToken) => context.Comments
+            .Where(c => c.CommentID == commentId && c.AnkaDeadline != null && c.EpisodeID != null)
+            .Select(c => new AnkaInfo(
+                c.Content,
+                c.AnkaDeadline.Value,
+                c.EpisodeID.Value,
+                c.Episode.Title,
+                c.Episode.PublishAt,
+                c.Episode.NotifiedAt,
+                c.Episode.NovelID,
+                c.Episode.Novel.Title,
+                c.Episode.Novel.ProfileID,
+                c.Block || c.Episode.IsDeleted || c.Episode.Novel.IsDeleted || c.Episode.Novel.Block))
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
 
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版

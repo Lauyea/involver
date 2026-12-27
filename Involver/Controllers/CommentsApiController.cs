@@ -379,6 +379,12 @@ public class CommentsApiController(
         // 通知作品作者；網址由 NotificationSetter 依評論所在的頁面組出
         await notificationSetter.ForCommentAsync(comment, CancellationToken.None);
 
+        // 作者開了新的安價：馬上通知讀者，不等排程，否則即時場可能已經截止（Issue #425）
+        if (comment.AnkaDeadline != null)
+        {
+            await notificationSetter.ForAnkaOpenedAsync(comment.CommentID, CancellationToken.None);
+        }
+
         // Achievement check and get achievement toasts
         var toasts = await achievementService.EvaluateAsync(
             user.Id,
@@ -708,7 +714,16 @@ public class CommentsApiController(
             return Unauthorized();
         }
 
+        // 同一個 API 也用來修改截止時間：原本就開放的只更新通知上的時間，不再通知一次（Issue #425）
+        var isAlreadyOpen = await context.Comments.AnyAsync(c => c.CommentID == id && c.AnkaDeadline != null, cancellationToken);
         var result = await ankaService.OpenAsync(id, userId, openDto.Deadline!.Value, cancellationToken);
+        if (result.Succeeded)
+        {
+            await (isAlreadyOpen
+                ? notificationSetter.ForAnkaDeadlineChangedAsync(id, CancellationToken.None)
+                : notificationSetter.ForAnkaOpenedAsync(id, CancellationToken.None));
+        }
+
         return result.ToActionResult(this);
     }
 
@@ -728,6 +743,11 @@ public class CommentsApiController(
         }
 
         var result = await ankaService.CloseAsync(id, userId, cancellationToken);
+        if (result.Succeeded)
+        {
+            await notificationSetter.ForAnkaDeadlineChangedAsync(id, CancellationToken.None);
+        }
+
         return result.ToActionResult(this);
     }
 
