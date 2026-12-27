@@ -10,6 +10,9 @@
 | `DeployCheck` | 部署前檢查：比較上次部署（網站、排程、migration 各自找）與 origin/master，列出要勾的部署選項、新的 migration、部署相關檔案的變更，以及新增的設定 key 在 Azure 上有沒有設定（只看名稱）。`deploy-check` skill 會用到 | `dotnet run deploycheck.cs` |
 | `MigrationCheck` | 部署前模擬 deploy.yml 的 idempotent script：靜態檢查 EXEC 包裝，並在測試資料庫跑「已套用全部」與「停在前一版」兩個情境 | `dotnet run migcheck.cs` |
 | `PageInventory` | 列出所有 Razor Pages 的路由、需要的登入、policy 或角色，以及 handler | `dotnet run pages.cs -- --filter Admin` |
+| `ApiInventory` | 列出所有 API endpoint 的路由、HTTP 方法、驗證、anti-forgery、rate limit、參數，以及方法裡有沒有用到目前使用者；標出必須處理（漏掉 anti-forgery、`[Authorize]` 被類別的 `[AllowAnonymous]` 蓋過）與要人工確認的地方。安全檢查時當作攻擊面清單 | `dotnet run apis.cs -- --check` |
+| `AuthzProbe` | 對本機的 dev server 實際發請求，檢查未登入、角色、CSRF、越權（用新會員去改讀者與作者的資源）與快取外洩；清單來自 `ApiInventory` 與 `PageInventory`，新增的 API 沒有寫進期望表會被列成「未分類」。需要 DevSeed 的資料，建議在資料庫副本上跑（有洞時會改到測試資料） | `dotnet run probe.cs -- --base-url http://localhost:5000` |
+| `PagePerf` | 自己啟動 dev server，逐頁送 GET，量每個請求的 SQL 查詢數、SQL 時間與回應大小（含 br 壓縮後），標出超過預算、查詢數隨資料量成長與重複的 SQL；可以存成 baseline 再比較。打開頁面會寫入觀看與閱讀紀錄，建議在資料庫副本上跑（`INVOLVER_SQL_DATABASE`） | `dotnet run pageperf.cs -- --budget 15` |
 | `FormatCheck` | 只檢查改到的 C# 行：空白格式、命名規則（.editorconfig）、沒傳下去的 CancellationToken（CA2016），以及新增成員缺 XML 註解（XMLDOC）、新增或修改的 `…Async` 方法缺 CancellationToken 參數（ASYNCTOKEN）。CI 也會對 PR 執行；`--all` 檢查全部（不含 XMLDOC、ASYNCTOKEN） | `dotnet run fmtcheck.cs` |
 | `FrontendLint` | 前端規範檢查：寫死的顏色、CSS 屬性排序、`var`、雙引號、`==`、全域 Vue、import map，以及 `.cshtml` 的阻斷算繪資源與 `<img loading>`。預設只檢查改到的行；CI 會對 PR 與 master 用 `--all` 檢查全部 | `dotnet run felint.cs` |
 | `AffectedTests` | 從變更找出相關的測試類別，只跑那些測試 | `dotnet run affected.cs -- --run` |
