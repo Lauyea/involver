@@ -38,6 +38,32 @@ Connect-AzAccount
 - 角色指派的名稱沿用 Azure 上現有的 GUID。principal ID 用參數帶入，不用 `reference()`，因為 what-if 解析不了 `reference()`。
 - 照 `issue-to-pr` skill 的風險等級，改 `infra/` 算 `Critical - 部署`。
 
+## 時區
+
+程式用 `DateTime.Now` 記錄與比較時間，所以網站和排程都要跑在台灣時間。兩邊的作業系統不同，時區名稱也不同：
+
+| | 作業系統 | 時區名稱 |
+|---|---|---|
+| 網站 | Linux 容器 | `Asia/Taipei` |
+| 排程 Function App | Windows | `Taipei Standard Time` |
+
+- 名稱寫錯不會報錯，網站會直接用 UTC，所以改完要看實際的時間，不能只看設定值。
+- 應用程式設定 `WEBSITE_TIME_ZONE` 會蓋過 Bicep 的 `websiteTimeZone`，而且不在 Bicep 的範圍內，兩邊要一起改。
+- 網站另外要有應用程式設定 `TZ`，值和 `WEBSITE_TIME_ZONE` 相同：.NET 在 Linux 只讀 `TZ`，而 App Service 的文件沒有保證會替自訂容器把 `WEBSITE_TIME_ZONE` 轉成 `TZ`。
+
+第一次從 UTC 改成台灣時間時，migration `ShiftEpisodeReadsToTaiwanTime` 會把舊的讀完時間加 8 小時。它和時區設定只要有一邊先生效，依讀完時間計算的資料就會差 8 小時，所以中間要停站：
+
+1. 停止網站。
+2. 改 `WEBSITE_TIME_ZONE`、`TZ` 與 `websiteTimeZone`。
+3. 部署，勾選 `run_migration` 與 `deploy_web`。
+4. 部署成功後啟動網站，並用下面的指令確認時區。
+
+確認網站實際的時區：`/Functions/Preview` 的「有效期限」預設是伺服器時間加 7 天。時和分與 UTC 差 8 小時就是台灣時間，相同就是 UTC。
+
+```powershell
+$r = Invoke-WebRequest https://involver.tw/Functions/Preview -UseBasicParsing; "UTC：$($r.Headers.Date)"; "伺服器（+7 天）：" + [regex]::Match($r.Content, 'name="Input.ExpiresAt"[^>]*value="([^"]*)"').Groups[1].Value
+```
+
 ## 沒有納入的項目
 
 | 項目 | 原因 |

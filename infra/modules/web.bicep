@@ -102,7 +102,9 @@ resource webAppConfig 'Microsoft.Web/sites/config@2024-11-01' = {
     http20Enabled: true
     minTlsVersion: '1.2'
     scmMinTlsVersion: '1.2'
-    websiteTimeZone: 'Taipei Standard Time'
+    // Linux 只認得 IANA 名稱；寫成 Windows 的 Taipei Standard Time 不會報錯，但網站會跑在 UTC。
+    // 應用程式設定 WEBSITE_TIME_ZONE 會蓋過這個值，要連同 TZ 一起改（見 infra/README.md「時區」）
+    websiteTimeZone: 'Asia/Taipei'
   }
 }
 
@@ -194,6 +196,7 @@ resource functionAppConfig 'Microsoft.Web/sites/config@2024-11-01' = {
     minTlsVersion: '1.2'
     netFrameworkVersion: 'v10.0'
     scmMinTlsVersion: '1.2'
+    // Functions 是 Windows，用 Windows 的時區名稱
     websiteTimeZone: 'Taipei Standard Time'
   }
 }
