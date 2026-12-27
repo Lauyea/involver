@@ -239,6 +239,7 @@ public partial class NotificationInbox(ApplicationDbContext context) : INotifica
         NotificationType.CoreReader => ("fa-star", "success"),
         NotificationType.CharacterSubmission => ("fa-user-pen", "success"),
         NotificationType.ResultCited => ("fa-quote-left", "success"),
+        NotificationType.CreatorMonthlyReport => ("fa-chart-line", "general"),
         _ => ("fa-bell", "general"),
     };
 

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services;
 
 using InvolverRoutineWork.Common;
 
@@ -57,9 +58,10 @@ namespace InvolverMonthlyWork
             var failedSteps = new List<string>();
 
             // 先彙總上個月的流水帳，再結算創作者收入；結算紀錄的時間落在本月，不影響上個月的月結
-            await RunStepAsync("Summarize coin monthly balances", failedSteps, cancellationToken, async () =>
+            var (month, startUtc, endUtc) = GetPreviousTaiwanMonth(DateTime.UtcNow);
+            const string summaryStep = "Summarize coin monthly balances";
+            await RunStepAsync(summaryStep, failedSteps, cancellationToken, async () =>
             {
-                var (month, startUtc, endUtc) = GetPreviousTaiwanMonth(DateTime.UtcNow);
                 int rows = await SummarizeMonthlyBalancesAsync(month, startUtc, endUtc);
                 _logger.LogInformation($"Summarize coin monthly balances of {month:yyyy-MM}, {rows} rows were inserted");
             });
@@ -82,11 +84,22 @@ namespace InvolverMonthlyWork
                 _logger.LogInformation($"Update novel monthly coins, {rows} rows were updated");
             });
 
-            await RunStepAsync("Settle profile monthly coins", failedSteps, cancellationToken, async () =>
+            const string settlementStep = "Settle profile monthly coins";
+            await RunStepAsync(settlementStep, failedSteps, cancellationToken, async () =>
             {
                 int rows = await SettleCreatorIncomeAsync();
                 _logger.LogInformation($"Settle profile monthly coins, {rows} rows were updated");
             });
+
+            if (!failedSteps.Contains(summaryStep) && !failedSteps.Contains(settlementStep))
+            {
+                await RunStepAsync("Send creator monthly reports", failedSteps, cancellationToken, async () =>
+                {
+                    await WaitForSnapshotAsync(month.AddMonths(1).AddDays(-1), cancellationToken);
+                    int sent = await new CreatorMonthlyReportService(_context).SendAsync(month, cancellationToken);
+                    _logger.LogInformation("Sent {Count} creator monthly reports for {Month}", sent, month);
+                });
+            }
 
             await RunStepAsync("Delete old notifications", failedSteps, cancellationToken, async () =>
             {
@@ -100,6 +113,32 @@ namespace InvolverMonthlyWork
                 // 讓這次執行在 Azure 上標記為失敗，才看得到問題
                 throw new InvalidOperationException($"InvolverMonthlyWork failed steps: {string.Join(", ", failedSteps)}");
             }
+        }
+
+        /// <summary>
+        /// 每日排程也在午夜啟動。全站與作品快照一起提交，最多等兩分鐘，避免漏算最後一天。
+        /// </summary>
+        /// <param name="lastDay">結算月份最後一天</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task WaitForSnapshotAsync(DateOnly lastDay, CancellationToken cancellationToken)
+        {
+            const int maxRetries = 24;
+            for (int attempt = 0; attempt <= maxRetries; attempt++)
+            {
+                if (await _context.DailySiteStats
+                    .AsNoTracking()
+                    .AnyAsync(s => s.Date == lastDay, cancellationToken))
+                {
+                    return;
+                }
+
+                if (attempt < maxRetries)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken);
+                }
+            }
+
+            throw new TimeoutException($"{lastDay:yyyy-MM-dd} 的每日快照尚未完成，請在快照完成後重跑月報。");
         }
 
         /// <summary>

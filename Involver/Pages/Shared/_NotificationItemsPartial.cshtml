@@ -37,7 +37,7 @@
                 </span>
                 @if (!string.IsNullOrEmpty(item.Excerpt))
                 {
-                    <span class="notification-item__excerpt">@item.Excerpt</span>
+                    <span class="notification-item__excerpt @(item.Type == NotificationType.CreatorMonthlyReport ? "text-wrap" : null)">@item.Excerpt</span>
                 }
                 <time class="notification-item__time" datetime="@item.CreatedDate.ToString("s")" title="@item.CreatedDate.ToString("yyyy/MM/dd HH:mm")">@item.TimeAgo</time>
             </span>

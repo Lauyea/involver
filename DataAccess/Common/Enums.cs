@@ -113,7 +113,11 @@ public enum NotificationType
 
     /// <summary>追蹤的作品，或你參加過的章節，作者在評論裡開了新的投票（Issue #426）</summary>
     [Display(Name = "開放投票")]
-    VotingOpened = 15
+    VotingOpened = 15,
+
+    /// <summary>每月結算後的創作者收入與作品瀏覽摘要</summary>
+    [Display(Name = "月報")]
+    CreatorMonthlyReport = 16
 }
 
 /// <summary>
