@@ -17,6 +17,22 @@ namespace Involver.Services.NotificationSetterService
         Task ForCommentAsync(Comment comment, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// 作者在章節的評論開放安價時，通知追蹤作品的會員，以及這一章提過安價的人（Issue #425）。
+        /// 同一章還有未讀的開放安價通知時，更新那一則並移到最前面，不另外新增。
+        /// 章節還沒發布，或剛發布、新章節的通知還沒送出時的第一個安價不通知
+        /// </summary>
+        /// <param name="commentId">剛開放安價的評論</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForAnkaOpenedAsync(int commentId, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者修改或提早安價的截止時間後，更新未讀通知上的截止時間；不新增通知，也不移到最前面（Issue #425）
+        /// </summary>
+        /// <param name="commentId">開放安價的評論</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForAnkaDeadlineChangedAsync(int commentId, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// 有人在評論底下留言時，通知評論者，以及之前在同一則評論留言過的人
         /// </summary>
         /// <param name="message">剛建立的留言（留言者為 <see cref="Message.ProfileID"/>）</param>

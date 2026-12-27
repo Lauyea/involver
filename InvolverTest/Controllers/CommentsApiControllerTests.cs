@@ -331,6 +331,51 @@ namespace InvolverTest.Controllers
             Assert.That(await check.Comments.AnyAsync(), Is.False);
         }
 
+        [TestCase(true, 1)]
+        [TestCase(false, 0)]
+        public async Task CreateComment_ByAuthor_NotifiesAnkaOnlyWhenOpened(bool withAnka, int expectedCalls)
+        {
+            await using var context = _database.CreateContext();
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            var controller = CreateController(context, notificationSetter: notificationSetter);
+            System.DateTime? deadline = withAnka ? System.DateTime.Now.AddMinutes(10) : null;
+            var dto = new CreateCommentDto { Content = "<p>第一回合</p>", From = "episodes", FromID = EpisodeId, AnkaDeadline = deadline };
+
+            await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            await notificationSetter.Received(expectedCalls).ForAnkaOpenedAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task OpenAnka_OpenThenExtendThenClose_NotifiesOnceThenUpdatesDeadline()
+        {
+            int commentId = await AddCommentAsync("<p>安價</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            var controller = CreateController(context, notificationSetter: notificationSetter);
+
+            await controller.OpenAnkaAsync(commentId, new OpenAnkaDto { Deadline = System.DateTime.Now.AddMinutes(10) }, CancellationToken.None);
+            await controller.OpenAnkaAsync(commentId, new OpenAnkaDto { Deadline = System.DateTime.Now.AddMinutes(20) }, CancellationToken.None);
+            await controller.CloseAnkaAsync(commentId, CancellationToken.None);
+
+            await notificationSetter.Received(1).ForAnkaOpenedAsync(commentId, Arg.Any<CancellationToken>());
+            await notificationSetter.Received(2).ForAnkaDeadlineChangedAsync(commentId, Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task OpenAnka_WithPastDeadline_DoesNotNotify()
+        {
+            int commentId = await AddCommentAsync("<p>安價</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            var controller = CreateController(context, notificationSetter: notificationSetter);
+
+            var result = await controller.OpenAnkaAsync(commentId, new OpenAnkaDto { Deadline = System.DateTime.Now.AddMinutes(-1) }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await notificationSetter.DidNotReceiveWithAnyArgs().ForAnkaOpenedAsync(default, default);
+        }
+
         [Test]
         public async Task DeleteComment_AfterAnkaDeadlineWithAnkas_ReturnsBadRequestAndKeepsComment()
         {
@@ -390,7 +435,8 @@ namespace InvolverTest.Controllers
         /// <param name="context">資料庫</param>
         /// <returns>controller</returns>
         /// <param name="userId">登入的使用者，預設是作者</param>
-        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId)
+        /// <param name="notificationSetter">要檢查通知時傳入；預設是什麼都不做的替身</param>
+        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -417,7 +463,7 @@ namespace InvolverTest.Controllers
                 context,
                 userManager,
                 authorizationService,
-                Substitute.For<INotificationSetter>(),
+                notificationSetter ?? Substitute.For<INotificationSetter>(),
                 achievementService,
                 Substitute.For<IMissionService>(),
                 Substitute.For<ICoreReaderService>(),

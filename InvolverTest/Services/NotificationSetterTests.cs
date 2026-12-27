@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 
@@ -213,6 +214,203 @@ namespace InvolverTest.Services
                 Assert.That(notification.ActorID, Is.Null);
                 Assert.That(notification.Url, Is.EqualTo("/Feedbacks/Details?id=2"));
             });
+        }
+
+        [Test]
+        public async Task ForAnkaOpenedAsync_WithFollowersAndParticipants_NotifiesEachOnceExceptAuthor()
+        {
+            var deadline = new DateTime(2026, 12, 27, 21, 40, 0);
+            await using (var context = _database.CreateContext())
+            {
+                // reader 有追蹤也提過安價；reader2 只提過安價；reader3 只留過一般留言；作者追蹤自己的作品
+                AddFollow(context, ReaderId);
+                AddFollow(context, AuthorId);
+                AddAnkaComment(context, 20, "<p>第一回合</p>", deadline.AddDays(-1));
+                context.Messages.AddRange(
+                    new Message { CommentID = 20, ProfileID = ReaderId, Content = "往北走", IsAnka = true },
+                    new Message { CommentID = 20, ProfileID = Reader2Id, Content = "往南走", IsAnka = true },
+                    new Message { CommentID = 20, ProfileID = Reader3Id, Content = "好緊張" },
+                    new Message { CommentID = 20, ProfileID = null, Content = "已刪除的帳號", IsAnka = true });
+                AddAnkaComment(context, 21, "<p>第二回合：要不要開門？</p>", deadline);
+                await context.SaveChangesAsync();
+
+                await new NotificationSetter(context).ForAnkaOpenedAsync(21);
+            }
+
+            await using var verify = _database.CreateContext();
+            var notifications = await verify.Notifications.ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(notifications.Select(n => n.ProfileID), Is.EquivalentTo(new[] { ReaderId, Reader2Id }));
+                Assert.That(notifications.Select(n => n.Type), Has.All.EqualTo(NotificationType.AnkaOpened));
+                Assert.That(notifications.Select(n => n.ActorID), Has.All.EqualTo(AuthorId));
+                Assert.That(notifications[0].Title, Is.EqualTo($"在《&lt;b&gt;小說&lt;/b&gt;》〈第一章〉開放安價，{deadline:MM/dd HH:mm} 截止"));
+                Assert.That(notifications[0].Excerpt, Is.EqualTo("第二回合：要不要開門？"));
+                Assert.That(notifications[0].Url, Is.EqualTo("/Episodes/Details?id=1#comment-21"));
+            });
+        }
+
+        [Test]
+        public async Task ForAnkaOpenedAsync_ThreeTimesInOneEpisode_KeepsOneUnreadWithLatestContent()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                AddFollow(context, Reader2Id);
+                await context.SaveChangesAsync();
+            }
+
+            await OpenAnkaAsync(20, "<p>第一回合</p>");
+            await using (var context = _database.CreateContext())
+            {
+                // reader2 看過第一則；把建立時間調早，確認更新時會移到最前面
+                await context.Notifications.ExecuteUpdateAsync(s => s.SetProperty(n => n.CreatedDate, DateTime.Now.AddDays(-1)));
+                await context.Notifications.Where(n => n.ProfileID == Reader2Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
+            }
+            await OpenAnkaAsync(21, "<p>第二回合</p>");
+            await OpenAnkaAsync(22, "<p>第三回合</p>");
+
+            await using var verify = _database.CreateContext();
+            var unread = await verify.Notifications.SingleAsync(n => n.ProfileID == ReaderId);
+            var reader2 = await verify.Notifications.Where(n => n.ProfileID == Reader2Id).OrderBy(n => n.Id).ToListAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(unread.Excerpt, Is.EqualTo("第三回合"));
+                Assert.That(unread.Url, Is.EqualTo("/Episodes/Details?id=1#comment-22"));
+                Assert.That(unread.CreatedDate, Is.GreaterThan(DateTime.Now.AddMinutes(-5)));
+                Assert.That(reader2.Select(n => (n.IsRead, n.Excerpt)), Is.EqualTo(new[] { (true, "第一回合"), (false, "第三回合") }));
+            });
+        }
+
+        [Test]
+        public async Task ForAnkaOpenedAsync_WithUnreadOfAnotherEpisode_AddsNewNotification()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                // 章節編號的開頭和章節 1 相同
+                context.Episodes.Add(new Episode { EpisodeID = 12, Title = "第十二章", Content = "內容", NovelID = 1, OwnerID = AuthorId });
+                await context.SaveChangesAsync();
+            }
+
+            await OpenAnkaAsync(20, "<p>第十二章的安價</p>", episodeId: 12);
+            await OpenAnkaAsync(21, "<p>第一章的安價</p>");
+
+            await using var verify = _database.CreateContext();
+            var excerpts = await verify.Notifications.OrderBy(n => n.Id).Select(n => n.Excerpt).ToListAsync();
+            Assert.That(excerpts, Is.EqualTo(new[] { "第十二章的安價", "第一章的安價" }));
+        }
+
+        [Test]
+        public async Task ForAnkaOpenedAsync_BeforeNewEpisodeNoticeIsSent_SkipsOnlyFirstAnka()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                (await context.Episodes.SingleAsync()).PublishAt = DateTime.UtcNow.AddMinutes(-1);
+                await context.SaveChangesAsync();
+            }
+
+            await OpenAnkaAsync(20, "<p>第一回合</p>");
+            int afterFirst = await CountNotificationsAsync();
+            await OpenAnkaAsync(21, "<p>第二回合</p>");
+
+            Assert.That((afterFirst, await CountNotificationsAsync()), Is.EqualTo((0, 1)));
+        }
+
+        [TestCase(-60, -50, false, 1, TestName = "ForAnkaOpenedAsync_AfterNewEpisodeNoticeIsSent_Notifies")]
+        [TestCase(-60 * 24 * 4, null, false, 1, TestName = "ForAnkaOpenedAsync_EpisodeTooOldForNewEpisodeNotice_Notifies")]
+        [TestCase(60, null, false, 0, TestName = "ForAnkaOpenedAsync_ScheduledEpisode_DoesNotNotify")]
+        [TestCase(-60, -50, true, 0, TestName = "ForAnkaOpenedAsync_BlockedNovel_DoesNotNotify")]
+        public async Task ForAnkaOpenedAsync_FirstAnka_DependsOnEpisodeState(int publishMinutes, int? notifiedMinutes, bool isBlocked, int expected)
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                var episode = await context.Episodes.Include(e => e.Novel).SingleAsync();
+                episode.PublishAt = DateTime.UtcNow.AddMinutes(publishMinutes);
+                episode.NotifiedAt = notifiedMinutes is int minutes ? DateTime.UtcNow.AddMinutes(minutes) : null;
+                episode.Novel!.Block = isBlocked;
+                await context.SaveChangesAsync();
+            }
+
+            await OpenAnkaAsync(20, "<p>第一回合</p>");
+
+            Assert.That(await CountNotificationsAsync(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task ForAnkaDeadlineChangedAsync_WithReadAndUnread_UpdatesOnlyUnreadTitle()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                AddFollow(context, ReaderId);
+                AddFollow(context, Reader2Id);
+                await context.SaveChangesAsync();
+            }
+            await OpenAnkaAsync(20, "<p>第一回合</p>");
+
+            var extended = new DateTime(2030, 1, 2, 3, 4, 0);
+            await using (var context = _database.CreateContext())
+            {
+                await context.Notifications.Where(n => n.ProfileID == Reader2Id).ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
+                await context.Comments.Where(c => c.CommentID == 20).ExecuteUpdateAsync(s => s.SetProperty(c => c.AnkaDeadline, extended));
+                await new NotificationSetter(context).ForAnkaDeadlineChangedAsync(20);
+            }
+
+            await using var verify = _database.CreateContext();
+            var notifications = await verify.Notifications.ToListAsync();
+            var expected = $"{extended:MM/dd HH:mm} 截止";
+            Assert.Multiple(() =>
+            {
+                Assert.That(notifications, Has.Count.EqualTo(2));
+                Assert.That(notifications.Single(n => n.ProfileID == ReaderId).Title, Does.EndWith(expected));
+                Assert.That(notifications.Single(n => n.ProfileID == Reader2Id).Title, Does.Not.EndWith(expected));
+            });
+        }
+
+        /// <summary>
+        /// 新增追蹤測試作品的會員
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        /// <param name="followerId">追蹤者</param>
+        private static void AddFollow(ApplicationDbContext context, string followerId)
+            => context.Follows.Add(new Follow { FollowerID = followerId, NovelID = 1 });
+
+        /// <summary>
+        /// 新增作者在章節開放安價的評論
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="content">評論內容（HTML）</param>
+        /// <param name="deadline">截止時間</param>
+        /// <param name="episodeId">章節 ID</param>
+        private static void AddAnkaComment(ApplicationDbContext context, int commentId, string content, DateTime deadline, int episodeId = 1)
+            => context.Comments.Add(new Comment { CommentID = commentId, Content = content, EpisodeID = episodeId, ProfileID = AuthorId, AnkaDeadline = deadline });
+
+        /// <summary>
+        /// 作者開放一個安價並發出通知
+        /// </summary>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="content">評論內容（HTML）</param>
+        /// <param name="episodeId">章節 ID</param>
+        private async Task OpenAnkaAsync(int commentId, string content, int episodeId = 1)
+        {
+            await using var context = _database.CreateContext();
+            AddAnkaComment(context, commentId, content, DateTime.Now.AddMinutes(10), episodeId);
+            await context.SaveChangesAsync();
+            await new NotificationSetter(context).ForAnkaOpenedAsync(commentId);
+        }
+
+        /// <summary>
+        /// 目前的通知數
+        /// </summary>
+        private async Task<int> CountNotificationsAsync()
+        {
+            await using var verify = _database.CreateContext();
+            return await verify.Notifications.CountAsync();
         }
 
         private static void AddUser(ApplicationDbContext context, string id, int seqNo)

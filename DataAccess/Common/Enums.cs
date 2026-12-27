@@ -105,7 +105,11 @@ public enum NotificationType
 
     /// <summary>影響回流：參與過的支線結果被主線引用（Issue #340）</summary>
     [Display(Name = "影響回流")]
-    ResultCited = 13
+    ResultCited = 13,
+
+    /// <summary>追蹤的作品，或你提過安價的章節，作者開放了新的安價（Issue #425）</summary>
+    [Display(Name = "開放安價")]
+    AnkaOpened = 14
 }
 
 /// <summary>

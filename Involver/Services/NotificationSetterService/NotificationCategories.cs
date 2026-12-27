@@ -10,7 +10,7 @@ public enum NotificationCategory
     /// <summary>別人對你的內容的回應：評論、留言、按讚</summary>
     Interaction,
 
-    /// <summary>追蹤的作品與參與的投票：新章節、新文章、投票結果</summary>
+    /// <summary>追蹤的作品與參與的投票：新章節、新文章、開放安價、投票結果</summary>
     Updates,
 
     /// <summary>成就、意見回饋與一般的系統通知</summary>
@@ -42,7 +42,8 @@ public static class NotificationCategories
     {
         NotificationType.Comment or NotificationType.Reply
             or NotificationType.CommentAgreed or NotificationType.ReplyAgreed => NotificationCategory.Interaction,
-        NotificationType.VotingResult or NotificationType.NewEpisode or NotificationType.NewArticle => NotificationCategory.Updates,
+        NotificationType.VotingResult or NotificationType.NewEpisode or NotificationType.NewArticle
+            or NotificationType.AnkaOpened => NotificationCategory.Updates,
         _ => NotificationCategory.System,
     };
 
@@ -88,7 +89,7 @@ public static class NotificationCategories
     public static string EmptyText(NotificationCategory? category) => category switch
     {
         NotificationCategory.Interaction => "有人評論你的作品、在你的評論底下留言，或讚你的評論與留言時，會在這裡通知你。",
-        NotificationCategory.Updates => "追蹤的作品或作者有新章節、新文章，或你投過的投票結束時，會在這裡通知你。",
+        NotificationCategory.Updates => "追蹤的作品或作者有新章節、新文章，追蹤的作品開放安價，或你投過的投票結束時，會在這裡通知你。",
         NotificationCategory.System => "獲得成就、意見回饋被接受等網站的通知會出現在這裡。",
         _ => "有人回應你的內容、追蹤的作品更新，或你投過的投票結束時，會在這裡通知你。",
     };
