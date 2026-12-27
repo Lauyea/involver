@@ -572,6 +572,12 @@ namespace DataAccess.Data
                 v.HasOne(x => x.Episode)
                     .WithMany(x => x.Votings)
                     .HasForeignKey(x => x.EpisodeID);
+                // Issue #426：一則評論最多一場投票（唯一索引只涵蓋有值的列）。
+                // 不連帶刪除：讀者可能花了 In 幣，投票不能因為刪評論而消失
+                v.HasOne(x => x.Comment)
+                    .WithOne(x => x.Voting)
+                    .HasForeignKey<Voting>(x => x.CommentID)
+                    .OnDelete(DeleteBehavior.NoAction);
             });
             // Issue #294／#295：追蹤通知的排程只讀還沒處理的文章
             modelBuilder.Entity<Article>()

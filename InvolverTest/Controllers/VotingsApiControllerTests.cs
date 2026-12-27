@@ -35,7 +35,7 @@ using NUnit.Framework;
 namespace InvolverTest.Controllers
 {
     /// <summary>
-    /// VotingsApiController 的測試：免費投票（票價 0）、負數票價、章節沒有投票時的回應
+    /// VotingsApiController 的測試：免費投票（票價 0）、負數票價、章節沒有投票時的回應、放在評論裡的投票
     /// </summary>
     [TestFixture]
     public class VotingsApiControllerTests
@@ -113,7 +113,7 @@ namespace InvolverTest.Controllers
             var controller = CreateController(context, ReaderId);
             var before = DateTime.UtcNow;
 
-            var result = await controller.CastVote(new CastVoteApiViewModel { VotingId = 2, OptionId = 3, Value = 10, IsVirtual = true });
+            var result = await controller.CastVoteAsync(new CastVoteApiViewModel { VotingId = 2, OptionId = 3, Value = 10, IsVirtual = true });
 
             Assert.That(result, Is.InstanceOf<OkObjectResult>());
             await using var check = _database.CreateContext();
@@ -129,7 +129,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, ReaderId);
 
-            await controller.CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+            await controller.CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
 
             await using var check = _database.CreateContext();
             var vote = await check.Votes.SingleAsync();
@@ -150,7 +150,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, ReaderId);
 
-            var result = await controller.GetByEpisodeId(EpisodeId);
+            var result = await controller.GetByEpisodeIdAsync(EpisodeId);
 
             var json = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)result.Result!).Value);
             Assert.That(json, Does.Contain("\"VotesCount\":1"));
@@ -201,7 +201,7 @@ namespace InvolverTest.Controllers
 
             await using var context = _database.CreateContext();
             var result = await CreateController(context, ReaderId)
-                .CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
 
             await using var check = _database.CreateContext();
             Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
@@ -223,7 +223,7 @@ namespace InvolverTest.Controllers
 
             await using var context = _database.CreateContext();
             var result = await CreateController(context, ReaderId)
-                .CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
 
             await using var check = _database.CreateContext();
             var ended = await check.Votings.SingleAsync(v => v.VotingID == FreeVotingId);
@@ -238,7 +238,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, ReaderId);
 
-            var result = await controller.CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+            var result = await controller.CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
 
             Assert.That(result, Is.InstanceOf<OkObjectResult>());
             await using var check = _database.CreateContext();
@@ -261,8 +261,8 @@ namespace InvolverTest.Controllers
             var controller = CreateController(context, ReaderId);
             var vote = new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true };
 
-            await controller.CastVote(vote);
-            var second = await controller.CastVote(vote);
+            await controller.CastVoteAsync(vote);
+            var second = await controller.CastVoteAsync(vote);
 
             Assert.That(second, Is.InstanceOf<BadRequestObjectResult>());
             await using var check = _database.CreateContext();
@@ -282,7 +282,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, ReaderId);
 
-            var result = await controller.CastVote(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = -5, IsVirtual = true });
+            var result = await controller.CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = -5, IsVirtual = true });
 
             Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
             await using var check = _database.CreateContext();
@@ -295,7 +295,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, AuthorId);
 
-            var result = await controller.CreateVoting(new CreateVotingViewModel
+            var result = await controller.CreateVotingAsync(new CreateVotingViewModel
             {
                 EpisodeId = EpisodeWithoutVotingId,
                 Title = "負數票價",
@@ -315,7 +315,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, AuthorId);
 
-            var result = await controller.CreateVoting(new CreateVotingViewModel
+            var result = await controller.CreateVotingAsync(new CreateVotingViewModel
             {
                 EpisodeId = EpisodeWithoutVotingId,
                 Title = "免費限值",
@@ -346,11 +346,218 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context, null);
 
-            var result = await controller.GetByEpisodeId(EpisodeWithoutVotingId);
+            var result = await controller.GetByEpisodeIdAsync(EpisodeWithoutVotingId);
 
             var ok = result.Result as OkObjectResult;
             Assert.That(ok, Is.Not.Null);
             Assert.That(((IEnumerable<object>)ok!.Value!).Count(), Is.EqualTo(0));
+        }
+
+        [Test]
+        public async Task CreateVoting_WithoutCommentId_CreatesEpisodeVoting()
+        {
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(NewVoting(commentId: null));
+
+            Assert.That(result.Result, Is.InstanceOf<CreatedResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Votings.SingleAsync(v => v.VotingID != FreeVotingId)).CommentID, Is.Null);
+        }
+
+        [Test]
+        public async Task CreateVoting_OnOwnComment_SavesCommentId()
+        {
+            await AddCommentAsync(10);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(NewVoting(commentId: 10));
+
+            Assert.That(result.Result, Is.InstanceOf<CreatedResult>());
+            await using var check = _database.CreateContext();
+            var voting = await check.Votings.Include(v => v.NormalOptions).SingleAsync(v => v.VotingID != FreeVotingId);
+            Assert.That(voting.CommentID, Is.EqualTo(10));
+            Assert.That(voting.EpisodeID, Is.EqualTo(EpisodeId));
+            Assert.That(voting.NormalOptions, Has.Count.EqualTo(2));
+        }
+
+        /// <summary>
+        /// 不能放投票的評論：不存在、別的章節、別人的、已封鎖、已經開放安價（截止了也算）
+        /// </summary>
+        [TestCase("missing", StatusCodes.Status404NotFound)]
+        [TestCase("otherEpisode", StatusCodes.Status404NotFound)]
+        [TestCase("reader", StatusCodes.Status403Forbidden)]
+        [TestCase("blocked", StatusCodes.Status400BadRequest)]
+        [TestCase("openAnka", StatusCodes.Status409Conflict)]
+        [TestCase("closedAnka", StatusCodes.Status409Conflict)]
+        public async Task CreateVoting_OnInvalidComment_ReturnsErrorAndSavesNothing(string state, int expectedStatus)
+        {
+            if (state != "missing")
+            {
+                await AddCommentAsync(10, comment =>
+                {
+                    comment.EpisodeID = state == "otherEpisode" ? EpisodeWithoutVotingId : EpisodeId;
+                    comment.ProfileID = state == "reader" ? ReaderId : AuthorId;
+                    comment.Block = state == "blocked";
+                    comment.AnkaDeadline = state switch
+                    {
+                        "openAnka" => DateTime.Now.AddHours(1),
+                        "closedAnka" => DateTime.Now.AddHours(-1),
+                        _ => null,
+                    };
+                });
+            }
+
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(NewVoting(commentId: 10));
+
+            Assert.That((result.Result as ObjectResult)?.StatusCode, Is.EqualTo(expectedStatus));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votings.CountAsync(), Is.EqualTo(1));
+            Assert.That(await check.NormalOptions.CountAsync(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task CreateVoting_WhenCommentAlreadyHasEndedVoting_ReturnsConflict()
+        {
+            await AddCommentAsync(10);
+            await AddCommentVotingAsync(2, commentId: 10, end: true);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(NewVoting(commentId: 10));
+
+            Assert.That(result.Result, Is.InstanceOf<ConflictObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votings.CountAsync(v => v.CommentID == 10), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task SaveChanges_SecondVotingOnSameComment_ThrowsDbUpdateException()
+        {
+            await AddCommentAsync(10);
+            await AddCommentVotingAsync(2, commentId: 10);
+
+            Assert.That(() => AddCommentVotingAsync(3, commentId: 10), Throws.InstanceOf<DbUpdateException>());
+        }
+
+        [Test]
+        public async Task GetByEpisodeId_WithEpisodeAndCommentVotings_ReturnsCommentId()
+        {
+            await AddCommentAsync(10);
+            await AddCommentVotingAsync(2, commentId: 10);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, null).GetByEpisodeIdAsync(EpisodeId);
+
+            var json = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)result.Result!).Value);
+            Assert.That(json, Does.Contain("\"VotingID\":2,\"CommentID\":10"));
+            Assert.That(json, Does.Contain("\"VotingID\":1,\"CommentID\":null"));
+        }
+
+        [Test]
+        public async Task GetByEpisodeId_WhenCommentIsBlocked_HidesOnlyItsVoting()
+        {
+            await AddCommentAsync(10, comment => comment.Block = true);
+            await AddCommentVotingAsync(2, commentId: 10);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, null).GetByEpisodeIdAsync(EpisodeId);
+
+            var json = System.Text.Json.JsonSerializer.Serialize(((OkObjectResult)result.Result!).Value);
+            Assert.That(json, Does.Contain("\"VotingID\":1,"));
+            Assert.That(json, Does.Not.Contain("\"VotingID\":2,"));
+        }
+
+        [Test]
+        public async Task CastVote_OnCommentVoting_RecordsVote()
+        {
+            await AddCommentAsync(10);
+            await AddCommentVotingAsync(2, commentId: 10);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, ReaderId).CastVoteAsync(new CastVoteApiViewModel { VotingId = 2, OptionId = 20, Value = 0, IsVirtual = true });
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Votes.SingleAsync()).NormalOptionID, Is.EqualTo(20));
+        }
+
+        [Test]
+        public async Task CastVote_WhenCommentIsBlocked_ReturnsBadRequestAndKeepsExistingVotes()
+        {
+            await AddCommentAsync(10);
+            await AddCommentVotingAsync(2, commentId: 10);
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Votes.Add(new Vote { OwnerID = AuthorId, NormalOptionID = 20, Value = 0 });
+                (await setup.Comments.SingleAsync()).Block = true;
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, ReaderId).CastVoteAsync(new CastVoteApiViewModel { VotingId = 2, OptionId = 20, Value = 0, IsVirtual = true });
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Votes.SingleAsync()).OwnerID, Is.EqualTo(AuthorId));
+        }
+
+        /// <summary>
+        /// 第一章的免費限時投票
+        /// </summary>
+        /// <param name="commentId">要放投票的評論；章節投票為 null</param>
+        private static CreateVotingViewModel NewVoting(int? commentId) => new()
+        {
+            EpisodeId = EpisodeId,
+            CommentId = commentId,
+            Title = "接下來呢",
+            Policy = PolicyType.Equality,
+            Limit = LimitType.Time,
+            Threshold = 0,
+            DeadLine = DateTime.Now.AddDays(1),
+            Options = [new CreateOptionViewModel { Content = "往北走" }, new CreateOptionViewModel { Content = "往南走" }],
+        };
+
+        /// <summary>
+        /// 在第一章新增一則作者的評論
+        /// </summary>
+        /// <param name="id">評論 ID</param>
+        /// <param name="configure">要另外設定的欄位</param>
+        private async Task AddCommentAsync(int id, Action<Comment>? configure = null)
+        {
+            await using var setup = _database.CreateContext();
+            var comment = new Comment { CommentID = id, Content = "<p>第三回合</p>", ProfileID = AuthorId, EpisodeID = EpisodeId, UpdateTime = DateTime.Now };
+            configure?.Invoke(comment);
+            setup.Comments.Add(comment);
+            await setup.SaveChangesAsync();
+        }
+
+        /// <summary>
+        /// 在評論裡新增一場免費投票，選項 ID 是投票 ID 的 10 倍
+        /// </summary>
+        /// <param name="id">投票 ID</param>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="end">是否已經結束</param>
+        private async Task AddCommentVotingAsync(int id, int commentId, bool end = false)
+        {
+            await using var setup = _database.CreateContext();
+            setup.Votings.Add(new Voting
+            {
+                VotingID = id,
+                Title = $"評論投票{id}",
+                Policy = PolicyType.Equality,
+                Limit = LimitType.Time,
+                Threshold = 0,
+                DeadLine = DateTime.Now.AddDays(1),
+                End = end,
+                EpisodeID = EpisodeId,
+                CommentID = commentId,
+                OwnerID = AuthorId,
+                NormalOptions = [new NormalOption { NormalOptionID = id * 10, Content = "往北走" }],
+            });
+            await setup.SaveChangesAsync();
         }
     }
 }

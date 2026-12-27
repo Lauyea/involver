@@ -108,6 +108,24 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task OpenAsync_OnCommentWithVoting_ReturnsConflictAndKeepsItClosed()
+        {
+            int commentId = await AddCommentAsync(AuthorId, deadline: null);
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Votings.Add(new Voting { Title = "接下來呢", EpisodeID = EpisodeId, CommentID = commentId, OwnerID = AuthorId });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+
+            var result = await CreateService(context).OpenAsync(commentId, AuthorId, Now.AddDays(1));
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
+            Assert.That(await GetDeadlineAsync(commentId), Is.Null);
+        }
+
+        [Test]
         public async Task CloseAsync_WhileOpen_SetsDeadlineToNow()
         {
             int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));

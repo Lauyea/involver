@@ -1774,6 +1774,9 @@ namespace DataAccess.Migrations
                     b.Property<int?>("CoinLimit")
                         .HasColumnType("int");
 
+                    b.Property<int?>("CommentID")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime2");
 
@@ -1820,6 +1823,10 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("VotingID");
+
+                    b.HasIndex("CommentID")
+                        .IsUnique()
+                        .HasFilter("[CommentID] IS NOT NULL");
 
                     b.HasIndex("EndedAt");
 
@@ -3351,6 +3358,11 @@ namespace DataAccess.Migrations
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.Voting", b =>
                 {
+                    b.HasOne("DataAccess.Models.Comment", "Comment")
+                        .WithOne("Voting")
+                        .HasForeignKey("DataAccess.Models.NovelModel.Voting", "CommentID")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("DataAccess.Models.NovelModel.Episode", "Episode")
                         .WithMany("Votings")
                         .HasForeignKey("EpisodeID")
@@ -3361,6 +3373,8 @@ namespace DataAccess.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerID")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Comment");
 
                     b.Navigation("Episode");
                 });
@@ -3576,6 +3590,8 @@ namespace DataAccess.Migrations
                     b.Navigation("Dices");
 
                     b.Navigation("Messages");
+
+                    b.Navigation("Voting");
                 });
 
             modelBuilder.Entity("DataAccess.Models.ContentListModel.ContentList", b =>

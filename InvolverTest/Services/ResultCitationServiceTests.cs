@@ -217,6 +217,23 @@ namespace InvolverTest.Services
             Assert.That(await service.GetEpisodeCitationsAsync(101), Has.Count.EqualTo(1));
         }
 
+        [Test]
+        public async Task GetEpisodeCitationsAsync_WhenVotingCommentIsBlocked_HidesVotingEverywhere()
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            await service.AddAsync(AuthorId, 101, "v:1");
+            await service.AddAsync(AuthorId, 101, "n:20");
+            (await context.Votings.SingleAsync(v => v.VotingID == 1)).Comment = new Comment { Content = "第一回合", ProfileID = AuthorId, EpisodeID = 201, Block = true };
+            await context.SaveChangesAsync();
+
+            var links = await service.GetEpisodeCitationsAsync(101);
+            var editor = await service.GetEditorAsync(AuthorId, 101);
+
+            Assert.That(links.Select(l => l.Url), Is.EqualTo(new[] { "/Novels/Details/20" }));
+            Assert.That(editor!.SideStories, Is.Empty, "已封鎖的投票不能再引用，整條支線已經引用過");
+        }
+
         /// <summary>
         /// 建立服務，通知用替身記錄
         /// </summary>

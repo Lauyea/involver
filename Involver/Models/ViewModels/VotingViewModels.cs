@@ -9,6 +9,11 @@ namespace Involver.Models.ViewModels
         public int EpisodeId { get; set; }
 
         /// <summary>
+        /// 要放投票的評論（Issue #426）；null 是章節投票，顯示在正文後面
+        /// </summary>
+        public int? CommentId { get; set; }
+
+        /// <summary>
         /// 投票標題；長度和資料庫欄位一致，超過時回 400 而不是讓資料庫截斷錯誤變成 500（Issue #403）
         /// </summary>
         [Required(ErrorMessage = "請填寫投票標題。")]

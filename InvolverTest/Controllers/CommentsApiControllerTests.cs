@@ -398,6 +398,68 @@ namespace InvolverTest.Controllers
             Assert.That(await check.Comments.AnyAsync(c => c.CommentID == commentId), Is.True);
         }
 
+        [Test]
+        public async Task DeleteComment_WithVoting_ReturnsBadRequestAndKeepsCommentAndVoting()
+        {
+            int commentId = await AddCommentWithVotingAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Agrees.Add(new Agree { CommentID = commentId, ProfileID = AuthorId, UpdateTime = System.DateTime.Now });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context).DeleteCommentAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(c => c.CommentID == commentId), Is.True);
+            Assert.That(await check.Agrees.CountAsync(), Is.EqualTo(1));
+            Assert.That((await check.Votings.SingleAsync()).CommentID, Is.EqualTo(commentId));
+        }
+
+        [Test]
+        public async Task DeleteComment_WithoutVoting_DeletesComment()
+        {
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context).DeleteCommentAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<NoContentResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task GetComments_WithVotingOnOneComment_OnlyThatOneCannotBeDeleted()
+        {
+            int votingCommentId = await AddCommentWithVotingAsync();
+            int plainCommentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+
+            var controller = CreateController(context);
+            var result = await controller.GetCommentsAsync("episodes", EpisodeId);
+
+            var comments = (List<CommentDto>)((OkObjectResult)result).Value!;
+            Assert.That(comments.Single(c => c.CommentID == votingCommentId).CanDelete, Is.False);
+            Assert.That(comments.Single(c => c.CommentID == plainCommentId).CanDelete, Is.True);
+        }
+
+        /// <summary>
+        /// 新增一則作者在章節的評論，裡面有一場投票
+        /// </summary>
+        /// <returns>評論 ID</returns>
+        private async Task<int> AddCommentWithVotingAsync()
+        {
+            int commentId = await AddCommentAsync("<p>第三回合</p>", withTextDice: false);
+            await using var setup = _database.CreateContext();
+            setup.Votings.Add(new Voting { Title = "接下來呢", EpisodeID = EpisodeId, CommentID = commentId, OwnerID = AuthorId });
+            await setup.SaveChangesAsync();
+            return commentId;
+        }
+
         /// <summary>
         /// 新增一位讀者
         /// </summary>

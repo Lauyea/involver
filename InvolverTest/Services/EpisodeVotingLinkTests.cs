@@ -73,6 +73,25 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetCandidatesAsync_WhenCommentIsBlocked_ExcludesOnlyItsVoting()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: Now.AddDays(-10));
+                AddVoting(context, 1, episodeId: 1, endedAt: Now.AddDays(-9));
+                AddVoting(context, 2, episodeId: 1, endedAt: Now.AddDays(-8));
+                context.Comments.Add(new Comment { CommentID = 1, Content = "第一回合", ProfileID = AuthorId, EpisodeID = 1, Voting = context.Votings.Local.Single(v => v.VotingID == 1) });
+                context.Comments.Add(new Comment { CommentID = 2, Content = "第二回合", ProfileID = AuthorId, EpisodeID = 1, Block = true, Voting = context.Votings.Local.Single(v => v.VotingID == 2) });
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var candidates = await EpisodeVotingLink.GetCandidatesAsync(query, novelId: 1, episodeId: null);
+
+            Assert.That(candidates.Select(c => c.VotingId), Is.EqualTo(new[] { 1 }));
+        }
+
+        [Test]
         public async Task GetCandidatesAsync_WhenCreatingEpisode_ReturnsEndedVotingsOfAllEpisodes()
         {
             using (var context = _database.CreateContext())

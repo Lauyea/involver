@@ -193,7 +193,7 @@ namespace DataAccess.Services
 
         /// <summary>
         /// 通知每位投票者自己的選項是否被選中，連到章節的投票區塊。作品的作者自己投的票不通知；
-        /// 章節或作品已刪除時不通知。投票是讀者一起決定故事往哪走，不是比賽，
+        /// 章節或作品已刪除，或投票所在的評論被封鎖時不通知。投票是讀者一起決定故事往哪走，不是比賽，
         /// 所以用「被選中／另一種可能」，不用勝負的說法（Issue #299）
         /// </summary>
         private async Task AddResultNotificationsAsync(int votingId, DateTime nowUtc, CancellationToken cancellationToken)
@@ -206,7 +206,8 @@ namespace DataAccess.Services
                     v.Policy,
                     v.EpisodeID,
                     v.Episode!.NovelID,
-                    Hidden = v.Episode.IsDeleted || v.Episode.Novel!.IsDeleted || v.Episode.Novel.Block,
+                    Hidden = v.Episode.IsDeleted || v.Episode.Novel!.IsDeleted || v.Episode.Novel.Block
+                        || (v.CommentID != null && v.Comment!.Block),
                     NovelTitle = v.Episode.Novel!.Title,
                     AuthorId = v.Episode.Novel.ProfileID,
                     // 被撤銷的票不算票數

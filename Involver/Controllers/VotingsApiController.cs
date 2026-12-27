@@ -40,8 +40,13 @@ public class VotingsApiController(
     VotingEndService votingEndService,
     ILogger<VotingsApiController> logger) : ControllerBase
 {
+    /// <summary>
+    /// 投票：檢查投票還能不能投、扣款並記錄這一票
+    /// </summary>
+    /// <param name="voteVM">投票、選項、票價與幣別</param>
+    /// <param name="cancellationToken">取消權杖；只用在扣款之前的檢查</param>
     [HttpPost("cast")]
-    public async Task<IActionResult> CastVote(CastVoteApiViewModel voteVM)
+    public async Task<IActionResult> CastVoteAsync(CastVoteApiViewModel voteVM, CancellationToken cancellationToken = default)
     {
         var userId = userManager.GetUserId(User);
         if (userId == null)
@@ -59,6 +64,13 @@ public class VotingsApiController(
         if (voter == null || voting == null)
         {
             return NotFound("找不到投票或使用者資料。");
+        }
+
+        // 投票所在的評論被封鎖時不能再投，已經投的票保留（Issue #426）
+        if (voting.CommentID is { } commentId
+            && await context.Comments.AnyAsync(c => c.CommentID == commentId && c.Block, cancellationToken))
+        {
+            return BadRequest("這場投票所在的評論已被封鎖，不能投票。");
         }
 
         // 過了期限或已經達到上限、只是還沒被排程結束的投票，先結束再拒絕這一票（Issue #295）
@@ -266,8 +278,14 @@ public class VotingsApiController(
         }
     }
 
+    /// <summary>
+    /// 章節作者新增投票。帶 <see cref="CreateVotingViewModel.CommentId"/> 時放在作者自己的那則評論裡，否則是章節投票（Issue #426）
+    /// </summary>
+    /// <param name="votingVM">投票的設定與選項</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>建立的投票</returns>
     [HttpPost]
-    public async Task<ActionResult<Voting>> CreateVoting(CreateVotingViewModel votingVM)
+    public async Task<ActionResult<Voting>> CreateVotingAsync(CreateVotingViewModel votingVM, CancellationToken cancellationToken = default)
     { 
         if (!ModelState.IsValid)
         {
@@ -348,6 +366,7 @@ public class VotingsApiController(
         var voting = new Voting
         {
             EpisodeID = votingVM.EpisodeId,
+            CommentID = votingVM.CommentId,
             OwnerID = profile.ProfileID,
             Title = votingVM.Title,
             Policy = votingVM.Policy,
@@ -383,13 +402,25 @@ public class VotingsApiController(
         }
 
         context.Votings.Add(voting);
-        await context.SaveChangesAsync();
+
+        await using (var transaction = await context.Database.BeginTransactionAsync(cancellationToken))
+        {
+            if (votingVM.CommentId is { } commentId
+                && await CheckVotingCommentAsync(commentId, votingVM.EpisodeId, profile.ProfileID, cancellationToken) is { } error)
+            {
+                return error;
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted]);
 
         var result = new
         {
             voting.VotingID,
+            voting.CommentID,
             voting.Title,
             voting.Policy,
             voting.Limit,
@@ -412,12 +443,59 @@ public class VotingsApiController(
         };
 
         // Return the created voting with a 201 status code
-        return CreatedAtAction(nameof(GetByEpisodeId), new { episodeId = voting.EpisodeID }, result);
+        return Created($"/api/v1/votings/ByEpisode/{voting.EpisodeID}", result);
     }
 
+    /// <summary>
+    /// 鎖住要放投票的評論，再檢查能不能新增投票：屬於這一章、是作者自己的、沒有被封鎖、沒有開放安價，也還沒有投票（Issue #426）。
+    /// 要在交易裡呼叫：開放安價與刪除評論也會先鎖同一則評論，同時送出時只有一個會成功
+    /// </summary>
+    /// <param name="commentId">評論 ID</param>
+    /// <param name="episodeId">投票的章節 ID</param>
+    /// <param name="authorId">章節作者</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>不能新增時的回應；可以新增時為 null</returns>
+    private async Task<ActionResult> CheckVotingCommentAsync(int commentId, int episodeId, string authorId, CancellationToken cancellationToken)
+    {
+        await context.LockCommentAsync(commentId, cancellationToken);
+
+        var comment = await context.Comments
+            .Where(c => c.CommentID == commentId)
+            .Select(c => new { c.EpisodeID, c.ProfileID, c.Block, HasAnka = c.AnkaDeadline != null, HasVoting = c.Voting != null })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (comment?.EpisodeID != episodeId)
+        {
+            return NotFound("這一章找不到這則評論。");
+        }
+
+        if (comment.ProfileID != authorId)
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, "只能在自己的評論新增投票。");
+        }
+
+        if (comment.Block)
+        {
+            return BadRequest("這則評論已被封鎖，不能新增投票。");
+        }
+
+        if (comment.HasAnka)
+        {
+            return Conflict("這則評論已經開放安價，不能再新增投票。");
+        }
+
+        return comment.HasVoting ? Conflict("這則評論已經有投票了。") : null;
+    }
+
+    /// <summary>
+    /// 取得一章的投票，由新到舊；章節投票與評論投票都包含，用 <c>CommentID</c> 分辨（Issue #426）。
+    /// 所在評論被封鎖的投票不列出
+    /// </summary>
+    /// <param name="episodeId">章節 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
     [HttpGet("ByEpisode/{episodeId}")]
     [AllowAnonymous]
-    public async Task<ActionResult<IEnumerable<object>>> GetByEpisodeId(int episodeId)
+    public async Task<ActionResult<IEnumerable<object>>> GetByEpisodeIdAsync(int episodeId, CancellationToken cancellationToken = default)
     {
         var userId = userManager.GetUserId(User);
 
@@ -435,9 +513,10 @@ public class VotingsApiController(
         var votings = await context.Votings
             .Include(v => v.NormalOptions)
             .Where(v => v.EpisodeID == episodeId)
+            .WhereCommentNotBlocked()
             .OrderByDescending(v => v.VotingID)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         // 章節沒有投票是正常狀態，回傳空陣列（回 404 會讓瀏覽器 console 出現錯誤）
         if (votings.Count == 0)
@@ -493,6 +572,7 @@ public class VotingsApiController(
         var result = votings.Select(v => new
         {
             v.VotingID,
+            v.CommentID,
             v.Title,
             v.Policy,
             v.Limit,

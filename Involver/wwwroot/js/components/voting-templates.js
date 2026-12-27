@@ -1,7 +1,7 @@
 /**
  * 建立投票時可以一鍵帶入的投票範本（Issue #301）。
  *
- * 範本只是預填表單，作者仍可修改；不改變投票的驗證與權限（見 VotingsApiController.CreateVoting）。
+ * 範本只是預填表單，作者仍可修改；不改變投票的驗證與權限（見 VotingsApiController.CreateVotingAsync）。
  * 設計原則：讀者不決定角色的內心，關鍵轉折可以投票，但選項由作者寫。
  */
 

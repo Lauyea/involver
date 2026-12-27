@@ -184,6 +184,8 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
                 SideStoryDeleted = c.VotingId != null
                     ? c.Voting!.Episode!.IsDeleted || c.Voting.Episode.Novel!.IsDeleted || c.Voting.Episode.Novel.Block
                     : c.Novel!.IsDeleted || c.Novel.Block,
+                // 投票所在的評論被封鎖時，連過去看不到那場投票（Issue #426）
+                VotingBlocked = c.VotingId != null && c.Voting!.CommentID != null && c.Voting.Comment!.Block,
                 VotingTitle = c.VotingId != null ? c.Voting!.Title : null,
                 VotingEpisodeId = c.VotingId != null ? c.Voting!.EpisodeID : (int?)null,
                 VotingEpisodePublishAt = c.VotingId != null ? c.Voting!.Episode!.PublishAt : null,
@@ -192,7 +194,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
             .ToListAsync(cancellationToken);
 
         return rows
-            .Where(r => !r.SideStoryDeleted && (r.VotingEpisodePublishAt == null || r.VotingEpisodePublishAt <= nowUtc))
+            .Where(r => !r.SideStoryDeleted && !r.VotingBlocked && (r.VotingEpisodePublishAt == null || r.VotingEpisodePublishAt <= nowUtc))
             .Select(r => r.VotingId == null
                 ? new EpisodeCitationLink(r.SideStoryId, r.SideStoryTitle, null, $"/Novels/Details/{r.SideStoryId}")
                 : new EpisodeCitationLink(r.SideStoryId, r.SideStoryTitle, $"〈{r.VotingTitle}〉的結果", $"/Episodes/Details?id={r.VotingEpisodeId}#voting-{r.VotingId}"))
@@ -261,6 +263,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
         var votings = await context.Votings
             .Where(v => v.End && novelIds.Contains(v.Episode!.NovelID) && !v.Episode.IsDeleted)
             .Where(v => v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc)
+            .WhereCommentNotBlocked()
             .OrderBy(v => v.EpisodeID)
             .ThenBy(v => v.VotingID)
             .Select(v => new { v.VotingID, v.Title, v.EpisodeID, v.Episode!.NovelID })

@@ -92,6 +92,16 @@ namespace DataAccess.Models.NovelModel
         public Episode? Episode { get; set; }
 
         /// <summary>
+        /// 投票所在的評論（FK to Comment，Issue #426）。null 是章節投票，顯示在正文後面；
+        /// 有值是評論投票，順序跟著那則評論。評論一定屬於 <see cref="EpisodeID"/> 的章節
+        /// </summary>
+        public int? CommentID { get; set; }
+        /// <summary>
+        /// Reference navigation to Comment
+        /// </summary>
+        public Comment? Comment { get; set; }
+
+        /// <summary>
         /// Collection navigation to NormalOption
         /// </summary>
         public ICollection<NormalOption>? NormalOptions { get; set; }

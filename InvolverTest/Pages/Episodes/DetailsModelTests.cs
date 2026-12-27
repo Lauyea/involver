@@ -156,6 +156,93 @@ namespace InvolverTest.Pages.Episodes
         }
 
         [Test]
+        public async Task OnGetMarkdownAsync_WithEpisodeAndCommentVotings_PutsEachWhereItBelongs()
+        {
+            SeedEpisodes((1, false));
+            SeedReader();
+            SeedComment(null, null);
+            using (var context = _database.CreateContext())
+            {
+                int commentId = context.Comments.Single().CommentID;
+                context.Votings.Add(CreateVoting("章節的投票", commentId: null, deadLine: DateTime.Now.AddDays(1)));
+                // 已經過了期限、排程還沒結束的投票，匯出時要顯示結果；撤銷的票不算
+                var ended = CreateVoting("評論的投票", commentId, deadLine: DateTime.Now.AddMinutes(-1));
+                ended.NormalOptions!.First().Votes = [new Vote { OwnerID = ReaderId, Value = 0 }, new Vote { OwnerID = AuthorId, Value = 0, RevokedAt = DateTime.UtcNow }];
+                context.Votings.Add(ended);
+                context.SaveChanges();
+            }
+
+            var markdown = await GetMarkdownAsync();
+
+            int commentsIndex = markdown.IndexOf("## 評論與留言", StringComparison.Ordinal);
+            var body = markdown[..commentsIndex];
+            var comments = markdown[commentsIndex..];
+            Assert.That(body, Does.Contain("## 投票"));
+            Assert.That(body, Does.Contain("**章節的投票**"));
+            Assert.That(body, Does.Contain("投票中，"));
+            Assert.That(body, Does.Not.Contain("評論的投票"));
+            Assert.That(comments, Does.Contain("#### 投票"));
+            Assert.That(comments, Does.Contain("**評論的投票**"));
+            Assert.That(comments, Does.Contain("- 往北走：1 票（100%），**被選中**"));
+            Assert.That(comments.IndexOf("接下來往哪走？", StringComparison.Ordinal), Is.LessThan(comments.IndexOf("**評論的投票**", StringComparison.Ordinal)));
+        }
+
+        [Test]
+        public async Task OnGetMarkdownAsync_WithoutVotings_HasNoVotingSection()
+        {
+            SeedEpisodes((1, false));
+            SeedComment(null, null);
+
+            Assert.That(await GetMarkdownAsync(), Does.Not.Contain("投票"));
+        }
+
+        [Test]
+        public async Task OnGetAsync_WhenVotingCommentIsBlocked_HidesVotingAndBasedOnLink()
+        {
+            SeedEpisodes((1, false), (2, false));
+            using (var context = _database.CreateContext())
+            {
+                var voting = CreateVoting("被封鎖的投票", commentId: null, deadLine: DateTime.Now.AddDays(1));
+                voting.Comment = new Comment { Content = "違規內容", ProfileID = AuthorId, EpisodeID = 1, Block = true };
+                context.Votings.Add(voting);
+                context.Votings.Add(CreateVoting("章節的投票", commentId: null, deadLine: DateTime.Now.AddDays(2)));
+                context.SaveChanges();
+                context.Episodes.Single(e => e.EpisodeID == 2).BasedOnVotingID = voting.VotingID;
+                context.SaveChanges();
+            }
+
+            using var query = _database.CreateContext();
+            var votingPage = CreatePage(query);
+            await votingPage.OnGetAsync(1, null, CancellationToken.None);
+            var nextPage = CreatePage(query);
+            await nextPage.OnGetAsync(2, null, CancellationToken.None);
+
+            Assert.That(votingPage.Votings.Select(v => v.Title), Is.EqualTo(new[] { "章節的投票" }));
+            Assert.That(votingPage.PageMeta.Description, Does.StartWith("投票進行中：章節的投票"));
+            Assert.That(nextPage.BasedOnVoting, Is.Null);
+        }
+
+        /// <summary>
+        /// 建立第 1 章的免費限時投票，有兩個選項
+        /// </summary>
+        /// <param name="title">標題</param>
+        /// <param name="commentId">投票所在的評論；章節投票為 null</param>
+        /// <param name="deadLine">期限</param>
+        /// <returns>還沒存檔的投票</returns>
+        private static Voting CreateVoting(string title, int? commentId, DateTime deadLine) => new()
+        {
+            Title = title,
+            EpisodeID = 1,
+            CommentID = commentId,
+            OwnerID = AuthorId,
+            Policy = PolicyType.Equality,
+            Limit = LimitType.Time,
+            DeadLine = deadLine,
+            CreateTime = DateTime.Now,
+            NormalOptions = [new NormalOption { Content = "往北走" }, new NormalOption { Content = "往南走" }],
+        };
+
+        [Test]
         public async Task OnGetMarkdownAsync_WhenNotAuthor_ReturnsForbid()
         {
             SeedEpisodes((1, false));

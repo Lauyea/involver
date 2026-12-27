@@ -255,6 +255,8 @@ async Task CleanAsync()
         INSERT INTO @novels SELECT NovelID FROM Novels WHERE ProfileID LIKE {0};
         INSERT INTO @articles SELECT ArticleID FROM Articles WHERE ProfileID LIKE {0};
 
+        -- 評論投票參照評論（外鍵是 NoAction，Issue #426），要先解除才能刪評論；投票本身跟著章節刪除
+        UPDATE Votings SET CommentID = NULL WHERE OwnerID LIKE {0};
         DELETE FROM Comments WHERE NovelID IN (SELECT Id FROM @novels)
             OR EpisodeID IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
             OR ArticleID IN (SELECT Id FROM @articles);
