@@ -496,13 +496,43 @@ namespace InvolverTest.Services
             }
             await using var context = _database.CreateContext();
 
-            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+            var ankas = (await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA))!.Ankas;
 
-            Assert.That(ankas!.Select(a => a.CommentId), Is.EqualTo(new[] { closed, open }));
-            Assert.That(ankas!.Select(a => a.CommentId), Has.None.EqualTo(plain));
-            Assert.That(ankas!.Select(a => (a.IsOpen, a.RemainingMilliseconds, a.Count, a.HasCurrentUserAnka)),
+            Assert.That(ankas.Select(a => a.CommentId), Is.EqualTo(new[] { closed, open }));
+            Assert.That(ankas.Select(a => a.CommentId), Has.None.EqualTo(plain));
+            Assert.That(ankas.Select(a => (a.IsOpen, a.RemainingMilliseconds, a.Count, a.HasCurrentUserAnka)),
                 Is.EqualTo(new (bool, long, int, bool?)[] { (false, 0, 0, false), (true, 600_000, 2, true) }));
-            Assert.That(ankas![0].Preview, Is.EqualTo("安價"));
+            Assert.That(ankas[0].Preview, Is.EqualTo("安價"));
+        }
+
+        [Test]
+        public async Task GetEpisodeAnkasAsync_WithResultAfterLastAnka_ReturnsLatestUnblockedAuthorComment()
+        {
+            await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int result = await AddCommentAsync(AuthorId, deadline: null);
+            int blocked = await AddCommentAsync(AuthorId, deadline: null);
+            await AddCommentAsync(ReaderA, deadline: null);
+            await using (var setup = _database.CreateContext())
+            {
+                (await setup.Comments.SingleAsync(c => c.CommentID == blocked)).Block = true;
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContext();
+
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+
+            Assert.That(list!.LatestAuthorCommentId, Is.EqualTo(result));
+        }
+
+        [Test]
+        public async Task GetEpisodeAnkasAsync_WithoutAuthorComment_LatestAuthorCommentIdIsNull()
+        {
+            await AddCommentAsync(ReaderA, deadline: null);
+            await using var context = _database.CreateContext();
+
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+
+            Assert.That(list!.LatestAuthorCommentId, Is.Null);
         }
 
         [TestCase(null)]
@@ -512,9 +542,9 @@ namespace InvolverTest.Services
             await AddCommentAsync(AuthorId, Now.AddMinutes(10));
             await using var context = _database.CreateContext();
 
-            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
 
-            Assert.That(ankas!.Single().HasCurrentUserAnka, Is.Null);
+            Assert.That(list!.Ankas.Single().HasCurrentUserAnka, Is.Null);
         }
 
         [Test]
@@ -525,9 +555,9 @@ namespace InvolverTest.Services
             await using var context = _database.CreateContext();
             await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(anka)]);
 
-            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
 
-            Assert.That(ankas!.Single().IsDrawn, Is.True);
+            Assert.That(list!.Ankas.Single().IsDrawn, Is.True);
         }
 
         [TestCase(null, false)]
@@ -544,9 +574,9 @@ namespace InvolverTest.Services
             }
             await using var context = _database.CreateContext();
 
-            var ankas = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
 
-            Assert.That(ankas != null, Is.EqualTo(isVisible));
+            Assert.That(list != null, Is.EqualTo(isVisible));
         }
 
         [Test]

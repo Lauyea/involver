@@ -21,14 +21,14 @@ namespace Involver.Controllers;
 public class EpisodeAnkasApiController(IAnkaService ankaService, UserManager<InvolverUser> userManager) : ControllerBase
 {
     /// <summary>
-    /// 取得一章裡所有開放過安價的留言
+    /// 取得一章裡所有開放過安價的留言，以及作者最新的評論
     /// </summary>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>安價列表；章節不存在或還沒發布時 404</returns>
     [HttpGet]
     [AllowAnonymous]
-    public async Task<ActionResult<List<EpisodeAnkaDto>>> GetEpisodeAnkasAsync(int episodeId, CancellationToken cancellationToken)
+    public async Task<ActionResult<EpisodeAnkaListDto>> GetEpisodeAnkasAsync(int episodeId, CancellationToken cancellationToken)
     {
         var ankas = await ankaService.GetEpisodeAnkasAsync(episodeId, userManager.GetUserId(User), cancellationToken);
         return ankas == null ? NotFound() : ankas;

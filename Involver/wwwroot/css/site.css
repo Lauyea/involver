@@ -2897,6 +2897,21 @@ nav.comment-pager {
     min-height: 40px;
 }
 
+/* 作者過濾安價時的「顯示全部留言」開關（Issue #425） */
+.anka-panel__show-all {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+    margin-bottom: 0;
+}
+
+/* 整段文字都能點，觸控高度至少 40px */
+.anka-panel__show-all .form-check-label {
+    align-items: center;
+    display: flex;
+    min-height: 40px;
+}
+
 .anka-badge {
     background: var(--md-surface-container-highest);
     border-radius: 999px;
@@ -2984,6 +2999,22 @@ nav.comment-pager {
 }
 
 .anka-list__item:focus-visible {
+    outline: 2px solid var(--md-primary);
+    outline-offset: 2px;
+}
+
+/* 列表下面的「作者的最新評論」連結（Issue #425） */
+.anka-list__latest {
+    align-items: center;
+    border-radius: 8px;
+    display: inline-flex;
+    gap: 8px;
+    margin-top: 8px;
+    min-height: 48px;
+    padding: 0 16px;
+}
+
+.anka-list__latest:focus-visible {
     outline: 2px solid var(--md-primary);
     outline-offset: 2px;
 }

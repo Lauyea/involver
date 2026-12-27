@@ -14,6 +14,8 @@ const createAnkaListApp = (el) => createApp({
     return {
       /** @type {Array<Object>} - 這一章的安價，依留言順序 */
       ankas: [],
+      /** @type {number|null} - 作者最新的評論 ID；沒有評論時為 null（Issue #425） */
+      latestAuthorCommentId: null,
       /** @type {number} - 倒數用的現在時間（毫秒時間戳記） */
       now: Date.now(),
       /** @type {number} - 最近一次載入的編號：連續載入時只採用最後一次的回應 */
@@ -60,11 +62,12 @@ const createAnkaListApp = (el) => createApp({
       try {
         const response = await fetch(`/api/v1/episodes/${el.dataset.episodeId}/ankas`);
         if (!response.ok) throw new Error(`Failed to fetch ankas: ${response.status}`);
-        const ankas = await response.json();
+        const { ankas, latestAuthorCommentId } = await response.json();
         if (requestId !== this.requestId) return;
 
         this.now = Date.now();
         this.ankas = ankas.map(anka => ({ ...anka, endsAt: getCountdownEnd(anka.remainingMilliseconds) }));
+        this.latestAuthorCommentId = latestAuthorCommentId;
       } catch (error) {
         console.error(error);
       }
@@ -101,20 +104,20 @@ const createAnkaListApp = (el) => createApp({
     },
     /**
      * 留言的錨點，由 comments.js 載入留言所在的頁並捲過去
-     * @param {Object} anka - 安價
+     * @param {number} commentId - 留言 ID
      * @returns {string} 例如 #comment-123
      */
-    getCommentLink(anka) {
-      return `#comment-${anka.commentId}`;
+    getCommentLink(commentId) {
+      return `#comment-${commentId}`;
     },
     /**
      * 再點一次同一則時網址沒有變，瀏覽器不會發出 hashchange，要自己補上，換頁之後才跳得回去
      * @param {MouseEvent} event - 點擊；按著 Ctrl、Cmd 或 Shift 是要開新分頁或視窗，不處理
-     * @param {Object} anka - 安價
+     * @param {number} commentId - 留言 ID
      */
-    showComment(event, anka) {
+    showComment(event, commentId) {
       if (event.ctrlKey || event.metaKey || event.shiftKey) return;
-      if (window.location.hash === this.getCommentLink(anka)) {
+      if (window.location.hash === this.getCommentLink(commentId)) {
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       }
     },
