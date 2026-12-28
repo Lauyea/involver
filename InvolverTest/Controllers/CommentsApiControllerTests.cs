@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
@@ -20,6 +22,7 @@ using InvolverTest.Infrastructure;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.AspNetCore.Mvc;
@@ -149,6 +152,60 @@ namespace InvolverTest.Controllers
             Assert.That((await check.Comments.SingleAsync()).DiceRolledCount, Is.Zero);
             var created = GetCreatedComment(result);
             Assert.That(created.HasRolledDice, Is.False);
+        }
+
+        [Test]
+        public async Task CreateComment_WithPlainTextAtLimit_SavesWholeContent()
+        {
+            // & 跳脫後最長（&amp;），是純文字轉成 HTML 後最長的情況
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto { Content = new string('&', Parameters.CommentLength), IsPlainText = true, From = "episodes", FromID = EpisodeId };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<CreatedAtActionResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync()).Content, Has.Length.EqualTo((Parameters.CommentLength * 5) + "<p></p>".Length));
+        }
+
+        [Test]
+        public async Task CreateComment_WhenSanitizedContentOverLimit_ReturnsBadRequestAndSavesNothing()
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            var dto = new CreateCommentDto { Content = CreateContentLongerAfterSanitizing(), From = "episodes", FromID = EpisodeId };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task UpdateComment_WhenSanitizedContentOverLimit_ReturnsBadRequestAndKeepsContent()
+        {
+            const string original = "<p>原本的留言</p>";
+            int commentId = await AddCommentAsync(original, withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var result = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = CreateContentLongerAfterSanitizing() }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync(c => c.CommentID == commentId)).Content, Is.EqualTo(original));
+        }
+
+        [TestCase(nameof(CommentsApiController.CreateCommentAsync))]
+        [TestCase(nameof(CommentsApiController.UpdateCommentAsync))]
+        public void RequestSizeLimit_OnContentActions_AllowsContentAtLimit(string actionName)
+        {
+            var limit = typeof(CommentsApiController).GetMethod(actionName)!.GetCustomAttribute<RequestSizeLimitAttribute>() as IRequestSizeLimitMetadata;
+
+            // 中文的 UTF-8 是 3 個位元組
+            Assert.That(limit?.MaxRequestBodySize, Is.GreaterThan(Parameters.CommentHtmlLength * 3));
         }
 
         [Test]
@@ -477,6 +534,16 @@ namespace InvolverTest.Controllers
             setup.Votings.Add(new Voting { Title = "接下來呢", EpisodeID = EpisodeId, CommentID = commentId, OwnerID = AuthorId });
             await setup.SaveChangesAsync();
             return commentId;
+        }
+
+        /// <summary>
+        /// 產生送出時在上限內、消毒後超過上限的內容：消毒會替每張圖片加上 class
+        /// </summary>
+        /// <returns>評論的 HTML</returns>
+        private static string CreateContentLongerAfterSanitizing()
+        {
+            const string image = "<img src=\"/a.png\">";
+            return string.Concat(Enumerable.Repeat(image, Parameters.CommentHtmlLength / image.Length));
         }
 
         /// <summary>

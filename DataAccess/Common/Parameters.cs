@@ -116,8 +116,20 @@ namespace DataAccess.Common
 
         public const int ArticleLength = 65536;
 
+        /// <summary>
+        /// 評論最多的字數：畫面上看得到的字，不含 HTML 標籤
+        /// </summary>
         public const int CommentLength = 16384;
 
+        /// <summary>
+        /// 評論的 HTML 最多的字元數。標籤、樣式與跳脫字元也占長度，所以是 <see cref="CommentLength"/> 的 8 倍：
+        /// 純文字跳脫後最多約 5 倍，格式最多的評論約 7.7 倍
+        /// </summary>
+        public const int CommentHtmlLength = CommentLength * 8;
+
+        /// <summary>
+        /// 評論底下的留言最多的字數，和資料庫欄位的長度相同
+        /// </summary>
         public const int MessageLength = 1024;
 
         /// <summary>
