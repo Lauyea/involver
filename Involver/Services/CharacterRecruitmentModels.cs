@@ -68,6 +68,13 @@ public static class CharacterCard
     /// <summary>長文字內容最多的字數</summary>
     public const int LongValueLength = 2000;
 
+    /// <summary>
+    /// 欄位內容消毒後的長度上限：輸入上限的兩倍，留給補上的標籤與跳脫的符號
+    /// </summary>
+    /// <param name="isLong">是否為長文字</param>
+    /// <returns>長度上限（字元）</returns>
+    public static int MaxSanitizedLength(bool isLong) => 2 * (isLong ? LongValueLength : ShortValueLength);
+
     /// <summary>每位讀者在同一個募集，同時等待作者回覆的投稿上限</summary>
     public const int MaxPendingPerReader = 3;
 

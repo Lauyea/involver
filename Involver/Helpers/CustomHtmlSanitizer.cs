@@ -1,8 +1,13 @@
-﻿using AngleSharp.Dom;
+﻿using AngleSharp;
+using AngleSharp.Dom;
+using AngleSharp.Html.Dom;
+using AngleSharp.Html.Parser;
 
 using Ganss.Xss;
 
 using HtmlAgilityPack;
+
+using Involver.Extensions;
 
 namespace Involver.Helpers
 {
@@ -90,13 +95,41 @@ namespace Involver.Helpers
         ];
 
         /// <summary>
-        /// 全站共用的消毒器。設定好之後不再修改，Sanitize 可以同時從多個執行緒呼叫
+        /// 解析一份內容最多配置多少記憶體：固定的部分（位元組）
+        /// </summary>
+        private const long ParseBudgetBase = 16 * 1024 * 1024;
+
+        /// <summary>
+        /// 解析一份內容最多配置多少記憶體：每個輸入字元再加多少位元組。
+        /// 一般段落約 50，最耗資源的一般內容（整篇都是一小段一小段的彩色文字）約 500
+        /// </summary>
+        private const long ParseBudgetPerChar = 1024;
+
+        /// <summary>
+        /// 解析後的內容最多是輸入的幾倍長（解析時會補上省略的標籤）。現有內容最大 2.44 倍，2,000 字以上的最大 1.25 倍
+        /// </summary>
+        private const int MaxExpansionRatio = 4;
+
+        /// <summary>
+        /// 解析後的長度上限再加上的固定字元數，避免很短的內容因為補了幾個標籤就超過倍數
+        /// </summary>
+        private const int ExpansionAllowance = 4096;
+
+        /// <summary>
+        /// 全站共用的消毒器。設定好之後不再修改，SanitizeDom 可以同時從多個執行緒呼叫
         /// </summary>
         private static readonly HtmlSanitizer Sanitizer = CreateSanitizer();
 
         /// <summary>
+        /// 消毒器預設的解析環境（包含處理 style 屬性的服務），自己解析時要沿用同一個
+        /// </summary>
+        private static readonly IBrowsingContext ParserContext = Sanitizer.HtmlParserFactory().ParseDocument(string.Empty).Context;
+
+        /// <summary>
         /// 消毒使用者內容的 HTML：移除不允許的標籤、屬性、class 與樣式，並替圖片加上 img-fluid。
         /// id 一律移除，需要 id 的（例如目錄的錨點）由伺服器在消毒之後加上，見 <see cref="TableOfContentsHelper"/>。
+        /// 結構太複雜、解析後會大量展開的內容不消毒，改成顯示跳脫後的原始文字：
+        /// 顯示已存內容的頁面也會呼叫，不能丟例外；跳脫的成本和長度成正比，也不會遺失作者的內容。
         /// </summary>
         /// <param name="html">使用者內容的 HTML，可以是 null 或空字串</param>
         /// <returns>消毒後的 HTML；null 或空字串時原樣回傳</returns>
@@ -107,8 +140,97 @@ namespace Involver.Helpers
                 return html;
             }
 
-            return ParseImage(Sanitizer.Sanitize(html));
+            using var document = ParseWithinBudget(html);
+            if (document == null || IsOverExpanded(document, (long)html.Length * MaxExpansionRatio + ExpansionAllowance))
+            {
+                return html.PlainTextToHtml(alwaysEncode: true);
+            }
+
+            Sanitizer.SanitizeDom(document);
+            return ParseImage(document.Body.ChildNodes.ToHtml(Sanitizer.OutputFormatter));
         }
+
+        /// <summary>
+        /// 解析內容，配置的記憶體超過預算就停止。
+        /// 直接在消毒器使用的解析器上計量，不另外用其他解析器預先檢查：不同的解析器對同一段內容的判讀可能不同，會漏掉。
+        /// </summary>
+        /// <param name="html">使用者內容的 HTML</param>
+        /// <returns>解析後的文件；超過預算時為 null</returns>
+        private static IHtmlDocument ParseWithinBudget(string html)
+        {
+            // 解析是同步的，不會換執行緒，所以可以用目前執行緒的配置量計算
+            var limit = GC.GetAllocatedBytesForCurrentThread() + ParseBudgetBase + html.Length * ParseBudgetPerChar;
+            var options = Sanitizer.HtmlParserFactory().Options with
+            {
+                OnToken = (_, _) =>
+                {
+                    if (GC.GetAllocatedBytesForCurrentThread() > limit)
+                    {
+                        throw new ParseBudgetExceededException();
+                    }
+                },
+
+                // iframe 的 srcdoc 會在解析時另外解析成一份文件，不受上面的預算限制；消毒後也不保留這個屬性，所以一開始就略過
+                ShouldEmitAttribute = (ref _, name) => !name.Span.Equals("srcdoc", StringComparison.OrdinalIgnoreCase),
+            };
+
+            try
+            {
+                // 開頭和 HtmlSanitizer.Sanitize 一樣，內容才會照標準模式解析成 body 的內容
+                return new HtmlParser(options, ParserContext).ParseDocument("<!doctype html><html><body>" + html);
+            }
+            catch (ParseBudgetExceededException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// 判斷解析後的內容寫回 HTML 會不會超過上限。消毒與輸出的成本由這個長度決定，所以在消毒之前檢查
+        /// </summary>
+        /// <param name="document">解析後的文件</param>
+        /// <param name="maxLength">長度上限</param>
+        /// <returns>超過上限時為 true</returns>
+        private static bool IsOverExpanded(IHtmlDocument document, long maxLength)
+        {
+            var length = 0L;
+            var pending = new Stack<INode>();
+            pending.Push(document.Body);
+
+            while (pending.TryPop(out var node))
+            {
+                if (node is IElement element)
+                {
+                    // 開始與結束標籤：<p></p>；屬性：空格、名稱、等號、兩個引號、值
+                    length += element.LocalName.Length * 2 + 5;
+                    foreach (var attribute in element.Attributes)
+                    {
+                        length += attribute.Name.Length + attribute.Value.Length + 4;
+                    }
+                }
+                else
+                {
+                    length += node.NodeValue?.Length ?? 0;
+                }
+
+                if (length > maxLength)
+                {
+                    return true;
+                }
+
+                foreach (var child in node.ChildNodes)
+                {
+                    pending.Push(child);
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// 解析時配置的記憶體超過預算，用來中斷解析
+        /// </summary>
+        private sealed class ParseBudgetExceededException : Exception;
 
         /// <summary>
         /// 建立消毒器並套用網站的白名單

@@ -234,6 +234,19 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task SubmitAsync_WhenSanitizedValueIsTooLong_ReturnsErrorWithoutSaving()
+        {
+            var version = await CreateRecruitmentAsync();
+            using var context = _database.CreateContext();
+
+            var result = await CreateService(context).SubmitAsync(SideId, CoreId, version, "嚮導", ["二十歲", new string('&', CharacterCard.LongValueLength)]);
+
+            Assert.That(result.Succeeded, Is.False);
+            Assert.That(result.ErrorMessage, Does.Contain("太複雜"));
+            Assert.That(await context.CharacterSubmissions.CountAsync(), Is.Zero);
+        }
+
+        [Test]
         public async Task SubmitAsync_ByNonCoreReader_ReturnsError()
         {
             var version = await CreateRecruitmentAsync();
