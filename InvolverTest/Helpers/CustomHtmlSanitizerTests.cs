@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Linq;
+using System.Text;
+
 using Involver.Helpers;
 
 using NUnit.Framework;
@@ -296,6 +300,105 @@ namespace InvolverTest.Helpers
             var result = CustomHtmlSanitizer.SanitizeHtml(html);
 
             Assert.That(result, Is.EqualTo(html));
+        }
+
+        [TestCase(2_000)]
+        [TestCase(8_000)]
+        [TestCase(65_536)]
+        public void SanitizeHtml_WithComplexStructure_ReturnsEncodedTextWithinLimits(int length)
+        {
+            var html = CreateComplexHtml(length);
+            var stopwatch = Stopwatch.StartNew();
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            // 時間抓得很寬，只確認成本沒有隨長度平方成長；CI 的機器比較慢
+            Assert.That(stopwatch.Elapsed.TotalSeconds, Is.LessThan(10));
+            Assert.That(result, Has.Length.LessThan(html.Length * 6 + 100));
+            Assert.That(result, Does.StartWith("<p>&lt;p&gt;&lt;b "));
+            Assert.That(result, Does.Not.Contain("<b"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithLongRepeatedAttributes_ReturnsEncodedText()
+        {
+            // 元素不多，但每個都帶著很長的屬性，展開後一樣很長
+            var html = $"<p><b title=\"{new string('a', 5_000)}\">" + string.Concat(Enumerable.Repeat("<p>x", 500));
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Does.StartWith("<p>&lt;p&gt;"));
+            Assert.That(result, Has.Length.LessThan(html.Length * 6 + 100));
+        }
+
+        [TestCase("srcdoc")]
+        [TestCase("SrcDoc")]
+        public void SanitizeHtml_WithNestedDocumentAttribute_DoesNotParseIt(string attribute)
+        {
+            var html = $"<p>text</p><iframe src=\"https://www.youtube.com/embed/x\" {attribute}=\"{CreateComplexHtml(8_000)}\"></iframe>";
+            var before = System.GC.GetAllocatedBytesForCurrentThread();
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(System.GC.GetAllocatedBytesForCurrentThread() - before, Is.LessThan(50_000_000));
+            Assert.That(result, Is.EqualTo("<p>text</p><iframe src=\"https://www.youtube.com/embed/x\"></iframe>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithEncodedFallback_IsStableWhenSanitizedAgain()
+        {
+            // 評論存檔與顯示時各消毒一次，第二次不能再改變內容
+            var once = CustomHtmlSanitizer.SanitizeHtml(CreateComplexHtml(8_000));
+
+            var twice = CustomHtmlSanitizer.SanitizeHtml(once);
+
+            Assert.That(System.Net.WebUtility.HtmlDecode(twice), Is.EqualTo(System.Net.WebUtility.HtmlDecode(once)));
+            Assert.That(twice, Does.StartWith("<p>&lt;p&gt;"));
+        }
+
+        [TestCase("<p>這是一段文字，<strong>粗體</strong>結尾。</p>")]
+        [TestCase("<p><span style=\"color: rgba(255, 0, 0, 1)\">字</span></p>")]
+        [TestCase("<ul><li><a href=\"https://involver.tw\">連結</a></li></ul>")]
+        [TestCase("<table><tbody><tr><td>一</td><td>二</td></tr></tbody></table>")]
+        public void SanitizeHtml_WithLongOrdinaryContent_KeepsContent(string fragment)
+        {
+            var html = string.Concat(Enumerable.Repeat(fragment, 65_536 / fragment.Length));
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo(html));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithOmittedEndTags_KeepsTags()
+        {
+            // 省略結尾標籤是合法的 HTML，補上標籤後會變長，不能當成太複雜
+            var html = string.Concat(Enumerable.Repeat("<p>x", 2_000));
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo(string.Concat(Enumerable.Repeat("<p>x</p>", 2_000))));
+        }
+
+        /// <summary>
+        /// 產生指定長度、解析後會大量展開的內容
+        /// </summary>
+        /// <param name="length">大約的長度</param>
+        /// <returns>HTML</returns>
+        private static string CreateComplexHtml(int length)
+        {
+            var html = new StringBuilder("<p>");
+            for (var i = 0; html.Length < length / 2; i++)
+            {
+                html.Append($"<b id={i}>");
+            }
+
+            while (html.Length < length)
+            {
+                html.Append("<p>x");
+            }
+
+            return html.ToString();
         }
     }
 }

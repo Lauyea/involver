@@ -386,6 +386,13 @@ public class CharacterRecruitmentService(
             })
             .ToList();
 
+        // 消毒會補標籤、跳脫符號，長度可能比截斷時多；多太多就請讀者簡化，不要存進資料庫
+        var oversized = fieldValues.Find(v => v.Value.Length > CharacterCard.MaxSanitizedLength(v.Long));
+        if (oversized != null)
+        {
+            return new RecruitmentResult($"「{oversized.Label}」的格式太複雜，請簡化後再送出一次。");
+        }
+
         var recruitmentId = await context.CharacterRecruitments
             .Where(r => r.NovelId == novelId)
             .Select(r => r.CharacterRecruitmentId)
