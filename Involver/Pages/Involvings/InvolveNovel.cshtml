@@ -21,58 +21,66 @@
     <div class="row g-4">
         <!-- Left side with action cards -->
         <div class="col-lg-9">
-            <div class="row row-cols-1 row-cols-md-3 g-4">
-                <!-- Direct Involve Card -->
-                <div class="col">
-                    <div class="card h-100 shadow-sm">
-                        <div class="card-body d-flex flex-column">
-                            <h5 class="card-title">直接 Involve</h5>
-                            <p class="card-text text-muted">一次性投入In幣支持本作品。</p>
-                            <form method="post" class="mt-auto needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Involve">
-                                <div asp-validation-summary="ModelOnly" class="text-danger"></div>
-                                <div class="mb-3">
-                                    <label asp-for="Involving.Value" class="form-label">In幣數量</label>
-                                    <div class="input-group">
-                                        <input asp-for="Involving.Value" type="number" min="1" step="1" inputmode="numeric" class="form-control" placeholder="輸入數量" />
-                                        <span class="input-group-text">幣</span>
-                                    </div>
-                                    <span asp-validation-for="Involving.Value" class="text-danger"></span>
-                                </div>
-                                <input class="form-check-input" type="hidden" value="@UserID" asp-for="Involving.InvolverID" />
-                                <div class="d-grid">
-                                    <input type="submit" value="Involve"
-                                           asp-page-handler="SingleInvolve"
-                                           asp-route-id="@Model.NovelID"
-                                           class="btn btn-primary" />
-                                </div>
-                            </form>
-                        </div>
-                        <div class="card-footer bg-transparent border-0">
-                             <small class="text-muted">Involve都是使用實體In幣</small>
-                        </div>
-                    </div>
-                </div>
+            @if (Model.IsSelf)
+            {
+                <partial name="_SelfInvolvePartial" />
+            }
 
-                <!-- Monthly Involve Card -->
-                <div class="col">
-                    <div class="card h-100 shadow-sm">
-                        <div class="card-body d-flex flex-column">
-                            <h5 class="card-title">每月 Involve</h5>
-                            <p class="card-text">
-                                <span class="fs-4 fw-bold">150</span> <small class="text-muted">In幣 / 月</small>
-                            </p>
-                            <div class="alert alert-info small mt-auto">
-                                Involve當下直接扣款，之後每月初再扣款，餘額不足則自動取消。建議月初Involve。
+            <div class="row row-cols-1 row-cols-md-3 g-4">
+                @if (!Model.IsSelf)
+                {
+                    <!-- Direct Involve Card -->
+                    <div class="col">
+                        <div class="card h-100 shadow-sm">
+                            <div class="card-body d-flex flex-column">
+                                <h5 class="card-title">直接 Involve</h5>
+                                <p class="card-text text-muted">一次性投入In幣支持本作品。</p>
+                                <form method="post" class="mt-auto needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Involve">
+                                    <div asp-validation-summary="ModelOnly" class="text-danger"></div>
+                                    <div class="mb-3">
+                                        <label asp-for="Involving.Value" class="form-label">In幣數量</label>
+                                        <div class="input-group">
+                                            <input asp-for="Involving.Value" type="number" min="1" step="1" inputmode="numeric" class="form-control" placeholder="輸入數量" />
+                                            <span class="input-group-text">幣</span>
+                                        </div>
+                                        <span asp-validation-for="Involving.Value" class="text-danger"></span>
+                                    </div>
+                                    <input class="form-check-input" type="hidden" value="@UserID" asp-for="Involving.InvolverID" />
+                                    <div class="d-grid">
+                                        <input type="submit" value="Involve"
+                                               asp-page-handler="SingleInvolve"
+                                               asp-route-id="@Model.NovelID"
+                                               class="btn btn-primary" />
+                                    </div>
+                                </form>
                             </div>
-                            <form method="post" class="d-grid mt-2 needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Involve">
-                                <input type="submit" value="每月Involve"
-                                       asp-page-handler="MonthlyInvolve"
-                                       asp-route-id="@Model.NovelID"
-                                       class="btn btn-success" />
-                            </form>
+                            <div class="card-footer bg-transparent border-0">
+                                 <small class="text-muted">Involve都是使用實體In幣</small>
+                            </div>
                         </div>
                     </div>
-                </div>
+
+                    <!-- Monthly Involve Card -->
+                    <div class="col">
+                        <div class="card h-100 shadow-sm">
+                            <div class="card-body d-flex flex-column">
+                                <h5 class="card-title">每月 Involve</h5>
+                                <p class="card-text">
+                                    <span class="fs-4 fw-bold">150</span> <small class="text-muted">In幣 / 月</small>
+                                </p>
+                                <div class="alert alert-info small mt-auto">
+                                    Involve當下直接扣款，之後每月初再扣款，餘額不足則自動取消。建議月初Involve。
+                                </div>
+                                <form method="post" class="d-grid mt-2 needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Involve">
+                                    <input type="submit" value="每月Involve"
+                                           asp-page-handler="MonthlyInvolve"
+                                           asp-route-id="@Model.NovelID"
+                                           class="btn btn-success" />
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                }
 
                 <!-- UnInvolve Card -->
                 <div class="col">

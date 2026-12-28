@@ -8,7 +8,7 @@
 
 <div class="row row-cols-1 row-cols-md-3 g-3 mb-3">
     <div class="col">
-        @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "可撥金額", Value = Model.TotalWithdrawable, Suffix = "元", Icon = "fa-hourglass-half", Hint = "符合提領條件的特約作家，入帳滿 " + Parameters.PayoutHoldDays + " 天的收入" } })
+        @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "可撥金額", Value = Model.TotalWithdrawable, Suffix = "元", Icon = "fa-hourglass-half", Hint = "符合提領條件、沒有被封鎖的特約作家，入帳滿 " + Parameters.PayoutHoldDays + " 天的收入" } })
     </div>
     <div class="col">
         @await Component.InvokeAsync("KpiCard", new { card = new KpiCardViewModel { Label = "累積未提領", Value = Model.TotalUnpaid, Suffix = "元", Icon = "fa-piggy-bank", Hint = "含本月累計中、等待期與沒達提領條件的收入" } })
@@ -26,7 +26,7 @@
         <label class="form-check-label small" for="pending-only">只列有未提領收入的創作者</label>
     </form>
     <span class="small text-body-secondary">
-        提領條件：累積 @Parameters.PayoutMinPayers.ToString("N0") 位不同的付款人、可提領金額達 @Parameters.PayoutMinAmount.ToString("N0") In（入帳滿 @Parameters.PayoutHoldDays 天才算），而且是特約作家
+        提領條件：累積 @Parameters.PayoutMinPayers.ToString("N0") 位不同的付款人、可提領金額達 @Parameters.PayoutMinAmount.ToString("N0") In（入帳滿 @Parameters.PayoutHoldDays 天才算），而且是沒有被封鎖的特約作家
     </span>
 </div>
 
@@ -62,6 +62,10 @@
                         @if (w.IsProfessional)
                         {
                             <span class="badge text-bg-info ms-1">特約</span>
+                        }
+                        @if (w.IsBanned)
+                        {
+                            <span class="badge text-bg-danger ms-1">封鎖</span>
                         }
                     </td>
                     <td class="text-end">@w.PayerCount.ToString("N0")</td>

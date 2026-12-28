@@ -31,6 +31,11 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public string UserID { get; set; }
     public Profile Involver { get; set; }
 
+    /// <summary>
+    /// 登入者就是這位創作者。Involve 是讀者對創作者的支持，不能 Involve 自己
+    /// </summary>
+    public bool IsSelf => UserID != null && UserID == Profile?.ProfileID;
+
     private async Task LoadAsync(string id)
     {
         UserID = UserManager.GetUserId(User);
@@ -86,6 +91,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         if (Profile == null)
         {
             return NotFound();
+        }
+
+        // 頁面會說明原因，不顯示 Involve 的表單
+        if (IsSelf)
+        {
+            return Page();
         }
 
         await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
@@ -164,6 +175,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         if (Profile == null)
         {
             return NotFound();
+        }
+
+        // 頁面會說明原因，不顯示 Involve 的表單
+        if (IsSelf)
+        {
+            return Page();
         }
 
         await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);

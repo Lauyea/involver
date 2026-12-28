@@ -122,12 +122,11 @@ public class CreatorWithdrawalService(ApplicationDbContext context, TimeProvider
             .AsNoTracking()
             .ToDictionaryAsync(g => g.ProfileId, g => g.Count, cancellationToken);
 
-        var professionals = (await context.Profiles
-            .Where(p => ids.Contains(p.ProfileID) && p.Professional)
-            .Select(p => p.ProfileID)
+        var accounts = await context.Profiles
+            .Where(p => ids.Contains(p.ProfileID))
+            .Select(p => new { p.ProfileID, p.Professional, p.Banned })
             .AsNoTracking()
-            .ToListAsync(cancellationToken))
-            .ToHashSet();
+            .ToDictionaryAsync(p => p.ProfileID, p => (p.Professional, p.Banned), cancellationToken);
 
         var paidMonths = payouts.Select(p => (p.ProfileId, p.Month)).ToHashSet();
         var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
@@ -135,7 +134,7 @@ public class CreatorWithdrawalService(ApplicationDbContext context, TimeProvider
         return ids
             .Select(id => Build(
                 id,
-                professionals.Contains(id),
+                accounts.GetValueOrDefault(id),
                 payers.GetValueOrDefault(id),
                 incomes
                     .Where(i => i.ProfileId == id && !paidMonths.Contains((id, i.Month)))
@@ -155,7 +154,7 @@ public class CreatorWithdrawalService(ApplicationDbContext context, TimeProvider
     /// 組成提領狀態
     /// </summary>
     /// <param name="profileId">創作者 ProfileID</param>
-    /// <param name="isProfessional">是否為特約作家</param>
+    /// <param name="account">是否為特約作家、是否被封鎖</param>
     /// <param name="payerCount">不同付款人數</param>
     /// <param name="unpaidMonths">已月結、還沒撥款的月份</param>
     /// <param name="payouts">撥款紀錄的金額與時間</param>
@@ -163,14 +162,15 @@ public class CreatorWithdrawalService(ApplicationDbContext context, TimeProvider
     /// <returns>提領狀態</returns>
     private static CreatorWithdrawalStatus Build(
         string profileId,
-        bool isProfessional,
+        (bool Professional, bool Banned) account,
         int payerCount,
         List<UnpaidIncomeMonth> unpaidMonths,
         List<(decimal Amount, DateTime PaidAt)> payouts,
         decimal currentMonthIncome) => new()
         {
             ProfileId = profileId,
-            IsProfessional = isProfessional,
+            IsProfessional = account.Professional,
+            IsBanned = account.Banned,
             PayerCount = payerCount,
             UnpaidMonths = unpaidMonths,
             CurrentMonthIncome = currentMonthIncome,

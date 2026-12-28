@@ -21,25 +21,32 @@
             <div class="card shadow-sm">
                 <div class="card-body">
                     <h5 class="card-title">Involve 這篇文章</h5>
-                    <small class="card-text text-body-secondary">您的Involve是對創作者最大的鼓勵。</small>
-                    <form method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Involve">
-                        <div asp-validation-summary="All" class="text-danger mb-3"></div>
-                        <div class="mb-3">
-                            <label asp-for="Involving.Value" class="form-label">In幣數量</label>
-                            <div class="input-group">
-                                <input asp-for="Involving.Value" type="number" min="1" step="1" inputmode="numeric" class="form-control" placeholder="輸入數量" />
-                                <span class="input-group-text">幣</span>
+                    @if (Model.IsSelf)
+                    {
+                        <partial name="_SelfInvolvePartial" />
+                    }
+                    else
+                    {
+                        <small class="card-text text-body-secondary">您的Involve是對創作者最大的鼓勵。</small>
+                        <form method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="Involve">
+                            <div asp-validation-summary="All" class="text-danger mb-3"></div>
+                            <div class="mb-3">
+                                <label asp-for="Involving.Value" class="form-label">In幣數量</label>
+                                <div class="input-group">
+                                    <input asp-for="Involving.Value" type="number" min="1" step="1" inputmode="numeric" class="form-control" placeholder="輸入數量" />
+                                    <span class="input-group-text">幣</span>
+                                </div>
+                                <span asp-validation-for="Involving.Value" class="text-danger"></span>
                             </div>
-                            <span asp-validation-for="Involving.Value" class="text-danger"></span>
-                        </div>
-                        <input class="form-check-input" type="hidden" value="@UserID" asp-for="Involving.InvolverID" />
-                        <div class="alert alert-info small">
-                            Involve都是使用實體In幣。
-                        </div>
-                        <div class="d-grid">
-                            <input type="submit" value="確認 Involve" class="btn btn-primary" />
-                        </div>
-                    </form>
+                            <input class="form-check-input" type="hidden" value="@UserID" asp-for="Involving.InvolverID" />
+                            <div class="alert alert-info small">
+                                Involve都是使用實體In幣。
+                            </div>
+                            <div class="d-grid">
+                                <input type="submit" value="確認 Involve" class="btn btn-primary" />
+                            </div>
+                        </form>
+                    }
                 </div>
             </div>
         </div>

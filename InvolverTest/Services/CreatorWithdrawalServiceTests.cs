@@ -207,5 +207,22 @@ namespace InvolverTest.Services
                 Assert.That(professional.MissingConditions, Is.Empty);
             });
         }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        public void CanApplyProfessional_WhenConditionsMet_RequiresUnbannedNonProfessional(bool professional, bool banned, bool expected)
+        {
+            var status = new CreatorWithdrawalStatus
+            {
+                ProfileId = CreatorId,
+                IsProfessional = professional,
+                IsBanned = banned,
+                PayerCount = Parameters.PayoutMinPayers,
+                UnpaidMonths = [new UnpaidIncomeMonth(October, Parameters.PayoutMinAmount, OctoberWithdrawableAtUtc, true)],
+            };
+
+            Assert.That(status.CanApplyProfessional, Is.EqualTo(expected));
+        }
     }
 }

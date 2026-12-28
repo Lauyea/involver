@@ -204,8 +204,8 @@ public class VotingsApiController(
 
         await coinService.AddNovelCoinsAsync(novel.NovelID, voteValue);
 
-        // Update creator's earnings if using real coins
-        if (!voteVM.IsVirtual)
+        // 只有讀者用實體 In 幣投的票才分潤；作者投自己的創作不產生收入
+        if (!voteVM.IsVirtual && novel.ProfileID != userId)
         {
             decimal shareRatio = (voting.Policy == PolicyType.Liberty) ? Parameters.LibertyShareRatio : Parameters.EqualityShareRatio;
             await coinService.AddCreatorIncomeAsync(

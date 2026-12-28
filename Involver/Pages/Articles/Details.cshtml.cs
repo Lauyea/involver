@@ -45,6 +45,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     public PageMeta PageMeta { get; private set; }
 
     public Article Article { get; set; }
+
+    /// <summary>
+    /// 登入者是這篇文章的作者；作者不能 Involve 自己，所以不顯示按鈕
+    /// </summary>
+    public bool IsAuthor { get; private set; }
+
     public List<TocItem> Toc { get; set; }
 
     /// <summary>
@@ -89,6 +95,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                        User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole);
 
         var currentUserId = UserManager.GetUserId(User);
+        IsAuthor = currentUserId != null && currentUserId == Article.ProfileID;
 
         if (!isAuthorized
             && currentUserId != Article.ProfileID

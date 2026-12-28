@@ -600,5 +600,39 @@ namespace InvolverTest.Controllers
             });
             await setup.SaveChangesAsync();
         }
+
+        [TestCase(ReaderId, 1)]
+        [TestCase(AuthorId, 0)]
+        public async Task CastVote_WithRealCoins_SharesRevenueOnlyWhenVoterIsNotAuthor(string voterId, int expectedShares)
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Votings.Add(new Voting
+                {
+                    VotingID = 2,
+                    Title = "付費投票",
+                    Policy = PolicyType.Equality,
+                    Limit = LimitType.Time,
+                    Threshold = 10,
+                    DeadLine = DateTime.Now.AddDays(1),
+                    EpisodeID = EpisodeId,
+                    OwnerID = AuthorId,
+                });
+                setup.NormalOptions.Add(new NormalOption { NormalOptionID = 3, Content = "選項三", VotingID = 2 });
+                await setup.SaveChangesAsync();
+            }
+
+            _coinService.TrySpendAsync(voterId, 10, Arg.Any<CoinTransactionInfo>(), false, Arg.Any<CancellationToken>()).Returns(true);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, voterId)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = 2, OptionId = 3, Value = 10, IsVirtual = false });
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votes.CountAsync(v => v.OwnerID == voterId), Is.EqualTo(1), "作者的票一樣算數");
+            await _coinService.Received(expectedShares).AddCreatorIncomeAsync(
+                AuthorId, 10 * Parameters.EqualityShareRatio, Arg.Any<CoinTransactionInfo>(), Arg.Any<CancellationToken>());
+        }
     }
 }

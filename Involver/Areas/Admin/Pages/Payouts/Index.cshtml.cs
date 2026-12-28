@@ -9,7 +9,7 @@ namespace Involver.Areas.Admin.Pages.Payouts;
 
 /// <summary>
 /// 分潤清單：每位創作者的累積未提領、可提領與已撥金額，以及離提領條件還差什麼；
-/// 只有符合提領條件的特約作家能標記撥款，標記會寫入管理者操作紀錄
+/// 只有符合提領條件、沒有被封鎖的特約作家能標記撥款，標記會寫入管理者操作紀錄
 /// </summary>
 /// <param name="payoutService">撥款服務</param>
 [Authorize(Policy = AdminPolicies.Payouts)]
@@ -27,7 +27,7 @@ public class IndexModel(IPayoutService payoutService) : AdminPageModel
     public List<CreatorPayoutSummary> Summaries { get; private set; } = [];
 
     /// <summary>
-    /// 可撥金額合計：符合提領條件的特約作家的可提領金額
+    /// 可撥金額合計：符合提領條件、沒有被封鎖的特約作家的可提領金額
     /// </summary>
     public decimal TotalWithdrawable { get; private set; }
 

@@ -113,7 +113,10 @@
                     }
                     @* 贊助者頁本身有最近／本月／全部的切換，這裡只放一個入口 *@
                     <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-users me-1" aria-hidden="true"></i>贊助者</a>
-                    <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins me-1" aria-hidden="true"></i>Involve</a>
+                    @if (Model.UserId == null || Model.UserId != Model.Novel.ProfileID)
+                    {
+                        <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins me-1" aria-hidden="true"></i>Involve</a>
+                    }
                 </div>
             </header>
 
