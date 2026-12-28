@@ -208,6 +208,7 @@ services.AddScoped<IProfileParticipationService, ProfileParticipationService>();
 services.AddScoped<ISitemapService, SitemapService>();
 services.AddScoped<IRecommendationSettingsService, RecommendationSettingsService>();
 services.AddScoped<IRecommendationAnomalyService, RecommendationAnomalyService>();
+services.AddScoped<PreviewStorageLimit>();
 services.AddHttpContextAccessor();
 // 讀者離開造成的查詢取消回 499，不轉錯誤頁、不記成例外（UseExceptionHandler 只認得 OperationCanceledException，SqlClient 丟的是 SqlException）
 services.AddExceptionHandler<ClientAbortedExceptionHandler>();
@@ -220,8 +221,11 @@ services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = RateLimitRejection.OnRejectedAsync;
     // 未登入流量依 IP 限流，擋下不理會 robots.txt 的爬蟲；登入的使用者不限制
-    options.GlobalLimiter = AnonymousRateLimiter.Create(
-        builder.Configuration.GetValue(AnonymousRateLimiter.PermitPerMinuteConfigKey, AnonymousRateLimiter.DefaultPermitPerMinute));
+    // 建立試閱另外有每 10 分鐘的上限；放在全域這一層，和頁面上的每日上限各自計數
+    options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+        AnonymousRateLimiter.Create(
+            builder.Configuration.GetValue(AnonymousRateLimiter.PermitPerMinuteConfigKey, AnonymousRateLimiter.DefaultPermitPerMinute)),
+        RateLimitPolicies.CreateExtraLimiter(RateLimitPolicies.PreviewCreate, 10, TimeSpan.FromMinutes(10)));
     options.AddPolicy(RateLimitPolicies.PreviewAuth, httpContext =>
     {
         var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
@@ -248,7 +252,7 @@ services.AddRateLimiter(options =>
             QueueLimit = 0
         });
     });
-    options.AddPolicy(RateLimitPolicies.PreviewCreate, httpContext => RateLimitPolicies.LimitPosts(httpContext, 10, TimeSpan.FromMinutes(10)));
+    options.AddPolicy(RateLimitPolicies.PreviewCreate, httpContext => RateLimitPolicies.LimitPosts(httpContext, 30, TimeSpan.FromDays(1)));
     options.AddPolicy(RateLimitPolicies.ToolSubmit, httpContext => RateLimitPolicies.LimitPosts(httpContext, 20, TimeSpan.FromMinutes(1)));
 });
 

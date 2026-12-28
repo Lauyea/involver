@@ -8,6 +8,7 @@ using DataAccess.Models;
 using Involver.Common;
 using Involver.Extensions;
 using Involver.Helpers;
+using Involver.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -24,11 +25,13 @@ namespace Involver.Pages.Functions
     {
         private readonly ApplicationDbContext _context;
         private readonly IPasswordHasher<PreviewEntity> _passwordHasher;
+        private readonly PreviewStorageLimit _storageLimit;
 
-        public PreviewModel(ApplicationDbContext context, IPasswordHasher<PreviewEntity> passwordHasher)
+        public PreviewModel(ApplicationDbContext context, IPasswordHasher<PreviewEntity> passwordHasher, PreviewStorageLimit storageLimit)
         {
             _context = context;
             _passwordHasher = passwordHasher;
+            _storageLimit = storageLimit;
         }
 
         [BindProperty]
@@ -95,9 +98,9 @@ namespace Involver.Pages.Functions
                 ModelState.AddModelError("Input.ExpiresAt", "有效期限必須是未來的時間。");
             }
 
-            if (expiresAtUtc > DateTime.UtcNow.AddYears(1))
+            if (expiresAtUtc > DateTime.UtcNow.AddDays(Parameters.PreviewMaxDays))
             {
-                ModelState.AddModelError("Input.ExpiresAt", "有效期限最長不可超過 1 年。");
+                ModelState.AddModelError("Input.ExpiresAt", $"有效期限最長不可超過 {Parameters.PreviewMaxDays} 天。");
             }
 
             if (Input.ContentHtml?.Length > Parameters.ArticleLength)
@@ -112,6 +115,13 @@ namespace Involver.Pages.Functions
                 return Page();
             }
 
+            var contentHtml = CustomHtmlSanitizer.SanitizeHtml(Input.ContentHtml);
+            if (!await _storageLimit.HasRoomForAsync(contentHtml, cancellationToken))
+            {
+                ModelState.AddModelError(string.Empty, "目前試閱的空間已滿，暫時不能建立，請稍後再試。");
+                return Page();
+            }
+
             byte[] randomBytes = RandomNumberGenerator.GetBytes(32);
             string token = WebEncoders.Base64UrlEncode(randomBytes);
 
@@ -119,7 +129,7 @@ namespace Involver.Pages.Functions
             {
                 Token = token,
                 Title = Input.Title,
-                ContentHtml = CustomHtmlSanitizer.SanitizeHtml(Input.ContentHtml),
+                ContentHtml = contentHtml,
                 PasswordHash = string.Empty,
                 RevokePasswordHash = string.Empty,
                 ExpiresAt = expiresAtUtc,

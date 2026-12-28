@@ -1,5 +1,7 @@
 using System.Threading.RateLimiting;
 
+using Microsoft.AspNetCore.RateLimiting;
+
 namespace Involver.Common;
 
 /// <summary>
@@ -18,7 +20,8 @@ public static class RateLimitPolicies
     public const string AccountEmail = "account-email";
 
     /// <summary>
-    /// 建立小說試閱：每個來源每 10 分鐘 10 次 POST，GET 不限制。不用登入就能建立，每次都會寫入一筆資料。
+    /// 建立小說試閱：每個來源每天 30 次 POST，GET 不限制。不用登入就能建立，每次都會寫入一筆資料。
+    /// 另外有每 10 分鐘 10 次的上限，見 <see cref="CreateExtraLimiter"/>。
     /// </summary>
     public const string PreviewCreate = "preview-create";
 
@@ -48,4 +51,19 @@ public static class RateLimitPolicies
             Window = window
         });
     }
+
+    /// <summary>
+    /// 替套用某個 policy 的頁面再加一個時間窗的上限（只限制 POST），和 <c>GlobalLimiter</c> 串在一起使用。
+    /// 一個 policy 只能有一個限流器；用 <c>RateLimiter.CreateChained</c> 把兩個時間窗放進同一個分區行不通：
+    /// 短的時間窗閒置後，整個分區會被回收，長的時間窗也跟著歸零
+    /// </summary>
+    /// <param name="policyName">頁面套用的 policy</param>
+    /// <param name="permitLimit">每個時間窗最多幾次</param>
+    /// <param name="window">時間窗的長度</param>
+    /// <returns>限流器；沒有套用這個 policy 的請求不限制</returns>
+    public static PartitionedRateLimiter<HttpContext> CreateExtraLimiter(string policyName, int permitLimit, TimeSpan window) =>
+        PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
+            httpContext.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == policyName
+                ? LimitPosts(httpContext, permitLimit, window)
+                : RateLimitPartition.GetNoLimiter("other-policy"));
 }

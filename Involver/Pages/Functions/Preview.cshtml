@@ -59,7 +59,7 @@
                     <i class="fas fa-clock me-2"></i>
                     <strong>有效期限至：</strong><span class="ms-1">@Model.ExpiresAtDisplay</span>
                 </div>
-                <small class="text-body-secondary">超過有效期限後，此連結將自動失效且無法再透過 API 取得內容。</small>
+                <small class="text-body-secondary">超過有效期限後，此連結將自動失效且無法再透過 API 取得內容；再過 @Parameters.PreviewRetentionDays 天，內容會從伺服器刪除。</small>
             </div>
 
             <div class="alert alert-warning">
@@ -131,7 +131,7 @@ else
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setExpiryDays(14)">+14 天</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setExpiryDays(30)">+30 天</button>
                     </div>
-                    <div id="expires-at-help" class="form-text">到達有效期限後將自動失效無法閱讀。</div>
+                    <div id="expires-at-help" class="form-text">最長 @Parameters.PreviewMaxDays 天。到達有效期限後將自動失效無法閱讀，再過 @Parameters.PreviewRetentionDays 天刪除。</div>
                     <span asp-validation-for="Input.ExpiresAt" class="text-danger"></span>
                 </div>
             </div>

@@ -1,11 +1,18 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+
+using Involver.Common;
 using Involver.Pages.Functions;
 using Involver.Pages.Preview;
+using Involver.Services;
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -15,6 +22,12 @@ using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+using NSubstitute;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Pages
@@ -31,6 +44,8 @@ namespace InvolverTest.Pages
         {
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();
+            // SQL Server 的函式，SQLite 沒有：nvarchar 每個字元 2 個位元組
+            _connection.CreateFunction("DATALENGTH", (string? text) => text == null ? (long?)null : text.Length * 2L);
 
             _options = new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseSqlite(_connection)
@@ -50,11 +65,107 @@ namespace InvolverTest.Pages
 
         private ApplicationDbContext CreateContext() => new ApplicationDbContext(_options);
 
+        /// <summary>
+        /// 建立試閱的總量上限
+        /// </summary>
+        /// <param name="context">資料庫內容</param>
+        /// <param name="maxTotalMegabytes">設定值；null 表示沒有設定</param>
+        /// <param name="logger">記錄器</param>
+        /// <returns>總量上限</returns>
+        private static PreviewStorageLimit CreateStorageLimit(ApplicationDbContext context, string? maxTotalMegabytes = null, ILogger<PreviewStorageLimit>? logger = null)
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [PreviewStorageLimit.MaxTotalMegabytesConfigKey] = maxTotalMegabytes })
+                .Build();
+            return new PreviewStorageLimit(context, configuration, logger ?? NullLogger<PreviewStorageLimit>.Instance);
+        }
+
+        /// <summary>
+        /// 加入一篇佔用指定容量的試閱
+        /// </summary>
+        /// <param name="bytes">內容的位元組數</param>
+        /// <param name="expiresAt">有效期限（UTC）</param>
+        private async Task AddPreviewAsync(int bytes, DateTime expiresAt)
+        {
+            using var context = CreateContext();
+            context.Previews.Add(new Preview
+            {
+                Token = Guid.NewGuid().ToString(),
+                Title = "試閱",
+                ContentHtml = new string('字', bytes / 2),
+                PasswordHash = "hash",
+                RevokePasswordHash = "hash",
+                CreatedAt = DateTime.UtcNow,
+                ExpiresAt = expiresAt,
+            });
+            await context.SaveChangesAsync();
+        }
+
+        [TestCase(0, true)]
+        [TestCase(1, false)]
+        public async Task HasRoomForAsync_NearLimit_CountsNewContent(int extraCharacters, bool expected)
+        {
+            const int megabyte = 1024 * 1024;
+            await AddPreviewAsync(megabyte - 20, DateTime.UtcNow.AddDays(1));
+            using var context = CreateContext();
+
+            var result = await CreateStorageLimit(context, "1").HasRoomForAsync(new string('a', 10 + extraCharacters), CancellationToken.None);
+
+            Assert.That(result, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public async Task HasRoomForAsync_WithExpiredPreviews_StillCountsThem()
+        {
+            await AddPreviewAsync(1024 * 1024, DateTime.UtcNow.AddDays(-1));
+            using var context = CreateContext();
+
+            Assert.That(await CreateStorageLimit(context, "1").HasRoomForAsync("a", CancellationToken.None), Is.False);
+        }
+
+        [TestCase(null)]
+        [TestCase("0")]
+        public async Task HasRoomForAsync_WithDefaultOrDisabledLimit_ReturnsTrue(string? maxTotalMegabytes)
+        {
+            await AddPreviewAsync(2 * 1024 * 1024, DateTime.UtcNow.AddDays(1));
+            using var context = CreateContext();
+
+            Assert.That(await CreateStorageLimit(context, maxTotalMegabytes).HasRoomForAsync("a", CancellationToken.None), Is.True);
+        }
+
+        [Test]
+        public async Task PreviewModel_Post_WhenStorageFull_KeepsInputAndLogsEvent()
+        {
+            await AddPreviewAsync(1024 * 1024, DateTime.UtcNow.AddDays(1));
+            using var context = CreateContext();
+            var logger = Substitute.For<ILogger<PreviewStorageLimit>>();
+            var pageModel = new PreviewModel(context, _passwordHasher, CreateStorageLimit(context, "1", logger))
+            {
+                Input = new PreviewModel.InputModel
+                {
+                    Title = "測試小說",
+                    ContentHtml = "<p>小說內容</p>",
+                    ReadPassword = "readPassword123",
+                    RevokePassword = "revokePassword456",
+                    ExpiresAt = DateTime.Now.AddDays(7)
+                }
+            };
+            pageModel.PageContext = new PageContext(new ActionContext(new DefaultHttpContext(), new RouteData(), new PageActionDescriptor(), new ModelStateDictionary()));
+
+            var result = await pageModel.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(pageModel.IsCreated, Is.False);
+            Assert.That(pageModel.ModelState[string.Empty]!.Errors.Single().ErrorMessage, Does.Contain("空間已滿"));
+            Assert.That(await context.Previews.CountAsync(), Is.EqualTo(1));
+            logger.Received(1).Log(LogLevel.Warning, LogEventIds.PreviewStorageFull, Arg.Any<object>(), null, Arg.Any<Func<object, Exception?, string>>());
+        }
+
         [Test]
         public async Task PreviewModel_Post_SamePasswords_AddsModelError()
         {
             using var context = CreateContext();
-            var pageModel = new PreviewModel(context, _passwordHasher)
+            var pageModel = new PreviewModel(context, _passwordHasher, CreateStorageLimit(context))
             {
                 Input = new PreviewModel.InputModel
                 {
@@ -81,7 +192,7 @@ namespace InvolverTest.Pages
         public async Task PreviewModel_Post_PastExpiry_AddsModelError()
         {
             using var context = CreateContext();
-            var pageModel = new PreviewModel(context, _passwordHasher)
+            var pageModel = new PreviewModel(context, _passwordHasher, CreateStorageLimit(context))
             {
                 Input = new PreviewModel.InputModel
                 {
@@ -104,11 +215,35 @@ namespace InvolverTest.Pages
             Assert.That(pageModel.ModelState.ContainsKey("Input.ExpiresAt"), Is.True);
         }
 
+        [TestCase(Parameters.PreviewMaxDays, false)]
+        [TestCase(Parameters.PreviewMaxDays + 1, true)]
+        public async Task PreviewModel_Post_WithLongExpiry_RejectsOnlyOverLimit(int days, bool hasError)
+        {
+            using var context = CreateContext();
+            var pageModel = new PreviewModel(context, _passwordHasher, CreateStorageLimit(context))
+            {
+                Input = new PreviewModel.InputModel
+                {
+                    Title = "測試小說",
+                    ContentHtml = "<p>小說內容</p>",
+                    ReadPassword = "readPassword123",
+                    RevokePassword = "revokePassword456",
+                    ExpiresAt = DateTime.Now.AddDays(days)
+                }
+            };
+            pageModel.PageContext = new PageContext(new ActionContext(new DefaultHttpContext(), new RouteData(), new PageActionDescriptor(), new ModelStateDictionary()));
+
+            await pageModel.OnPostAsync(CancellationToken.None);
+
+            Assert.That(pageModel.ModelState.ContainsKey("Input.ExpiresAt"), Is.EqualTo(hasError));
+            Assert.That(await context.Previews.CountAsync(), Is.EqualTo(hasError ? 0 : 1));
+        }
+
         [Test]
         public async Task PreviewModel_Post_WhenContentTooComplex_AddsModelErrorWithoutSaving()
         {
             using var context = CreateContext();
-            var pageModel = new PreviewModel(context, _passwordHasher)
+            var pageModel = new PreviewModel(context, _passwordHasher, CreateStorageLimit(context))
             {
                 Input = new PreviewModel.InputModel
                 {
@@ -132,7 +267,7 @@ namespace InvolverTest.Pages
         public async Task PreviewModel_Post_ValidInput_CreatesPreviewWithSecureTokenAndHashedPasswords()
         {
             using var context = CreateContext();
-            var pageModel = new PreviewModel(context, _passwordHasher)
+            var pageModel = new PreviewModel(context, _passwordHasher, CreateStorageLimit(context))
             {
                 Input = new PreviewModel.InputModel
                 {
