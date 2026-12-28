@@ -3,6 +3,13 @@
 
 ---
 
+## 貢獻與授權
+
+這個專案由我一個人維護，**目前不接受外部的 Pull Request**，issue 也只開放協作者建立。
+
+* 回報問題或提出建議：請到網站的[回報與意見](https://involver.tw/Feedbacks)，或寄信到 <service@involver.tw>。
+* 使用原始碼：依 [GNU AGPL v3](./LICENSE) 授權，歡迎 fork 後自行修改。
+
 ## 安裝與開發
 
 專案用 Docker 容器啟動（Linux Container）。本機開發需要準備：
