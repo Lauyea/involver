@@ -55,6 +55,28 @@ public class RateLimitPoliciesTests
         Assert.That(IsAllowed(limiter, "POST", "203.0.113.5"), Is.True);
     }
 
+    [Test]
+    public void CreateExtraLimiter_WithMatchingPolicy_LimitsPosts()
+    {
+        using var limiter = RateLimitPolicies.CreateExtraLimiter(RateLimitPolicies.PreviewCreate, 1, TimeSpan.FromMinutes(10));
+
+        Assert.That(IsAllowed(limiter, "POST", "203.0.113.5", RateLimitPolicies.PreviewCreate), Is.True);
+        Assert.That(IsAllowed(limiter, "POST", "203.0.113.5", RateLimitPolicies.PreviewCreate), Is.False);
+        Assert.That(IsAllowed(limiter, "GET", "203.0.113.5", RateLimitPolicies.PreviewCreate), Is.True);
+    }
+
+    [TestCase(null)]
+    [TestCase(RateLimitPolicies.ToolSubmit)]
+    public void CreateExtraLimiter_WithOtherPolicy_NeverRejects(string? policy)
+    {
+        using var limiter = RateLimitPolicies.CreateExtraLimiter(RateLimitPolicies.PreviewCreate, 1, TimeSpan.FromMinutes(10));
+
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.That(IsAllowed(limiter, "POST", "203.0.113.5", policy), Is.True);
+        }
+    }
+
     [TestCase(typeof(PreviewModel), RateLimitPolicies.PreviewCreate)]
     [TestCase(typeof(MarkdownToHtmlModel), RateLimitPolicies.ToolSubmit)]
     public void ToolPages_HaveRateLimitPolicy(Type page, string policy)
@@ -76,10 +98,16 @@ public class RateLimitPoliciesTests
     /// <param name="limiter">限流器</param>
     /// <param name="method">HTTP 方法</param>
     /// <param name="ip">來源 IP</param>
+    /// <param name="policy">頁面套用的 policy；沒有時為 null</param>
     /// <returns>沒有被擋下時為 true</returns>
-    private static bool IsAllowed(PartitionedRateLimiter<HttpContext> limiter, string method, string ip)
+    private static bool IsAllowed(PartitionedRateLimiter<HttpContext> limiter, string method, string ip, string? policy = null)
     {
         var context = new DefaultHttpContext();
+        if (policy != null)
+        {
+            context.SetEndpoint(new Endpoint(null, new EndpointMetadataCollection(new EnableRateLimitingAttribute(policy)), "page"));
+        }
+
         context.Request.Method = method;
         context.Connection.RemoteIpAddress = IPAddress.Parse(ip);
         using var lease = limiter.AttemptAcquire(context);

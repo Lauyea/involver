@@ -45,6 +45,11 @@ public static class LogEventIds
     public static readonly EventId AccountLockedOut = new(1231, nameof(AccountLockedOut));
 
     /// <summary>
+    /// 小說試閱的總量達到上限，暫停建立。確認是不是有人大量建立，必要時清除或調高 <c>Preview:MaxTotalMegabytes</c>
+    /// </summary>
+    public static readonly EventId PreviewStorageFull = new(1301, nameof(PreviewStorageFull));
+
+    /// <summary>
     /// 站內連結壞掉：從本站頁面連過來的 request 回 404
     /// </summary>
     public static readonly EventId BrokenInternalLink = new(1501, nameof(BrokenInternalLink));

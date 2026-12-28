@@ -63,6 +63,7 @@ public static class RateLimitRejection
         {
             null => "操作太頻繁，請稍後再試。",
             { TotalSeconds: < 60 } seconds => $"操作太頻繁，最晚 {Math.Ceiling(seconds.TotalSeconds)} 秒後可以再試。",
+            { TotalHours: >= 2 } hours => $"操作太頻繁，最晚 {Math.Ceiling(hours.TotalHours)} 小時後可以再試。",
             { } minutes => $"操作太頻繁，最晚 {Math.Ceiling(minutes.TotalMinutes)} 分鐘後可以再試。",
         };
     }

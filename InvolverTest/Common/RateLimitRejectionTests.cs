@@ -42,6 +42,14 @@ public class RateLimitRejectionTests
         Assert.That(RateLimitRejection.BuildMessage(TimeSpan.FromSeconds(301)), Is.EqualTo("操作太頻繁，最晚 6 分鐘後可以再試。"));
     }
 
+    [TestCase(119, "操作太頻繁，最晚 119 分鐘後可以再試。")]
+    [TestCase(120, "操作太頻繁，最晚 2 小時後可以再試。")]
+    [TestCase(1440, "操作太頻繁，最晚 24 小時後可以再試。")]
+    public void BuildMessage_WhenTwoHoursOrMore_ReturnsHours(int minutes, string expected)
+    {
+        Assert.That(RateLimitRejection.BuildMessage(TimeSpan.FromMinutes(minutes)), Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task OnRejectedAsync_WhenLimiterHasRetryAfter_SetsRetryAfterHeader()
     {
