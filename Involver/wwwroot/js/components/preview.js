@@ -1,5 +1,8 @@
 import { createApp } from 'vue';
 
+/** 試閱元件的根元素。用 data 屬性找，使用者內容不能帶 data 屬性，不會找錯元素 */
+const rootElement = document.querySelector('[data-preview-app]');
+
 const app = createApp({
     data() {
         return {
@@ -18,12 +21,9 @@ const app = createApp({
         };
     },
     mounted() {
-        const el = document.getElementById('preview-app');
-        if (el) {
-            this.token = el.dataset.token || '';
-            this.isExpired = el.dataset.isExpired === 'true';
-            this.isRevoked = el.dataset.isRevoked === 'true';
-        }
+        this.token = rootElement.dataset.token || '';
+        this.isExpired = rootElement.dataset.isExpired === 'true';
+        this.isRevoked = rootElement.dataset.isRevoked === 'true';
 
         // 容錯機制：如果 dataset 內沒有取到 token，由當前 URL 路徑解析
         if (!this.token) {
@@ -194,4 +194,4 @@ const app = createApp({
     }
 });
 
-app.mount('#preview-app');
+app.mount(rootElement);

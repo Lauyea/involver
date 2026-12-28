@@ -17,6 +17,7 @@ using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -44,9 +45,9 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     public List<TocItem> Toc { get; private set; }
 
     /// <summary>
-    /// 加上標題 id 與錨點後的內文 HTML，頁面輸出這份而不是原始的 Content
+    /// 消毒過、標題帶有錨點的內文，頁面輸出這份而不是原始的 Content
     /// </summary>
-    public string ProcessedContent { get; private set; }
+    public IHtmlContent ProcessedContent { get; private set; }
 
     public async Task<IActionResult> OnGetAsync(int? id, int? pageIndex, CancellationToken cancellationToken)
     {
@@ -64,7 +65,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             return NotFound();
         }
 
-        // 目錄：與討論區文章頁一樣，先把換行轉成 <br />，再幫標題加上 id
+        // 目錄：與討論區文章頁一樣，先把換行轉成 <br />，再消毒並幫標題加上 id
         Toc = TableOfContentsHelper.Generate(Announcement.Content?.Replace("\r\n", "<br />"), out var processedContent);
         ProcessedContent = processedContent;
 

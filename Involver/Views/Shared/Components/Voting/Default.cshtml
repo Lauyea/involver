@@ -4,7 +4,7 @@
 @Html.AntiForgeryToken()
 
 @* 每一章都要掛載：讀者開著頁面時作者新增了評論投票，也要能打開對話框。這一章沒有章節投票時，投票區不顯示（Issue #426） *@
-<div id="voting-app" class="voting-app" data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()"
+<div id="voting-app" class="voting-app" data-voting-app data-episode-id="@Model.EpisodeId" data-is-professional="@Model.IsProfessional.ToString().ToLower()"
      data-is-authenticated="@Model.IsAuthenticated.ToString().ToLower()" data-return-path="@Model.ReturnPath"
      data-login-url="@Model.LoginUrl" data-register-url="@Model.RegisterUrl"
      data-has-episode-voting="@Model.HasEpisodeVoting.ToString().ToLower()" data-has-comment-voting="@Model.HasCommentVoting.ToString().ToLower()"

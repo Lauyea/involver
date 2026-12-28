@@ -23,7 +23,7 @@
                     <dd class="col-sm-9">@Html.DisplayFor(model => model.Announcement.Profile.UserName)</dd>
 
                     <dt class="col-sm-3">@Html.DisplayNameFor(model => model.Announcement.Content)</dt>
-                    <dd class="col-sm-9 ck-content">@Html.Raw(Model.Announcement.Content.Substring(0, Math.Min(Model.Announcement.Content.Length, 100))) ...</dd>
+                    <dd class="col-sm-9">@Model.Announcement.Content.ToPlainTextPreview(100)</dd>
                 </dl>
             </div>
             <div class="card-footer bg-transparent border-danger">

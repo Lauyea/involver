@@ -51,14 +51,16 @@
     @RenderSection("Styles", required: false)
     @RenderSection("Head", required: false)
     <style>
+        /* contain：影片不會超出外框。和 overflow 不同，內容的行內樣式改不掉（消毒器不允許這個屬性） */
         .video-container {
+            contain: paint;
             position: relative;
             width: 100%;
             overflow: hidden;
             padding-top: 56.25%;
         }
 
-        .responsive-iframe {
+        .video-container > iframe.responsive-iframe {
             position: absolute;
             top: 0;
             left: 0;

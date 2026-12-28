@@ -3912,6 +3912,20 @@ h6:hover .anchor-link {
     --bs-table-color: var(--ck-content-font-color);
 }
 
+/* 嵌入影片：CKEditor 把 16:9 的版面寫在行內樣式（舊版用 position，新版用 aspect-ratio），消毒器都不保留，由這裡補回 */
+/* 舊版的外框是 height: 0 加 padding-bottom，影片是 height: 100%，要用 !important 才能蓋掉行內樣式 */
+figure.media > div > div {
+    height: auto !important;
+    padding-bottom: 0 !important;
+}
+
+figure.media iframe {
+    aspect-ratio: 16 / 9;
+    display: block;
+    height: auto !important;
+    width: 100%;
+}
+
 /* Dashboard（管理員後台、創作者中心） */
 .dashboard__sidebar {
     background-color: var(--card-bg-color);
