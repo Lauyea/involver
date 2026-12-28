@@ -50,6 +50,29 @@ public class MarkdownExportHelperTests
     }
 
     [Test]
+    public void FromStoredContent_WithDisallowedHtml_ExportsSanitizedContent()
+    {
+        var markdown = MarkdownExportHelper.FromStoredContent(new Converter(), "<p onclick=\"a()\">第一段</p><script>a()</script><p>第二段</p>");
+
+        Assert.That(markdown, Does.Contain("第一段").And.Contain("第二段"));
+        Assert.That(markdown, Does.Not.Contain("a()"));
+    }
+
+    [TestCase("<div>")]
+    [TestCase("<b>")]
+    [TestCase("<blockquote>")]
+    [TestCase("<pre>")]
+    [TestCase("<pre></a>")]
+    public void FromStoredContent_WithDeeplyNestedContent_KeepsOpeningText(string tag)
+    {
+        var content = "<p>開頭</p>" + string.Concat(Enumerable.Repeat(tag, 65_000 / tag.Length)) + "結尾";
+
+        var markdown = MarkdownExportHelper.FromStoredContent(new Converter(), content);
+
+        Assert.That(markdown, Does.Contain("開頭"));
+    }
+
+    [Test]
     public void FormatReply_WithMultipleLines_IndentsContinuationLines()
     {
         var reply = MarkdownExportHelper.FormatReply(new Converter(), CreateMessage(1, "第一行\n第二行\n\n第三段"));

@@ -1,4 +1,6 @@
-﻿using AngleSharp;
+﻿using System.Runtime.CompilerServices;
+
+using AngleSharp;
 using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
@@ -116,6 +118,12 @@ namespace Involver.Helpers
         private const int ExpansionAllowance = 4096;
 
         /// <summary>
+        /// 巢狀最多幾層，更深的標籤會攤平成同一層，文字不受影響。現有內容最深 6 層。
+        /// 消毒後的 HTML 會再交給其他遞迴處理的程式（例如轉成 Markdown），層數有限才不會用完堆疊
+        /// </summary>
+        private const int MaxNestingDepth = 100;
+
+        /// <summary>
         /// 全站共用的消毒器。設定好之後不再修改，SanitizeDom 可以同時從多個執行緒呼叫
         /// </summary>
         private static readonly HtmlSanitizer Sanitizer = CreateSanitizer();
@@ -151,20 +159,22 @@ namespace Involver.Helpers
         }
 
         /// <summary>
-        /// 解析內容，配置的記憶體超過預算就停止。
+        /// 解析內容，配置的記憶體超過預算或剩餘的堆疊不夠時就停止。
         /// 直接在消毒器使用的解析器上計量，不另外用其他解析器預先檢查：不同的解析器對同一段內容的判讀可能不同，會漏掉。
         /// </summary>
         /// <param name="html">使用者內容的 HTML</param>
-        /// <returns>解析後的文件；超過預算時為 null</returns>
+        /// <returns>解析後的文件；中途停止時為 null</returns>
         private static IHtmlDocument ParseWithinBudget(string html)
         {
             // 解析是同步的，不會換執行緒，所以可以用目前執行緒的配置量計算
             var limit = GC.GetAllocatedBytesForCurrentThread() + ParseBudgetBase + html.Length * ParseBudgetPerChar;
             var options = Sanitizer.HtmlParserFactory().Options with
             {
+                MaximumDepth = MaxNestingDepth,
                 OnToken = (_, _) =>
                 {
-                    if (GC.GetAllocatedBytesForCurrentThread() > limit)
+                    // 解析器遇到連續的 pre、listing 會遞迴，所以剩餘的堆疊不夠時也要停止
+                    if (GC.GetAllocatedBytesForCurrentThread() > limit || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
                     {
                         throw new ParseBudgetExceededException();
                     }
@@ -228,7 +238,7 @@ namespace Involver.Helpers
         }
 
         /// <summary>
-        /// 解析時配置的記憶體超過預算，用來中斷解析
+        /// 解析時配置的記憶體超過預算或剩餘的堆疊不夠，用來中斷解析
         /// </summary>
         private sealed class ParseBudgetExceededException : Exception;
 
