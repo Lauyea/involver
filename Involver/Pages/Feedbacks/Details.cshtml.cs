@@ -80,7 +80,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 
         if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Block)).Succeeded)
         {
-            if (Feedback.Accept != true)
+            if (Feedback.Accept != true && CanBeAcceptedBy(Feedback, UserID))
             {
                 menu.Add(new ContentMenuItem
                 {
@@ -134,14 +134,14 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     }
 
     /// <summary>
-    /// 採納意見回饋，並替回饋者檢查成就
+    /// 採納意見回饋，並替回饋者檢查成就。自己發的意見要由其他管理者採納
     /// </summary>
     /// <param name="id">意見回饋的 ArticleID</param>
     /// <param name="cancellationToken">取消權杖</param>
     public async Task<IActionResult> OnPostAcceptAsync(int id, CancellationToken cancellationToken)
     {
         var feedback = await Context.Articles
-            .FirstOrDefaultAsync(m => m.ArticleID == id, cancellationToken);
+            .FirstOrDefaultAsync(m => m.ArticleID == id && m.Type == ArticleType.Feedback, cancellationToken);
 
         if (feedback == null)
         {
@@ -154,6 +154,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         {
             return Forbid();
         }
+
+        if (!CanBeAcceptedBy(feedback, UserManager.GetUserId(User)))
+        {
+            return Forbid();
+        }
+
         bool alreadyAccepted = feedback.Accept == true;
         feedback.Accept = true;
 
@@ -182,4 +188,13 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 
         return RedirectToPage("./Index");
     }
+
+    /// <summary>
+    /// 這一筆能不能由指定的管理者採納：要是意見回饋，而且不是管理者自己發的
+    /// </summary>
+    /// <param name="article">要採納的資料</param>
+    /// <param name="managerId">管理者的用戶 ID</param>
+    /// <returns>可以採納時為 true</returns>
+    private static bool CanBeAcceptedBy(Article article, string managerId) =>
+        article.Type == ArticleType.Feedback && article.ProfileID != managerId;
 }

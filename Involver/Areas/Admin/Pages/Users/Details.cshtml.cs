@@ -85,7 +85,7 @@ public class DetailsModel(
     public bool CanAssignRoles { get; private set; }
 
     /// <summary>
-    /// 這位用戶的最近幾筆管理操作紀錄
+    /// 這位用戶的最近幾筆管理操作紀錄；沒有撥款權限時不含撥款
     /// </summary>
     public List<AdminAuditLog> RecentLogs { get; private set; } = [];
 
@@ -292,8 +292,11 @@ public class DetailsModel(
         CanAssignRoles = (await authorizationService.AuthorizeAsync(User, AdminPolicies.RoleAssignment)).Succeeded;
         Votes = await voteRevocation.GetSummaryAsync(Id, cancellationToken);
 
+        // 撥款紀錄有金額與備註，只給看得到撥款頁的人；在查詢就排除，才會補滿筆數
+        var canViewPayouts = (await authorizationService.AuthorizeAsync(User, AdminPolicies.Payouts)).Succeeded;
         RecentLogs = await context.AdminAuditLogs
             .Where(l => l.TargetType == "User" && l.TargetId == Id)
+            .Where(l => canViewPayouts || l.Action != AdminAuditAction.PayoutMarkedPaid)
             .OrderByDescending(l => l.CreatedAt)
             .Take(10)
             .AsNoTracking()

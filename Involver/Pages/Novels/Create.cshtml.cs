@@ -160,12 +160,15 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return Page();
         }
 
-        var duplicateTitle = await FindDuplicateTitleAsync(Novel.Title, cancellationToken);
-        if (duplicateTitle != null)
+        var duplicate = await FindDuplicateTitleAsync(Novel.Title, userId, cancellationToken);
+        if (duplicate != null)
         {
+            var reason = duplicate.VisibleTitle != null
+                ? $"已經有同名的小說「{duplicate.VisibleTitle}」"
+                : "這個名稱已經有人使用";
             ModelState.AddModelError(
                 $"{nameof(Novel)}.{nameof(Novel.Title)}",
-                $"已經有同名的小說「{duplicateTitle}」，請換一個名稱。開頭的 [同人二創] 這類標籤、空白、標點與大小寫不算名稱的差別。");
+                $"{reason}，請換一個名稱。開頭的 [同人二創] 這類標籤、空白、標點與大小寫不算名稱的差別。");
             return Page();
         }
 
@@ -265,17 +268,36 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// 找出全站和新名稱同名的小說（比對規則見 <see cref="NovelTitleNormalizer"/>）；已刪除的小說不算
     /// </summary>
     /// <param name="title">新的小說名稱</param>
+    /// <param name="userId">目前使用者的 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>同名小說的名稱；沒有同名時回傳 null</returns>
-    private async Task<string> FindDuplicateTitleAsync(string title, CancellationToken cancellationToken)
+    /// <returns>同名的結果；沒有同名時回傳 null</returns>
+    private async Task<DuplicateTitle> FindDuplicateTitleAsync(string title, string userId, CancellationToken cancellationToken)
     {
+        // 和小說頁（/Novels/Details）的條件一致：不公開的小說只有作者與小說的管理者看得到
+        var canViewAll = User.IsInRole(Authorization.Novel.Novels.NovelManagersRole)
+            || User.IsInRole(Authorization.Novel.Novels.NovelAdministratorsRole);
+
         // 名稱要先去掉標籤、空白與標點才能比對，SQL 做不到，所以撈出名稱在記憶體比對；只在建立小說時執行一次
-        var existingTitles = await Context.Novels
+        var existingNovels = await Context.Novels
             .Where(n => !n.IsDeleted)
-            .Select(n => n.Title)
+            .Select(n => new { n.Title, IsVisible = canViewAll || !n.Block || n.ProfileID == userId })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        return NovelTitleNormalizer.FindDuplicate(title, existingTitles);
+        // 先找看得到的，訊息才能告訴作者是哪一部
+        var visibleTitle = NovelTitleNormalizer.FindDuplicate(title, existingNovels.Where(n => n.IsVisible).Select(n => n.Title));
+        if (visibleTitle != null)
+        {
+            return new DuplicateTitle(visibleTitle);
+        }
+
+        var hiddenTitle = NovelTitleNormalizer.FindDuplicate(title, existingNovels.Where(n => !n.IsVisible).Select(n => n.Title));
+        return hiddenTitle != null ? new DuplicateTitle(null) : null;
     }
+
+    /// <summary>
+    /// 有同名小說時的結果
+    /// </summary>
+    /// <param name="VisibleTitle">使用者看得到的同名小說名稱；同名的小說都看不到時為 null</param>
+    private sealed record DuplicateTitle(string VisibleTitle);
 }
