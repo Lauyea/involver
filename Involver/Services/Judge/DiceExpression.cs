@@ -43,6 +43,14 @@ public sealed partial class DiceExpression
     public const int MaxLength = 60;
 
     /// <summary>
+    /// 原始輸入的長度上限（<see cref="string.Length"/>，也就是 UTF-16 的單位數），超過就不整理、直接回報太長。
+    /// 整理後最多 <see cref="MaxLength"/> 個字，其中每個字在原始輸入最多佔 2 個單位（例如數學用的粗體數字），
+    /// 所以不算空白最多是 2 倍；另外留同樣的長度給空白，合計 4 倍。
+    /// 前端 wwwroot/js/tools/judge-engine.js 的 MAX_INPUT_LENGTH 用同一個值，要一起修改。
+    /// </summary>
+    public const int MaxInputLength = MaxLength * 4;
+
+    /// <summary>
     /// 網站留言的文字擲骰指令（DiceNNDSS）能表示的最大次數與面數
     /// </summary>
     public const int MaxCommentDiceValue = 99;
@@ -80,7 +88,7 @@ public sealed partial class DiceExpression
     /// <summary>
     /// 解析算式；格式錯誤或超過上限時丟出 <see cref="JudgeValidationException"/>
     /// </summary>
-    /// <param name="input">算式，例如 <c>2D6+3</c>；接受全形的加減乘號與 d／D</param>
+    /// <param name="input">算式，例如 <c>2D6+3</c>；接受全形的加減乘號與 d／D，原始長度最多 <see cref="MaxInputLength"/></param>
     /// <param name="fieldName">錯誤訊息裡的欄位名稱，例如「Rider 的戰鬥」</param>
     /// <returns>解析後的算式</returns>
     public static DiceExpression Parse(string? input, string fieldName = "算式")
@@ -104,6 +112,13 @@ public sealed partial class DiceExpression
     {
         expression = null;
         error = null;
+
+        // 先看原始輸入的長度，太長的不整理：要處理的文字長度因此有上限
+        if (input is { Length: > MaxInputLength })
+        {
+            error = $"算式最長 {MaxLength} 個字。";
+            return false;
+        }
 
         var normalized = Normalize(input);
         if (normalized.Length == 0)

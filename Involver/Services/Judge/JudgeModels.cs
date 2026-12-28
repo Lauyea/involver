@@ -1,5 +1,6 @@
 #nullable enable
 
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace Involver.Services.Judge;
@@ -35,6 +36,7 @@ public class ProbabilityRequest
     /// <summary>
     /// 骰子算式，例如 <c>2D6+3</c>
     /// </summary>
+    [StringLength(DiceExpression.MaxInputLength, ErrorMessage = "算式太長。")]
     public string Expression { get; set; } = string.Empty;
 
     /// <summary>
@@ -50,6 +52,7 @@ public class ProbabilityRequest
     /// <summary>
     /// 對抗判定的對手算式；有填時另外算出勝率
     /// </summary>
+    [StringLength(DiceExpression.MaxInputLength, ErrorMessage = "對手的算式太長。")]
     public string? OpponentExpression { get; set; }
 }
 

@@ -15,12 +15,19 @@ namespace Involver.Controllers;
 public class JudgeApiController : ControllerBase
 {
     /// <summary>
+    /// 判定機率的請求內容大小上限（位元組）：兩個算式欄位各自的長度上限，
+    /// 每個字以 JSON 跳脫寫法（<c>\uXXXX</c>）的 6 個位元組計算，再留一些空間給其他欄位
+    /// </summary>
+    public const long MaxProbabilityRequestBytes = (DiceExpression.MaxInputLength * 6 * 2) + 1_024;
+
+    /// <summary>
     /// 計算判定的機率分布、成功率與對抗勝率
     /// </summary>
     /// <param name="request">算式、門檻與對手</param>
-    /// <returns>計算結果；輸入不合法時回 400 與說明</returns>
+    /// <returns>計算結果；輸入不合法時回 400 與說明，請求內容超過大小上限時回 413</returns>
     [HttpPost("probabilities")]
     [AllowAnonymous]
+    [RequestSizeLimit(MaxProbabilityRequestBytes)]
     public IActionResult CreateProbability([FromBody] ProbabilityRequest request)
     {
         return Calculate(() => JudgeCalculator.CalculateProbability(request));
