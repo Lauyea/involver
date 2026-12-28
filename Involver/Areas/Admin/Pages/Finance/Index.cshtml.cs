@@ -206,7 +206,7 @@ public class IndexModel(
         var topUps = await context.Payments
             .Where(p => p.PaymentTime >= firstMonthStart && p.RtnCode == 1 && p.SimulatePaid == 0 && !p.IsVoided)
             .GroupBy(p => new { p.PaymentTime!.Value.Year, p.PaymentTime!.Value.Month })
-            .Select(g => new { g.Key.Year, g.Key.Month, Amount = g.Sum(p => p.TradeAmt) })
+            .Select(g => new { g.Key.Year, g.Key.Month, Amount = g.Sum(p => (long)p.TradeAmt) })
             .ToListAsync(cancellationToken);
         foreach (var t in topUps)
         {
