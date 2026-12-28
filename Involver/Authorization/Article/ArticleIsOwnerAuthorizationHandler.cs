@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Microsoft.AspNetCore.Authorization;
@@ -11,6 +12,9 @@ using Microsoft.AspNetCore.Identity;
 
 namespace Involver.Authorization.Article
 {
+    /// <summary>
+    /// 作者可以管理自己的文章與意見回饋；公告的發布者目前還要有文章管理角色，和發布公告的條件一致
+    /// </summary>
     public class ArticleIsOwnerAuthorizationHandler
         : AuthorizationHandler<OperationAuthorizationRequirement, DataAccess.Models.ArticleModel.Article>
     {
@@ -38,6 +42,14 @@ namespace Involver.Authorization.Article
                 requirement.Name != Articles.ReadOperationName &&
                 requirement.Name != Articles.UpdateOperationName &&
                 requirement.Name != Articles.DeleteOperationName)
+            {
+                return Task.CompletedTask;
+            }
+
+            // 文章、公告與意見回饋的頁面共用這個 handler，所以在這裡依類型判斷；
+            // 文章管理員由 ArticleAdministratorsAuthorizationHandler 放行
+            if (resource.Type == ArticleType.Announcement
+                && !context.User.IsInRole(Articles.ArticleManagersRole))
             {
                 return Task.CompletedTask;
             }
