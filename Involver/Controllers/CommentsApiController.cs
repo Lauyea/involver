@@ -508,25 +508,20 @@ public class CommentsApiController(
         {
             return BadRequest(new { error = CreateCommentDto.ContentTooLongMessage });
         }
-        comment.Content = DiceHelper.RemoveSystemDiceMarkers(sanitizedContent);
-        comment.UpdateTime = System.DateTime.Now;
+        var newContent = DiceHelper.RemoveSystemDiceMarkers(sanitizedContent);
+        var updateTime = System.DateTime.Now;
 
-        context.Entry(comment).State = EntityState.Modified;
+        // 只更新內容與時間，評論的其他欄位維持資料庫目前的值；存檔時再確認一次沒有被封鎖
+        int updated = await context.Comments
+            .Where(c => c.CommentID == id && !c.Block)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Content, newContent)
+                .SetProperty(c => c.UpdateTime, updateTime), cancellationToken);
 
-        try
+        if (updated == 0)
         {
-            await context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            if (!context.Comments.Any(e => e.CommentID == id))
-            {
-                return NotFound();
-            }
-            else
-            {
-                throw;
-            }
+            bool exists = await context.Comments.AnyAsync(c => c.CommentID == id, cancellationToken);
+            return exists ? Forbid() : NotFound();
         }
 
         return Ok(new { Toasts = Array.Empty<Toast>() });
@@ -820,10 +815,16 @@ public class CommentsApiController(
         return result.ToActionResult(this);
     }
 
+    /// <summary>
+    /// 封鎖或解除封鎖評論
+    /// </summary>
+    /// <param name="id">評論 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>切換後的封鎖狀態</returns>
     [HttpPost("{id}/block")]
-    public async Task<IActionResult> ToggleBlockAsync(int id)
+    public async Task<IActionResult> ToggleBlockAsync(int id, CancellationToken cancellationToken)
     {
-        var comment = await context.Comments.FindAsync(id);
+        var comment = await context.Comments.FindAsync([id], cancellationToken);
         if (comment == null)
         {
             return NotFound();
@@ -835,9 +836,9 @@ public class CommentsApiController(
             return Forbid();
         }
 
+        // EF 只會更新有變動的欄位
         comment.Block = !comment.Block;
-        context.Entry(comment).State = EntityState.Modified;
-        await context.SaveChangesAsync();
+        await context.SaveChangesAsync(cancellationToken);
 
         return Ok(new { isBlocked = comment.Block });
     }

@@ -523,6 +523,141 @@ namespace InvolverTest.Controllers
             Assert.That(comment.CanDelete, Is.False);
         }
 
+        [Test]
+        public async Task UpdateComment_WithNewContent_ChangesOnlyContentAndUpdateTime()
+        {
+            int commentId = await AddCommentAsync("<p>原本的留言</p>", withTextDice: false);
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Comments.ExecuteUpdateAsync(s => s
+                    .SetProperty(c => c.AnkaDeadline, new DateTime(2026, 1, 2, 3, 4, 5))
+                    .SetProperty(c => c.AnkaDrawnAt, new DateTime(2026, 1, 3, 3, 4, 5)));
+            }
+
+            var before = await GetCommentValuesAsync(commentId);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context).UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            var after = await GetCommentValuesAsync(commentId);
+            Assert.That(after[nameof(Comment.Content)], Is.EqualTo("<p>改過了</p>"));
+            Assert.That(after.Keys.Where(name => !Equals(after[name], before[name])), Is.EquivalentTo([nameof(Comment.Content), nameof(Comment.UpdateTime)]));
+        }
+
+        [Test]
+        public async Task UpdateComment_WhenOtherFieldIsSavedMeanwhile_KeepsBothChanges()
+        {
+            var deadline = new DateTime(2026, 1, 2, 3, 4, 5);
+            int commentId = await AddCommentAsync("<p>原本的留言</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, whileAuthorizing: () => SaveMeanwhile(c => c.AnkaDeadline = deadline));
+
+            var result = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.SingleAsync();
+            Assert.That(comment.Content, Is.EqualTo("<p>改過了</p>"));
+            Assert.That(comment.AnkaDeadline, Is.EqualTo(deadline));
+        }
+
+        [Test]
+        public async Task UpdateComment_WhenBlockedMeanwhile_ReturnsForbidAndKeepsComment()
+        {
+            const string original = "<p>原本的留言</p>";
+            int commentId = await AddCommentAsync(original, withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, whileAuthorizing: () => SaveMeanwhile(c => c.Block = true));
+
+            var result = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<ForbidResult>());
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.SingleAsync();
+            Assert.That(comment.Content, Is.EqualTo(original));
+            Assert.That(comment.Block, Is.True);
+        }
+
+        [Test]
+        public async Task UpdateComment_WhenDeletedMeanwhile_ReturnsNotFound()
+        {
+            int commentId = await AddCommentAsync("<p>原本的留言</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, whileAuthorizing: () =>
+            {
+                using var other = _database.CreateContext();
+                other.Comments.ExecuteDelete();
+            });
+
+            var result = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" }, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<NotFoundResult>());
+        }
+
+        [Test]
+        public async Task ToggleBlock_CalledTwice_BlocksThenUnblocks()
+        {
+            int commentId = await AddCommentAsync("<p>留言</p>", withTextDice: false);
+            var before = await GetCommentValuesAsync(commentId);
+
+            foreach (bool expected in new[] { true, false })
+            {
+                await using var context = _database.CreateContext();
+                var result = await CreateController(context).ToggleBlockAsync(commentId, CancellationToken.None);
+
+                Assert.That(result, Is.InstanceOf<OkObjectResult>());
+                Assert.That((await GetCommentValuesAsync(commentId))[nameof(Comment.Block)], Is.EqualTo(expected));
+            }
+
+            Assert.That(await GetCommentValuesAsync(commentId), Is.EqualTo(before));
+        }
+
+        [Test]
+        public async Task ToggleBlock_WhenOtherFieldsAreSavedMeanwhile_KeepsAllChanges()
+        {
+            var deadline = new DateTime(2026, 1, 2, 3, 4, 5);
+            int commentId = await AddCommentAsync("<p>原本的留言</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, whileAuthorizing: () => SaveMeanwhile(c =>
+            {
+                c.Content = "<p>改過了</p>";
+                c.AnkaDeadline = deadline;
+            }));
+
+            var result = await controller.ToggleBlockAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            var comment = await check.Comments.SingleAsync();
+            Assert.That(comment.Block, Is.True);
+            Assert.That(comment.Content, Is.EqualTo("<p>改過了</p>"));
+            Assert.That(comment.AnkaDeadline, Is.EqualTo(deadline));
+        }
+
+        /// <summary>
+        /// 用另一個 DbContext 修改唯一的那則評論並存檔，模擬 controller 讀出評論之後、存檔之前，另一個請求先存檔
+        /// </summary>
+        /// <param name="change">要做的修改</param>
+        private void SaveMeanwhile(Action<Comment> change)
+        {
+            using var other = _database.CreateContext();
+            change(other.Comments.Single());
+            other.SaveChanges();
+        }
+
+        /// <summary>
+        /// 讀出評論在資料庫裡每個欄位的值
+        /// </summary>
+        /// <param name="commentId">評論 ID</param>
+        /// <returns>以屬性名稱為鍵的值</returns>
+        private async Task<Dictionary<string, object?>> GetCommentValuesAsync(int commentId)
+        {
+            await using var check = _database.CreateContext();
+            var values = check.Entry(await check.Comments.SingleAsync(c => c.CommentID == commentId)).CurrentValues;
+            return values.Properties.ToDictionary(p => p.Name, p => values[p.Name]);
+        }
+
         /// <summary>
         /// 新增一則作者在章節的評論，裡面有一場投票
         /// </summary>
@@ -584,7 +719,8 @@ namespace InvolverTest.Controllers
         /// <returns>controller</returns>
         /// <param name="userId">登入的使用者，預設是作者</param>
         /// <param name="notificationSetter">要檢查通知時傳入；預設是什麼都不做的替身</param>
-        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null)
+        /// <param name="whileAuthorizing">檢查權限時執行的動作，這時 controller 已經讀出評論、還沒存檔</param>
+        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null, Action? whileAuthorizing = null)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -600,7 +736,11 @@ namespace InvolverTest.Controllers
             var authorizationService = Substitute.For<IAuthorizationService>();
             authorizationService
                 .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>())
-                .Returns(AuthorizationResult.Success());
+                .Returns(_ =>
+                {
+                    whileAuthorizing?.Invoke();
+                    return AuthorizationResult.Success();
+                });
 
             var achievementService = Substitute.For<IAchievementService>();
             achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
