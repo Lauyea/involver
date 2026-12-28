@@ -295,7 +295,7 @@ public class IndexModel(ApplicationDbContext context) : AdminPageModel
         ];
     }
 
-    private async Task<(int Amount, int Succeeded, int Total)> MonthStatsAsync(DateTime from, DateTime to, CancellationToken cancellationToken)
+    private async Task<(long Amount, int Succeeded, int Total)> MonthStatsAsync(DateTime from, DateTime to, CancellationToken cancellationToken)
     {
         var month = context.Payments
             .Where(p => p.PaymentTime >= from && p.PaymentTime < to && p.SimulatePaid == 0 && !p.IsVoided);
@@ -303,7 +303,7 @@ public class IndexModel(ApplicationDbContext context) : AdminPageModel
         var total = await month.CountAsync(cancellationToken);
         var succeeded = month.Where(p => p.RtnCode == 1);
         return (
-            await succeeded.SumAsync(p => p.TradeAmt, cancellationToken),
+            await succeeded.SumAsync(p => (long)p.TradeAmt, cancellationToken),
             await succeeded.CountAsync(cancellationToken),
             total);
     }
