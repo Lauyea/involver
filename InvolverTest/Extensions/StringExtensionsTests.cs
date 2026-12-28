@@ -83,6 +83,18 @@ namespace InvolverTest.Extensions
             Assert.That(result, Is.EqualTo("ab..."));
         }
 
+        [TestCase(null, 3, null)]
+        [TestCase("", 3, "")]
+        [TestCase("abc", 3, "abc")]
+        [TestCase("abcd", 3, "abc")]
+        [TestCase("ab😀", 4, "ab😀")]
+        [TestCase("ab😀", 3, "ab")]
+        [TestCase("😀", 1, "")]
+        public void TruncateTo_WithMaxLength_KeepsWholeCharacters(string? text, int maxLength, string? expected)
+        {
+            Assert.That(text!.TruncateTo(maxLength), Is.EqualTo(expected));
+        }
+
         [TestCase("第一行\r\n第二行", "<p>第一行<br>第二行</p>")]
         [TestCase("第一行\n第二行", "<p>第一行<br>第二行</p>")]
         [TestCase("a < b & c", "<p>a &lt; b &amp; c</p>")]

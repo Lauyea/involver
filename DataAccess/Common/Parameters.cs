@@ -206,6 +206,27 @@ namespace DataAccess.Common
 
         public const int UserNameLength = 50;
 
+        /// <summary>
+        /// 登入、查詢帳號時，用戶名與 Email 最多的字數，等於 Identity 資料表的欄位長度。
+        /// 新的用戶名另外受 <see cref="UserNameLength"/> 限制
+        /// </summary>
+        public const int AccountLookupMaxLength = 256;
+
+        /// <summary>
+        /// 設定新密碼時最多的字數
+        /// </summary>
+        public const int PasswordMaxLength = 100;
+
+        /// <summary>
+        /// 輸入現有密碼（登入、變更密碼、刪除帳號）時最多的字數。比 <see cref="PasswordMaxLength"/> 寬，不擋任何現有的密碼
+        /// </summary>
+        public const int CurrentPasswordMaxLength = 256;
+
+        /// <summary>
+        /// 列表頁搜尋字串最多的字數，超過的部分不搜尋。標題、用戶名（50）與標籤（64）都比這個短
+        /// </summary>
+        public const int SearchStringMaxLength = 100;
+
         public const int MissionAwardCoins = 5;
 
         /// <summary>

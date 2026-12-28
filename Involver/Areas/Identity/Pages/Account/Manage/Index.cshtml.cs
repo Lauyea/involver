@@ -4,6 +4,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Services;
@@ -49,6 +50,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
 
         public class InputModel
         {
+            [StringLength(Parameters.UserNameLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             [DataType(DataType.Text)]
             [Display(Name = "用戶名")]
             public string UserName { get; set; }

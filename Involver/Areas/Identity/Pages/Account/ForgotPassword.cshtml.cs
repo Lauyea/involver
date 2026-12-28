@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Common;
@@ -40,6 +41,7 @@ namespace Involver.Areas.Identity.Pages.Account
         {
             [Required]
             [EmailAddress]
+            [StringLength(Parameters.AccountLookupMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             public string Email { get; set; }
         }
 

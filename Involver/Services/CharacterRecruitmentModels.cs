@@ -4,6 +4,8 @@ using System.Text.Unicode;
 
 using DataAccess.Common;
 
+using Involver.Extensions;
+
 namespace Involver.Services;
 
 /// <summary>
@@ -209,8 +211,7 @@ public static class CharacterCard
     /// <returns>整理後的文字；null 時為空字串</returns>
     public static string Truncate(string text, int length)
     {
-        var trimmed = (text ?? string.Empty).Trim();
-        return trimmed.Length <= length ? trimmed : trimmed[..length];
+        return (text ?? string.Empty).Trim().TruncateTo(length);
     }
 
     /// <summary>

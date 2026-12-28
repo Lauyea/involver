@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Common;
@@ -47,6 +48,7 @@ public class ResendEmailConfirmationModel(
         /// </summary>
         [Required(ErrorMessage = "請輸入 Email")]
         [EmailAddress(ErrorMessage = "Email 格式不正確")]
+        [StringLength(Parameters.AccountLookupMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
         [Display(Name = "Email")]
         public string Email { get; set; }
     }

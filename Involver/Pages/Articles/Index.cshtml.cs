@@ -129,6 +129,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
             searchString = currentFilter;
             searchType = currentType;
         }
+        searchString = searchString.TruncateTo(Parameters.SearchStringMaxLength);
         CurrentFilter = searchString;
         CurrentType = searchType;
 

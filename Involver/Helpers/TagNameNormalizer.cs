@@ -14,13 +14,19 @@ namespace Involver.Helpers;
 public static class TagNameNormalizer
 {
     /// <summary>
+    /// 輸入最多的字數，超過時當成沒有名稱。
+    /// 比標籤（15）與搜尋字串（100）的上限寬很多，因為 <see cref="NovelTitleNormalizer"/> 傳入的是展開後的標題：50 個字最多展開成 900 個字
+    /// </summary>
+    public const int MaxInputLength = 1000;
+
+    /// <summary>
     /// 統一標籤格式：去頭尾空白 → NFKC（全形轉半形）→ 英文轉小寫 → 「臺」轉「台」→ 去掉中間空白和標點
     /// </summary>
     /// <param name="name">作者輸入的標籤名稱</param>
-    /// <returns>統一格式後的名稱；輸入是 null、空白或只有標點時回傳空字串</returns>
+    /// <returns>統一格式後的名稱；輸入是 null、空白、只有標點或超過 <see cref="MaxInputLength"/> 時回傳空字串</returns>
     public static string Normalize(string name)
     {
-        if (string.IsNullOrWhiteSpace(name))
+        if (string.IsNullOrWhiteSpace(name) || name.Length > MaxInputLength)
         {
             return string.Empty;
         }
