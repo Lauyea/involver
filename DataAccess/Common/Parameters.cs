@@ -299,6 +299,11 @@ namespace DataAccess.Common
         public const int ImportantEventRetentionDays = 90;
 
         /// <summary>
+        /// 小說試閱的有效期限最長幾天。不用登入就能建立，過期才會由每日排程刪除，期限太長會一直佔用資料庫
+        /// </summary>
+        public const int PreviewMaxDays = 90;
+
+        /// <summary>
         /// 小說試閱過期或撤銷後保留的天數，每日排程刪除更早失效的試閱
         /// </summary>
         public const int PreviewRetentionDays = 7;

@@ -2,6 +2,8 @@
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using Involver.Pages.Functions;
@@ -102,6 +104,30 @@ namespace InvolverTest.Pages
 
             Assert.That(result, Is.InstanceOf<PageResult>());
             Assert.That(pageModel.ModelState.ContainsKey("Input.ExpiresAt"), Is.True);
+        }
+
+        [TestCase(Parameters.PreviewMaxDays, false)]
+        [TestCase(Parameters.PreviewMaxDays + 1, true)]
+        public async Task PreviewModel_Post_WithLongExpiry_RejectsOnlyOverLimit(int days, bool hasError)
+        {
+            using var context = CreateContext();
+            var pageModel = new PreviewModel(context, _passwordHasher)
+            {
+                Input = new PreviewModel.InputModel
+                {
+                    Title = "測試小說",
+                    ContentHtml = "<p>小說內容</p>",
+                    ReadPassword = "readPassword123",
+                    RevokePassword = "revokePassword456",
+                    ExpiresAt = DateTime.Now.AddDays(days)
+                }
+            };
+            pageModel.PageContext = new PageContext(new ActionContext(new DefaultHttpContext(), new RouteData(), new PageActionDescriptor(), new ModelStateDictionary()));
+
+            await pageModel.OnPostAsync(CancellationToken.None);
+
+            Assert.That(pageModel.ModelState.ContainsKey("Input.ExpiresAt"), Is.EqualTo(hasError));
+            Assert.That(await context.Previews.CountAsync(), Is.EqualTo(hasError ? 0 : 1));
         }
 
         [Test]

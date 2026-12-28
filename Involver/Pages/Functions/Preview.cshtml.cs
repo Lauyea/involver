@@ -95,9 +95,9 @@ namespace Involver.Pages.Functions
                 ModelState.AddModelError("Input.ExpiresAt", "有效期限必須是未來的時間。");
             }
 
-            if (expiresAtUtc > DateTime.UtcNow.AddYears(1))
+            if (expiresAtUtc > DateTime.UtcNow.AddDays(Parameters.PreviewMaxDays))
             {
-                ModelState.AddModelError("Input.ExpiresAt", "有效期限最長不可超過 1 年。");
+                ModelState.AddModelError("Input.ExpiresAt", $"有效期限最長不可超過 {Parameters.PreviewMaxDays} 天。");
             }
 
             if (Input.ContentHtml?.Length > Parameters.ArticleLength)
