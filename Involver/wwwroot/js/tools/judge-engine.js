@@ -22,6 +22,12 @@ export const MAX_MULTIPLIER = 10;
 /** 算式長度上限 */
 export const MAX_EXPRESSION_LENGTH = 60;
 
+/**
+ * 原始輸入的長度上限（UTF-16 的單位數），超過就不整理、直接回報太長。
+ * 伺服器（Services/Judge/DiceExpression.cs 的 MaxInputLength）用同一個值並說明算法，要一起修改
+ */
+export const MAX_INPUT_LENGTH = MAX_EXPRESSION_LENGTH * 4;
+
 /** 網站留言文字擲骰（DiceNNDSS）的次數與面數上限 */
 export const MAX_COMMENT_DICE_VALUE = 99;
 
@@ -141,7 +147,13 @@ export const parseExpression = (input, fieldName = '算式') => {
     throw new JudgeError(`${fieldName}：${message}`);
   };
 
-  const normalized = normalize(input);
+  // 先看原始輸入的長度，太長的不整理：要處理的文字長度因此有上限
+  const raw = String(input ?? '');
+  if (raw.length > MAX_INPUT_LENGTH) {
+    fail(`算式最長 ${MAX_EXPRESSION_LENGTH} 個字。`);
+  }
+
+  const normalized = normalize(raw);
   if (normalized.length === 0) {
     fail('請輸入算式，例如 2D6+3。');
   }

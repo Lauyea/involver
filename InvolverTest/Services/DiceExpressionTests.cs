@@ -10,7 +10,7 @@ using NUnit.Framework;
 namespace InvolverTest.Services;
 
 /// <summary>
-/// 骰子算式的格式檢查：哪些寫法合法、哪些不合法，以及長度上限的輸入要多久有結果。
+/// 骰子算式的格式檢查：哪些寫法合法、哪些不合法，以及長度上限與更長的輸入要多久有結果。
 /// 機率與留言格式的測試在 <see cref="JudgeCalculatorTests"/>。
 /// </summary>
 [TestFixture]
@@ -118,6 +118,103 @@ public class DiceExpressionTests
             Assert.That(thread.Join(TimeLimit), Is.True, $"解析超過 {TimeLimit.TotalSeconds} 秒：格式檢查的時間必須和長度成正比");
             Assert.That(parsed, Is.EqualTo(expected));
         });
+    }
+
+    // 原始輸入在長度上限以內時，空白與全形字元照常整理；數學用的粗體數字一個字佔兩個長度
+    [TestCase("２Ｄ６　＋　３", "2D6+3")]
+    [TestCase("\U0001D7D0D\U0001D7D4+\U0001D7D1", "2D6+3")]
+    [TestCase(" 2 D 6 + 3 ", "2D6+3")]
+    public void TryParse_WithSpacesAndWideCharacters_ReturnsNormalizedText(string input, string expected)
+    {
+        var parsed = DiceExpression.TryParse(input, out var expression, out var error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(parsed, Is.True, error);
+            Assert.That(expression?.Text, Is.EqualTo(expected));
+        });
+    }
+
+    [TestCaseSource(nameof(MaxInputLengthInputs))]
+    public void TryParse_WithInputAtMaxInputLength_ReturnsNormalizedText(string input, string expected)
+    {
+        Assert.That(input, Has.Length.EqualTo(DiceExpression.MaxInputLength));
+
+        var parsed = DiceExpression.TryParse(input, out var expression, out var error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(parsed, Is.True, error);
+            Assert.That(expression?.Text, Is.EqualTo(expected));
+        });
+    }
+
+    [TestCaseSource(nameof(OverMaxInputLengthInputs))]
+    public void TryParse_WithInputOverMaxInputLength_ReturnsFalse(string input)
+    {
+        Assert.That(input, Has.Length.GreaterThan(DiceExpression.MaxInputLength));
+
+        var parsed = DiceExpression.TryParse(input, out var expression, out var error);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(parsed, Is.False);
+            Assert.That(expression, Is.Null);
+            Assert.That(error, Does.Contain($"最長 {DiceExpression.MaxLength} 個字"));
+        });
+    }
+
+    [TestCaseSource(nameof(VeryLongInputs))]
+    public void TryParse_WithVeryLongInput_ReturnsFalseWithinTimeLimit(string input)
+    {
+        var parsed = true;
+        // 在背景執行緒解析：檢查變慢時這個測試會失敗，而不是讓整個測試流程停住
+        var thread = new Thread(() => parsed = DiceExpression.TryParse(input, out _, out _))
+        {
+            IsBackground = true
+        };
+        thread.Start();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(thread.Join(TimeLimit), Is.True, $"解析超過 {TimeLimit.TotalSeconds} 秒：超過長度上限的輸入要立刻有結果");
+            Assert.That(parsed, Is.False);
+        });
+    }
+
+    /// <summary>
+    /// 原始長度剛好是上限、整理後合法的算式
+    /// </summary>
+    private static IEnumerable<TestCaseData> MaxInputLengthInputs()
+    {
+        var max = DiceExpression.MaxInputLength;
+        yield return new TestCaseData("2D6+3".PadRight(max), "2D6+3").SetArgDisplayNames("後面補空白");
+        yield return new TestCaseData("2D6+3".PadLeft(max, '　'), "2D6+3").SetArgDisplayNames("前面補全形空白");
+        yield return new TestCaseData(string.Join("   ", Repeat("+00001", DiceExpression.MaxLength).ToCharArray()) + "   ", "1+1+1+1+1+1+1+1+1+1")
+            .SetArgDisplayNames("最長的算式，每個字後面三個空白");
+    }
+
+    /// <summary>
+    /// 原始長度超過上限的輸入：不論整理後是什麼，都當成太長
+    /// </summary>
+    private static IEnumerable<TestCaseData> OverMaxInputLengthInputs()
+    {
+        var max = DiceExpression.MaxInputLength;
+        yield return new TestCaseData("2D6+3".PadRight(max + 1)).SetArgDisplayNames("後面補空白，多一個字");
+        yield return new TestCaseData(new string('1', max + 1)).SetArgDisplayNames("全部是數字，多一個字");
+        yield return new TestCaseData(Repeat("2D6+", max * 2)).SetArgDisplayNames("重複的項目，兩倍長");
+    }
+
+    /// <summary>
+    /// 遠超過長度上限的輸入，各種字元都有
+    /// </summary>
+    private static IEnumerable<TestCaseData> VeryLongInputs()
+    {
+        const int length = 200_000;
+        yield return new TestCaseData(Repeat("2D6+", length)).SetArgDisplayNames("半形的算式");
+        yield return new TestCaseData(Repeat("２Ｄ６＋", length)).SetArgDisplayNames("全形的算式");
+        yield return new TestCaseData(new string(' ', length) + "2D6").SetArgDisplayNames("空白");
+        yield return new TestCaseData("2D6" + new string('\u0301', length / 2) + new string('\u0316', length / 2)).SetArgDisplayNames("附加符號");
     }
 
     /// <summary>

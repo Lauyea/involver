@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 import {
   JudgeError,
   MAX_EXPRESSION_LENGTH,
+  MAX_INPUT_LENGTH,
   buildTableCommentText,
   calculateOpposed,
   createRandom,
@@ -35,6 +36,35 @@ const TIME_LIMIT_MS = 5000;
  * @returns {string} 結果
  */
 const repeatTo = (unit, length) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
+
+/**
+ * 在另一個 node 行程解析一批算式，回傳每一個是否合法。
+ * 解析變慢時呼叫的測試會失敗，而不是讓整個測試流程停住
+ * @param {string} inputsSource - 產生算式陣列的 JavaScript 運算式，在另一個行程執行
+ * @param {string} slowMessage - 超過時間上限時的說明
+ * @returns {boolean[]} 每個算式是否合法
+ */
+const getValidityInChildProcess = (inputsSource, slowMessage) => {
+  const script = `
+    import { JudgeError, parseExpression } from ${JSON.stringify(ENGINE_URL)};
+    const isValid = (input) => {
+      try {
+        parseExpression(input);
+        return true;
+      } catch (error) {
+        if (error instanceof JudgeError) {
+          return false;
+        }
+
+        throw error;
+      }
+    };
+    console.log(JSON.stringify((${inputsSource}).map(isValid)));`;
+  const child = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', timeout: TIME_LIMIT_MS });
+
+  assert.equal(child.status, 0, `解析超過 ${TIME_LIMIT_MS / 1000} 秒或執行失敗：${slowMessage}。${child.stderr ?? ''}`);
+  return JSON.parse(child.stdout);
+};
 
 /**
  * 建立對戰設定
@@ -131,26 +161,51 @@ describe('parseExpression', () => {
       assert.equal(input.length, max);
     }
 
-    // 在另一個 node 行程解析：檢查變慢時這個測試會失敗，而不是讓整個測試流程停住
-    const script = `
-      import { JudgeError, parseExpression } from ${JSON.stringify(ENGINE_URL)};
-      const isValid = (input) => {
-        try {
-          parseExpression(input);
-          return true;
-        } catch (error) {
-          if (error instanceof JudgeError) {
-            return false;
-          }
+    const validity = getValidityInChildProcess(JSON.stringify(cases.map(([input]) => input)), '格式檢查的時間必須和長度成正比');
+    assert.deepEqual(validity, cases.map(([, expected]) => expected));
+  });
 
-          throw error;
-        }
-      };
-      console.log(JSON.stringify(${JSON.stringify(cases.map(([input]) => input))}.map(isValid)));`;
-    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', timeout: TIME_LIMIT_MS });
+  test('parseExpression_WithSpacesAndWideCharacters_ReturnsNormalizedText', () => {
+    // 原始輸入在長度上限以內時，空白與全形字元照常整理；數學用的粗體數字一個字佔兩個長度
+    assert.equal(parseExpression('２Ｄ６　＋　３').text, '2D6+3');
+    assert.equal(parseExpression('\u{1D7D0}D\u{1D7D4}+\u{1D7D1}').text, '2D6+3');
+    assert.equal(parseExpression(' 2 D 6 + 3 ').text, '2D6+3');
+  });
 
-    assert.equal(child.status, 0, `解析超過 ${TIME_LIMIT_MS / 1000} 秒或執行失敗：格式檢查的時間必須和長度成正比。${child.stderr ?? ''}`);
-    assert.deepEqual(JSON.parse(child.stdout), cases.map(([, expected]) => expected));
+  test('parseExpression_WithInputAtMaxInputLength_ReturnsNormalizedText', () => {
+    // 原始長度剛好是上限、整理後合法的算式
+    const max = MAX_INPUT_LENGTH;
+    const cases = [
+      ['2D6+3'.padEnd(max), '2D6+3'],
+      ['2D6+3'.padStart(max, '　'), '2D6+3'],
+      [`${[...repeatTo('+00001', MAX_EXPRESSION_LENGTH)].join('   ')}   `, '1+1+1+1+1+1+1+1+1+1']
+    ];
+    for (const [input, expected] of cases) {
+      assert.equal(input.length, max);
+      assert.equal(parseExpression(input).text, expected);
+    }
+  });
+
+  test('parseExpression_WithInputOverMaxInputLength_ThrowsJudgeError', () => {
+    // 原始長度超過上限的輸入：不論整理後是什麼，都當成太長
+    const max = MAX_INPUT_LENGTH;
+    const isTooLong = (error) => error instanceof JudgeError && error.message.includes(`最長 ${MAX_EXPRESSION_LENGTH} 個字`);
+    for (const input of ['2D6+3'.padEnd(max + 1), '1'.repeat(max + 1), repeatTo('2D6+', max * 2)]) {
+      assert.ok(input.length > max);
+      assert.throws(() => parseExpression(input), isTooLong);
+    }
+  });
+
+  test('parseExpression_WithVeryLongInput_FinishesWithinTimeLimit', () => {
+    // 遠超過長度上限的輸入，各種字元都有；在另一個行程裡產生，命令列才不會太長
+    const inputsSource = `[
+      '2D6+'.repeat(50000),
+      '\\uFF12\\uFF24\\uFF16\\uFF0B'.repeat(50000),
+      ' '.repeat(200000) + '2D6',
+      '2D6' + '\\u0301'.repeat(100000) + '\\u0316'.repeat(100000)
+    ]`;
+    const validity = getValidityInChildProcess(inputsSource, '超過長度上限的輸入要立刻有結果');
+    assert.deepEqual(validity, [false, false, false, false]);
   });
 });
 
