@@ -23,12 +23,12 @@ namespace InvolverTest.Helpers
         [Test]
         public void SanitizeHtml_WithAllowedTags_KeepsTagsAndAttributes()
         {
-            const string html = "<p class=\"lead\" id=\"intro\">Hello <strong>world</strong> "
+            const string html = "<p class=\"calc-note\">Hello <strong>world</strong> "
                 + "<a href=\"https://involver.tw/Novels\">link</a><br></p>";
 
             var result = CustomHtmlSanitizer.SanitizeHtml(html);
 
-            Assert.That(result, Does.Contain("<p class=\"lead\" id=\"intro\">"));
+            Assert.That(result, Does.Contain("<p class=\"calc-note\">"));
             Assert.That(result, Does.Contain("<strong>world</strong>"));
             Assert.That(result, Does.Contain("<a href=\"https://involver.tw/Novels\">link</a>"));
             Assert.That(result, Does.Contain("<br>"));
@@ -151,6 +151,151 @@ namespace InvolverTest.Helpers
 
             Assert.That(result, Does.Not.Contain("contenteditable"));
             Assert.That(result, Does.Contain("<div>text</div>"));
+        }
+
+        [TestCase("<div id=\"section\">text</div>")]
+        [TestCase("<div ID=section>text</div>")]
+        [TestCase("<div id=\"&#115;ection\">text</div>")]
+        public void SanitizeHtml_WithIdAttribute_RemovesId(string html)
+        {
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo("<div>text</div>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithDataAttribute_RemovesAttribute()
+        {
+            // 前端元件用 data 屬性找自己的根元素，使用者內容不能帶
+            const string html = "<div data-voting-app data-preview-app=\"\">text</div>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo("<div>text</div>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithFormElements_RemovesTagsAndKeepsText()
+        {
+            const string html = "<form action=\"https://example.com\" method=\"post\"><fieldset><legend>標題</legend>"
+                + "<label for=\"a\">說明</label><input name=\"a\"><select><option>選項</option></select>"
+                + "<textarea>段落</textarea><button formaction=\"https://example.com\">按鈕</button></fieldset></form><p>結尾</p>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo("標題說明選項段落按鈕<p>結尾</p>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithDisallowedContentInsideForm_StillSanitizesContent()
+        {
+            const string html = "<form><form></form><p id=\"a\" class=\"calc-note fixed-top\" onclick=\"a()\">text</p>"
+                + "<script>a()</script><iframe src=\"https://example.com\"></iframe></form>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo("<p class=\"calc-note\">text</p>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithHtmlInsideTextarea_KeepsItAsText()
+        {
+            const string html = "<textarea><b onclick=\"a()\">text</b></textarea>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Does.StartWith("&lt;b"));
+            Assert.That(result, Does.Not.Contain("<"));
+        }
+
+        [TestCase("position-fixed")]
+        [TestCase("vh-100 fixed-top")]
+        [TestCase("Calc-Note")]
+        public void SanitizeHtml_WithClassNotInAllowList_RemovesClass(string cssClass)
+        {
+            var result = CustomHtmlSanitizer.SanitizeHtml($"<p class=\"{cssClass}\">text</p>");
+
+            Assert.That(result, Is.EqualTo("<p>text</p>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithMixedClasses_KeepsOnlyAllowedClasses()
+        {
+            var result = CustomHtmlSanitizer.SanitizeHtml("<figure class=\"image fixed-top image-style-side\">text</figure>");
+
+            Assert.That(result, Is.EqualTo("<figure class=\"image image-style-side\">text</figure>"));
+        }
+
+        [TestCase("calc-note")]
+        [TestCase("dice-inline")]
+        [TestCase("dice-roll-info")]
+        [TestCase("Dice-Roll-Info")]
+        [TestCase("image image_resized")]
+        [TestCase("media")]
+        [TestCase("table")]
+        [TestCase("table table-bordered table-sm")]
+        [TestCase("video-container")]
+        public void SanitizeHtml_WithAllowedClass_KeepsClass(string cssClass)
+        {
+            var html = $"<div class=\"{cssClass}\">text</div>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo(html));
+        }
+
+        [TestCase("position: fixed; top: 0; left: 0; z-index: 9999")]
+        [TestCase("inset: 0")]
+        [TestCase("margin: -100px 0 0 -100px")]
+        [TestCase("margin-top: calc(1px - 100px)")]
+        [TestCase("transform: translate(100px, 100px)")]
+        [TestCase("animation: progress-bar-stripes 1s infinite")]
+        [TestCase("box-shadow: 0 0 0 100px red")]
+        [TestCase("outline: 100px solid red")]
+        public void SanitizeHtml_WithDisplacingStyle_RemovesStyle(string style)
+        {
+            var result = CustomHtmlSanitizer.SanitizeHtml($"<div style=\"{style}\">text</div>");
+
+            Assert.That(result, Is.EqualTo("<div>text</div>"));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithEditorStyles_KeepsStyles()
+        {
+            const string html = "<p style=\"text-align: center; color: red; background-color: blue\">text</p>"
+                + "<figure class=\"image image_resized\" style=\"width: 50%\">text</figure>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Does.Contain("text-align: center"));
+            Assert.That(result, Does.Contain("; color: "));
+            Assert.That(result, Does.Contain("background-color: "));
+            Assert.That(result, Does.Contain("style=\"width: 50%\""));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithEditorMediaEmbed_KeepsStructureForSiteStyles()
+        {
+            // site.css 的 figure.media 依這個結構補回嵌入影片的版面
+            const string html = "<figure class=\"media\"><div data-oembed-url=\"https://www.youtube.com/watch?v=x\">"
+                + "<div style=\"position: relative; padding-bottom: 56.2493%; height: 0;\">"
+                + "<iframe src=\"https://www.youtube.com/embed/x\" style=\"position: absolute; width: 100%; height: 100%; top: 0; left: 0;\" allowfullscreen=\"\"></iframe>"
+                + "</div></div></figure>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Does.StartWith("<figure class=\"media\"><div><div style=\"padding-bottom: 56.2493%; height: 0\"><iframe "));
+            Assert.That(result, Does.Contain("style=\"width: 100%; height: 100%\""));
+        }
+
+        [Test]
+        public void SanitizeHtml_WithNumberedListAttributes_KeepsAttributes()
+        {
+            const string html = "<ol start=\"3\" type=\"a\"><li value=\"5\">text</li></ol>";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Is.EqualTo(html));
         }
     }
 }

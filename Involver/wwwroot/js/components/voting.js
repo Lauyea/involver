@@ -11,6 +11,9 @@ const PENDING_VOTE_KEY = 'pendingVote';
 /** 這個程式發出投票事件時的來源名稱 */
 const EVENT_SOURCE = 'voting';
 
+/** 投票元件的根元素。用 data 屬性找，使用者內容（正文、評論）不能帶 data 屬性，不會找錯元素 */
+const rootElement = document.querySelector('[data-voting-app]');
+
 /**
  * 空白的新增投票表單
  * @returns {Object} 表單內容
@@ -75,7 +78,7 @@ const app = createApp({
         this.countdownTimer = createCountdownTimer(() => this.updateCountdown());
     },
     async mounted() {
-        const el = document.getElementById('voting-app');
+        const el = rootElement;
         this.episodeId = parseInt(el.dataset.episodeId, 10);
         this.isProfessional = el.dataset.isProfessional === 'true';
         this.isAuthenticated = el.dataset.isAuthenticated === 'true';
@@ -865,4 +868,4 @@ const app = createApp({
     }
 });
 
-app.mount('#voting-app');
+app.mount(rootElement);

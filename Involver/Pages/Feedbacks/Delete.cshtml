@@ -24,7 +24,7 @@
                     <dd class="col-sm-9">@Html.DisplayFor(model => model.Feedback.Profile.UserName)</dd>
 
                     <dt class="col-sm-3">@Html.DisplayNameFor(model => model.Feedback.Content)</dt>
-                    <dd class="col-sm-9 ck-content">@Html.Raw(Model.Feedback.Content.Substring(0, Math.Min(Model.Feedback.Content.Length, 100))) ...</dd>
+                    <dd class="col-sm-9">@Model.Feedback.Content.ToPlainTextPreview(100)</dd>
 
                     <dt class="col-sm-3">@Html.DisplayNameFor(model => model.Feedback.UpdateTime)</dt>
                     <dd class="col-sm-9">@Model.Feedback.UpdateTime.ToShortDateString()</dd>

@@ -1,29 +1,44 @@
 using HtmlAgilityPack;
+
 using Involver.Models.ViewModels;
+
+using Microsoft.AspNetCore.Html;
+
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace Involver.Helpers
 {
+    /// <summary>
+    /// 產生文章的目錄，並替內文的標題加上錨點
+    /// </summary>
     public static class TableOfContentsHelper
     {
-        public static List<TocItem> Generate(string htmlContent, out string processedHtml)
+        /// <summary>
+        /// 消毒內文，替標題加上 id 與錨點連結，並產生目錄。
+        /// id 由伺服器在消毒之後才加：<see cref="CustomHtmlSanitizer"/> 不保留內容裡的 id，順序反過來目錄就跳不到標題。
+        /// </summary>
+        /// <param name="htmlContent">還沒消毒的內文 HTML，可以是 null</param>
+        /// <param name="processedHtml">消毒過、標題帶有 id 的內文，頁面直接輸出，不必再消毒</param>
+        /// <returns>目錄項目；沒有標題時是空的清單</returns>
+        public static List<TocItem> Generate(string htmlContent, out IHtmlContent processedHtml)
         {
             var toc = new List<TocItem>();
-            if (string.IsNullOrEmpty(htmlContent))
+            var sanitizedHtml = CustomHtmlSanitizer.SanitizeHtml(htmlContent);
+            if (string.IsNullOrEmpty(sanitizedHtml))
             {
-                processedHtml = htmlContent;
+                processedHtml = HtmlString.Empty;
                 return toc;
             }
 
             var doc = new HtmlDocument();
-            doc.LoadHtml(htmlContent);
+            doc.LoadHtml(sanitizedHtml);
 
             var headings = doc.DocumentNode.SelectNodes("//h1|//h2|//h3|//h4|//h5|//h6");
             if (headings == null)
             {
-                processedHtml = htmlContent;
+                processedHtml = new HtmlString(sanitizedHtml);
                 return toc;
             }
 
@@ -75,7 +90,7 @@ namespace Involver.Helpers
                 });
             }
 
-            processedHtml = doc.DocumentNode.OuterHtml;
+            processedHtml = new HtmlString(doc.DocumentNode.OuterHtml);
             return toc;
         }
     }

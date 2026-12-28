@@ -35,7 +35,8 @@
             </header>
 
             <div class="content-body ck-content">
-                @Html.AntiXssRaw(Model.ProcessedContent)
+                @* TableOfContentsHelper 已經消毒過；再消毒一次會拿掉目錄要用的標題 id *@
+                @Model.ProcessedContent
             </div>
         </article>
 

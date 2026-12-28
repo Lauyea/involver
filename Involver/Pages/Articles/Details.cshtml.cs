@@ -21,6 +21,7 @@ using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -45,7 +46,11 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
     public Article Article { get; set; }
     public List<TocItem> Toc { get; set; }
-    public string ProcessedContent { get; set; }
+
+    /// <summary>
+    /// 消毒過、標題帶有錨點的內文，頁面輸出這份而不是原始的 Content
+    /// </summary>
+    public IHtmlContent ProcessedContent { get; private set; }
 
     /// <summary>
     /// 系列與前後篇（Issue #241）；公告與意見回饋沒有
@@ -116,7 +121,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         {
             content = content.Replace("\r\n", "<br />");
         }
-        Toc = TableOfContentsHelper.Generate(content, out string processedContent);
+        Toc = TableOfContentsHelper.Generate(content, out var processedContent);
         ProcessedContent = processedContent;
 
         // 觀看數與觀看紀錄由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
