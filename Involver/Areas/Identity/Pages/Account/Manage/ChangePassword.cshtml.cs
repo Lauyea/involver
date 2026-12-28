@@ -74,7 +74,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             if (!ModelState.IsValid)
             {
@@ -85,6 +85,13 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             if (user == null)
             {
                 return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
+            }
+
+            // ChangePasswordAsync 不累計失敗次數，先用和登入頁相同的方式檢查
+            var failedResult = await this.CheckCurrentPasswordAsync(_signInManager, user, Input.OldPassword, _logger, cancellationToken);
+            if (failedResult != null)
+            {
+                return failedResult;
             }
 
             var changePasswordResult = await _userManager.ChangePasswordAsync(user, Input.OldPassword, Input.NewPassword);
