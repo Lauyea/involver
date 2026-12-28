@@ -3,6 +3,7 @@ using Azure.Monitor.OpenTelemetry.AspNetCore;
 
 using DataAccess.Data;
 
+using Involver.Areas.Identity;
 using Involver.Authorization.Admin;
 using Involver.Common;
 using Involver.Extensions;
@@ -19,6 +20,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.ResponseCompression;
@@ -131,6 +133,9 @@ services.AddMvc()
         options.Conventions.AuthorizeAreaFolder("Admin", "/", AdminPolicies.Access);
         // 創作者中心：只看自己的數據
         options.Conventions.AuthorizeFolder("/Creator");
+        // 帳號管理：每次都確認登入狀態仍然有效，頁面續期登入狀態時才不會延長已經失效的登入
+        options.Conventions.AddAreaFolderApplicationModelConvention("Identity", "/Account/Manage",
+            model => model.Filters.Add(new TypeFilterAttribute<CurrentSignInPageFilter>()));
     });
 
 services.AddAuthorization(AdminPolicies.Configure);

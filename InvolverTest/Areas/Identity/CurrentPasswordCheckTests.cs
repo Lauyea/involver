@@ -1,0 +1,183 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+using DataAccess.Data;
+
+using Involver.Areas.Identity;
+using Involver.Areas.Identity.Pages.Account.Manage;
+using Involver.Services;
+
+using InvolverTest.Infrastructure;
+
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Logging.Abstractions;
+
+using NSubstitute;
+
+using NUnit.Framework;
+
+namespace InvolverTest.Areas.Identity
+{
+    /// <summary>
+    /// 變更密碼與刪除帳號頁檢查目前的密碼：和登入頁共用失敗次數與鎖定
+    /// </summary>
+    [TestFixture]
+    public class CurrentPasswordCheckTests
+    {
+        private const string UserId = "3c83f9c4-e435-4f92-afd5-926cf8ee0ffa";
+        private const int MaxFailedAttempts = 3;
+        private const int LockoutMinutes = 7;
+
+        private readonly string _password = $"Aa1!{Guid.NewGuid():N}";
+        private SqliteTestDatabase _database = null!;
+        private IdentityTestBrowser _browser = null!;
+        private IUserAccountService _userAccounts = null!;
+
+        /// <summary>
+        /// 需要輸入目前密碼的頁面
+        /// </summary>
+        public enum PasswordPage
+        {
+            /// <summary>變更密碼</summary>
+            ChangePassword,
+
+            /// <summary>刪除帳號</summary>
+            DeletePersonalData,
+        }
+
+        [SetUp]
+        public async Task SetUp()
+        {
+            _database = new SqliteTestDatabase();
+            _userAccounts = Substitute.For<IUserAccountService>();
+            // 數字和 Program.cs 不同，才看得出說明是從設定讀的
+            _browser = new IdentityTestBrowser(_database, options =>
+            {
+                options.Lockout.MaxFailedAccessAttempts = MaxFailedAttempts;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(LockoutMinutes);
+            });
+            await _browser.SendAsync(r => r.UserManager.CreateAsync(new InvolverUser { Id = UserId, UserName = "member", Email = "member@example.test" }, _password));
+            await _browser.SignInAsync(UserId);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            _browser.Dispose();
+            _database.Dispose();
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithWrongPassword_CountsFailureAndExplainsRule([Values] PasswordPage page)
+        {
+            var (result, message) = await SubmitAsync(page, "wrong");
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(message, Does.Contain($"{MaxFailedAttempts} 次").And.Contain($"{LockoutMinutes} 分鐘"));
+            Assert.That((await GetUserAsync()).AccessFailedCount, Is.EqualTo(1));
+            Assert.That(_browser.IsSignedIn, Is.True);
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenFailuresReachLimit_LocksAccountAndSignsOut([Values] PasswordPage page)
+        {
+            IActionResult result = null!;
+            for (var i = 0; i < MaxFailedAttempts; i++)
+            {
+                Assert.That(_browser.IsSignedIn, Is.True);
+                (result, _) = await SubmitAsync(page, "wrong");
+            }
+
+            Assert.That((await GetUserAsync()).LockoutEnd, Is.GreaterThan(DateTimeOffset.UtcNow));
+            var redirect = (RedirectToPageResult)result;
+            Assert.That(redirect.PageName, Is.EqualTo("/Account/Login"));
+            Assert.That(redirect.RouteValues!["notice"], Is.EqualTo(LoginNotice.LockedOut));
+            Assert.That(_browser.IsSignedIn, Is.False);
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenLockedOut_RejectsCorrectPasswordAndSignsOut([Values] PasswordPage page)
+        {
+            await _browser.SendAsync(async r => await r.UserManager.SetLockoutEndDateAsync(await r.FindUserAsync(UserId), DateTimeOffset.UtcNow.AddMinutes(1)));
+            var passwordHash = (await GetUserAsync()).PasswordHash;
+
+            var (result, _) = await SubmitAsync(page, _password);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            Assert.That(_browser.IsSignedIn, Is.False);
+            Assert.That((await GetUserAsync()).PasswordHash, Is.EqualTo(passwordHash));
+            await _userAccounts.DidNotReceive().AnonymizeAsync(Arg.Any<InvolverUser>(), Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithCorrectPassword_ResetsFailureCount([Values] PasswordPage page)
+        {
+            await SubmitAsync(page, "wrong");
+
+            await SubmitAsync(page, _password);
+
+            Assert.That((await GetUserAsync()).AccessFailedCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithCorrectPassword_ChangesPasswordAndStaysSignedIn()
+        {
+            await SubmitAsync(PasswordPage.ChangePassword, _password);
+
+            Assert.That(await _browser.SendAsync(async r => await r.UserManager.CheckPasswordAsync(await r.FindUserAsync(UserId), NewPassword)), Is.True);
+            Assert.That(_browser.SecurityStamp, Is.EqualTo((await GetUserAsync()).SecurityStamp));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithCorrectPassword_DeletesAccount()
+        {
+            await SubmitAsync(PasswordPage.DeletePersonalData, _password);
+
+            await _userAccounts.Received(1).AnonymizeAsync(Arg.Is<InvolverUser>(u => u.Id == UserId), Arg.Any<CancellationToken>());
+            Assert.That(_browser.IsSignedIn, Is.False);
+        }
+
+        /// <summary>
+        /// 變更後的密碼
+        /// </summary>
+        private string NewPassword => $"{_password}2";
+
+        /// <summary>
+        /// 送出表單
+        /// </summary>
+        /// <param name="page">頁面</param>
+        /// <param name="password">目前的密碼</param>
+        /// <returns>頁面的回應，以及顯示的錯誤訊息</returns>
+        private Task<(IActionResult Result, string? Message)> SubmitAsync(PasswordPage page, string password) => _browser.SendAsync(async r =>
+        {
+            PageModel model;
+            IActionResult result;
+            if (page == PasswordPage.ChangePassword)
+            {
+                var changePassword = r.Attach(new ChangePasswordModel(r.UserManager, r.SignInManager, NullLogger<ChangePasswordModel>.Instance));
+                changePassword.Input = new ChangePasswordModel.InputModel { OldPassword = password, NewPassword = NewPassword, ConfirmPassword = NewPassword };
+                model = changePassword;
+                result = await changePassword.OnPostAsync();
+            }
+            else
+            {
+                var deleteAccount = r.Attach(new DeletePersonalDataModel(r.UserManager, r.SignInManager, NullLogger<DeletePersonalDataModel>.Instance, _userAccounts));
+                deleteAccount.Input = new DeletePersonalDataModel.InputModel { Password = password };
+                model = deleteAccount;
+                result = await deleteAccount.OnPostAsync(CancellationToken.None);
+            }
+
+            var message = model.ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).SingleOrDefault();
+            return (result, message);
+        });
+
+        /// <summary>
+        /// 讀出資料庫裡的帳號
+        /// </summary>
+        /// <returns>帳號</returns>
+        private Task<InvolverUser> GetUserAsync() => _browser.SendAsync(r => r.FindUserAsync(UserId));
+    }
+}

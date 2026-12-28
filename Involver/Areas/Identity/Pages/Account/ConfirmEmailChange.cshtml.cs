@@ -29,7 +29,7 @@ namespace Involver.Areas.Identity.Pages.Account
         [TempData]
         public string StatusMessage { get; set; }
 
-        public async Task<IActionResult> OnGetAsync(string userId, string email, string code)
+        public async Task<IActionResult> OnGetAsync(string userId, string email, string code, CancellationToken cancellationToken = default)
         {
             if (userId == null || email == null || code == null)
             {
@@ -42,6 +42,9 @@ namespace Involver.Areas.Identity.Pages.Account
                 StatusMessage = "Error 找不到這個帳號，確認連結可能已失效。";
                 return Page();
             }
+
+            // 變更 Email 會更新 security stamp，所以要在變更前確認這個瀏覽器的登入狀態仍然有效
+            var signedInUser = await _signInManager.ValidateSecurityStampAsync(User);
 
             IdentityResult result;
             try
@@ -62,7 +65,11 @@ namespace Involver.Areas.Identity.Pages.Account
             }
 
             // 本站的用戶名與 Email 是分開的（Profiles.UserName 也要同步），變更 Email 不能改用戶名
-            await _signInManager.RefreshSignInAsync(user);
+            // 沒有登入、登入的是別的帳號，或登入狀態已經失效時，不續期
+            if (signedInUser?.Id == user.Id)
+            {
+                await _signInManager.RefreshSignInAsync(user);
+            }
             StatusMessage = "Email 已變更完成。";
             return Page();
         }

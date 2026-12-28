@@ -11,6 +11,7 @@ using DataAccess.Data;
 using DataAccess.Models.AchievementModel;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authentication;
@@ -70,7 +71,14 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
         public bool RememberMe { get; set; }
     }
 
-    public async Task<IActionResult> OnGetAsync(string returnUrl = null)
+    /// <summary>
+    /// 顯示登入表單
+    /// </summary>
+    /// <param name="returnUrl">登入後導回的網址</param>
+    /// <param name="notice">被登出並導回這一頁的原因；沒有時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>登入頁；已經登入時導回原頁</returns>
+    public async Task<IActionResult> OnGetAsync(string returnUrl = null, LoginNotice? notice = null, CancellationToken cancellationToken = default)
     {
         // 已登入者不需再看到登入表單，直接導回原頁（或首頁）
         if (signInManager.IsSignedIn(User))
@@ -81,6 +89,12 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
         if (!string.IsNullOrEmpty(ErrorMessage))
         {
             ModelState.AddModelError(string.Empty, ErrorMessage);
+        }
+
+        var noticeMessage = GetNoticeMessage(notice);
+        if (noticeMessage != null)
+        {
+            ModelState.AddModelError(string.Empty, noticeMessage);
         }
 
         returnUrl ??= Url.Content("~/");
@@ -145,13 +159,24 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
     }
 
     /// <summary>
+    /// 被登出的原因說明
+    /// </summary>
+    /// <param name="notice">原因</param>
+    /// <returns>給使用者看的說明；沒有原因時為 null</returns>
+    private string GetNoticeMessage(LoginNotice? notice) => notice switch
+    {
+        LoginNotice.SignInExpired => "登入狀態已經失效，請重新登入。",
+        LoginNotice.LockedOut => $"帳號目前鎖定中，已經登出。{signInManager.Options.Lockout.ToRuleDescription()}",
+        _ => null
+    };
+
+    /// <summary>
     /// 登入失敗的說明，包含鎖定的規則。次數與時間取自 Program.cs 的 Identity 設定
     /// </summary>
     /// <returns>給使用者看的說明</returns>
     private string GetLoginFailedMessage()
     {
-        var lockout = signInManager.Options.Lockout;
-        return $"用戶名或密碼不正確。連續輸錯 {lockout.MaxFailedAccessAttempts} 次，帳號會鎖定 {lockout.DefaultLockoutTimeSpan.TotalMinutes:0} 分鐘；鎖定期間輸入正確的密碼也不能登入，請稍後再試。";
+        return $"用戶名或密碼不正確。{signInManager.Options.Lockout.ToRuleDescription()}";
     }
 
     /// <summary>

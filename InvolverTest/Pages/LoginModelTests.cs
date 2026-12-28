@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Areas.Identity;
 using Involver.Areas.Identity.Pages.Account;
 using Involver.Services;
 
@@ -90,6 +91,29 @@ namespace InvolverTest.Pages
 
             Assert.That(unknownAccountMessage, Is.EqualTo(wrongPasswordMessage));
             Assert.That(lockedMessage, Is.EqualTo(wrongPasswordMessage));
+        }
+
+        [TestCase(null, null)]
+        [TestCase(LoginNotice.SignInExpired, "已經失效")]
+        [TestCase(LoginNotice.LockedOut, "7 分鐘")]
+        public async Task OnGetAsync_WithNotice_ExplainsWhyMemberWasSignedOut(LoginNotice? notice, string? expected)
+        {
+            using var browser = new IdentityTestBrowser(_database, options => options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(LockoutMinutes));
+
+            var message = await browser.SendAsync(async r =>
+            {
+                var page = r.Attach(new LoginModel(
+                    r.SignInManager,
+                    NullLogger<LoginModel>.Instance,
+                    r.Context,
+                    Substitute.For<IAchievementService>(),
+                    Substitute.For<IMissionService>(),
+                    Substitute.For<IWebHostEnvironment>()));
+                await page.OnGetAsync("/", notice);
+                return page.ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).SingleOrDefault();
+            });
+
+            Assert.That(message, expected == null ? Is.Null : Does.Contain(expected));
         }
 
         /// <summary>

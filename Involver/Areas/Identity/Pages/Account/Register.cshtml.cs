@@ -112,6 +112,12 @@ namespace Involver.Areas.Identity.Pages.Account
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             if (ModelState.IsValid)
             {
+                if (UserAccountService.IsReservedUserName(Input.UserName))
+                {
+                    ModelState.AddModelError("Input.UserName", UserAccountService.ReservedUserNameMessage);
+                    return Page();
+                }
+
                 var user = new InvolverUser { UserName = Input.UserName, Email = Input.Email, CreatedAt = DateTime.UtcNow };
                 //設定每個用戶獨立郵件地址
                 _userManager.Options.User.RequireUniqueEmail = true;

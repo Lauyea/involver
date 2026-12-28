@@ -19,6 +19,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
     public class EnableAuthenticatorModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;
+        private readonly SignInManager<InvolverUser> _signInManager;
         private readonly ILogger<EnableAuthenticatorModel> _logger;
         private readonly UrlEncoder _urlEncoder;
 
@@ -26,10 +27,12 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
 
         public EnableAuthenticatorModel(
             UserManager<InvolverUser> userManager,
+            SignInManager<InvolverUser> signInManager,
             ILogger<EnableAuthenticatorModel> logger,
             UrlEncoder urlEncoder)
         {
             _userManager = userManager;
+            _signInManager = signInManager;
             _logger = logger;
             _urlEncoder = urlEncoder;
         }
@@ -56,7 +59,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             public string Code { get; set; }
         }
 
-        public async Task<IActionResult> OnGetAsync()
+        public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
@@ -64,12 +67,12 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
                 return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
             }
 
-            await LoadSharedKeyAndQrCodeUriAsync(user);
+            await LoadSharedKeyAndQrCodeUriAsync(user, cancellationToken);
 
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
@@ -79,7 +82,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
 
             if (!ModelState.IsValid)
             {
-                await LoadSharedKeyAndQrCodeUriAsync(user);
+                await LoadSharedKeyAndQrCodeUriAsync(user, cancellationToken);
                 return Page();
             }
 
@@ -92,11 +95,13 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             if (!is2faTokenValid)
             {
                 ModelState.AddModelError("Input.Code", "Verification code is invalid.");
-                await LoadSharedKeyAndQrCodeUriAsync(user);
+                await LoadSharedKeyAndQrCodeUriAsync(user, cancellationToken);
                 return Page();
             }
 
             await _userManager.SetTwoFactorEnabledAsync(user, true);
+            // 開啟兩步驟驗證會更新 security stamp，這個瀏覽器要續期，下一頁才看得到復原碼
+            await _signInManager.RefreshSignInAsync(user);
             var userId = await _userManager.GetUserIdAsync(user);
             _logger.LogInformation("User with ID '{UserId}' has enabled 2FA with an authenticator app.", userId);
 
@@ -114,13 +119,17 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             }
         }
 
-        private async Task LoadSharedKeyAndQrCodeUriAsync(InvolverUser user)
+        private async Task LoadSharedKeyAndQrCodeUriAsync(InvolverUser user, CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Load the authenticator key & QR code URI to display on the form
             var unformattedKey = await _userManager.GetAuthenticatorKeyAsync(user);
             if (string.IsNullOrEmpty(unformattedKey))
             {
                 await _userManager.ResetAuthenticatorKeyAsync(user);
+                // 產生金鑰會更新 security stamp，這個瀏覽器要續期，才能接著送出驗證碼
+                await _signInManager.RefreshSignInAsync(user);
                 unformattedKey = await _userManager.GetAuthenticatorKeyAsync(user);
             }
 

@@ -142,6 +142,60 @@ namespace InvolverTest.Services
             }
         }
 
+        [TestCase("deleted-abc")]
+        [TestCase("DELETED-abc")]
+        public async Task ChangeUserNameAsync_WithReservedName_ReturnsErrorAndChangesNothing(string newUserName)
+        {
+            using (var context = CreateContext())
+            {
+                var userManager = CreateUserManager(context);
+                var service = new UserAccountService(context, userManager);
+
+                var error = await service.ChangeUserNameAsync((await userManager.FindByIdAsync(UserId))!, newUserName);
+
+                Assert.That(error, Is.EqualTo(UserAccountService.ReservedUserNameMessage));
+            }
+
+            using (var context = CreateContext())
+            {
+                Assert.That((await context.Users.AsNoTracking().SingleAsync(u => u.Id == UserId)).UserName, Is.EqualTo("alice"));
+            }
+        }
+
+        /// <summary>
+        /// 依序使用前 12 碼、完整 ID；兩個都有人用時改用隨機值
+        /// </summary>
+        [TestCase(new[] { "deleted-3c83f9c4e435" }, "^deleted-3c83f9c4e4354f92afd5926cf8ee0ffa$")]
+        [TestCase(new[] { "DELETED-3C83F9C4E435", "deleted-3c83f9c4e4354f92afd5926cf8ee0ffa" }, "^deleted-[0-9a-f]{32}$")]
+        public async Task AnonymizeAsync_WhenAnonymousNameIsTaken_UsesAnotherName(string[] takenNames, string expectedPattern)
+        {
+            using (var context = CreateContext())
+            {
+                var userManager = CreateUserManager(context);
+                foreach (var name in takenNames)
+                {
+                    var created = await userManager.CreateAsync(new InvolverUser { UserName = name, Email = $"{name}@example.com" });
+                    Assert.That(created.Succeeded, Is.True);
+                }
+            }
+
+            using (var context = CreateContext())
+            {
+                var userManager = CreateUserManager(context);
+                await new UserAccountService(context, userManager).AnonymizeAsync((await userManager.FindByIdAsync(UserId))!);
+            }
+
+            using (var context = CreateContext())
+            {
+                var user = await context.Users.AsNoTracking().SingleAsync(u => u.Id == UserId);
+                var profile = await context.Profiles.AsNoTracking().SingleAsync(p => p.ProfileID == UserId);
+                Assert.That(user.UserName, Does.Match(expectedPattern));
+                Assert.That(takenNames, Does.Not.Contain(user.UserName));
+                Assert.That(profile.UserName, Is.EqualTo(user.UserName));
+                Assert.That(user.PasswordHash, Is.Null);
+            }
+        }
+
         [Test]
         public async Task AnonymizeAsync_WithExistingUser_ClearsPersonalDataAndKeepsContent()
         {

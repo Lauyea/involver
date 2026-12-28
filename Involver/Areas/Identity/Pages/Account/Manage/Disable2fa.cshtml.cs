@@ -15,13 +15,16 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
     public class Disable2faModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;
+        private readonly SignInManager<InvolverUser> _signInManager;
         private readonly ILogger<Disable2faModel> _logger;
 
         public Disable2faModel(
             UserManager<InvolverUser> userManager,
+            SignInManager<InvolverUser> signInManager,
             ILogger<Disable2faModel> logger)
         {
             _userManager = userManager;
+            _signInManager = signInManager;
             _logger = logger;
         }
 
@@ -44,7 +47,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
@@ -57,6 +60,9 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             {
                 throw new InvalidOperationException($"Unexpected error occurred disabling 2FA for user with ID '{_userManager.GetUserId(User)}'.");
             }
+
+            // 關閉兩步驟驗證會更新 security stamp，這個瀏覽器要續期，否則下一頁就會被登出
+            await _signInManager.RefreshSignInAsync(user);
 
             _logger.LogInformation("User with ID '{UserId}' has disabled 2fa.", _userManager.GetUserId(User));
             StatusMessage = "2fa has been disabled. You can reenable 2fa when you setup an authenticator app";

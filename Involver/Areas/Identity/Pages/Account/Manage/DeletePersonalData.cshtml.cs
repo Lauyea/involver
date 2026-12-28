@@ -75,10 +75,10 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
                     return Page();
                 }
 
-                if (!await _userManager.CheckPasswordAsync(user, Input.Password))
+                var failedResult = await this.CheckCurrentPasswordAsync(_signInManager, user, Input.Password, _logger, cancellationToken);
+                if (failedResult != null)
                 {
-                    ModelState.AddModelError(string.Empty, "Incorrect password.");
-                    return Page();
+                    return failedResult;
                 }
             }
 
