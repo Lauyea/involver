@@ -2,10 +2,12 @@
 // 執行：在 Tools/JudgeTrial 資料夾執行 node --test（不需要安裝任何套件）。
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { describe, test } from 'node:test';
 
 import {
   JudgeError,
+  MAX_EXPRESSION_LENGTH,
   buildTableCommentText,
   calculateOpposed,
   createRandom,
@@ -19,6 +21,20 @@ import {
   simulateBattle,
   toCommentRoll
 } from '../../../Involver/wwwroot/js/tools/judge-engine.js';
+
+/** 引擎的網址，給另外啟動的 node 行程匯入 */
+const ENGINE_URL = new URL('../../../Involver/wwwroot/js/tools/judge-engine.js', import.meta.url).href;
+
+/** 另外啟動 node 解析一批算式的時間上限（毫秒）。實際遠低於這個值，只用來分辨「立刻有結果」和「一直算不完」 */
+const TIME_LIMIT_MS = 5000;
+
+/**
+ * 重複一段文字並截到指定長度
+ * @param {string} unit - 要重複的文字
+ * @param {number} length - 長度
+ * @returns {string} 結果
+ */
+const repeatTo = (unit, length) => unit.repeat(Math.ceil(length / unit.length)).slice(0, length);
 
 /**
  * 建立對戰設定
@@ -56,6 +72,85 @@ describe('parseExpression', () => {
   test('parseExpression_WhenGarbage_ThrowsJudgeError', () => {
     assert.throws(() => parseExpression('2D6+abc'), JudgeError);
     assert.throws(() => parseExpression(''), JudgeError);
+  });
+
+  // 以下的測試和伺服器的 InvolverTest/Services/DiceExpressionTests.cs 用同一批算式，兩邊的格式規則要相同
+  test('parseExpression_WithWellFormedTerms_ReturnsNormalizedText', () => {
+    const cases = [
+      ['D6', '1D6'],
+      ['+D6', '1D6'],
+      ['-D6', '-1D6'],
+      ['+5', '5'],
+      ['-5+2D6', '-5+2D6'],
+      ['007', '7'],
+      ['12D6', '12D6'],
+      ['2D6-D4+10', '2D6-1D4+10'],
+      ['100D2', '100D2'],
+      ['100000', '100000'],
+      ['1D2+1D2+1D2+1D2+1D2+1D2+1D2+1D2+1D2+1D2', '1D2+1D2+1D2+1D2+1D2+1D2+1D2+1D2+1D2+1D2']
+    ];
+    for (const [input, expected] of cases) {
+      assert.equal(parseExpression(input).text, expected, input);
+    }
+  });
+
+  test('parseExpression_WhenDiceFollowPreviousTermWithoutSign_AddsThem', () => {
+    // 骰子可以直接接在前一項後面，不寫正負號時當成相加
+    assert.equal(parseExpression('2D6D8').text, '2D6+1D8');
+    assert.equal(parseExpression('D6D6').text, '1D6+1D6');
+    assert.equal(parseExpression('3D4D6D8').text, '3D4+1D6+1D8');
+  });
+
+  test('parseExpression_WithMalformedTerms_ThrowsJudgeError', () => {
+    const inputs = ['+', '-', 'D', '2D+3', 'DD6', '2DD6', '++1', '+-1', '1+', '2D6+', '2D6+a', 'a2D6', '2D6!', '1.5', '2D6+(3)'];
+    for (const input of inputs) {
+      assert.throws(() => parseExpression(input), JudgeError, input);
+    }
+  });
+
+  test('parseExpression_WithDigitsFromOtherScripts_ThrowsJudgeError', () => {
+    // 數字只接受 0 到 9；全形數字會先轉成半形，其他文字的數字不接受
+    for (const input of ['\u0663', '2D\u0666', '\u0662D6+3']) {
+      assert.throws(() => parseExpression(input), JudgeError, input);
+    }
+  });
+
+  test('parseExpression_WithMaxLengthInput_FinishesWithinTimeLimit', () => {
+    // 長度剛好是上限的算式：合法的、最後一個字才不合法的，以及各種項目排法
+    const max = MAX_EXPRESSION_LENGTH;
+    const cases = [
+      [repeatTo('+00001', max), true],
+      ['1'.repeat(max), false],
+      [`${'1'.repeat(max - 1)}!`, false],
+      [`D${'1'.repeat(max - 2)}!`, false],
+      [`${repeatTo('+1', max - 1)}!`, false],
+      [`${repeatTo('D1', max - 1)}!`, false],
+      [`${repeatTo('-1D1', max - 1)}!`, false]
+    ];
+    for (const [input] of cases) {
+      assert.equal(input.length, max);
+    }
+
+    // 在另一個 node 行程解析：檢查變慢時這個測試會失敗，而不是讓整個測試流程停住
+    const script = `
+      import { JudgeError, parseExpression } from ${JSON.stringify(ENGINE_URL)};
+      const isValid = (input) => {
+        try {
+          parseExpression(input);
+          return true;
+        } catch (error) {
+          if (error instanceof JudgeError) {
+            return false;
+          }
+
+          throw error;
+        }
+      };
+      console.log(JSON.stringify(${JSON.stringify(cases.map(([input]) => input))}.map(isValid)));`;
+    const child = spawnSync(process.execPath, ['--input-type=module', '--eval', script], { encoding: 'utf8', timeout: TIME_LIMIT_MS });
+
+    assert.equal(child.status, 0, `解析超過 ${TIME_LIMIT_MS / 1000} 秒或執行失敗：格式檢查的時間必須和長度成正比。${child.stderr ?? ''}`);
+    assert.deepEqual(JSON.parse(child.stdout), cases.map(([, expected]) => expected));
   });
 });
 

@@ -171,7 +171,9 @@ export const parseExpression = (input, fieldName = '算式') => {
     }
   }
 
-  if (body.length === 0 || !/^([+-]?(\d*D\d+|\d+))+$/.test(body)) {
+  // 第一項之後的每一項一定以正負號或 D 開頭，所以一串數字只有一種切法，比對的時間和長度成正比。
+  // 伺服器（Services/Judge/DiceExpression.cs 的 TermsRegex）用同一個樣式，要一起修改
+  if (body.length === 0 || !/^[+-]?D?[0-9]+(?:(?:[+-]D?|D)[0-9]+)*$/.test(body)) {
     fail('看不懂這個算式。可以用骰子（2D6）、整數（+3）和加減號，最後可以接倍率（×2）。');
   }
 
