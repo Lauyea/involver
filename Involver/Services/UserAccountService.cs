@@ -21,13 +21,31 @@ public class UserAccountService(
     public const string DeletedUserNamePrefix = "deleted-";
 
     /// <summary>
+    /// 用戶名使用保留的開頭時的說明
+    /// </summary>
+    public const string ReservedUserNameMessage = $"「{DeletedUserNamePrefix}」開頭的用戶名由系統保留，請換一個";
+
+    /// <summary>
     /// 匿名化後的 Email 網域（RFC 2606 保留網域，不會寄得出去）
     /// </summary>
     public const string DeletedEmailDomain = "deleted.invalid";
 
+    /// <summary>
+    /// 是否為保留給已刪除帳號的用戶名（不分大小寫）。註冊、外部登入建立帳號與改用戶名都要檢查
+    /// </summary>
+    /// <param name="userName">會員想使用的用戶名</param>
+    /// <returns>保留的用戶名為 true</returns>
+    public static bool IsReservedUserName(string? userName) =>
+        userName?.StartsWith(DeletedUserNamePrefix, StringComparison.OrdinalIgnoreCase) == true;
+
     /// <inheritdoc />
     public async Task<string?> ChangeUserNameAsync(InvolverUser user, string newUserName, CancellationToken cancellationToken = default)
     {
+        if (IsReservedUserName(newUserName))
+        {
+            return ReservedUserNameMessage;
+        }
+
         if (await context.Profiles.AnyAsync(p => p.UserName == newUserName && p.ProfileID != user.Id, cancellationToken))
         {
             return "已有重複的用戶名";
@@ -55,10 +73,9 @@ public class UserAccountService(
     /// <inheritdoc />
     public async Task AnonymizeAsync(InvolverUser user, CancellationToken cancellationToken = default)
     {
-        // ProfileID 是 GUID，取前 12 碼當作識別即可，碰撞機率可忽略；Unique 索引仍會擋下萬一的重複
-        var anonymousName = $"{DeletedUserNamePrefix}{user.Id.Replace("-", string.Empty)[..12]}";
-
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        var anonymousName = await GetAnonymousNameAsync(user, cancellationToken);
 
         // 外部登入、角色、Claims 與驗證 Token 都移除，帳號無法再登入
         foreach (var login in await userManager.GetLoginsAsync(user))
@@ -151,5 +168,29 @@ public class UserAccountService(
             .ExecuteDeleteAsync(cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// 決定匿名化後的用戶名。通常取 ID 的前 12 碼；已經有人使用時改用完整的 ID，再不行就用隨機值，刪除帳號不會因為撞名而失敗
+    /// </summary>
+    /// <param name="user">要刪除的使用者</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>AspNetUsers 與 Profiles 都沒有其他人使用的用戶名</returns>
+    private async Task<string> GetAnonymousNameAsync(InvolverUser user, CancellationToken cancellationToken)
+    {
+        var id = user.Id.Replace("-", string.Empty);
+        string[] candidates = [$"{DeletedUserNamePrefix}{id[..12]}", $"{DeletedUserNamePrefix}{id}"];
+        foreach (var name in candidates)
+        {
+            var normalizedName = userManager.NormalizeName(name);
+            var isTaken = await context.Users.AnyAsync(u => u.NormalizedUserName == normalizedName && u.Id != user.Id, cancellationToken)
+                || await context.Profiles.AnyAsync(p => p.UserName == name && p.ProfileID != user.Id, cancellationToken);
+            if (!isTaken)
+            {
+                return name;
+            }
+        }
+
+        return $"{DeletedUserNamePrefix}{Guid.NewGuid():N}";
     }
 }

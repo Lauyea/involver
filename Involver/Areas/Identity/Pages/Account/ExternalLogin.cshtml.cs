@@ -160,6 +160,14 @@ namespace Involver.Areas.Identity.Pages.Account
                 //只取@前字串的作為用戶名
                 string pattern = @"@\S+$";
                 string UserNameWithoutAddress = Regex.Replace(Input.Email, pattern, String.Empty);
+                if (UserAccountService.IsReservedUserName(UserNameWithoutAddress))
+                {
+                    ModelState.AddModelError("Input.Email", $"用戶名取自 Email 的 @ 前面，「{UserAccountService.DeletedUserNamePrefix}」開頭的用戶名由系統保留。請改用其他 Email，或到註冊頁自己取用戶名。");
+                    LoginProvider = info.LoginProvider;
+                    ReturnUrl = returnUrl;
+                    return Page();
+                }
+
                 // Google 已經驗證過、而且跟填寫的相同的 Email，直接視為已驗證，不用再寄驗證信
                 var emailVerifiedByProvider = ExternalLoginClaims.IsVerifiedEmail(info.Principal, Input.Email);
                 var user = new InvolverUser { UserName = UserNameWithoutAddress, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider, CreatedAt = DateTime.UtcNow };
