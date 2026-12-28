@@ -49,6 +49,61 @@ namespace InvolverTest.Services
             AssertSameFields(result.Fields, fields);
         }
 
+        /// <summary>
+        /// 名稱超過上限時，用截斷後的名稱比對，和存檔的名稱一致；截在 emoji 中間也不會出錯
+        /// </summary>
+        [TestCase("名")]
+        [TestCase("a😀")]
+        public void ImportFormat_WithLabelsSameAfterTruncation_KeepsFirst(string unit)
+        {
+            var prefix = string.Concat(Enumerable.Repeat(unit, CharacterCard.LabelLength));
+
+            var result = CharacterCardFormat.ImportFormat($"- **{prefix}甲**：（一）\n- **{prefix}乙**：（二）\n- **年齡**：（三）");
+
+            Assert.That(result.ErrorMessage, Is.Null);
+            Assert.That(result.Fields.Select(f => f.Hint), Is.EqualTo(new[] { "一", "三" }));
+            Assert.That(result.Fields[0].Label, Is.EqualTo(CharacterCard.Truncate(prefix, CharacterCard.LabelLength)));
+            Assert.That(result.Warnings, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public void ImportFormat_WithLabelsAtLimit_KeepsBoth()
+        {
+            var prefix = new string('名', CharacterCard.LabelLength - 1);
+
+            var result = CharacterCardFormat.ImportFormat($"- **{prefix}甲**：（一）\n- **{prefix}乙**：（二）");
+
+            Assert.That(result.Fields.Select(f => f.Label), Is.EqualTo(new[] { prefix + "甲", prefix + "乙" }));
+            Assert.That(result.Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void ImportCard_WithFullWidthAndComposedLabels_MatchesFields()
+        {
+            List<CharacterField> fields = [new() { Group = "ＩＤ", Label = "Cafe\u0301 名" }, new() { Group = "基本資訊", Label = "年齡" }];
+
+            var result = CharacterCardFormat.ImportCard("__ID__\n- **ｃaf\u00e9名**：甲\n- **Ｃaf\u00e9　名**：乙\n\n__基本 資訊__\n- **年　齡**：20", fields);
+
+            Assert.That(result.Values, Is.EqualTo(new[] { "乙", "20" }));
+            Assert.That(result.Unmatched.Select(u => u.Value), Is.EqualTo(new[] { "甲" }));
+        }
+
+        [TestCase("- **{0}**：內容")]
+        [TestCase("## {0}\n內容")]
+        [TestCase("__{0}__\n- **年齡**：20")]
+        [TestCase("[{{\"label\":\"{0}\",\"value\":\"內容\"}}]")]
+        public void ImportCard_WithVeryLongLabel_ReturnsResultInTime(string format)
+        {
+            var label = new string('Ａ', CharacterCardFormat.MaxImportLength - 100);
+            var stopwatch = Stopwatch.StartNew();
+
+            var result = CharacterCardFormat.ImportCard(string.Format(format, label), CardFields());
+
+            stopwatch.Stop();
+            Assert.That(result.ErrorMessage, Is.Null);
+            Assert.That(stopwatch.Elapsed, Is.LessThan(TimeSpan.FromSeconds(1)));
+        }
+
         [Test]
         public void ImportFormat_WithExportedJson_ReturnsSameFields()
         {

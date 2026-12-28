@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Microsoft.AspNetCore.Authorization;
@@ -32,14 +33,16 @@ namespace Involver.Areas.Identity.Pages.Account
         {
             [Required]
             [EmailAddress]
+            [StringLength(Parameters.AccountLookupMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             public string Email { get; set; }
 
             [Required]
-            [StringLength(100, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 6)]
+            [StringLength(Parameters.PasswordMaxLength, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 6)]
             [DataType(DataType.Password)]
             public string Password { get; set; }
 
             [DataType(DataType.Password)]
+            [StringLength(Parameters.PasswordMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             [Display(Name = "確認密碼")]
             [Compare("Password", ErrorMessage = "密碼與確認密碼不一致。")]
             public string ConfirmPassword { get; set; }

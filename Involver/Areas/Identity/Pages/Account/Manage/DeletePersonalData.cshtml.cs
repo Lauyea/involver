@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Services;
@@ -39,6 +40,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
         public class InputModel
         {
             [Required]
+            [StringLength(Parameters.CurrentPasswordMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             [DataType(DataType.Password)]
             public string Password { get; set; }
         }
@@ -57,7 +59,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
@@ -68,6 +70,11 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             RequirePassword = await _userManager.HasPasswordAsync(user);
             if (RequirePassword)
             {
+                if (!ModelState.IsValid)
+                {
+                    return Page();
+                }
+
                 if (!await _userManager.CheckPasswordAsync(user, Input.Password))
                 {
                     ModelState.AddModelError(string.Empty, "Incorrect password.");
@@ -79,7 +86,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
 
             // 不實際刪除資料列：作品、留言與 In 幣流水帳都關聯到這個帳號，流水帳依規定必須保留。
             // 改為清除個人資料並鎖定帳號，之後無法再登入
-            await _userAccountService.AnonymizeAsync(user);
+            await _userAccountService.AnonymizeAsync(user, cancellationToken);
 
             await _signInManager.SignOutAsync();
 

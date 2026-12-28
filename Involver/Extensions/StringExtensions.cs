@@ -67,14 +67,29 @@ namespace Involver.Extensions
                 return text;
             }
 
-            // 避免把 surrogate pair（如 emoji）切成一半
+            return text.TruncateTo(maxLength) + "...";
+        }
+
+        /// <summary>
+        /// 截斷到指定的字數，不會把 surrogate pair（如 emoji）切成一半：切到一半的字串不是有效的 Unicode，之後正規化會丟例外
+        /// </summary>
+        /// <param name="text">文字</param>
+        /// <param name="maxLength">最多的字數</param>
+        /// <returns>截斷後的文字；沒有超過或 null 時傳回原值</returns>
+        public static string TruncateTo(this string text, int maxLength)
+        {
+            if (text == null || text.Length <= maxLength)
+            {
+                return text;
+            }
+
             var cut = maxLength;
             if (cut > 0 && char.IsHighSurrogate(text[cut - 1]))
             {
                 cut--;
             }
 
-            return text[..cut] + "...";
+            return text[..cut];
         }
 
         /// <summary>

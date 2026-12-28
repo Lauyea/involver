@@ -8,6 +8,7 @@ using DataAccess.Data;
 using DataAccess.Models.NovelModel;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Helpers;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
@@ -124,6 +125,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
             searchString = currentFilter;
             searchType = currentType;
         }
+        searchString = searchString.TruncateTo(Parameters.SearchStringMaxLength);
         CurrentFilter = searchString;
         CurrentType = searchType;
 

@@ -1,3 +1,5 @@
+using DataAccess.Common;
+
 using Involver.Helpers;
 
 using NUnit.Framework;
@@ -39,6 +41,36 @@ namespace InvolverTest.Helpers
         public void Normalize_WhenOnlyWhitespaceOrPunctuation_ReturnsEmpty(string? input)
         {
             Assert.That(TagNameNormalizer.Normalize(input!), Is.Empty);
+        }
+
+        [TestCase("Cafe\u0301", "caf\u00e9")]
+        [TestCase("㍻", "平成")]
+        public void Normalize_WithComposedCharacters_ReturnsUnifiedName(string input, string expected)
+        {
+            Assert.That(TagNameNormalizer.Normalize(input), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void Normalize_AtMaxInputLength_IsNormalized()
+        {
+            var input = new string('Ａ', TagNameNormalizer.MaxInputLength);
+
+            Assert.That(TagNameNormalizer.Normalize(input), Is.EqualTo(new string('a', TagNameNormalizer.MaxInputLength)));
+        }
+
+        [TestCase(TagNameNormalizer.MaxInputLength + 1)]
+        [TestCase(1_000_000)]
+        public void Normalize_OverMaxInputLength_ReturnsEmpty(int length)
+        {
+            Assert.That(TagNameNormalizer.Normalize(new string('Ａ', length)), Is.Empty);
+        }
+
+        [Test]
+        public void MaxInputLength_ComparedWithCallers_IsWider()
+        {
+            Assert.That(TagNameNormalizer.MaxInputLength, Is.GreaterThan(Parameters.SearchStringMaxLength));
+            // NFKC 展開最多的字元是 U+FDFA，一個字變成 18 個字
+            Assert.That(TagNameNormalizer.MaxInputLength, Is.GreaterThanOrEqualTo(Parameters.ArticleTitleLength * "\uFDFA".Normalize(System.Text.NormalizationForm.FormKC).Length));
         }
 
         [Test]

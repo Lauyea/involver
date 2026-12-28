@@ -233,12 +233,12 @@ public static class CharacterCardFormat
         var duplicates = new List<string>();
         foreach (var entry in parsed.Entries)
         {
-            if (IsCharacterNameLabel(entry.Label))
+            if (IsCharacterNameLabel(entry.NormalizedLabel))
             {
                 continue;
             }
 
-            if (!seen.Add(Key(entry.Group, entry.Label)))
+            if (!seen.Add(entry.Key))
             {
                 duplicates.Add(entry.Display);
                 continue;
@@ -292,8 +292,8 @@ public static class CharacterCardFormat
         var byLabel = new Dictionary<string, List<int>>();
         for (var i = 0; i < fields.Count; i++)
         {
-            byKey.TryAdd(Key(fields[i].Group, fields[i].Label), i);
             var label = Normalize(fields[i].Label);
+            byKey.TryAdd(Key(Normalize(fields[i].Group), label), i);
             if (!byLabel.TryGetValue(label, out var list))
             {
                 byLabel[label] = list = [];
@@ -308,7 +308,7 @@ public static class CharacterCardFormat
         var name = parsed.CharacterName;
         foreach (var entry in parsed.Entries)
         {
-            if (IsCharacterNameLabel(entry.Label))
+            if (IsCharacterNameLabel(entry.NormalizedLabel))
             {
                 // 明確寫出的「角色名稱」或「姓名」欄位優先於標題
                 if (entry.Value.Length > 0)
@@ -319,10 +319,10 @@ public static class CharacterCardFormat
                 continue;
             }
 
-            if (!byKey.TryGetValue(Key(entry.Group, entry.Label), out var index))
+            if (!byKey.TryGetValue(entry.Key, out var index))
             {
                 // 分組名稱被改掉時，欄位名稱在整張卡只有一個就照樣對應
-                if (byLabel.TryGetValue(Normalize(entry.Label), out var candidates) && candidates.Count == 1)
+                if (byLabel.TryGetValue(entry.NormalizedLabel, out var candidates) && candidates.Count == 1)
                 {
                     index = candidates[0];
                 }
@@ -769,12 +769,12 @@ public static class CharacterCardFormat
     private static void Walk(Section section, string group, ParseResult result)
     {
         var title = section.Title;
-        if (section.Level > 1 && IsIgnoredHeading(title))
+        if (section.Level > 1 && IsIgnoredHeading(section.NormalizedTitle))
         {
             return;
         }
 
-        if (IsCharacterNameLabel(title))
+        if (IsCharacterNameLabel(section.NormalizedTitle))
         {
             result.CharacterName ??= NullIfEmpty(CleanValue(string.Join('\n', BodyLines(section.Body)), out _));
             return;
@@ -1044,38 +1044,35 @@ public static class CharacterCardFormat
     }
 
     /// <summary>
-    /// 對應欄位用的名稱：全形半形統一、去掉空白
+    /// 對應欄位用的名稱：全形半形統一、去掉空白。
+    /// 先截斷到欄位名稱的上限，和存檔時（<see cref="CharacterCard.Normalize"/>）的截斷一致，所以存檔後同名的欄位在這裡也是同名
     /// </summary>
     /// <param name="text">名稱</param>
     /// <returns>比對用的名稱</returns>
     private static string Normalize(string text)
-        => string.Concat((text ?? string.Empty).Normalize(NormalizationForm.FormKC).Where(c => !char.IsWhiteSpace(c)));
+        => string.Concat(CharacterCard.Truncate(text, CharacterCard.LabelLength).Normalize(NormalizationForm.FormKC).Where(c => !char.IsWhiteSpace(c)));
 
     /// <summary>
     /// 分組＋欄位名稱的比對鍵
     /// </summary>
-    /// <param name="group">分組</param>
-    /// <param name="label">欄位名稱</param>
+    /// <param name="normalizedGroup">比對用的分組（見 <see cref="Normalize"/>）</param>
+    /// <param name="normalizedLabel">比對用的欄位名稱（見 <see cref="Normalize"/>）</param>
     /// <returns>比對鍵</returns>
-    private static string Key(string group, string label) => $"{Normalize(group)}\u0001{Normalize(label)}";
+    private static string Key(string normalizedGroup, string normalizedLabel) => $"{normalizedGroup}\u0001{normalizedLabel}";
 
     /// <summary>
     /// 是不是角色名稱的欄位或標題
     /// </summary>
-    /// <param name="label">名稱</param>
+    /// <param name="normalizedLabel">比對用的名稱（見 <see cref="Normalize"/>）</param>
     /// <returns>是角色名稱時為 true</returns>
-    private static bool IsCharacterNameLabel(string label)
-    {
-        var normalized = Normalize(label);
-        return normalized is CharacterNameLabel or "角色名字" or "姓名";
-    }
+    private static bool IsCharacterNameLabel(string normalizedLabel) => normalizedLabel is CharacterNameLabel or "角色名字" or "姓名";
 
     /// <summary>
     /// 匯入時略過的標題（募集說明）
     /// </summary>
-    /// <param name="title">標題</param>
+    /// <param name="normalizedTitle">比對用的標題（見 <see cref="Normalize"/>）</param>
     /// <returns>要略過時為 true</returns>
-    private static bool IsIgnoredHeading(string title) => Normalize(title).StartsWith(ContextHeading, StringComparison.Ordinal);
+    private static bool IsIgnoredHeading(string normalizedTitle) => normalizedTitle.StartsWith(ContextHeading, StringComparison.Ordinal);
 
     /// <summary>
     /// 一級標題是不是文件標題（不是角色名稱）
@@ -1575,6 +1572,9 @@ public static class CharacterCardFormat
         /// <summary>標題</summary>
         public string Title { get; } = title;
 
+        /// <summary>比對用的標題</summary>
+        public string NormalizedTitle { get; } = Normalize(title);
+
         /// <summary>標題標了重點符號</summary>
         public bool Featured { get; } = featured;
 
@@ -1651,6 +1651,12 @@ public static class CharacterCardFormat
     {
         /// <summary>顯示給使用者的名稱，例如「基本資訊／年齡」</summary>
         public string Display => Group.Length > 0 ? $"{Group}／{Label}" : Label;
+
+        /// <summary>比對用的欄位名稱</summary>
+        public string NormalizedLabel { get; } = Normalize(Label);
+
+        /// <summary>分組＋欄位名稱的比對鍵</summary>
+        public string Key => CharacterCardFormat.Key(Normalize(Group), NormalizedLabel);
     }
 
     /// <summary>

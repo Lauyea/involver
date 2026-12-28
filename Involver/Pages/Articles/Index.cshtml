@@ -30,6 +30,7 @@
     <input type="hidden" name="sortOrder" value="@Model.CurrentSort" />
     <i class="fas fa-search list-search__icon" aria-hidden="true"></i>
     <input type="search" name="searchString" value="@Model.CurrentFilter" class="form-control list-search__input"
+           maxlength="@Parameters.SearchStringMaxLength"
            placeholder="搜尋文章標題、作者或標籤" aria-label="搜尋文章標題、作者或標籤" />
     <button type="submit" class="btn btn-primary list-search__submit">搜尋</button>
 </form>

@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Common;
@@ -62,22 +63,25 @@ namespace Involver.Areas.Identity.Pages.Account
         public class InputModel
         {
             [Required]
+            [StringLength(Parameters.UserNameLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             [DataType(DataType.Text)]
             [Display(Name = "用戶名")]
             public string UserName { get; set; }
 
             [Required]
             [EmailAddress]
+            [StringLength(Parameters.AccountLookupMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             [Display(Name = "電子郵件")]
             public string Email { get; set; }
 
             [Required]
-            [StringLength(100, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 6)]
+            [StringLength(Parameters.PasswordMaxLength, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 6)]
             [DataType(DataType.Password, ErrorMessage = "必須包含英文大小寫與特殊符號以及數字")]
             [Display(Name = "密碼")]
             public string Password { get; set; }
 
             [DataType(DataType.Password, ErrorMessage = "必須包含英文大小寫與特殊符號以及數字")]
+            [StringLength(Parameters.PasswordMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
             [Display(Name = "確認密碼")]
             [Compare("Password", ErrorMessage = "密碼與確認密碼並不一致")]
             public string ConfirmPassword { get; set; }

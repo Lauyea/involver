@@ -109,6 +109,8 @@ services.AddDefaultIdentity<InvolverUser>(
     options => options.SignIn.RequireConfirmedAccount = true)
     .AddRoles<IdentityRole>()
     .AddEntityFrameworkStores<ApplicationDbContext>();
+// 取代 Identity 預設的格式統一：查詢帳號的輸入加上長度上限
+services.AddScoped<ILookupNormalizer, LengthLimitedLookupNormalizer>();
 
 // 寄信：SendGrid 用戶端只在有 API Key 時註冊；沒有時 EmailSender 在開發環境改存成本機檔案，正式環境寫 Error log
 services.Configure<AuthMessageSenderOptions>(builder.Configuration);

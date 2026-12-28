@@ -6,6 +6,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.AchievementModel;
 
@@ -54,11 +55,13 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
     public class InputModel
     {
         [Required]
+        [StringLength(Parameters.AccountLookupMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
         [Display(Name = "用戶名")]
         [DataType(DataType.Text)]
         public string Username { get; set; }
 
         [Required]
+        [StringLength(Parameters.CurrentPasswordMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
         [Display(Name = "密碼")]
         [DataType(DataType.Password)]
         public string Password { get; set; }
