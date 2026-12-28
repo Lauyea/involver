@@ -229,5 +229,29 @@ namespace InvolverTest.Services
                 Assert.That(result.Rejection, Does.Contain("還不是特約作家").And.Not.Contain("付款人"));
             });
         }
+
+        [Test]
+        public async Task MarkPaidAsync_WhenBanned_KeepsIncomeWithoutWritingPayout()
+        {
+            using var context = _database.CreateContext();
+            await context.Profiles
+                .Where(p => p.ProfileID == CreatorId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, true));
+            var service = CreateService(context);
+
+            var result = await service.MarkPaidAsync(CreatorId, null);
+            var creator = (await service.GetSummariesAsync()).Single(s => s.ProfileId == CreatorId).Withdrawal;
+
+            Assert.Multiple(async () =>
+            {
+                Assert.That(result.Months, Is.EqualTo(0));
+                Assert.That(result.Rejection, Does.Contain("帳號已被封鎖"));
+                Assert.That(await context.CreatorPayouts.CountAsync(p => p.ProfileId == CreatorId), Is.EqualTo(1), "只有原本九月的撥款");
+                Assert.That(creator.IsBanned, Is.True);
+                Assert.That(creator.CanWithdraw, Is.False);
+                Assert.That(creator.WithdrawableAmount, Is.EqualTo(1000m), "收入保留，解除封鎖後可以撥款");
+                await _auditService.DidNotReceiveWithAnyArgs().AddAsync(default, default!, default!, default, default, default);
+            });
+        }
     }
 }

@@ -74,9 +74,12 @@
                     {
                         @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Article, contentId = Model.Article.ArticleID, title = Model.Article.Title })
                     }
-                    <a class="btn btn-sm btn-primary" asp-page="/Involvings/InvolveArticle" asp-route-id="@Model.Article.ArticleID">
-                        <i class="fas fa-coins me-1" aria-hidden="true"></i>Involve
-                    </a>
+                    @if (!Model.IsAuthor)
+                    {
+                        <a class="btn btn-sm btn-primary" asp-page="/Involvings/InvolveArticle" asp-route-id="@Model.Article.ArticleID">
+                            <i class="fas fa-coins me-1" aria-hidden="true"></i>Involve
+                        </a>
+                    }
                     <div class="dropdown">
                         <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
                             贊助者

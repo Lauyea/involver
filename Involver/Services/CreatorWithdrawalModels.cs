@@ -19,7 +19,7 @@ public sealed record UnpaidIncomeMonth(DateOnly Month, decimal Amount, DateTime 
 
 /// <summary>
 /// 一位創作者的收入累積與提領條件（Issue #397）。
-/// 分潤收入持續累積，不會因為月結或沒達標而消失；三項提領條件都符合、而且是特約作家，才能撥款。
+/// 分潤收入持續累積，不會因為月結或沒達標而消失；三項提領條件都符合、是特約作家、而且帳號沒有被封鎖，才能撥款。
 /// </summary>
 public sealed class CreatorWithdrawalStatus
 {
@@ -32,6 +32,11 @@ public sealed class CreatorWithdrawalStatus
     /// 是否為特約作家
     /// </summary>
     public bool IsProfessional { get; init; }
+
+    /// <summary>
+    /// 帳號是否被封鎖。封鎖期間收入照樣保留，解除封鎖後才能撥款
+    /// </summary>
+    public bool IsBanned { get; init; }
 
     /// <summary>
     /// 累積以實體 In 幣 Involve 或投票的不同付款人數（不含創作者自己）
@@ -97,14 +102,19 @@ public sealed class CreatorWithdrawalStatus
     public decimal AmountShort => Math.Max(0, Parameters.PayoutMinAmount - WithdrawableAmount);
 
     /// <summary>
-    /// 是否符合提領條件（付款人數與可提領金額）。符合時可以申請成為特約作家
+    /// 是否符合提領條件（付款人數與可提領金額）
     /// </summary>
     public bool MeetsConditions => PayersShort == 0 && AmountShort == 0;
 
     /// <summary>
-    /// 是否可以撥款：符合提領條件，而且是特約作家
+    /// 是否可以申請成為特約作家：符合提領條件、還不是特約作家，而且帳號沒有被封鎖
     /// </summary>
-    public bool CanWithdraw => MeetsConditions && IsProfessional;
+    public bool CanApplyProfessional => MeetsConditions && !IsProfessional && !IsBanned;
+
+    /// <summary>
+    /// 是否可以撥款：符合提領條件、是特約作家，而且帳號沒有被封鎖
+    /// </summary>
+    public bool CanWithdraw => MeetsConditions && IsProfessional && !IsBanned;
 
     /// <summary>
     /// 還沒符合的條件，給畫面顯示「還差什麼」
@@ -114,6 +124,11 @@ public sealed class CreatorWithdrawalStatus
         get
         {
             var missing = new List<string>();
+            if (IsBanned)
+            {
+                missing.Add("帳號已被封鎖");
+            }
+
             if (PayersShort > 0)
             {
                 missing.Add($"付款人還差 {PayersShort:N0} 位");

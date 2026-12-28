@@ -38,7 +38,7 @@ public sealed record PayoutMarkResult(int Months, decimal Amount, string Rejecti
 /// <summary>
 /// 創作者分潤撥款。每月排程把創作者收入彙總到 <see cref="CoinMonthlyBalance"/>（CreatorIncome），
 /// 該月的收入合計（Credits）就是應撥金額；標記撥款時每個月份寫入一筆 <see cref="CreatorPayout"/>。
-/// 收入持續累積，符合提領條件（<see cref="ICreatorWithdrawalService"/>）的特約作家才能撥款，
+/// 收入持續累積，符合提領條件（<see cref="ICreatorWithdrawalService"/>）、帳號沒有被封鎖的特約作家才能撥款，
 /// 而且只撥入帳已滿等待天數的月份（Issue #397）。
 /// </summary>
 public interface IPayoutService
@@ -52,7 +52,7 @@ public interface IPayoutService
 
     /// <summary>
     /// 把創作者所有可提領的月份標記為已撥款，並寫入管理者操作紀錄。
-    /// 沒達提領條件或不是特約作家時不標記，結果寫出原因
+    /// 沒達提領條件、不是特約作家或帳號被封鎖時不標記，結果寫出原因
     /// </summary>
     /// <param name="profileId">創作者 ProfileID</param>
     /// <param name="note">備註（例如轉帳編號）</param>

@@ -45,9 +45,9 @@ public class BecomeProfessionalModel(
     public CreatorWithdrawalStatus Withdrawal { get; set; }
 
     /// <summary>
-    /// 是否符合申請條件
+    /// 是否可以申請：符合提領條件，而且帳號沒有被封鎖
     /// </summary>
-    public bool CanBeProfessional => Withdrawal?.MeetsConditions == true;
+    public bool CanBeProfessional => Withdrawal is { MeetsConditions: true, IsBanned: false };
 
     /// <summary>
     /// 載入創作者與提領條件

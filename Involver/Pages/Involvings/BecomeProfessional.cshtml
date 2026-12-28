@@ -70,7 +70,7 @@
                             {
                                 <button type="button"
                                         class="btn btn-lg btn-secondary" disabled>
-                                    <i class="fas fa-times-circle me-2"></i> 尚未達成條件
+                                    <i class="fas fa-times-circle me-2"></i> @(withdrawal.IsBanned ? "帳號被封鎖，不能申請" : "尚未達成條件")
                                 </button>
                             }
                         </div>
