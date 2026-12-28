@@ -97,9 +97,8 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
 
         if (ModelState.IsValid)
         {
-            // This doesn't count login failures towards account lockout
-            // To enable password failures to trigger account lockout, set lockoutOnFailure: true
-            var result = await signInManager.PasswordSignInAsync(Input.Username, Input.Password, Input.RememberMe, lockoutOnFailure: false);
+            // 密碼錯誤會累計失敗次數，達到 Program.cs 設定的上限時暫時鎖定帳號
+            var result = await signInManager.PasswordSignInAsync(Input.Username, Input.Password, Input.RememberMe, lockoutOnFailure: true);
             if (result.Succeeded)
             {
                 logger.LogInformation("User logged in.");
@@ -110,12 +109,7 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             {
                 return RedirectToPage("./LoginWith2fa", new { ReturnUrl = returnUrl, Input.RememberMe });
             }
-            if (result.IsLockedOut)
-            {
-                logger.LogWarning(LogEventIds.AccountLockedOut, "User account locked out.");
-                return RedirectToPage("./Lockout");
-            }
-            else if (result.IsNotAllowed)
+            if (result.IsNotAllowed)
             {
                 // RequireConfirmedAccount：還沒驗證 Email 的帳號不能登入
                 ModelState.AddModelError(string.Empty, "這個帳號還沒有完成 Email 驗證。請點驗證信中的按鈕，或重新寄送驗證信。");
@@ -126,8 +120,17 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             else
             {
                 // 不記錄輸入的帳號，只用來在 Azure Monitor 偵測失敗次數暴增
-                logger.LogInformation(LogEventIds.LoginFailed, "Login failed: invalid username or password.");
-                ModelState.AddModelError(string.Empty, "用戶名或密碼不正確。");
+                if (result.IsLockedOut)
+                {
+                    logger.LogWarning(LogEventIds.AccountLockedOut, "User account locked out.");
+                }
+                else
+                {
+                    logger.LogInformation(LogEventIds.LoginFailed, "Login failed: invalid username or password.");
+                }
+
+                // 鎖定時不轉到 Lockout 頁：不論帳號存不存在、有沒有鎖定，都顯示同一段說明
+                ModelState.AddModelError(string.Empty, GetLoginFailedMessage());
                 ExternalLogins = (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
                 return Page();
             }
@@ -136,6 +139,16 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
         // If we got this far, something failed, redisplay form
         ExternalLogins = (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
         return Page();
+    }
+
+    /// <summary>
+    /// 登入失敗的說明，包含鎖定的規則。次數與時間取自 Program.cs 的 Identity 設定
+    /// </summary>
+    /// <returns>給使用者看的說明</returns>
+    private string GetLoginFailedMessage()
+    {
+        var lockout = signInManager.Options.Lockout;
+        return $"用戶名或密碼不正確。連續輸錯 {lockout.MaxFailedAccessAttempts} 次，帳號會鎖定 {lockout.DefaultLockoutTimeSpan.TotalMinutes:0} 分鐘；鎖定期間輸入正確的密碼也不能登入，請稍後再試。";
     }
 
     /// <summary>

@@ -1,5 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
+using DataAccess.Common;
+
 using Involver.Helpers;
 
 namespace Involver.Models.ViewModels.Api
@@ -7,11 +9,17 @@ namespace Involver.Models.ViewModels.Api
     /// <summary>
     /// 建立評論的 API 請求內容
     /// </summary>
-    public class CreateCommentDto
+    public class CreateCommentDto : IValidatableObject
     {
         /// <summary>
-        /// 評論內容（CKEditor 的 HTML）
+        /// 評論的 HTML 超過 <see cref="Parameters.CommentHtmlLength"/> 時給使用者看的說明，新增與編輯共用
         /// </summary>
+        public const string ContentTooLongMessage = "評論太長了（粗體、顏色、表格等格式也會占長度），請縮短內容或減少格式後再送出。";
+
+        /// <summary>
+        /// 評論內容：CKEditor 的 HTML，或簡單輸入框的純文字（見 <see cref="IsPlainText"/>）
+        /// </summary>
+        [StringLength(Parameters.CommentHtmlLength, ErrorMessage = ContentTooLongMessage)]
         public string Content { get; set; }
 
         /// <summary>
@@ -45,5 +53,18 @@ namespace Involver.Models.ViewModels.Api
         /// 開放安價的截止時間（Issue #403）；null 表示不開放。只有作品作者在章節留言區可以用
         /// </summary>
         public DateTime? AnkaDeadline { get; set; }
+
+        /// <summary>
+        /// 純文字沒有標籤，上限和簡單輸入框的 maxlength 相同
+        /// </summary>
+        /// <param name="validationContext">驗證的內容</param>
+        /// <returns>純文字超過上限時的錯誤</returns>
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (IsPlainText && Content?.Length > Parameters.CommentLength)
+            {
+                yield return new ValidationResult($"評論最多 {Parameters.CommentLength} 個字，請縮短後再送出。", [nameof(Content)]);
+            }
+        }
     }
 }

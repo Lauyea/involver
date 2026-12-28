@@ -1,6 +1,9 @@
+using System.ComponentModel.DataAnnotations;
+
+using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 
 using Involver.Authorization.Message;
 using Involver.Common;
@@ -33,6 +36,17 @@ public class MessagesApiController(
     /// 取得回覆列表的路由名稱，新增回覆後的 Location 標頭用
     /// </summary>
     private const string GetMessagesRouteName = "GetMessages";
+
+    /// <summary>
+    /// 新增與編輯回覆的請求大小上限。UTF-8 一個字元最多 3 個位元組，再加上其他欄位；
+    /// 多留一些空間，只超過一點的內容才會收到長度的說明
+    /// </summary>
+    private const long MaxRequestBytes = (Parameters.MessageLength * 3) + 64_000;
+
+    /// <summary>
+    /// 回覆太長時給使用者看的說明，{1} 是字數上限（格式和 <see cref="StringLengthAttribute"/> 相同）。畫面上回覆叫做「留言」
+    /// </summary>
+    private const string ContentTooLongFormat = "留言最多 {1} 個字（&、<、> 這些符號會多算幾個字），請縮短後再送出。";
 
     /// <summary>
     /// 取得評論底下的所有回覆；回覆者是作品所屬系列的核心讀者時附上標記文字
@@ -120,6 +134,7 @@ public class MessagesApiController(
         /// <summary>
         /// 回覆內容（純文字）
         /// </summary>
+        [StringLength(Parameters.MessageLength, ErrorMessage = ContentTooLongFormat)]
         public string Content { get; set; }
 
         /// <summary>
@@ -131,6 +146,7 @@ public class MessagesApiController(
     // POST: api/MessagesApi
     [HttpPost]
     [Authorize]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task<ActionResult<object>> CreateMessage(MessageCreateDto messageDto)
     {
         if (string.IsNullOrEmpty(messageDto.Content))
@@ -158,11 +174,18 @@ public class MessagesApiController(
             }
         }
 
+        // 消毒會跳脫特殊字元，長度可能比送出的長，存檔前再檢查一次
+        var sanitizedContent = CustomHtmlSanitizer.SanitizeHtml(messageDto.Content);
+        if (sanitizedContent.Length > Parameters.MessageLength)
+        {
+            return ContentTooLong();
+        }
+
         var message = new Message
         {
             ProfileID = userManager.GetUserId(User),
             CommentID = messageDto.CommentId,
-            Content = CustomHtmlSanitizer.SanitizeHtml(messageDto.Content),
+            Content = sanitizedContent,
             UpdateTime = DateTime.Now,
             IsAnka = messageDto.IsAnka
         };
@@ -220,6 +243,15 @@ public class MessagesApiController(
         };
 
         return CreatedAtRoute(GetMessagesRouteName, new { commentId = createdMessage.CommentID }, result);
+    }
+
+    /// <summary>
+    /// 回覆太長時的 400 回應
+    /// </summary>
+    /// <returns>帶有說明的 400</returns>
+    private BadRequestObjectResult ContentTooLong()
+    {
+        return BadRequest(new { error = string.Format(ContentTooLongFormat, nameof(Message.Content), Parameters.MessageLength) });
     }
 
     /// <summary>
@@ -387,14 +419,22 @@ public class MessagesApiController(
         return NoContent();
     }
 
+    /// <summary>
+    /// 編輯回覆的請求內容
+    /// </summary>
     public class MessageUpdateDto
     {
+        /// <summary>
+        /// 新的回覆內容（純文字）
+        /// </summary>
+        [StringLength(Parameters.MessageLength, ErrorMessage = ContentTooLongFormat)]
         public string Content { get; set; }
     }
 
     // PUT: api/MessagesApi/5
     [HttpPut("{id}")]
     [Authorize]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task<ActionResult<object>> UpdateMessage(int id, MessageUpdateDto messageUpdateDto)
     {
         var message = await context.Messages
@@ -424,7 +464,13 @@ public class MessagesApiController(
             return BadRequest("Content cannot be empty.");
         }
 
-        message.Content = CustomHtmlSanitizer.SanitizeHtml(messageUpdateDto.Content);
+        var sanitizedContent = CustomHtmlSanitizer.SanitizeHtml(messageUpdateDto.Content);
+        if (sanitizedContent.Length > Parameters.MessageLength)
+        {
+            return ContentTooLong();
+        }
+
+        message.Content = sanitizedContent;
         message.UpdateTime = DateTime.Now;
 
         await context.SaveChangesAsync();

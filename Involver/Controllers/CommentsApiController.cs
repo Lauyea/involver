@@ -33,6 +33,11 @@ public class CommentsApiController(
     IAnkaService ankaService,
     IVotingSummaryService votingSummaryService) : ControllerBase
 {
+    /// <summary>
+    /// 新增與編輯評論的請求大小上限。UTF-8 一個字元最多 3 個位元組，再加上其他欄位；
+    /// 多留一些空間，只超過一點的內容才會收到長度的說明
+    /// </summary>
+    private const long MaxRequestBytes = (Parameters.CommentHtmlLength * 3) + 64_000;
 
     /// <summary>
     /// 取得一頁評論
@@ -265,7 +270,14 @@ public class CommentsApiController(
         return Ok(commentDtos);
     }
 
+    /// <summary>
+    /// 新增評論
+    /// </summary>
+    /// <param name="createDto">評論內容、所在的頁面、擲骰與開放安價的設定</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>新增的評論、評論的總頁數與解鎖的成就；內容太長時 400</returns>
     [HttpPost]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto, CancellationToken cancellationToken)
     {
         var user = await userManager.GetUserAsync(User);
@@ -338,7 +350,13 @@ public class CommentsApiController(
 
         // 先消毒再移除使用者自己寫的系統骰標記（Issue #301）：消毒會還原屬性裡的字元參照，
         // 避免 class="dice&#45;roll-info" 這類寫法躲過檢查；之後才擲骰並附上網站自己的標記
-        comment.Content = DiceHelper.RemoveSystemDiceMarkers(CustomHtmlSanitizer.SanitizeHtml(comment.Content));
+        var sanitizedContent = CustomHtmlSanitizer.SanitizeHtml(comment.Content);
+        // 消毒會改寫標籤與樣式，長度和送出的不同，存檔前再檢查一次
+        if (sanitizedContent?.Length > Parameters.CommentHtmlLength)
+        {
+            return BadRequest(new { error = CreateCommentDto.ContentTooLongMessage });
+        }
+        comment.Content = DiceHelper.RemoveSystemDiceMarkers(sanitizedContent);
 
         // Dice roll logic
         comment.Dices = [];
@@ -460,7 +478,9 @@ public class CommentsApiController(
     /// <param name="id">留言 ID</param>
     /// <param name="updateDto">新的留言內容</param>
     /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>解鎖的成就（目前是空的）；有擲骰或內容太長時 400</returns>
     [HttpPut("{id}")]
+    [RequestSizeLimit(MaxRequestBytes)]
     public async Task<IActionResult> UpdateCommentAsync(int id, [FromBody] UpdateCommentDto updateDto, CancellationToken cancellationToken)
     {
         var comment = await context.Comments.FindAsync([id], cancellationToken);
@@ -482,8 +502,13 @@ public class CommentsApiController(
             return BadRequest("有擲骰的留言不能編輯。");
         }
 
-        // 和建立留言一樣，先消毒再移除使用者寫的系統骰標記，防止靠編輯偽造擲骰標記
-        comment.Content = DiceHelper.RemoveSystemDiceMarkers(CustomHtmlSanitizer.SanitizeHtml(updateDto.Content));
+        // 和建立留言一樣，先消毒、檢查長度，再移除使用者寫的系統骰標記，防止靠編輯偽造擲骰標記
+        var sanitizedContent = CustomHtmlSanitizer.SanitizeHtml(updateDto.Content);
+        if (sanitizedContent?.Length > Parameters.CommentHtmlLength)
+        {
+            return BadRequest(new { error = CreateCommentDto.ContentTooLongMessage });
+        }
+        comment.Content = DiceHelper.RemoveSystemDiceMarkers(sanitizedContent);
         comment.UpdateTime = System.DateTime.Now;
 
         context.Entry(comment).State = EntityState.Modified;

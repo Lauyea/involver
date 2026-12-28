@@ -92,7 +92,7 @@ const htmlToPlainText = (html) => {
 };
 
 /**
- * 讀出 API 失敗時的說明（安價等 API 回傳 { error }）
+ * 讀出 API 失敗時的說明：{ error }，或內容沒通過驗證時的 { errors: { Content: [說明] } }
  * @param {Response} response - 失敗的回應
  * @param {string} fallback - 沒有說明時顯示的文字
  * @returns {Promise<string>} 給使用者看的說明
@@ -100,7 +100,7 @@ const htmlToPlainText = (html) => {
 const getErrorMessageAsync = async (response, fallback) => {
     try {
         const data = await response.json();
-        return data?.error || fallback;
+        return data?.error || data?.errors?.Content?.[0] || fallback;
     } catch {
         return fallback;
     }
@@ -930,6 +930,7 @@ const createCommentSectionApp = (el) => createApp({
                 return data.comment.commentID;
             } catch (error) {
                 console.error(error);
+                alert('無法新增評論，請重試。');
                 return null;
             }
         },
@@ -1000,7 +1001,7 @@ const createCommentSectionApp = (el) => createApp({
                     alert('請先登入或確認您有權限發言');
                     return;
                 }
-                if (response.status === 400 || response.status === 409) {
+                if ([400, 409, 413].includes(response.status)) {
                     alert(await getErrorMessageAsync(response, '無法新增訊息'));
                     return;
                 }
@@ -1125,7 +1126,7 @@ const createCommentSectionApp = (el) => createApp({
             message.editableContent = '';
         },
         /**
-         * Saves the edited message content.
+         * Saves the edited message content. 沒有存成時留在編輯模式，使用者打的內容不會不見
          * @param {Object} message - The message object to save.
          */
         async updateMessageAsync(message) {
@@ -1149,7 +1150,7 @@ const createCommentSectionApp = (el) => createApp({
                     message.content = originalContent; // Revert
                     return;
                 }
-                if (response.status === 400) {
+                if (response.status === 400 || response.status === 413) {
                     alert(await getErrorMessageAsync(response, '儲存失敗，請重試'));
                     message.content = originalContent;
                     return;
@@ -1167,8 +1168,6 @@ const createCommentSectionApp = (el) => createApp({
                 console.error(error);
                 alert('儲存失敗，請重試');
                 message.content = originalContent; // Revert
-            } finally {
-                message.isEditing = false;
             }
         },
         /**
@@ -1283,7 +1282,7 @@ const createCommentSectionApp = (el) => createApp({
             }
         },
         /**
-         * Handles the submission of an inline comment edit.
+         * Handles the submission of an inline comment edit. 沒有存成時不關閉編輯器，讓使用者修改後再送出
          * @param {Object} comment - The comment being edited.
          */
         async updateCommentFromInlineEditorAsync(comment) {
@@ -1291,7 +1290,7 @@ const createCommentSectionApp = (el) => createApp({
             if (!editor) return;
 
             const newContent = editor.data.get();
-            await this.updateCommentAsync(comment, newContent);
+            if (!await this.updateCommentAsync(comment, newContent)) return;
 
             comment.isEditing = false;
             editor.destroy();
@@ -1301,25 +1300,24 @@ const createCommentSectionApp = (el) => createApp({
          * Saves the updated content of a comment to the server.
          * @param {Object} comment - The comment object.
          * @param {string} newContent - The new HTML content.
+         * @returns {Promise<boolean>} 是否存成
          */
         async updateCommentAsync(comment, newContent) {
             const originalContent = comment.content;
             comment.content = newContent;
+            // 連線中斷時沒有回應，用這個說明
+            let errorMessage = '無法儲存評論，請重試。';
             try {
                 const response = await fetch(`/api/v1/comments/${comment.commentID}`, {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
                     body: JSON.stringify({ content: newContent })
                 });
-                if (response.status === 401) {
-                    alert('請先登入才能編輯評論。');
-                    throw new Error('Unauthorized');
+                if (!response.ok) {
+                    const messages = { 401: '請先登入才能編輯評論。', 403: '編輯失敗。' };
+                    errorMessage = messages[response.status] || await getErrorMessageAsync(response, errorMessage);
+                    throw new Error(`Failed to save comment: ${response.status}`);
                 }
-                if (response.status === 403) {
-                    alert('編輯失敗。');
-                    throw new Error('Forbid');
-                }
-                if (!response.ok) throw new Error('Failed to save comment');
                 if (comment.anka) {
                     notifyAnkaChanged();
                 }
@@ -1330,9 +1328,12 @@ const createCommentSectionApp = (el) => createApp({
                 if (data.toasts && data.toasts.length > 0) {
                     this.showToasts(data.toasts);
                 }
+                return true;
             } catch (error) {
                 console.error(error);
                 comment.content = originalContent;
+                alert(errorMessage);
+                return false;
             }
         },
         /**

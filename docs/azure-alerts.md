@@ -226,7 +226,7 @@ traces
 | where tostring(customDimensions.EventId) in ("1230", "1231")
 ```
 
-1230 是帳號或密碼錯誤（Information 等級，不寫進後台的重要事件），1231 是帳號鎖定。目前登入沒有開啟失敗鎖定（`lockoutOnFailure: false`），1231 不會出現。
+1230 是帳號或密碼錯誤（Information 等級，不寫進後台的重要事件），1231 是帳號鎖定（Warning 等級，會寫進後台的重要事件）：連續輸錯密碼達到 `Program.cs` 設定的次數時，以及鎖定期間再嘗試登入時都會記錄。
 
 ### 12. 安全性事件暴增（機器人）
 
