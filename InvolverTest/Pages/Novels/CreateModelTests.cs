@@ -156,6 +156,41 @@ namespace InvolverTest.Pages.Novels
             Assert.That(await verifyContext.Novels.CountAsync(), Is.EqualTo(1));
         }
 
+        // 和小說頁的可見性一致：不公開的小說只有作者本人與小說的管理者看得到名稱
+        [TestCase(VictimId, null, false)]
+        [TestCase(VictimId, "ArticleManagers", false)]
+        [TestCase(VictimId, "NovelManagers", true)]
+        [TestCase(VictimId, "NovelAdministrators", true)]
+        [TestCase(AuthorId, null, true)]
+        public async Task OnPostAsync_WhenSameTitleNovelIsNotPublic_ShowsTitleOnlyToViewers(string ownerId, string? role, bool showsTitle)
+        {
+            await SeedNovelAsync("[標籤] 新小說", isDeleted: false, ownerId, block: true);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null, role: role);
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            var message = page.ModelState["Novel.Title"]?.Errors.Single().ErrorMessage;
+            Assert.That(message, showsTitle ? Does.Contain("[標籤] 新小說") : Does.Not.Contain("[標籤]").And.Contain("已經有人使用"));
+            using var verifyContext = _database.CreateContext();
+            Assert.That(await verifyContext.Novels.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenBothPublicAndNotPublicTitlesMatch_ShowsPublicTitle()
+        {
+            await SeedNovelAsync("[不公開] 新小說", isDeleted: false, block: true);
+            await SeedNovelAsync("[公開] 新小說", isDeleted: false);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null);
+
+            await page.OnPostAsync(CancellationToken.None);
+
+            var message = page.ModelState["Novel.Title"]?.Errors.Single().ErrorMessage;
+            Assert.That(message, Does.Contain("[公開] 新小說").And.Not.Contain("[不公開]"));
+        }
+
         [Test]
         public async Task OnPostAsync_WhenOnlyLongerTitleExists_SavesNovel()
         {
@@ -213,14 +248,16 @@ namespace InvolverTest.Pages.Novels
         }
 
         /// <summary>
-        /// 先放一本 <see cref="VictimId"/> 的小說
+        /// 先放一本小說
         /// </summary>
         /// <param name="title">小說名稱</param>
         /// <param name="isDeleted">是否已刪除</param>
-        private async Task SeedNovelAsync(string title, bool isDeleted)
+        /// <param name="ownerId">作者</param>
+        /// <param name="block">是否不公開（私人房間或被封鎖）</param>
+        private async Task SeedNovelAsync(string title, bool isDeleted, string ownerId = VictimId, bool block = false)
         {
             using var context = _database.CreateContext();
-            context.Novels.Add(new Novel { Title = title, Introduction = Introduction, ProfileID = VictimId, IsDeleted = isDeleted });
+            context.Novels.Add(new Novel { Title = title, Introduction = Introduction, ProfileID = ownerId, IsDeleted = isDeleted, Block = block });
             await context.SaveChangesAsync();
         }
 
@@ -230,8 +267,9 @@ namespace InvolverTest.Pages.Novels
         /// <param name="context">資料庫</param>
         /// <param name="profileIdInForm">表單送出的 Novel.ProfileID；null 為沒有送出</param>
         /// <param name="title">表單送出的小說名稱</param>
+        /// <param name="role">登入者的角色；null 為一般作者</param>
         /// <returns>頁面</returns>
-        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm, string title = "新小說")
+        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm, string title = "新小說", string? role = null)
         {
             var form = new Dictionary<string, StringValues>
             {
@@ -243,10 +281,16 @@ namespace InvolverTest.Pages.Novels
                 form["Novel.ProfileID"] = profileIdInForm;
             }
 
+            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, AuthorId) };
+            if (role != null)
+            {
+                claims.Add(new Claim(ClaimTypes.Role, role));
+            }
+
             var httpContext = new DefaultHttpContext
             {
                 RequestServices = _services,
-                User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, AuthorId)], "Test")),
+                User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test")),
             };
             httpContext.Request.Method = "POST";
             httpContext.Request.ContentType = "application/x-www-form-urlencoded";
