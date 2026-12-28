@@ -2,7 +2,10 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-using HtmlAgilityPack;
+using AngleSharp.Html;
+using AngleSharp.Html.Parser;
+using AngleSharp.Html.Parser.Tokens;
+using AngleSharp.Text;
 
 namespace Involver.Extensions
 {
@@ -28,13 +31,24 @@ namespace Involver.Extensions
             return sb.ToString().ToLower();
         }
 
+        /// <summary>
+        /// StripHTML 要移除的部分：從 &lt; 到同一行的下一個 &gt;。
+        /// 用不回溯的引擎，大量 &lt; 卻沒有 &gt; 時，成本仍然和長度成正比
+        /// </summary>
+        private static readonly Regex StripTagRegex = new("<.*?>", RegexOptions.NonBacktracking);
+
+        /// <summary>
+        /// 去除 HTML 標籤，其餘原樣保留（不解碼字元參照，也不合併空白）
+        /// </summary>
+        /// <param name="s">HTML 內容</param>
+        /// <returns>去除標籤後的文字</returns>
         public static string StripHTML(this string s)
         {
-            return Regex.Replace(s, "<.*?>", String.Empty);
+            return StripTagRegex.Replace(s, string.Empty);
         }
 
         /// <summary>
-        /// 將 HTML 內容轉成純文字預覽：先解析 HTML 取出文字、解碼實體並合併空白，再依長度截斷。
+        /// 將 HTML 內容轉成純文字預覽：取出文字、解碼實體並合併空白，再依長度截斷（見 <see cref="ExtractText"/>）。
         /// 先去除標籤再截字，避免截在標籤中間造成破損的 HTML。
         /// </summary>
         /// <param name="html">原始 HTML 內容</param>
@@ -47,20 +61,7 @@ namespace Involver.Extensions
                 return string.Empty;
             }
 
-            var doc = new HtmlDocument();
-            doc.LoadHtml(html);
-
-            // script、style 的內容不是給讀者看的文字
-            foreach (var node in doc.DocumentNode.SelectNodes("//script|//style") ?? Enumerable.Empty<HtmlNode>())
-            {
-                node.Remove();
-            }
-
-            // 區塊與換行元素前後補空白，避免不同段落的字黏在一起
-            var sb = new StringBuilder();
-            AppendText(doc.DocumentNode, sb);
-
-            var text = Regex.Replace(HtmlEntity.DeEntitize(sb.ToString()), @"\s+", " ").Trim();
+            var text = ExtractText(html, maxLength);
 
             if (text.Length <= maxLength)
             {
@@ -116,40 +117,76 @@ namespace Involver.Extensions
             return $"<p>{Regex.Replace(encoded, @"\r\n|\r|\n", "<br>")}</p>";
         }
 
+        /// <summary>
+        /// 前後要補空白的標籤：區塊、換行與表格的儲存格
+        /// </summary>
         private static readonly HashSet<string> _blockTags =
         [
             "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
             "blockquote", "pre", "tr", "td", "th", "table", "figure", "figcaption", "hr", "section", "article"
         ];
 
-        private static void AppendText(HtmlNode node, StringBuilder sb)
+        /// <summary>
+        /// 取出 HTML 的文字：解碼字元參照、區塊與換行的地方補空白，並把連續的空白合併成一個。
+        /// 用分詞器逐段讀取，不建立節點樹也不遞迴，成本和讀過的長度成正比，不受巢狀深度影響。
+        /// </summary>
+        /// <param name="html">HTML 內容</param>
+        /// <param name="maxLength">需要的字數；超過就停止，不必讀完整份內容</param>
+        /// <returns>文字，前後沒有空白；內容比需要的長時，會比 <paramref name="maxLength"/> 多一個字以上</returns>
+        private static string ExtractText(string html, int maxLength)
         {
-            if (node.NodeType == HtmlNodeType.Text)
+            using var source = new TextSource(html);
+            using var tokenizer = new HtmlTokenizer(source, HtmlEntityProvider.Resolver) { DisableElementPositionTracking = true };
+            var sb = new StringBuilder();
+            var needsSpace = false;
+            string skippedTag = null;
+
+            while (sb.Length <= maxLength)
             {
-                sb.Append(((HtmlTextNode)node).Text);
-                return;
+                var token = tokenizer.Get();
+                switch (token.Type)
+                {
+                    case HtmlTokenType.EndOfFile:
+                        return sb.ToString();
+
+                    // script、style 的內容不是給讀者看的文字
+                    case HtmlTokenType.StartTag when token.Name is "script" or "style":
+                        skippedTag = token.Name;
+                        tokenizer.State = HtmlParseMode.Rawtext;
+                        break;
+
+                    case HtmlTokenType.EndTag when token.Name == skippedTag:
+                        skippedTag = null;
+                        break;
+
+                    // 區塊與換行元素前後補空白，避免不同段落的字黏在一起
+                    case HtmlTokenType.StartTag or HtmlTokenType.EndTag:
+                        needsSpace |= _blockTags.Contains(token.Name);
+                        break;
+
+                    case HtmlTokenType.Character when skippedTag == null:
+                        foreach (var c in token.Data)
+                        {
+                            if (char.IsWhiteSpace(c))
+                            {
+                                needsSpace = true;
+                                continue;
+                            }
+
+                            if (needsSpace && sb.Length > 0)
+                            {
+                                sb.Append(' ');
+                            }
+
+                            needsSpace = false;
+                            sb.Append(c);
+                        }
+
+                        break;
+                }
             }
 
-            if (node.NodeType == HtmlNodeType.Comment)
-            {
-                return;
-            }
-
-            var isBlock = _blockTags.Contains(node.Name);
-            if (isBlock)
-            {
-                sb.Append(' ');
-            }
-
-            foreach (var child in node.ChildNodes)
-            {
-                AppendText(child, sb);
-            }
-
-            if (isBlock)
-            {
-                sb.Append(' ');
-            }
+            return sb.ToString();
         }
     }
 }
