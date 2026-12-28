@@ -64,7 +64,7 @@ union traces, exceptions
 | 範圍 | 分類 | 已定義 |
 |---|---|---|
 | 1000～1099 | 寄信 | 1001 `EmailSendFailed` |
-| 1100～1199 | 排程工作 | 1101～1103 未驗證帳號清除、1104 `UnconfirmedRatioHigh`、1105 `ImportantEventsPurged`、1110 `StepFailed`、1111 `FunctionFailed` |
+| 1100～1199 | 排程工作 | 1101～1103 未驗證帳號清除、1104 `UnconfirmedRatioHigh`、1105 `ImportantEventsPurged`、1106 `PreviewsPurged`、1110 `StepFailed`、1111 `FunctionFailed` |
 | 1200～1299 | 安全性 | 1201 `RecaptchaFailed`、1202 `RecaptchaUnavailable`、1210 `RateLimitExceeded`、1220 `RegistrationClosedRejected`、1230 `LoginFailed`（Information）、1231 `AccountLockedOut` |
 | 1300～1399 | 資料庫 | （保留） |
 | 1400～1499 | 金流 | （保留） |

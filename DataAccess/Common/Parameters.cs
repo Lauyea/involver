@@ -299,6 +299,11 @@ namespace DataAccess.Common
         public const int ImportantEventRetentionDays = 90;
 
         /// <summary>
+        /// 小說試閱過期或撤銷後保留的天數，每日排程刪除更早失效的試閱
+        /// </summary>
+        public const int PreviewRetentionDays = 7;
+
+        /// <summary>
         /// 未處理的「站內連結」重要事件上限。每個路徑存一筆，路徑可以被偽造，到上限後不再新增新的路徑（既有的照樣累計次數）
         /// </summary>
         public const int ImportantEventBrokenLinkMaxOpen = 200;

@@ -112,6 +112,17 @@ namespace InvolverDailyWork
                     deleted);
             });
 
+            await RunStepAsync("Delete expired previews", failedSteps, cancellationToken, async () =>
+            {
+                var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.PreviewRetentionDays);
+                int deleted = await new PreviewPurgeService(_context).PurgeAsync(cutoff, cancellationToken);
+                _logger.LogInformation(
+                    RoutineLogEventIds.PreviewsPurged,
+                    "Delete previews expired or revoked before {Cutoff:u}, {DeletedCount} rows were deleted.",
+                    cutoff,
+                    deleted);
+            });
+
             if (failedSteps.Count > 0)
             {
                 // 讓這次執行在 Azure 上標記為失敗，才看得到問題

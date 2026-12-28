@@ -34,6 +34,11 @@ namespace InvolverRoutineWork.Common
         public static readonly EventId ImportantEventsPurged = new(1105, nameof(ImportantEventsPurged));
 
         /// <summary>
+        /// 刪除過期或已撤銷的小說試閱，記錄刪除筆數
+        /// </summary>
+        public static readonly EventId PreviewsPurged = new(1106, nameof(PreviewsPurged));
+
+        /// <summary>
         /// 排程的某個步驟失敗（其他步驟繼續執行）
         /// </summary>
         public static readonly EventId StepFailed = new(1110, nameof(StepFailed));
