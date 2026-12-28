@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Encodings.Web;
@@ -37,6 +38,30 @@ namespace InvolverTest.Helpers
             Assert.That(html, Does.Contain("<h2 id=\"h-第一章-開始\">"));
             Assert.That(html, Does.Contain("<h3 id=\"h-第一章-開始-1\">"));
             Assert.That(html, Does.Contain("href=\"#h-第一章-開始\""));
+        }
+
+        [Test]
+        public void Generate_WithDuplicateAndNumberedHeadings_KeepsIdsUnique()
+        {
+            // 「a 2」的 id 和第三個「a」加上編號後相同，要跳過已經用掉的編號
+            const string html = "<h2>a</h2><h2>a 2</h2><h2>a</h2><h2>a</h2><h2>a 2</h2><h2>a</h2>";
+
+            var toc = TableOfContentsHelper.Generate(html, out _);
+
+            Assert.That(toc.Select(t => t.Id), Is.EqualTo(new[] { "h-a", "h-a-2", "h-a-1", "h-a-3", "h-a-2-1", "h-a-4" }));
+        }
+
+        [Test]
+        public void Generate_WithManyDuplicateHeadings_CompletesQuickly()
+        {
+            var html = string.Concat(Enumerable.Repeat("<h1>a", 13_000));
+            var stopwatch = Stopwatch.StartNew();
+
+            var toc = TableOfContentsHelper.Generate(html, out _);
+
+            // 時間抓得很寬，只確認成本和標題數成正比；CI 的機器比較慢
+            Assert.That(stopwatch.Elapsed.TotalSeconds, Is.LessThan(5));
+            Assert.That(toc.Select(t => t.Id).Distinct().Count(), Is.EqualTo(13_000));
         }
 
         [Test]

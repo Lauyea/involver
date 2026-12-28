@@ -44,6 +44,9 @@ namespace Involver.Helpers
 
             var usedIds = new HashSet<string>();
 
+            // 同名標題下一個要試的編號：從上次的位置接著找，不必每次從 1 開始，大量同名標題時成本才和標題數成正比
+            var nextSuffixes = new Dictionary<string, int>();
+
             foreach (var heading in headings)
             {
                 var text = heading.InnerText.Trim();
@@ -65,13 +68,13 @@ namespace Involver.Helpers
 
                 // Ensure ID is unique
                 var originalId = id;
-                int counter = 1;
-                while (usedIds.Contains(id))
+                var suffix = nextSuffixes.GetValueOrDefault(originalId, 1);
+                while (!usedIds.Add(id))
                 {
-                    id = $"{originalId}-{counter++}";
+                    id = $"{originalId}-{suffix++}";
                 }
 
-                usedIds.Add(id);
+                nextSuffixes[originalId] = suffix;
 
                 // Update the heading
                 heading.SetAttributeValue("id", id);
