@@ -357,6 +357,21 @@ namespace InvolverTest.Helpers
             Assert.That(result, Does.Not.Contain(string.Concat(Enumerable.Repeat(openingTag, 101))));
         }
 
+        [TestCase(null, false)]
+        [TestCase("", false)]
+        [TestCase("<p>一般<strong>內容</strong></p>", false)]
+        [TestCase("純文字 a < b", false)]
+        public void IsTooComplex_WithOrdinaryContent_ReturnsFalse(string? html, bool expected)
+        {
+            Assert.That(CustomHtmlSanitizer.IsTooComplex(html!), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void IsTooComplex_WithComplexStructure_ReturnsTrue()
+        {
+            Assert.That(CustomHtmlSanitizer.IsTooComplex(CreateComplexHtml(8_000)), Is.True);
+        }
+
         [TestCase("srcdoc")]
         [TestCase("SrcDoc")]
         public void SanitizeHtml_WithNestedDocumentAttribute_DoesNotParseIt(string attribute)

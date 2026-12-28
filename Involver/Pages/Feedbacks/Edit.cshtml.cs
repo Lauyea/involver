@@ -6,6 +6,7 @@ using DataAccess.Models.ArticleModel;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -46,12 +47,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
     // To protect from overposting attacks, please enable the specific properties you want to bind to, for
     // more details see https://aka.ms/RazorPagesCRUD.
-    public async Task<IActionResult> OnPostAsync(int id)
+    public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         if (Feedback.Content?.Length > Parameters.ArticleLength)
         {
             return Page();
         }
+
+        ModelState.AddErrorIfTooComplex("Feedback.Content", Feedback.Content);
 
         if (!ModelState.IsValid)
         {
@@ -61,7 +64,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         // Fetch data from DB to get OwnerID.
         var feedback = await Context
             .Articles
-            .FirstOrDefaultAsync(f => f.ArticleID == id);
+            .FirstOrDefaultAsync(f => f.ArticleID == id, cancellationToken);
 
         if (feedback == null)
         {
@@ -76,14 +79,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             return Forbid();
         }
 
-        var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Feedback.ProfileID);
+        var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Feedback.ProfileID, cancellationToken);
         feedback.UpdateTime = DateTime.Now;
         feedback.Title = Feedback.Title;
         feedback.Content = Feedback.Content;
 
         try
         {
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {

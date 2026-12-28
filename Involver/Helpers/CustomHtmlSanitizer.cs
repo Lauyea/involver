@@ -148,14 +148,47 @@ namespace Involver.Helpers
                 return html;
             }
 
-            using var document = ParseWithinBudget(html);
-            if (document == null || IsOverExpanded(document, (long)html.Length * MaxExpansionRatio + ExpansionAllowance))
+            using var document = ParseWithinLimits(html);
+            if (document == null)
             {
                 return html.PlainTextToHtml(alwaysEncode: true);
             }
 
             Sanitizer.SanitizeDom(document);
             return ParseImage(document.Body.ChildNodes.ToHtml(Sanitizer.OutputFormatter));
+        }
+
+        /// <summary>
+        /// 內容的結構是不是太複雜，<see cref="SanitizeHtml"/> 會退回純文字。存檔前用來提醒作者
+        /// </summary>
+        /// <param name="html">使用者內容的 HTML，可以是 null 或空字串</param>
+        /// <returns>太複雜時為 true</returns>
+        public static bool IsTooComplex(string html)
+        {
+            if (string.IsNullOrEmpty(html))
+            {
+                return false;
+            }
+
+            using var document = ParseWithinLimits(html);
+            return document == null;
+        }
+
+        /// <summary>
+        /// 解析內容，並檢查解析的用量與展開後的長度
+        /// </summary>
+        /// <param name="html">使用者內容的 HTML</param>
+        /// <returns>解析後的文件；超過任何一個上限時為 null</returns>
+        private static IHtmlDocument ParseWithinLimits(string html)
+        {
+            var document = ParseWithinBudget(html);
+            if (document != null && IsOverExpanded(document, (long)html.Length * MaxExpansionRatio + ExpansionAllowance))
+            {
+                document.Dispose();
+                return null;
+            }
+
+            return document;
         }
 
         /// <summary>

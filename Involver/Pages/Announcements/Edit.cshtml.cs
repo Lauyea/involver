@@ -4,6 +4,7 @@ using DataAccess.Models.ArticleModel;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -49,12 +50,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
     // To protect from overposting attacks, please enable the specific properties you want to bind to, for
     // more details see https://aka.ms/RazorPagesCRUD.
-    public async Task<IActionResult> OnPostAsync(int id)
+    public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         if (Announcement.Content?.Length > Parameters.ArticleLength)
         {
             return Page();
         }
+
+        ModelState.AddErrorIfTooComplex("Announcement.Content", Announcement.Content);
 
         if (!ModelState.IsValid)
         {
@@ -64,7 +67,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         // Fetch data from DB to get OwnerID.
         var announcement = await Context
             .Articles
-            .FirstOrDefaultAsync(f => f.ArticleID == id);
+            .FirstOrDefaultAsync(f => f.ArticleID == id, cancellationToken);
 
         if (announcement == null)
         {
@@ -79,14 +82,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             return Forbid();
         }
 
-        var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Announcement.ProfileID);
+        var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Announcement.ProfileID, cancellationToken);
         announcement.UpdateTime = DateTime.Now;
         announcement.Content = Announcement.Content;
         announcement.Title = Announcement.Title;
 
         try
         {
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
         {

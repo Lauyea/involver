@@ -243,6 +243,8 @@ services.AddRateLimiter(options =>
             QueueLimit = 0
         });
     });
+    options.AddPolicy(RateLimitPolicies.PreviewCreate, httpContext => RateLimitPolicies.LimitPosts(httpContext, 10, TimeSpan.FromMinutes(10)));
+    options.AddPolicy(RateLimitPolicies.ToolSubmit, httpContext => RateLimitPolicies.LimitPosts(httpContext, 20, TimeSpan.FromMinutes(1)));
 });
 
 services.Configure<IdentityOptions>(options =>

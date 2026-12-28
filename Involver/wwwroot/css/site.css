@@ -3926,6 +3926,16 @@ figure.media iframe {
     width: 100%;
 }
 
+/* 使用者內容的外框：內容再大也不會超出自己的區塊、疊到後面的按鈕與其他人的內容；太寬的表格在框內左右捲動。
+   新的頁面顯示使用者的 HTML 時，沒有用到前面幾個 class 的就加上 .user-content */
+.comment-body,
+.content-body,
+.profile-card__intro,
+.user-content {
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+
 /* Dashboard（管理員後台、創作者中心） */
 .dashboard__sidebar {
     background-color: var(--card-bg-color);

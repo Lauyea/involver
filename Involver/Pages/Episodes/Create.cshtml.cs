@@ -8,6 +8,7 @@ using DataAccess.Services;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 using Involver.Services;
 
@@ -90,6 +91,8 @@ public class CreateModel(
         {
             return Page();
         }
+
+        ModelState.AddErrorIfTooComplex("Episode.Content", Episode.Content);
 
         if (!ModelState.IsValid)
         {

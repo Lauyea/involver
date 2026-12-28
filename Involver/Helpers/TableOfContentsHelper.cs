@@ -16,12 +16,18 @@ namespace Involver.Helpers
     public static class TableOfContentsHelper
     {
         /// <summary>
+        /// 目錄最多幾個項目，之後的標題照常顯示，但不列進目錄、也沒有錨點。現有內容最多 52 個；
+        /// 每個項目會在內文、桌面與手機的目錄各輸出一次，沒有上限時頁面可能膨脹到好幾 MB
+        /// </summary>
+        public const int MaxItems = 200;
+
+        /// <summary>
         /// 消毒內文，替標題加上 id 與錨點連結，並產生目錄。
         /// id 由伺服器在消毒之後才加：<see cref="CustomHtmlSanitizer"/> 不保留內容裡的 id，順序反過來目錄就跳不到標題。
         /// </summary>
         /// <param name="htmlContent">還沒消毒的內文 HTML，可以是 null</param>
         /// <param name="processedHtml">消毒過、標題帶有 id 的內文，頁面直接輸出，不必再消毒</param>
-        /// <returns>目錄項目；沒有標題時是空的清單</returns>
+        /// <returns>目錄項目，最多 <see cref="MaxItems"/> 個；沒有標題時是空的清單</returns>
         public static List<TocItem> Generate(string htmlContent, out IHtmlContent processedHtml)
         {
             var toc = new List<TocItem>();
@@ -49,6 +55,11 @@ namespace Involver.Helpers
 
             foreach (var heading in headings)
             {
+                if (toc.Count == MaxItems)
+                {
+                    break;
+                }
+
                 var text = heading.InnerText.Trim();
                 if (string.IsNullOrEmpty(text))
                 {

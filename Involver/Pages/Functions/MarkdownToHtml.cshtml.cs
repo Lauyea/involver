@@ -1,8 +1,11 @@
+using Involver.Common;
+
 using Markdig;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Involver.Pages.Functions
 {
@@ -10,6 +13,7 @@ namespace Involver.Pages.Functions
     /// Markdown 轉 HTML 的工具頁（匿名可用），輸入有長度上限，避免單一請求佔用伺服器太久
     /// </summary>
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.ToolSubmit)]
     public class MarkdownToHtmlModel : PageModel
     {
         /// <summary>

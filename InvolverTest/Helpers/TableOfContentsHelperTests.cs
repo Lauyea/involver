@@ -61,7 +61,19 @@ namespace InvolverTest.Helpers
 
             // 時間抓得很寬，只確認成本和標題數成正比；CI 的機器比較慢
             Assert.That(stopwatch.Elapsed.TotalSeconds, Is.LessThan(5));
-            Assert.That(toc.Select(t => t.Id).Distinct().Count(), Is.EqualTo(13_000));
+            Assert.That(toc.Select(t => t.Id).Distinct().Count(), Is.EqualTo(TableOfContentsHelper.MaxItems));
+        }
+
+        [Test]
+        public void Generate_WithMoreHeadingsThanLimit_KeepsRemainingHeadingsWithoutAnchors()
+        {
+            var html = string.Concat(Enumerable.Range(1, TableOfContentsHelper.MaxItems + 1).Select(i => $"<h2>第 {i} 節</h2>"));
+
+            var toc = TableOfContentsHelper.Generate(html, out var processedHtml);
+
+            Assert.That(toc, Has.Count.EqualTo(TableOfContentsHelper.MaxItems));
+            Assert.That(toc[^1].Text, Is.EqualTo($"第 {TableOfContentsHelper.MaxItems} 節"));
+            Assert.That(ToHtml(processedHtml), Does.EndWith($"<h2>第 {TableOfContentsHelper.MaxItems + 1} 節</h2>"));
         }
 
         [Test]
