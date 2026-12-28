@@ -398,9 +398,12 @@ public sealed partial class DiceExpression
     }
 
     /// <summary>
-    /// 整串算式的格式
+    /// 整串算式的格式：一個以上的項目，每一項是骰子（<c>2D6</c>、<c>D6</c>）或整數，前面可以有正負號。
+    /// 第一項之後的每一項一定以正負號或 D 開頭，所以一串數字只有一種切法，比對的時間和長度成正比。
+    /// 數字只接受 0 到 9（<c>\d</c> 還包含其他文字的數字，<see cref="ParseBounded"/> 無法轉換）。
+    /// 前端 wwwroot/js/tools/judge-engine.js 的 parseExpression 用同一個樣式，要一起修改。
     /// </summary>
-    [GeneratedRegex(@"^([+-]?(\d*D\d+|\d+))+$")]
+    [GeneratedRegex(@"^[+-]?D?[0-9]+(?:(?:[+-]D?|D)[0-9]+)*$")]
     private static partial Regex TermsRegex();
 
     /// <summary>
