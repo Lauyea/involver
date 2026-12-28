@@ -87,7 +87,8 @@
 |---|---|---|
 | 解析 Markdown、Markdown → HTML | Markdig | `Pages/Functions/MarkdownToHtml.cshtml.cs` |
 | HTML → Markdown | ReverseMarkdown | `Helpers/MarkdownExportHelper.cs` |
-| 解析或改寫 HTML（取純文字、摘要、找標題） | HtmlAgilityPack | `Extensions/StringExtensions.cs`（`StripHTML`、`ToPlainTextPreview`）、`Helpers/TableOfContentsHelper.cs` |
+| HTML → 純文字、摘要 | `StringExtensions.ToPlainTextPreview`（AngleSharp 的分詞器） | `Extensions/StringExtensions.cs` |
+| 解析或改寫 HTML（找標題、移除元素） | HtmlAgilityPack，內容要先消毒 | `Helpers/TableOfContentsHelper.cs` |
 | 純文字 → HTML 段落 | `StringExtensions.PlainTextToHtml` | `Extensions/StringExtensions.cs` |
 | HTML 消毒 | `CustomHtmlSanitizer.SanitizeHtml`（HtmlSanitizer） | `Helpers/CustomHtmlSanitizer.cs` |
 | JSON 序列化與解析 | `System.Text.Json` | |

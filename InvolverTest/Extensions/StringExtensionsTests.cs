@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Diagnostics;
+using System.Linq;
 
 using Involver.Extensions;
 
@@ -60,6 +62,68 @@ namespace InvolverTest.Extensions
             var result = html.ToPlainTextPreview(maxLength);
 
             Assert.That(result, Is.EqualTo(expected));
+        }
+
+        [TestCase("第一行<br>第二行", "第一行 第二行")]
+        [TestCase("<table><tr><td>一</td><td>二</td></tr></table>", "一 二")]
+        [TestCase("<ul><li>一<li>二</ul>", "一 二")]
+        [TestCase("粗<b>體</b>字", "粗體字")]
+        [TestCase("  前後 \r\n 空白  ", "前後 空白")]
+        [TestCase("a < b & c", "a < b & c")]
+        [TestCase("&lt;b&gt;", "<b>")]
+        [TestCase("&#x1F600;", "😀")]
+        [TestCase("<!-- 註解 -->內文", "內文")]
+        [TestCase("<script>if (a < b) { x('</p>'); }</script>內文", "內文")]
+        [TestCase("內文<script>沒有結尾", "內文")]
+        public void ToPlainTextPreview_WithVariousMarkup_ReturnsReadableText(string html, string expected)
+        {
+            Assert.That(html.ToPlainTextPreview(100), Is.EqualTo(expected));
+        }
+
+        [TestCase("一二三", 3, "一二三")]
+        [TestCase("一二三</p> ", 3, "一二三")]
+        [TestCase("一二三<p>四", 3, "一二三...")]
+        [TestCase("一二三<p>四", 4, "一二三 ...")]
+        public void ToPlainTextPreview_NearMaxLength_AddsEllipsisOnlyWhenTruncated(string html, int maxLength, string expected)
+        {
+            Assert.That(html.ToPlainTextPreview(maxLength), Is.EqualTo(expected));
+        }
+
+        [TestCase("<div>")]
+        [TestCase("<b title=\"a\"><p>")]
+        [TestCase("<!--")]
+        [TestCase("<")]
+        public void ToPlainTextPreview_WithLongRepeatedMarkup_CompletesQuickly(string fragment)
+        {
+            var html = "開頭" + string.Concat(Enumerable.Repeat(fragment, 65_536 / fragment.Length));
+            var stopwatch = Stopwatch.StartNew();
+
+            var result = html.ToPlainTextPreview(int.MaxValue);
+
+            // 時間抓得很寬，只確認成本和長度成正比；CI 的機器比較慢
+            Assert.That(stopwatch.Elapsed.TotalSeconds, Is.LessThan(5));
+            Assert.That(result, Does.StartWith("開頭"));
+        }
+
+        [TestCase("<p>一<b>二</b></p>三 &amp;", "一二三 &amp;")]
+        [TestCase("a < b", "a < b")]
+        [TestCase("<a\n>b", "<a\n>b")]
+        [TestCase("<a<b>c", "c")]
+        public void StripHTML_WithMarkup_RemovesTagsOnly(string html, string expected)
+        {
+            Assert.That(html.StripHTML(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void StripHTML_WithLongUnclosedMarkup_CompletesQuickly()
+        {
+            var html = new string('<', 65_536);
+            var stopwatch = Stopwatch.StartNew();
+
+            var result = html.StripHTML();
+
+            Assert.That(stopwatch.Elapsed.TotalSeconds, Is.LessThan(5));
+            Assert.That(result, Is.EqualTo(html));
         }
 
         [Test]
