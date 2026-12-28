@@ -45,6 +45,8 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             Page();
         }
 
+        ModelState.AddErrorIfTooComplex("Feedback.Content", Feedback.Content);
+
         if (!ModelState.IsValid)
         {
             // 看 ModelState 錯誤內容

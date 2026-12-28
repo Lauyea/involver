@@ -9,6 +9,7 @@ using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 using Involver.Services;
 
@@ -170,6 +171,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         {
             return Page();
         }
+
+        ModelState.AddErrorIfTooComplex("Article.Content", Article.Content);
 
         if (!ModelState.IsValid)
         {

@@ -4,6 +4,7 @@ using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -36,12 +37,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
     // To protect from overposting attacks, please enable the specific properties you want to bind to, for
     // more details see https://aka.ms/RazorPagesCRUD.
-    public async Task<IActionResult> OnPostAsync()
+    public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
     {
         if (Announcement.Content?.Length > Parameters.ArticleLength)
         {
             return Page();
         }
+
+        ModelState.AddErrorIfTooComplex("Announcement.Content", Announcement.Content);
 
         if (!ModelState.IsValid)
         {
@@ -75,11 +78,11 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             f => f.Title, f => f.Content))
         {
             emptyAnnouncement.UpdateTime = DateTime.Now;
-            var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Announcement.ProfileID);
+            var tempUser = await Context.Profiles.FirstOrDefaultAsync(u => u.ProfileID == Announcement.ProfileID, cancellationToken);
             emptyAnnouncement.ProfileID = Announcement.ProfileID;
             emptyAnnouncement.TotalViews = 0;
             Context.Articles.Add(emptyAnnouncement);
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
 
             return RedirectToPage("./Index");
         }

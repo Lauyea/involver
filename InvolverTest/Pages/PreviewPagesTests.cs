@@ -1,4 +1,6 @@
 ﻿using System;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using DataAccess.Data;
 using DataAccess.Models;
@@ -69,7 +71,7 @@ namespace InvolverTest.Pages
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState);
             pageModel.PageContext = new PageContext(actionContext);
 
-            var result = await pageModel.OnPostAsync();
+            var result = await pageModel.OnPostAsync(CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
             Assert.That(pageModel.ModelState.ContainsKey("Input.RevokePassword"), Is.True);
@@ -96,10 +98,34 @@ namespace InvolverTest.Pages
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState);
             pageModel.PageContext = new PageContext(actionContext);
 
-            var result = await pageModel.OnPostAsync();
+            var result = await pageModel.OnPostAsync(CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
             Assert.That(pageModel.ModelState.ContainsKey("Input.ExpiresAt"), Is.True);
+        }
+
+        [Test]
+        public async Task PreviewModel_Post_WhenContentTooComplex_AddsModelErrorWithoutSaving()
+        {
+            using var context = CreateContext();
+            var pageModel = new PreviewModel(context, _passwordHasher)
+            {
+                Input = new PreviewModel.InputModel
+                {
+                    Title = "測試小說",
+                    ContentHtml = "<p>" + string.Concat(Enumerable.Range(0, 400).Select(i => $"<b id={i}>")) + string.Concat(Enumerable.Repeat("<p>x", 1_000)),
+                    ReadPassword = "readPassword123",
+                    RevokePassword = "revokePassword456",
+                    ExpiresAt = DateTime.Now.AddDays(7)
+                }
+            };
+            pageModel.PageContext = new PageContext(new ActionContext(new DefaultHttpContext(), new RouteData(), new PageActionDescriptor(), new ModelStateDictionary()));
+
+            var result = await pageModel.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(pageModel.ModelState.ContainsKey("Input.ContentHtml"), Is.True);
+            Assert.That(await context.Previews.CountAsync(), Is.Zero);
         }
 
         [Test]
@@ -125,7 +151,7 @@ namespace InvolverTest.Pages
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState);
             pageModel.PageContext = new PageContext(actionContext);
 
-            var result = await pageModel.OnPostAsync();
+            var result = await pageModel.OnPostAsync(CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
             Assert.That(pageModel.IsCreated, Is.True);

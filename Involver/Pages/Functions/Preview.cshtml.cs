@@ -6,17 +6,20 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Helpers;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
 using PreviewEntity = DataAccess.Models.Preview;
 
 namespace Involver.Pages.Functions
 {
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitPolicies.PreviewCreate)]
     public class PreviewModel : PageModel
     {
         private readonly ApplicationDbContext _context;
@@ -71,7 +74,7 @@ namespace Involver.Pages.Functions
             Input.ExpiresAt = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, DateTimeKind.Local).AddDays(7);
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken)
         {
             if (ViewData != null) ViewData["Title"] = "小說試閱";
 
@@ -102,6 +105,8 @@ namespace Involver.Pages.Functions
                 ModelState.AddModelError("Input.ContentHtml", $"內容長度不可超過 {Parameters.ArticleLength} 字元。");
             }
 
+            ModelState.AddErrorIfTooComplex("Input.ContentHtml", Input.ContentHtml);
+
             if (!ModelState.IsValid)
             {
                 return Page();
@@ -125,7 +130,7 @@ namespace Involver.Pages.Functions
             preview.RevokePasswordHash = _passwordHasher.HashPassword(preview, Input.RevokePassword);
 
             _context.Previews.Add(preview);
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
 
             IsCreated = true;
             PreviewUrl = $"{Request.Scheme}://{Request.Host}/Preview/{token}";

@@ -118,6 +118,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return Page();
         }
 
+        ModelState.AddErrorIfTooComplex("Article.Content", Article.Content);
+
         if (!ModelState.IsValid)
         {
             return Page();
