@@ -331,6 +331,32 @@ namespace InvolverTest.Helpers
             Assert.That(result, Has.Length.LessThan(html.Length * 6 + 100));
         }
 
+        [TestCase("<pre>", 1_000)]
+        [TestCase("<pre>", 13_000)]
+        [TestCase("<listing>", 7_000)]
+        public void SanitizeHtml_WithManyConsecutiveTags_KeepsText(string tag, int count)
+        {
+            var html = string.Concat(Enumerable.Repeat(tag, count)) + "內文";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            Assert.That(result, Does.Contain("內文"));
+            Assert.That(result, Has.Length.LessThan(html.Length * 6 + 100));
+        }
+
+        [TestCase("<div>")]
+        [TestCase("<pre></a>")]
+        public void SanitizeHtml_WithDeepNesting_LimitsDepthAndKeepsText(string fragment)
+        {
+            var html = string.Concat(Enumerable.Repeat(fragment, 2_000)) + "內文";
+
+            var result = CustomHtmlSanitizer.SanitizeHtml(html);
+
+            var openingTag = fragment[..(fragment.IndexOf('>') + 1)];
+            Assert.That(result, Does.Contain("內文"));
+            Assert.That(result, Does.Not.Contain(string.Concat(Enumerable.Repeat(openingTag, 101))));
+        }
+
         [TestCase("srcdoc")]
         [TestCase("SrcDoc")]
         public void SanitizeHtml_WithNestedDocumentAttribute_DoesNotParseIt(string attribute)

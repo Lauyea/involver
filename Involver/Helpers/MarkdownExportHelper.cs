@@ -33,6 +33,7 @@ public static class MarkdownExportHelper
     /// 把存放的內容轉成 Markdown。
     /// 舊的章節是純文字，用 CRLF 換行分段；頁面顯示時會把它換成 &lt;br /&gt;，轉換前也要先這樣做，
     /// 否則 HTML 轉換器會把換行當成空白，整篇黏成一段。
+    /// 章節存檔時不消毒，所以和頁面顯示時一樣先消毒再轉換，匯出的就是讀者看到的內容。
     /// </summary>
     /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
     /// <param name="content">存放的內容（HTML 或純文字）；可以是 null</param>
@@ -47,7 +48,7 @@ public static class MarkdownExportHelper
 
         // 和章節頁顯示時一樣只換 CRLF：CKEditor 產生的 HTML 在標籤之間只有 LF，不會多出空行
         var html = content.Replace("\r\n", "<br />\r\n");
-        return converter.Convert(html).Trim();
+        return converter.Convert(CustomHtmlSanitizer.SanitizeHtml(html)).Trim();
     }
 
     /// <summary>
