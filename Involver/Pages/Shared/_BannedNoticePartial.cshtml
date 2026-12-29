@@ -1,0 +1,8 @@
+@using Involver.Common
+@* 被封鎖的會員在每一頁上方看到的說明；是否顯示由 UserMenuViewComponent 決定（和頭像同一次查詢） *@
+<div class="container my-3">
+    <div class="alert alert-warning mb-0" role="status">
+        <i class="fas fa-lock me-1" aria-hidden="true"></i>你的帳號已被封鎖：仍然可以閱讀、管理帳號安全、下載資料、刪除自己的作品與帳號，但不能發表或參與互動。
+        認為處理有誤時，請寄信到 <a class="alert-link" href="mailto:@BannedMemberFilter.AppealEmail">@BannedMemberFilter.AppealEmail</a> 申訴，處理方式見<a class="alert-link" asp-area="" asp-page="/Descriptions/Terms" asp-fragment="enforcement">服務條款</a>。
+    </div>
+</div>

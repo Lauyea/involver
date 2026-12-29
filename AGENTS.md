@@ -91,6 +91,8 @@
 | 解析或改寫 HTML（找標題、移除元素） | HtmlAgilityPack，內容要先消毒 | `Helpers/TableOfContentsHelper.cs` |
 | 純文字 → HTML 段落 | `StringExtensions.PlainTextToHtml` | `Extensions/StringExtensions.cs` |
 | HTML 消毒 | `CustomHtmlSanitizer.SanitizeHtml`（HtmlSanitizer） | `Helpers/CustomHtmlSanitizer.cs` |
+| 誰看得到、誰能互動（刪除、封鎖、排定發布） | `ContentVisibility` 的 `WhereReadable`、`WhereInteractable`，觀看者用 `User.ToContentViewer`；不要自己組合 `IsDeleted`、`Block`、`PublishAt` | `Pages/Episodes/Details.cshtml.cs` |
+| 被封鎖的會員 | 全站的寫入預設擋下（`BannedMemberFilter`），不必自己檢查；要放行才標 `[AllowBannedMember]` | `Controllers/FollowsApiController.cs` |
 | JSON 序列化與解析 | `System.Text.Json` | |
 | 匯出 CSV | `CsvHelper` | `Helpers/CsvHelper.cs` |
 | 產生圖片 | 瀏覽器的 Canvas（不在伺服器繪圖，正式環境只有一顆核心） | `wwwroot/js/tools/create-cover.js` |

@@ -1,0 +1,19 @@
+@using Involver.Common
+@{
+    ViewData["Title"] = "帳號已被封鎖";
+    ViewData["HideBreadcrumb"] = true;
+    Layout = "~/Pages/Shared/_Layout.cshtml";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+@* 被封鎖的會員送出會改資料的表單時（BannedMemberFilter）顯示 *@
+<div class="feed-empty">
+    <i class="fas fa-lock feed-empty__icon" aria-hidden="true"></i>
+    <h1 class="feed-empty__title">你的帳號已被封鎖，不能使用這項功能</h1>
+    <p class="feed-empty__text">剛才送出的內容沒有儲存。認為處理有誤時，請寄信到 <a href="mailto:@BannedMemberFilter.AppealEmail">@BannedMemberFilter.AppealEmail</a> 申訴，並附上帳號名稱。</p>
+    <a class="btn btn-primary" asp-area="" asp-page="/Index">回首頁</a>
+</div>
