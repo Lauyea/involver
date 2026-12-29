@@ -1,0 +1,47 @@
+@model Involver.Models.ViewModels.EpisodeCharactersForm
+@*
+    勾選「這一章出場的讀者原創角色」。用 <partial for="Characters"> 引用，欄位名稱會帶上 Characters. 前綴。
+    沒有採用的角色時，頁面不引用這個 partial。角色能不能標記在這一章由伺服器檢查（CharacterRecruitmentService.UpdateEpisodeCharactersAsync）。
+    搜尋與「已勾選」的數字由 episode-character-picker.js 處理；沒有 JavaScript 時不顯示搜尋，清單照常可以勾選。
+*@
+@{
+    var selectedName = Html.NameFor(m => m.SelectedIds);
+    var originalName = Html.NameFor(m => m.OriginalIds);
+    var groups = Model.OptionGroups.ToList();
+}
+
+<fieldset class="character-picker mb-3" aria-describedby="character-picker-help" data-character-picker>
+    <legend class="form-label fs-6">這一章出場的讀者原創角色</legend>
+    <div id="character-picker-help" class="form-text mt-0 mb-2">勾選的角色會列在章節末尾並標明原創者，也會通知對方。排定發布的章節，發布後才通知。</div>
+    @foreach (var id in Model.OriginalIds)
+    {
+        <input type="hidden" name="@originalName" value="@id" />
+    }
+    @if (Model.Options.Count > Involver.Models.ViewModels.EpisodeCharactersForm.SearchThreshold)
+    {
+        <input type="search" class="form-control character-picker__search" placeholder="搜尋角色或原創者" aria-label="搜尋角色或原創者" autocomplete="off" hidden data-character-search />
+    }
+    <div class="character-picker__list">
+        @foreach (var group in groups)
+        {
+            <div role="group" aria-label="《@group.Key.NovelTitle》募集的角色" data-character-group>
+                @if (groups.Count > 1)
+                {
+                    <div class="character-picker__group-title" aria-hidden="true">《@group.Key.NovelTitle》</div>
+                }
+                @foreach (var option in group)
+                {
+                    <label class="character-picker__option" data-character-option data-search-text="@option.CharacterName @option.CreatorName">
+                        <input type="checkbox" class="form-check-input character-picker__input" name="@selectedName" value="@option.SubmissionId" checked="@Model.SelectedIds.Contains(option.SubmissionId)" />
+                        <span class="character-picker__text">
+                            <span>@option.CharacterName</span>
+                            <span class="character-picker__creator">原創：@option.CreatorName</span>
+                        </span>
+                    </label>
+                }
+            </div>
+        }
+        <p class="character-picker__empty" role="status" hidden data-character-empty>找不到符合的角色</p>
+    </div>
+    <div class="form-text">已勾選 <span data-character-count>@Model.Options.Count(o => Model.SelectedIds.Contains(o.SubmissionId))</span>／@Model.Options.Count 個</div>
+</fieldset>

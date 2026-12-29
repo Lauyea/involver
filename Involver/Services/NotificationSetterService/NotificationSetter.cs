@@ -386,13 +386,17 @@ namespace Involver.Services.NotificationSetterService
                 return;
             }
 
-            context.Notifications.Add(Create(
-                readerId,
-                NotificationType.CharacterSubmission,
-                $"你原創的角色〈{Encode(characterName)}〉在〈{Encode(episodeTitle)}〉出場了。",
-                null,
-                $"/Episodes/Details?id={episodeId}",
-                authorId));
+            // 作者取消標記後再標記同一個角色時，已經收過同一則通知的投稿人不再通知
+            var title = $"你原創的角色〈{Encode(characterName)}〉在〈{Encode(episodeTitle)}〉出場了。";
+            var url = $"/Episodes/Details?id={episodeId}";
+            var isNotified = await context.Notifications
+                .AnyAsync(n => n.ProfileID == readerId && n.Type == NotificationType.CharacterSubmission && n.Url == url && n.Title == title, cancellationToken);
+            if (isNotified)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(readerId, NotificationType.CharacterSubmission, title, null, url, authorId));
             await context.SaveChangesAsync(cancellationToken);
         }
 

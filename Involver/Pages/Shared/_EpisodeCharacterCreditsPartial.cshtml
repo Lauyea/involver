@@ -2,21 +2,36 @@
 
 @*
     章節末尾「這一章出場的讀者原創角色」（Issue #340）：作者採用並標記出場的投稿角色，標明原創者。
+    角色橫向排列、自動換行；超過 visibleCount 個時，其餘的收在 details 裡，不會把後面的內容推得太遠。
 *@
+@{
+    const int visibleCount = 10;
+
+    async Task RenderCredits(IEnumerable<Involver.Services.EpisodeCharacterCredit> credits)
+    {
+        <ul class="character-credits__list">
+            @foreach (var credit in credits)
+            {
+                <li class="character-credits__item">
+                    <span class="character-credits__name">@credit.CharacterName</span>
+                    <a class="character-credits__creator" asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@credit.CreatorId"><span class="visually-hidden">原創：</span>@credit.CreatorName</a>
+                </li>
+            }
+        </ul>
+    }
+}
 @if (Model?.Count > 0)
 {
     <section class="side-stories" aria-labelledby="character-credits-heading">
         <h2 id="character-credits-heading" class="side-stories__title"><i class="fas fa-user-pen" aria-hidden="true"></i>這一章出場的讀者原創角色</h2>
-        <ul class="side-stories__list">
-            @foreach (var credit in Model)
-            {
-                <li class="side-stories__item">
-                    <span class="fw-semibold">@credit.CharacterName</span>
-                    <span class="side-stories__note">
-                        原創：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@credit.CreatorId">@credit.CreatorName</a>
-                    </span>
-                </li>
-            }
-        </ul>
+        <p class="character-credits__hint" aria-hidden="true">角色／原創者</p>
+        @{ await RenderCredits(Model.Take(visibleCount)); }
+        @if (Model.Count > visibleCount)
+        {
+            <details class="character-credits__more">
+                <summary class="character-credits__more-summary">其餘 @(Model.Count - visibleCount) 個角色</summary>
+                @{ await RenderCredits(Model.Skip(visibleCount)); }
+            </details>
+        }
     </section>
 }

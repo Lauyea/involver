@@ -114,6 +114,27 @@ public interface ICharacterRecruitmentService
     Task<List<EpisodeCharacterCredit>> GetEpisodeCreditsAsync(int episodeId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 新增、編輯章節時可以勾選的出場角色：同一個系列裡、同一位作者採用的投稿，這部小說募集的排在前面。
+    /// 採用的角色在出場前只有作者與投稿人看得到，呼叫端要先確認登入者可以編輯這部小說
+    /// </summary>
+    /// <param name="novelId">章節所屬的小說 ID</param>
+    /// <param name="episodeId">章節 ID；新增章節時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>可以勾選的角色；小說不在系列裡或沒有採用的角色時為空</returns>
+    Task<List<EpisodeCharacterOption>> GetEpisodeCharacterOptionsAsync(int novelId, int? episodeId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 依章節表單的勾選更新出場標記。只處理作者在表單上改過的角色（和開啟表單時相比），其他的標記不動。
+    /// 已發布的章節立即通知原創者；排定中的章節由 <see cref="FollowUpdateNotifier"/> 在發布後通知。
+    /// 呼叫端要先確認登入者可以編輯這部小說
+    /// </summary>
+    /// <param name="episodeId">章節 ID，要已經存進資料庫</param>
+    /// <param name="originalIds">開啟表單時已經勾選的投稿 ID</param>
+    /// <param name="selectedIds">送出時勾選的投稿 ID；不能標記在這一章的會略過</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    Task UpdateEpisodeCharactersAsync(int episodeId, IReadOnlyCollection<int> originalIds, IReadOnlyCollection<int> selectedIds, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 小說頁的募集連結：小說有募集時回傳是否開放投稿
     /// </summary>
     /// <param name="novelId">小說 ID</param>
@@ -209,7 +230,7 @@ public class CharacterRecruitmentService(
 
         var submissions = recruitment == null
             ? []
-            : await LoadSubmissionsAsync(context.CharacterSubmissions.Where(s => s.CharacterRecruitmentId == recruitment.CharacterRecruitmentId), cancellationToken);
+            : await LoadSubmissionsAsync(context.CharacterSubmissions.Where(s => s.CharacterRecruitmentId == recruitment.CharacterRecruitmentId), includeScheduled: true, cancellationToken);
 
         var nowUtc = DateTime.UtcNow;
         var episodeOptions = await context.Episodes
@@ -313,6 +334,7 @@ public class CharacterRecruitmentService(
             ? []
             : await LoadSubmissionsAsync(
                 context.CharacterSubmissions.Where(s => s.CharacterRecruitmentId == data.CharacterRecruitmentId && s.ProfileId == viewerId),
+                includeScheduled: false,
                 cancellationToken);
 
         return new RecruitmentPublicView(
@@ -522,6 +544,127 @@ public class CharacterRecruitmentService(
     }
 
     /// <inheritdoc />
+    public async Task<List<EpisodeCharacterOption>> GetEpisodeCharacterOptionsAsync(int novelId, int? episodeId, CancellationToken cancellationToken = default)
+    {
+        var novel = await context.Novels
+            .Where(n => n.NovelID == novelId && n.SeriesId != null && !n.Series!.IsDeleted)
+            .Select(n => new { SeriesId = n.SeriesId!.Value, AuthorId = n.ProfileID })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (novel == null)
+        {
+            return [];
+        }
+
+        return await AdoptedInSeries(novel.SeriesId, novel.AuthorId)
+            .OrderBy(s => s.Recruitment!.NovelId == novelId ? 0 : 1)
+            .ThenBy(s => s.Recruitment!.NovelId)
+            .ThenBy(s => s.CharacterSubmissionId)
+            .Select(s => new EpisodeCharacterOption(
+                s.CharacterSubmissionId,
+                s.CharacterName,
+                s.Profile!.UserName,
+                s.Recruitment!.NovelId,
+                s.Recruitment.Novel!.Title,
+                episodeId != null && s.Appearances!.Any(a => a.EpisodeId == episodeId)))
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task UpdateEpisodeCharactersAsync(int episodeId, IReadOnlyCollection<int> originalIds, IReadOnlyCollection<int> selectedIds, CancellationToken cancellationToken = default)
+    {
+        var addedIds = selectedIds.Except(originalIds).ToList();
+        var removedIds = originalIds.Except(selectedIds).ToList();
+        if (addedIds.Count == 0 && removedIds.Count == 0)
+        {
+            return;
+        }
+
+        var episode = await context.Episodes
+            .Where(e => e.EpisodeID == episodeId && !e.IsDeleted && e.Novel!.SeriesId != null && !e.Novel.Series!.IsDeleted)
+            .Select(e => new { e.Title, e.PublishAt, SeriesId = e.Novel!.SeriesId!.Value, AuthorId = e.Novel.ProfileID })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (episode == null)
+        {
+            return;
+        }
+
+        if (removedIds.Count > 0)
+        {
+            await context.EpisodeCharacters
+                .Where(c => c.EpisodeId == episodeId
+                    && removedIds.Contains(c.CharacterSubmissionId)
+                    && c.Submission!.Recruitment!.Novel!.ProfileID == episode.AuthorId)
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        if (addedIds.Count == 0)
+        {
+            return;
+        }
+
+        var query = AdoptedInSeries(episode.SeriesId, episode.AuthorId)
+            .Where(s => addedIds.Contains(s.CharacterSubmissionId) && !s.Appearances!.Any(a => a.EpisodeId == episodeId))
+            .OrderBy(s => s.CharacterSubmissionId)
+            .Select(s => new { s.CharacterSubmissionId, s.ProfileId, s.CharacterName })
+            .AsNoTracking();
+        var added = await query.ToListAsync(cancellationToken);
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        // 標記時間和「是否已發布」用同一個時間判斷：早於發布時間的由 FollowUpdateNotifier 通知，其他的在這裡通知，不會漏也不會重複
+        var nowUtc = DateTime.UtcNow;
+        try
+        {
+            await SaveMarksAsync(added.Select(s => s.CharacterSubmissionId));
+        }
+        catch (DbUpdateException)
+        {
+            // 同一章同時從另一個分頁標記了同一個角色（唯一索引）：只補上還沒標記的，再失敗就是別的問題，照常丟出
+            added = await query.ToListAsync(cancellationToken);
+            await SaveMarksAsync(added.Select(s => s.CharacterSubmissionId));
+        }
+
+        if (episode.PublishAt > nowUtc)
+        {
+            return;
+        }
+
+        foreach (var submission in added)
+        {
+            await notificationSetter.ForCharacterAppearedAsync(
+                submission.ProfileId,
+                episode.AuthorId,
+                episodeId,
+                episode.Title,
+                submission.CharacterName,
+                cancellationToken);
+        }
+
+        async Task SaveMarksAsync(IEnumerable<int> submissionIds)
+        {
+            var marks = submissionIds
+                .Select(id => new EpisodeCharacter { EpisodeId = episodeId, CharacterSubmissionId = id, CreatedAt = nowUtc })
+                .ToList();
+            context.EpisodeCharacters.AddRange(marks);
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // 沒寫入的標記不能留在 DbContext 裡，否則下一次 SaveChanges 會再失敗一次
+                marks.ForEach(m => context.Entry(m).State = EntityState.Detached);
+                throw;
+            }
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<bool?> GetRecruitmentStateAsync(int novelId, CancellationToken cancellationToken = default)
     {
         var state = await context.CharacterRecruitments
@@ -588,12 +731,26 @@ public class CharacterRecruitmentService(
     }
 
     /// <summary>
+    /// 作者在一個系列裡採用的投稿（募集的小說沒有刪除）
+    /// </summary>
+    /// <param name="seriesId">系列 ID</param>
+    /// <param name="authorId">作者</param>
+    /// <returns>投稿的查詢</returns>
+    private IQueryable<CharacterSubmission> AdoptedInSeries(int seriesId, string authorId)
+        => context.CharacterSubmissions
+            .Where(s => s.Status == CharacterSubmissionStatus.Adopted
+                && s.Recruitment!.Novel!.SeriesId == seriesId
+                && s.Recruitment.Novel.ProfileID == authorId
+                && !s.Recruitment.Novel.IsDeleted);
+
+    /// <summary>
     /// 讀出投稿與出場章節
     /// </summary>
     /// <param name="query">投稿的查詢</param>
+    /// <param name="includeScheduled">是否列出排定中、尚未發布的章節；給投稿人看時為 false，不提前透露章節</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>投稿</returns>
-    private async Task<List<CharacterSubmissionView>> LoadSubmissionsAsync(IQueryable<CharacterSubmission> query, CancellationToken cancellationToken)
+    private async Task<List<CharacterSubmissionView>> LoadSubmissionsAsync(IQueryable<CharacterSubmission> query, bool includeScheduled, CancellationToken cancellationToken)
     {
         var rows = await query
             .Select(s => new
@@ -615,8 +772,10 @@ public class CharacterRecruitmentService(
         }
 
         var ids = rows.Select(r => r.CharacterSubmissionId).ToList();
+        var nowUtc = DateTime.UtcNow;
         var appearances = await context.EpisodeCharacters
             .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted)
+            .Where(c => includeScheduled || c.Episode!.PublishAt == null || c.Episode.PublishAt <= nowUtc)
             .OrderBy(c => c.EpisodeId)
             .Select(c => new { c.CharacterSubmissionId, c.EpisodeCharacterId, c.EpisodeId, NovelTitle = c.Episode!.Novel!.Title, EpisodeTitle = c.Episode.Title })
             .AsNoTracking()

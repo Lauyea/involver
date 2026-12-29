@@ -43,6 +43,7 @@ namespace InvolverTest.Pages.Episodes
         private SqliteTestDatabase _database = null!;
         private IAuthorizationService _authorizationService = null!;
         private IAchievementService _achievementService = null!;
+        private ICharacterRecruitmentService _recruitmentService = null!;
 
         [SetUp]
         public void SetUp()
@@ -74,6 +75,10 @@ namespace InvolverTest.Pages.Episodes
                 .Returns(AuthorizationResult.Success());
 
             _achievementService = Substitute.For<IAchievementService>();
+            _recruitmentService = Substitute.For<ICharacterRecruitmentService>();
+            _recruitmentService
+                .GetEpisodeCharacterOptionsAsync(Arg.Any<int>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
+                .Returns([new EpisodeCharacterOption(5, "嚮導", "reader", NovelId, "測試小說", IsMarked: true)]);
         }
 
         [TearDown]
@@ -122,6 +127,48 @@ namespace InvolverTest.Pages.Episodes
             Assert.That(episode.OwnerID, Is.EqualTo(AuthorId));
         }
 
+        [Test]
+        public async Task OnGetAsync_WithMarkedCharacter_SelectsIt()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, AuthorId);
+
+            await page.OnGetAsync(EpisodeId, CancellationToken.None);
+
+            Assert.That(page.Characters.SelectedIds, Is.EqualTo(new[] { 5 }));
+            Assert.That(page.Characters.OriginalIds, Is.EqualTo(new[] { 5 }));
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithCharacters_UpdatesAppearances()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, AuthorId);
+            page.Characters.OriginalIds = [5];
+            page.Characters.SelectedIds = [6];
+
+            await page.OnPostAsync(EpisodeId, CancellationToken.None);
+
+            await _recruitmentService.Received(1).UpdateEpisodeCharactersAsync(
+                EpisodeId, page.Characters.OriginalIds, page.Characters.SelectedIds, Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenUnauthorizedWithInvalidForm_ForbidsWithoutLoadingCharacters()
+        {
+            _authorizationService
+                .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>())
+                .Returns(AuthorizationResult.Failed());
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, "other");
+            page.ModelState.AddModelError("Episode.Title", "必填");
+
+            var result = await page.OnPostAsync(EpisodeId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<ForbidResult>());
+            await _recruitmentService.DidNotReceiveWithAnyArgs().GetEpisodeCharacterOptionsAsync(default, default, default);
+        }
+
         /// <summary>
         /// 建立以指定使用者送出章節編輯表單的頁面
         /// </summary>
@@ -140,7 +187,7 @@ namespace InvolverTest.Pages.Episodes
             };
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
 
-            return new EditModel(context, _authorizationService, userManager, _achievementService, new VotingEndService(context, TimeZoneInfo.Utc))
+            return new EditModel(context, _authorizationService, userManager, _achievementService, new VotingEndService(context, TimeZoneInfo.Utc), _recruitmentService)
             {
                 PageContext = new PageContext(actionContext),
                 // 模擬 [BindProperty] 綁定的結果

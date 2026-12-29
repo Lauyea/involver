@@ -9,7 +9,8 @@
     ViewData["WordCountDivId"] = "word-count";
     ViewData["MaxLength"] = Parameters.ArticleLength;
     var hasVoting = Model.BasedOnVoting.Options.Count > 0;
-    var hasSidebar = hasVoting || Model.IsSchedulePending;
+    var hasCharacters = Model.Characters.Options.Count > 0;
+    var hasSidebar = hasVoting || hasCharacters || Model.IsSchedulePending;
 }
 
 @section HeaderActions {
@@ -47,6 +48,10 @@
                 {
                     <partial name="_BasedOnVotingPartial" for="BasedOnVoting" />
                 }
+                @if (hasCharacters)
+                {
+                    <partial name="_CharacterPickerPartial" for="Characters" />
+                }
             </div>
         </div>
     }
@@ -65,5 +70,9 @@
 </form>
 
 @section Scripts {
+    @if (Model.Characters.Options.Count > 0)
+    {
+        <script type="module" src="~/js/episode-character-picker.js" asp-append-version="true"></script>
+    }
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>
 }

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.CharacterModel;
 using DataAccess.Models.NovelModel;
 
 using Involver.Services;
@@ -365,6 +366,117 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task GetEpisodeCharacterOptionsAsync_InSameSeries_ListsAdoptedCharacters()
+        {
+            var submissionId = await CreateSubmissionAsync();
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            Assert.That(await service.GetEpisodeCharacterOptionsAsync(SideId, null), Is.Empty, "還沒採用的不列出");
+            await service.ReviewAsync(AuthorId, submissionId, adopt: true, null);
+            await service.AddAppearanceAsync(AuthorId, submissionId, 11);
+
+            var marked = await service.GetEpisodeCharacterOptionsAsync(MainLineId, 11);
+            var unmarked = await service.GetEpisodeCharacterOptionsAsync(SideId, 21);
+
+            Assert.That(marked, Is.EqualTo(new[] { new EpisodeCharacterOption(submissionId, "嚮導", CoreId, SideId, "小說2", true) }), "主線也能選支線募集的角色");
+            Assert.That(unmarked.Single().IsMarked, Is.False);
+            Assert.That(await service.GetEpisodeCharacterOptionsAsync(OtherSeriesNovelId, null), Is.Empty, "別的系列看不到");
+        }
+
+        [Test]
+        public async Task UpdateEpisodeCharactersAsync_ForPublishedEpisode_MarksAndNotifiesOnce()
+        {
+            var submissionId = await CreateAdoptedAsync();
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            await service.UpdateEpisodeCharactersAsync(11, [], [submissionId, 9999]);
+            // 重複送出同一份表單，不會重複標記或通知
+            await service.UpdateEpisodeCharactersAsync(11, [], [submissionId]);
+
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.EqualTo(1));
+            await _notifications.Received(1).ForCharacterAppearedAsync(CoreId, AuthorId, 11, "第11集", "嚮導", Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task UpdateEpisodeCharactersAsync_WhenMarkedConcurrently_DoesNotFail()
+        {
+            var submissionId = await CreateAdoptedAsync();
+            using var context = _database.CreateContext();
+            // 查詢之後、寫入之前，另一個分頁先標記了同一個角色
+            var isFirst = true;
+            context.SavingChanges += (_, _) =>
+            {
+                if (!isFirst)
+                {
+                    return;
+                }
+
+                isFirst = false;
+                using var other = _database.CreateContext();
+                other.EpisodeCharacters.Add(new EpisodeCharacter { EpisodeId = 11, CharacterSubmissionId = submissionId, CreatedAt = DateTime.UtcNow });
+                other.SaveChanges();
+            };
+
+            await CreateService(context).UpdateEpisodeCharactersAsync(11, [], [submissionId]);
+
+            Assert.That(isFirst, Is.False);
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.EqualTo(1));
+            await _notifications.DidNotReceiveWithAnyArgs().ForCharacterAppearedAsync(default, default, default, default, default, default);
+        }
+
+        [Test]
+        public async Task UpdateEpisodeCharactersAsync_WhenNotAllowed_DoesNotMark()
+        {
+            var pendingId = await CreateSubmissionAsync();
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            await service.UpdateEpisodeCharactersAsync(11, [], [pendingId]);
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.Zero, "還沒採用");
+
+            await service.ReviewAsync(AuthorId, pendingId, adopt: true, null);
+            await service.UpdateEpisodeCharactersAsync(31, [], [pendingId]);
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.Zero, "別的系列的章節");
+        }
+
+        [Test]
+        public async Task UpdateEpisodeCharactersAsync_WhenUnchecked_RemovesOnlyChangedMarks()
+        {
+            var submissionId = await CreateAdoptedAsync();
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            await service.AddAppearanceAsync(AuthorId, submissionId, 11);
+
+            // 開啟表單後才在管理頁標記的，表單沒有這個角色，不能刪掉
+            await service.UpdateEpisodeCharactersAsync(11, [], []);
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.EqualTo(1));
+
+            await service.UpdateEpisodeCharactersAsync(11, [submissionId], []);
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.Zero);
+        }
+
+        [Test]
+        public async Task UpdateEpisodeCharactersAsync_ForScheduledEpisode_HidesFromCreatorAndDoesNotNotify()
+        {
+            var submissionId = await CreateAdoptedAsync();
+            using var context = _database.CreateContext();
+            await context.Episodes
+                .Where(e => e.EpisodeID == 11)
+                .ExecuteUpdateAsync(s => s.SetProperty(e => e.PublishAt, DateTime.UtcNow.AddDays(1)));
+            var service = CreateService(context);
+
+            await service.UpdateEpisodeCharactersAsync(11, [], [submissionId]);
+
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.EqualTo(1));
+            await _notifications.DidNotReceiveWithAnyArgs().ForCharacterAppearedAsync(default, default, default, default, default, default);
+            var mine = (await service.GetPublicAsync(SideId, CoreId))!.MySubmissions.Single();
+            Assert.That(mine.Appearances, Is.Empty, "投稿人不能提前看到還沒發布的章節");
+            var editor = (await service.GetEditorAsync(AuthorId, SideId))!.Submissions.Single();
+            Assert.That(editor.Appearances, Has.Count.EqualTo(1), "作者看得到");
+        }
+
+        [Test]
         public async Task GetPublicAsync_ForReader_ListsOnlyOwnSubmissions()
         {
             await CreateSubmissionAsync();
@@ -378,6 +490,19 @@ namespace InvolverTest.Services
             Assert.That(mine.IsCoreReader, Is.True);
             Assert.That(others!.MySubmissions, Is.Empty);
             Assert.That(others.CanSubmit, Is.False);
+        }
+
+        /// <summary>
+        /// 建立一則已採用的投稿
+        /// </summary>
+        /// <returns>投稿 ID</returns>
+        private async Task<int> CreateAdoptedAsync()
+        {
+            var submissionId = await CreateSubmissionAsync();
+            using var context = _database.CreateContext();
+            var result = await CreateService(context).ReviewAsync(AuthorId, submissionId, adopt: true, null);
+            Assert.That(result.Succeeded, Is.True, result.ErrorMessage);
+            return submissionId;
         }
 
         /// <summary>
