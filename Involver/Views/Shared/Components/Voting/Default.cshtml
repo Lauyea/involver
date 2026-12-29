@@ -92,7 +92,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
                 <div class="modal-body">
-                    <form @@submit.prevent="createVotingAsync">
+                    <form data-js-submit @@submit.prevent="createVotingAsync">
                         <p class="text-body-secondary">{{ newVotingCommentId ? '這場投票放在你的這則評論裡，順序跟著劇情走。一則評論只能有一場投票。' : '這場投票屬於整章，顯示在正文後面。' }}</p>
 
                         @* 投票範本（Issue #301）：選了就預填下面的欄位，作者仍可修改 *@

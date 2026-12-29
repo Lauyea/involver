@@ -38,7 +38,7 @@ public class TagsApiController(ITagService tagService) : ControllerBase
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>Tagify 需要的 { "value": "標籤" } 格式清單</returns>
     [HttpGet]
-    [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Any, NoStore = false, VaryByQueryKeys = ["type"])]
+    [ResponseCache(Duration = 60, Location = ResponseCacheLocation.Client, NoStore = false, VaryByQueryKeys = ["type"])]
     public async Task<IActionResult> GetTagsAsync([FromQuery] string type, CancellationToken cancellationToken)
     {
         if (!TryParseTarget(type, out var target))

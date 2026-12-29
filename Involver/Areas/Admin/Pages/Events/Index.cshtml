@@ -120,7 +120,7 @@ else
     @if (Model.OpenCountOnPage > 0)
     {
         @* 各事件的勾選框在卡片裡（卡片內已有單筆的表單，不能巢狀），用 form 屬性關聯到這個表單 *@
-        <form id="important-event-bulk" method="post" asp-page-handler="SetStatusBulk" data-bulk-form
+        <form id="important-event-bulk" method="post" asp-page-handler="SetStatusBulk" data-bulk-form data-js-submit
               class="dashboard__card important-event-bulk d-flex flex-wrap align-items-center gap-2 px-3 py-2 mb-2"
               aria-label="多選處理">
             <input type="hidden" name="returnQuery" value="@returnQuery" />

@@ -108,7 +108,7 @@
                         <div>{{ error }}</div>
                     </div>
 
-                    <form @@submit.prevent="submitPassword" onsubmit="return false;">
+                    <form data-js-submit @@submit.prevent="submitPassword" onsubmit="return false;">
                         <div class="mb-3">
                             <label for="readingPasswordInput" class="form-label fw-bold">
                                 <i class="fas fa-key text-warning"></i> 閱讀密碼

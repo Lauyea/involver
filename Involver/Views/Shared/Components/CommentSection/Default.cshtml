@@ -457,7 +457,7 @@
                             </button>
                             <span class="text-body-secondary small">採用 {{ adoptedAnkaCount }} 則</span>
                         </div>
-                        <form @@submit.prevent="createNewMessageAsync">
+                        <form data-js-submit @@submit.prevent="createNewMessageAsync">
                             <div class="mb-3">
                                 <label for="@(Model.InstanceId)-message-content" class="form-label">新增留言</label>
                                 <textarea v-model="newMessageContent" id="@(Model.InstanceId)-message-content" class="form-control" rows="3"></textarea>
