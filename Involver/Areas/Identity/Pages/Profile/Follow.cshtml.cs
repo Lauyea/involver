@@ -3,6 +3,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 using Involver.Services;
 
@@ -26,9 +27,9 @@ public class FollowModel(
     /// </summary>
     public List<FollowedNovelViewModel> Follows { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
@@ -36,22 +37,22 @@ public class FollowModel(
         }
 
         Follows = await FollowedNovelViewModel
-            .QueryByFollower(Context.Follows, id)
+            .QueryByFollower(Context.Follows, id, User.ToContentViewer(UserManager.GetUserId(User)))
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken = default)
     {
         var follows = await FollowedNovelViewModel
-            .QueryByFollower(Context.Follows, id)
+            .QueryByFollower(Context.Follows, id, User.ToContentViewer(UserManager.GetUserId(User)))
             .Skip((pageIndex - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Partial("_FollowListPartial", follows);
     }

@@ -1,0 +1,19 @@
+@model Involver.Models.ViewModels.ContentStatusNotice
+
+@*
+    內容不公開時，在詳情頁最上方告訴作者與管理者原因；公開的內容不顯示。
+    申訴信箱和服務條款「違規處理與申訴」相同。
+*@
+@if (Model.IsDeleted)
+{
+    <div class="alert alert-warning" role="status">
+        <i class="fas fa-trash-can me-1" aria-hidden="true"></i>這份內容已經刪除，只有管理者看得到，也不能再編輯或互動。
+    </div>
+}
+else if (Model.IsBlocked)
+{
+    <div class="alert alert-warning" role="status">
+        <i class="fas fa-lock me-1" aria-hidden="true"></i>這份內容目前不公開，只有作者與管理者看得到，也不能評論、投票或 Involve。
+        作者認為處理有誤時，可以寄信到 <a class="alert-link" href="mailto:service@involver.tw">service@involver.tw</a> 提出申訴，並附上這一頁的連結。
+    </div>
+}

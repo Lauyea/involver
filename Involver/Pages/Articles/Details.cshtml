@@ -16,6 +16,8 @@
 
 <partial name="_StatusMessage" model="Model.StatusMessage" />
 
+<partial name="_ContentStatusNoticePartial" model="Model.StatusNotice" />
+
 <partial name="_TableOfContentsMobilePartial" model="Model.Toc" />
 
 <div class="article-layout-wrapper">
@@ -70,11 +72,11 @@
                     <p class="content-support__caption">本月已收到 <strong>@Model.Article.MonthlyCoins.ToString("N0")</strong> In 幣</p>
                 </div>
                 <div class="content-support__actions">
-                    @if (Model.Article.Type == DataAccess.Common.ArticleType.General && !Model.Article.Block)
+                    @if (!Model.StatusNotice.IsHidden)
                     {
                         @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Article, contentId = Model.Article.ArticleID, title = Model.Article.Title })
                     }
-                    @if (!Model.IsAuthor)
+                    @if (!Model.IsAuthor && !Model.StatusNotice.IsHidden)
                     {
                         <a class="btn btn-sm btn-primary" asp-page="/Involvings/InvolveArticle" asp-route-id="@Model.Article.ArticleID">
                             <i class="fas fa-coins me-1" aria-hidden="true"></i>Involve
@@ -102,14 +104,17 @@
 
         <section class="content-sheet" aria-labelledby="article-comments-title">
             <h2 id="article-comments-title" class="content-section-title">評論</h2>
-            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Article.ArticleID })
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Article.ArticleID, isReadOnly = Model.StatusNotice.IsHidden })
         </section>
     </div>
 
     <partial name="_TableOfContentsSidebarPartial" model="Model.Toc" />
 </div>
 
-<partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Article, Model.Article.ArticleID.ToString())" />
+@if (!Model.StatusNotice.IsHidden)
+{
+    <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Article, Model.Article.ArticleID.ToString())" />
+}
 <div id="fb-root"></div>
 
 @section Scripts{

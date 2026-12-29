@@ -116,6 +116,34 @@ namespace InvolverTest.Pages.Episodes
             Assert.That(page.NextEpisode?.EpisodeID, Is.EqualTo(3));
         }
 
+        [TestCase(AuthorId, true)]
+        [TestCase(ReaderId, false)]
+        public async Task OnGetAsync_WhenEpisodeIsScheduled_OnlyNovelAuthorCanInteract(string userId, bool expected)
+        {
+            SeedEpisodes((1, false));
+            SeedReader();
+            using (var seed = _database.CreateContext())
+            {
+                // 管理員代替作者新增的章節，擁有者是管理員
+                var episode = seed.Episodes.Single();
+                episode.OwnerID = userId;
+                episode.PublishAt = DateTime.UtcNow.AddDays(1);
+                seed.SaveChanges();
+            }
+
+            _userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context);
+            page.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.Role, Involver.Authorization.Novel.Novels.NovelAdministratorsRole)], "test"));
+
+            var result = await page.OnGetAsync(1, null, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(page.CanInteract, Is.EqualTo(expected));
+            Assert.That(page.CanCreateVoting, Is.EqualTo(expected));
+        }
+
         [Test]
         public async Task OnGetMarkdownAsync_WithDrawnAnka_ListsAnkaSeparatelyFromReplies()
         {
@@ -296,6 +324,28 @@ namespace InvolverTest.Pages.Episodes
                 Messages = messages.ToList(),
             });
             context.SaveChanges();
+        }
+
+        [TestCase(false, false, false, true)]
+        [TestCase(true, false, false, false)]
+        [TestCase(false, true, false, false)]
+        [TestCase(false, false, true, false)]
+        public async Task OnGetAsync_ByAnonymousAndState_ShowsOnlyPublicEpisode(bool isNovelBlocked, bool isNovelDeleted, bool isEpisodeDeleted, bool found)
+        {
+            SeedEpisodes((1, isEpisodeDeleted));
+            using (var setup = _database.CreateContext())
+            {
+                var novel = setup.Novels.Single();
+                novel.Block = isNovelBlocked;
+                novel.IsDeleted = isNovelDeleted;
+                setup.SaveChanges();
+            }
+
+            using var context = _database.CreateContext();
+
+            var result = await CreatePage(context).OnGetAsync(1, null, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf(found ? typeof(PageResult) : typeof(NotFoundResult)));
         }
 
         /// <summary>

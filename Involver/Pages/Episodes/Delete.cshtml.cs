@@ -16,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Pages.Episodes;
 
+[AllowBannedMember("刪除自己的作品：隱私權政策請會員在刪除帳號前自行刪除")]
 public class DeleteModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
@@ -26,7 +27,7 @@ ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationSer
     [BindProperty]
     public Episode Episode { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id)
+    public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
@@ -34,7 +35,7 @@ ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationSer
         }
 
         Episode = await Context.Episodes
-            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id);
+            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id && !m.IsDeleted && !m.Novel.IsDeleted, cancellationToken);
 
         if (Episode == null)
         {
@@ -66,7 +67,7 @@ ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationSer
         }
 
         Episode = await Context.Episodes
-            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id, cancellationToken);
+            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id && !m.IsDeleted && !m.Novel.IsDeleted, cancellationToken);
 
         if (Episode == null)
         {

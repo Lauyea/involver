@@ -6,6 +6,7 @@ using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Services;
@@ -37,23 +38,34 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     /// </summary>
     public bool IsSelf => UserID != null && UserID == Article?.ProfileID;
 
-    private async Task LoadAsync(int id)
+    /// <summary>
+    /// 不能 Involve 的原因；可以時為 null
+    /// </summary>
+    public InvolveRefusal? Refusal => InvolveRefusals.Find(IsSelf, Article?.Profile);
+
+    /// <summary>
+    /// 載入文章與登入者；已刪除、被封鎖的文章，以及公告與意見回饋不能 Involve，當作不存在
+    /// </summary>
+    /// <param name="id">ArticleID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task LoadAsync(int id, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
         if (UserID != null)
         {
-            Involver = await Context.Profiles.FindAsync(UserID);
+            Involver = await Context.Profiles.FindAsync([UserID], cancellationToken);
         }
         Article = await Context.Articles
             .Include(a => a.Profile)
-            .Where(a => a.ArticleID == id)
-            .FirstOrDefaultAsync();
+            .WhereInteractable()
+            .Where(a => a.ArticleID == id && a.Type == ArticleType.General)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<IActionResult> OnGetAsync(int id)
+    public async Task<IActionResult> OnGetAsync(int id, CancellationToken cancellationToken = default)
     {
         ArticleID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
 
         if (UserID == null)
         {
@@ -78,7 +90,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         ArticleID = id;
-        await LoadAsync(ArticleID);
+        await LoadAsync(ArticleID, cancellationToken);
 
         if (UserID == null)
         {
@@ -96,7 +108,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
 
         // 頁面會說明原因，不顯示 Involve 的表單
-        if (IsSelf)
+        if (Refusal != null)
         {
             return Page();
         }

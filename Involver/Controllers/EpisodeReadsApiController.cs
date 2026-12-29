@@ -1,6 +1,7 @@
 using DataAccess.Data;
 using DataAccess.Models.AchievementModel;
 
+using Involver.Common;
 using Involver.Services;
 using Involver.Services.Recommendations;
 
@@ -43,6 +44,7 @@ public class EpisodeReadsApiController(
     /// <param name="request">進度</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>有解鎖成就時 200 並回傳通知，否則 204；章節不存在或還沒開啟過時 404</returns>
+    [AllowBannedMember("閱讀時自動送出的紀錄")]
     [HttpPut]
     public async Task<IActionResult> UpdateReadAsync(int episodeId, [FromBody] ReadProgressRequest request, CancellationToken cancellationToken)
     {

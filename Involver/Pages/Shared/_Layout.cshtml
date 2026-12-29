@@ -125,6 +125,10 @@
     <a class="skip-link visually-hidden-focusable" href="#main-content">跳到主要內容</a>
     @await Component.InvokeAsync("AnnouncementBanner")
     <partial name="_SiteHeaderPartial" />
+    @if (Context.Items.ContainsKey(Involver.Views.Shared.Components.UserMenu.UserMenuViewComponent.BannedItemKey))
+    {
+        <partial name="_BannedNoticePartial" />
+    }
     <div id="modal"></div>
     <div aria-live="polite" aria-atomic="true" style="position: fixed; bottom: calc(30px + var(--bottom-nav-offset, 0px)); right: 30px; min-width: 300px; z-index: 1030;">
         <div id="toast-container" style="position: absolute; bottom: 0; right: 0;">
@@ -135,7 +139,11 @@
     <div class="@(ViewData["ContainerClass"] as string ?? "container") mb-4">
         <main role="main" id="main-content" class="pb-3" tabindex="-1">
             <partial name="_CookieConsentPartial" />
-            @await Component.InvokeAsync("Breadcrumb")
+            @* 找不到內容時不顯示麵包屑：網址裡的 ID 對讀者沒有意義 *@
+            @if (ViewData["HideBreadcrumb"] is not true)
+            {
+                @await Component.InvokeAsync("Breadcrumb")
+            }
             @RenderBody()
         </main>
     </div>

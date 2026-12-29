@@ -166,6 +166,10 @@ services.AddControllers(config =>
                      .RequireAuthenticatedUser()
                      .Build();
     config.Filters.Add(new AuthorizeFilter(policy));
+    // 被封鎖的會員不能送出會改資料的請求，要放行的入口標 [AllowBannedMember]
+    config.Filters.Add<BannedMemberFilter>();
+    // 頁面找不到內容時顯示說明
+    config.Filters.Add<ContentNotFoundPageFilter>();
 });
 
 ServiceExtension.AddAuthorizationHandlers(services);

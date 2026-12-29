@@ -211,7 +211,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
         => votingId is { } v ? $"{VotingPrefix}{v}" : $"{NovelPrefix}{novelId}";
 
     /// <summary>
-    /// 作者自己的、已發布的主線章節，而且在沒有刪除的系列裡
+    /// 作者自己的、已發布的主線章節，而且在沒有刪除的系列裡。引用會通知投票者，所以小說不公開時也不行
     /// </summary>
     /// <param name="ownerId">登入的作者</param>
     /// <param name="episodeId">章節 ID</param>
@@ -229,6 +229,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
                 && !e.IsDeleted
                 && e.Novel!.ProfileID == ownerId
                 && !e.Novel.IsDeleted
+                && !e.Novel.Block
                 && e.Novel.SeriesId != null
                 && e.Novel.SeriesRole == NovelSeriesRole.MainLine
                 && !e.Novel.Series!.IsDeleted)

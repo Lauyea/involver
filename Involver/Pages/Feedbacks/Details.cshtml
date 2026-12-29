@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
 }
 
+<partial name="_ContentStatusNoticePartial" model="Model.StatusNotice" />
+
 <article class="content-sheet">
     <header class="content-head">
         <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-comment-dots" aria-hidden="true"></i>回報與意見</a>
@@ -50,5 +52,5 @@
 
 <section class="content-sheet" aria-labelledby="feedback-comments-title">
     <h2 id="feedback-comments-title" class="content-section-title">評論</h2>
-    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Feedback.ArticleID })
+    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Feedback.ArticleID, isReadOnly = Model.StatusNotice.IsHidden })
 </section>

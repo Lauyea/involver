@@ -35,7 +35,11 @@ public class CreateModel(
     /// <returns>新增章節頁</returns>
     public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
     {
-        Novel = await Context.Novels.Where(n => n.NovelID == id).SingleOrDefaultAsync(cancellationToken);
+        Novel = await Context.Novels.Where(n => n.NovelID == id && !n.IsDeleted).SingleOrDefaultAsync(cancellationToken);
+        if (Novel == null)
+        {
+            return NotFound();
+        }
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                                     User, Novel,
@@ -84,7 +88,7 @@ public class CreateModel(
     /// <returns>成功時回到小說頁</returns>
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
-        Novel = await Context.Novels.Where(n => n.NovelID == id).FirstOrDefaultAsync(cancellationToken);
+        Novel = await Context.Novels.Where(n => n.NovelID == id && !n.IsDeleted).FirstOrDefaultAsync(cancellationToken);
         if (Novel == null)
         {
             return NotFound();

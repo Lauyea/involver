@@ -9,6 +9,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Common;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -16,6 +18,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Involver.Areas.Identity.Pages.Account.Manage
 {
+    [AllowBannedMember("帳號安全：登入、密碼、Email 與兩步驟驗證，申訴時也要能收到信")]
     public class EnableAuthenticatorModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;

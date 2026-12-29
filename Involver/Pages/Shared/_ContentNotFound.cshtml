@@ -1,0 +1,18 @@
+@{
+    ViewData["Title"] = "找不到這個內容";
+    ViewData["HideBreadcrumb"] = true;
+    Layout = "~/Pages/Shared/_Layout.cshtml";
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/feed.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+@* 不說是刪除、封鎖、尚未發布還是不存在：分開說明等於告訴別人這個內容存在 *@
+<div class="feed-empty">
+    <i class="fas fa-book-open feed-empty__icon" aria-hidden="true"></i>
+    <h1 class="feed-empty__title">找不到這個內容</h1>
+    <p class="feed-empty__text">它可能已經刪除、尚未發布，或目前不公開。</p>
+    <a class="btn btn-primary" asp-area="" asp-page="/Index">回首頁</a>
+</div>

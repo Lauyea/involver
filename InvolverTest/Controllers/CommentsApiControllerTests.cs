@@ -681,6 +681,100 @@ namespace InvolverTest.Controllers
             return string.Concat(Enumerable.Repeat(image, Parameters.CommentHtmlLength / image.Length));
         }
 
+        [TestCase("blocked", false)]
+        [TestCase("deleted", false)]
+        [TestCase("episode-deleted", false)]
+        [TestCase("scheduled", false)]
+        [TestCase("open", true)]
+        public async Task CommentEndpoints_ByReaderAndContentState_WorkOnlyWhenPublic(string state, bool works)
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await SetStateAsync(state);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+
+            var list = await controller.GetCommentsAsync("episodes", EpisodeId);
+            var create = await controller.CreateCommentAsync(new CreateCommentDto { Content = "<p>新的</p>", From = "episodes", FromID = EpisodeId }, CancellationToken.None);
+            var agree = await controller.ToggleAgreeAsync(commentId, CancellationToken.None);
+            var update = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" }, CancellationToken.None);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(list, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+                Assert.That(create, Is.InstanceOf(works ? typeof(CreatedAtActionResult) : typeof(NotFoundObjectResult)));
+                Assert.That(agree, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+                Assert.That(update, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+            });
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.CountAsync(), Is.EqualTo(works ? 2 : 1));
+            Assert.That(await check.Agrees.CountAsync(), Is.EqualTo(works ? 1 : 0));
+        }
+
+        [Test]
+        public async Task GetComments_ByAuthorOfBlockedNovel_ListsReadOnly()
+        {
+            await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await SetStateAsync("blocked");
+            await using var context = _database.CreateContext();
+
+            var result = (OkObjectResult)await CreateController(context).GetCommentsAsync("episodes", EpisodeId);
+
+            var comment = ((IEnumerable<CommentDto>)result.Value!).Single();
+            Assert.That(comment.CanInteract, Is.False);
+            Assert.That(comment.CanEdit, Is.False);
+        }
+
+        [Test]
+        public async Task ToggleAgree_WhenAlreadyAgreedAndNovelBlocked_StillRemovesAgree()
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Agrees.Add(new Agree { CommentID = commentId, ProfileID = ReaderId });
+                await setup.SaveChangesAsync();
+            }
+
+            await SetStateAsync("blocked");
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, ReaderId).ToggleAgreeAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Agrees.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task DeleteComment_WhenBlocked_KeepsComment()
+        {
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            SaveMeanwhile(c => c.Block = true);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context).DeleteCommentAsync(commentId, CancellationToken.None);
+
+            Assert.That((result as ObjectResult)?.StatusCode, Is.EqualTo(StatusCodes.Status403Forbidden));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.AnyAsync(), Is.True);
+        }
+
+        /// <summary>
+        /// 設定章節或小說的狀態
+        /// </summary>
+        /// <param name="state">狀態</param>
+        private async Task SetStateAsync(string state)
+        {
+            await using var setup = _database.CreateContext();
+            var episode = await setup.Episodes.Include(e => e.Novel).SingleAsync(e => e.EpisodeID == EpisodeId);
+            episode.Novel!.Block = state == "blocked";
+            episode.Novel.IsDeleted = state == "deleted";
+            episode.IsDeleted = state == "episode-deleted";
+            episode.PublishAt = state == "scheduled" ? DateTime.UtcNow.AddDays(1) : null;
+            await setup.SaveChangesAsync();
+        }
+
         /// <summary>
         /// 新增一位讀者
         /// </summary>

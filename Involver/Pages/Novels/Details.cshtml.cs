@@ -43,6 +43,11 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
     public Novel Novel { get; set; }
 
     /// <summary>
+    /// 小說不公開的原因；只有作者與管理者會看到
+    /// </summary>
+    public ContentStatusNotice StatusNotice { get; private set; }
+
+    /// <summary>
     /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
     /// </summary>
     public PageMeta PageMeta { get; private set; }
@@ -142,9 +147,14 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
             return NotFound();
         }
 
+        UserId = UserManager.GetUserId(User);
+
+        // 已刪除或被封鎖的小說，看不到的人一律當作不存在
+        var viewer = User.ToContentViewer(UserId);
         Novel = await Context.Novels
             .Include(n => n.Profile)
             .Include(n => n.Tags)
+            .WhereReadable(viewer)
             .FirstOrDefaultAsync(m => m.NovelID == id, cancellationToken);
 
         if (Novel == null)
@@ -152,23 +162,11 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
             return NotFound();
         }
 
-        //Check authorization
-        var isAuthorized = User.IsInRole(Authorization.Novel.Novels.NovelManagersRole)
-            || User.IsInRole(Authorization.Novel.Novels.NovelAdministratorsRole);
-
-        UserId = UserManager.GetUserId(User);
-
-        if (!isAuthorized
-            && UserId != Novel.ProfileID
-            && Novel.Block)
-        {
-            return Forbid();
-        }
-
         Writer = Novel.Profile;
+        StatusNotice = new ContentStatusNotice(Novel.IsDeleted, Novel.Block);
 
-        // 被封鎖或已刪除的作品只有作者與管理者看得到：不輸出作品內容，也不讓搜尋引擎收錄
-        PageMeta = Novel.Block || Novel.IsDeleted
+        // 不公開的作品只有作者與管理者看得到：不輸出作品內容，也不讓搜尋引擎收錄
+        PageMeta = StatusNotice.IsHidden
             ? new PageMeta { Robots = PageMetaBuilder.PrivateRobots }
             : new PageMeta
             {
@@ -179,16 +177,20 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
                 CanonicalPath = Url.Page("/Novels/Details", new { id = Novel.NovelID }),
             };
 
-        // 只需要總頁數，不必載入章節全文。與章節列表的條件一致：不算已刪除的，排定中的章節只算給作者與管理者（Issue #270）
+        // 只需要總頁數，不必載入章節全文。與章節列表的條件一致：不算已刪除的，排定中的章節只算給作者與可以編輯小說的管理員（Issue #270）
         var visibleEpisodes = Context.Episodes
-            .WhereVisible(DateTime.UtcNow, isAuthorized || UserId == Novel.ProfileID)
+            .WhereReadable(viewer, DateTime.UtcNow)
             .Where(e => e.NovelID == id && !e.IsDeleted);
         EpisodeCount = await visibleEpisodes.CountAsync(cancellationToken);
 
         EpisodeTotalPages = (int)Math.Ceiling(EpisodeCount / (double)Parameters.EpisodePageSize);
 
         await SetReadButtonAsync(visibleEpisodes, cancellationToken);
-        await SetOpenVotingAsync(cancellationToken);
+        if (!StatusNotice.IsHidden)
+        {
+            await SetOpenVotingAsync(cancellationToken);
+        }
+
         await SetTopInvolversAsync(Novel.NovelID, cancellationToken);
 
         // 推薦排程預先算好的相似作品（共同觀看＋標籤相似度），排程還沒算到時用相同標籤的作品補滿
@@ -228,7 +230,8 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
 
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
         SideStory = await sideStoryService.GetNoticeAsync(Novel.NovelID, cancellationToken);
-        RecruitmentOpen = SideStory == null ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
+        // 募集頁只開放給公開的作品，不公開時不放連結
+        RecruitmentOpen = SideStory == null || StatusNotice.IsHidden ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
         await BuildToolbarAsync(cancellationToken);
 
         // 「打開過的創作」成就依觀看紀錄計算，改由回報觀看的 API 檢查
@@ -371,7 +374,8 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
     /// <param name="cancellationToken">取消權杖</param>
     private async Task BuildToolbarAsync(CancellationToken cancellationToken)
     {
-        CanUpdate = (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Update)).Succeeded;
+        // 已刪除的作品只能看，不能再編輯、封鎖或刪除一次
+        CanUpdate = !StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Update)).Succeeded;
 
         var menu = new List<ContentMenuItem>();
         if (CanUpdate)
@@ -380,12 +384,12 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Novel.NovelID })));
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
         {
             menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Novel.NovelID }), Novel.NovelID, Novel.Block));
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)
         {
             menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Novel.NovelID })));
         }
@@ -430,10 +434,10 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         return Context.Novels.Any(e => e.NovelID == id);
     }
 
-    public async Task<IActionResult> OnPostAsync(int id, bool block)
+    public async Task<IActionResult> OnPostAsync(int id, bool block, CancellationToken cancellationToken = default)
     {
         var novel = await Context.Novels.FirstOrDefaultAsync(
-                                                  m => m.NovelID == id);
+                                                  m => m.NovelID == id && !m.IsDeleted, cancellationToken);
 
         if (novel == null)
         {
@@ -448,7 +452,7 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         }
         // novel 已被追蹤，SaveChanges 只會寫入 Block；呼叫 Update 會整列寫回，蓋掉期間累積的 In 幣
         novel.Block = block;
-        await Context.SaveChangesAsync();
+        await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
     }

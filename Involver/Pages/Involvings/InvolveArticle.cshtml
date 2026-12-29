@@ -21,9 +21,9 @@
             <div class="card shadow-sm">
                 <div class="card-body">
                     <h5 class="card-title">Involve 這篇文章</h5>
-                    @if (Model.IsSelf)
+                    @if (Model.Refusal is { } refusal)
                     {
-                        <partial name="_SelfInvolvePartial" />
+                        <partial name="_InvolveRefusalPartial" model="refusal" />
                     }
                     else
                     {

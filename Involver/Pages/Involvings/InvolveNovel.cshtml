@@ -11,23 +11,32 @@
 
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h4 class="mb-0">@ViewData["Title"]</h4>
-        <a asp-page="../Novels/Details"
-           asp-route-id="@Model.NovelID"
-           class="btn btn-outline-secondary">
-            <i class="fas fa-chevron-left"></i> 回到目錄
-        </a>
+        @if (Model.Novel != null)
+        {
+            <a asp-page="../Novels/Details"
+               asp-route-id="@Model.NovelID"
+               class="btn btn-outline-secondary">
+                <i class="fas fa-chevron-left"></i> 回到目錄
+            </a>
+        }
     </div>
 
     <div class="row g-4">
         <!-- Left side with action cards -->
         <div class="col-lg-9">
-            @if (Model.IsSelf)
+            @if (Model.Novel == null)
             {
-                <partial name="_SelfInvolvePartial" />
+                <div class="alert alert-info">
+                    <p class="mb-0">這部創作目前不公開，不能 Involve。已經設定的每月 Involve 仍然可以取消。</p>
+                </div>
+            }
+            else if (Model.Refusal is { } refusal)
+            {
+                <partial name="_InvolveRefusalPartial" model="refusal" />
             }
 
             <div class="row row-cols-1 row-cols-md-3 g-4">
-                @if (!Model.IsSelf)
+                @if (Model.Novel != null && Model.Refusal == null)
                 {
                     <!-- Direct Involve Card -->
                     <div class="col">
@@ -103,6 +112,8 @@
         </div>
 
         <!-- Right side with information -->
+        @if (Model.Novel != null)
+        {
         <div class="col-lg-3">
             <div class="card">
                 <div class="card-header">
@@ -125,6 +136,7 @@
                 </div>
             </div>
         </div>
+        }
     </div>
 </div>
 

@@ -115,6 +115,84 @@ namespace InvolverTest.Pages.Involvings
             });
         }
 
+        [TestCase("Novel.Single", "blocked")]
+        [TestCase("Novel.Monthly", "blocked")]
+        [TestCase("Article", "blocked")]
+        [TestCase("Novel.Single", "deleted")]
+        [TestCase("Novel.Monthly", "deleted")]
+        [TestCase("Article", "deleted")]
+        [TestCase("Novel.Single", "author-banned")]
+        [TestCase("Novel.Monthly", "author-banned")]
+        [TestCase("Article", "author-banned")]
+        [TestCase("Creator.Single", "author-banned")]
+        [TestCase("Creator.Monthly", "author-banned")]
+        public async Task OnPost_WhenTargetIsUnavailable_DoesNotChangeCoins(string action, string state)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Block, state == "blocked")
+                    .SetProperty(n => n.IsDeleted, state == "deleted"));
+                await setup.Articles.ExecuteUpdateAsync(s => s
+                    .SetProperty(a => a.Block, state == "blocked")
+                    .SetProperty(a => a.IsDeleted, state == "deleted"));
+                await setup.Profiles
+                    .Where(p => p.ProfileID == AuthorId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, state == "author-banned"));
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var result = await PostAsync(context, action, ReaderId);
+
+                Assert.That(result, Is.InstanceOf(state == "author-banned" ? typeof(PageResult) : typeof(NotFoundResult)));
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That((await check.Profiles.SingleAsync(p => p.ProfileID == ReaderId)).RealCoins, Is.EqualTo(1000m));
+            Assert.That(check.CoinTransactions.Any(), Is.False);
+            Assert.That(check.Follows.Any(), Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task OnPostUnInvolve_WhenNovelIsBlocked_StillCancels(bool isBlocked)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Block, isBlocked));
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, NovelID = WorkId, NovelMonthlyInvolver = true });
+                await setup.SaveChangesAsync();
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var result = await PostAsync(context, "Novel.Cancel", ReaderId);
+
+                Assert.That(result, Is.InstanceOf(isBlocked ? typeof(RedirectToPageResult) : typeof(PageResult)));
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That((await check.Follows.SingleAsync()).NovelMonthlyInvolver, Is.False);
+        }
+
+        [TestCase(true, typeof(PageResult))]
+        [TestCase(false, typeof(NotFoundResult))]
+        public async Task OnGet_WhenNovelIsBlocked_OnlyOpensForMonthlyInvolver(bool hasMonthlyInvolve, Type expected)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Block, true));
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, NovelID = WorkId, NovelMonthlyInvolver = hasMonthlyInvolve });
+                await setup.SaveChangesAsync();
+            }
+
+            using var context = _database.CreateContext();
+            var result = await PostAsync(context, "Novel.Get", ReaderId);
+
+            Assert.That(result, Is.InstanceOf(expected));
+        }
+
         /// <summary>
         /// 以指定的使用者送出一個 Involve 動作，In 幣使用真正的服務
         /// </summary>
@@ -144,6 +222,8 @@ namespace InvolverTest.Pages.Involvings
             {
                 "Novel.Single" => await novel.OnPostSingleInvolveAsync(WorkId, CancellationToken.None),
                 "Novel.Monthly" => await novel.OnPostMonthlyInvolveAsync(WorkId, CancellationToken.None),
+                "Novel.Get" => await novel.OnGetAsync(WorkId),
+                "Novel.Cancel" => await novel.OnPostUnInvolveAsync(WorkId),
                 "Article" => await article.OnPostAsync(WorkId, CancellationToken.None),
                 "Creator.Single" => await creator.OnPostSingleInvolveAsync(AuthorId, CancellationToken.None),
                 "Creator.Monthly" => await creator.OnPostMonthlyInvolveAsync(AuthorId, CancellationToken.None),

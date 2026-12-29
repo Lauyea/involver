@@ -1,7 +1,9 @@
 ﻿using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Services;
 
+using Involver.Common;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Identity;
@@ -60,6 +62,7 @@ public class FollowsApiController(
     /// <param name="id">作者 ProfileID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>取消後的狀態</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("authors/{id}")]
     public async Task<IActionResult> UnfollowAuthorAsync(string id, CancellationToken cancellationToken)
     {
@@ -81,7 +84,7 @@ public class FollowsApiController(
     /// </summary>
     /// <param name="id">NovelID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>追蹤後的狀態；找不到小說時 404</returns>
+    /// <returns>追蹤後的狀態；找不到小說，或小說不公開時 404</returns>
     [HttpPut("novels/{id:int}")]
     public async Task<IActionResult> FollowNovelAsync(int id, CancellationToken cancellationToken)
     {
@@ -91,7 +94,7 @@ public class FollowsApiController(
             return Unauthorized();
         }
 
-        if (!await context.Novels.AnyAsync(n => n.NovelID == id, cancellationToken))
+        if (!await context.Novels.WhereInteractable().AnyAsync(n => n.NovelID == id, cancellationToken))
         {
             return NotFound();
         }
@@ -115,6 +118,7 @@ public class FollowsApiController(
     /// <param name="id">NovelID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>取消後的狀態</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("novels/{id:int}")]
     public async Task<IActionResult> UnfollowNovelAsync(int id, CancellationToken cancellationToken)
     {

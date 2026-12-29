@@ -1,5 +1,6 @@
 using System.Text.Json;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
 
@@ -15,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Pages.Articles;
 
+[AllowBannedMember("刪除自己的作品：隱私權政策請會員在刪除帳號前自行刪除")]
 public class DeleteModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
@@ -24,14 +26,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     [BindProperty]
     public Article Article { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id)
+    public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
             return NotFound();
         }
 
-        Article = await Context.Articles.Include(a => a.Profile).FirstOrDefaultAsync(m => m.ArticleID == id);
+        Article = await Context.Articles.Include(a => a.Profile).FirstOrDefaultAsync(m => m.ArticleID == id && m.Type == ArticleType.General && !m.IsDeleted, cancellationToken);
 
         if (Article == null)
         {
@@ -49,14 +51,19 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(int? id)
+    public async Task<IActionResult> OnPostAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
             return NotFound();
         }
 
-        Article = await Context.Articles.FindAsync(id);
+        Article = await Context.Articles.FirstOrDefaultAsync(m => m.ArticleID == id && m.Type == ArticleType.General && !m.IsDeleted, cancellationToken);
+
+        if (Article == null)
+        {
+            return NotFound();
+        }
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                              User, Article,
@@ -81,7 +88,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
             Article.IsDeleted = true;
 
-            await Context.SaveChangesAsync();
+            await Context.SaveChangesAsync(cancellationToken);
         }
 
         return RedirectToPage("./Index");

@@ -69,12 +69,12 @@ namespace Involver.Controllers
                 ? parsed
                 : ShareMethod.CopyLink;
             var userId = userManager.GetUserId(User);
-            await shareTracking.RecordShareAsync(target, method, isMember: userId != null, cancellationToken);
+            var recorded = await shareTracking.RecordShareAsync(target, method, isMember: userId != null, cancellationToken);
 
             string missionMessage = null;
             string missionUrl = null;
-            // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-            if (userId != null && await missionService.CompleteAsync(userId, MissionType.ShareCreation, cancellationToken))
+            // 分享公開的內容才算完成任務。任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
+            if (recorded && userId != null && await missionService.CompleteAsync(userId, MissionType.ShareCreation, cancellationToken))
             {
                 missionMessage = MissionMessages.Completed(MissionType.ShareCreation);
                 missionUrl = Url?.Page("/Profile/Achievements", pageHandler: null, values: new { area = "Identity" }, protocol: null, host: null, fragment: MissionMessages.Fragment);
@@ -90,6 +90,7 @@ namespace Involver.Controllers
         /// <param name="shareRequest">進來看的內容</param>
         /// <param name="cancellationToken">取消權杖</param>
         /// <returns>一律回傳 204，不透露是否有記錄</returns>
+        [AllowBannedMember("閱讀時自動送出的紀錄")]
         [HttpPost("visits")]
         public async Task<IActionResult> PostVisitAsync([FromBody] ShareRequest shareRequest, CancellationToken cancellationToken)
         {

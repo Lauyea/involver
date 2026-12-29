@@ -12,6 +12,7 @@ namespace Involver.Pages.Functions
     /// <summary>
     /// Markdown 轉 HTML 的工具頁（匿名可用），輸入有長度上限，避免單一請求佔用伺服器太久
     /// </summary>
+    [AllowBannedMember("唯讀的工具，不儲存內容")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.ToolSubmit)]
     public class MarkdownToHtmlModel : PageModel

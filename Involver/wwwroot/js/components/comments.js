@@ -379,12 +379,20 @@ const createCommentSectionApp = (el) => createApp({
             this.scrollToHash(focusId, shouldOpenMessages);
         },
         /**
-         * 作者能不能在這則評論開放安價或修改截止時間：作品作者自己的評論
+         * 能不能回覆與贊同這則評論：所在的作品公開，評論也沒有被封鎖。伺服器另外檢查
+         * @param {Object} comment - 評論
+         * @returns {boolean} 可以互動時為 true
+         */
+        canInteractWith(comment) {
+            return comment.canInteract && !comment.isBlocked;
+        },
+        /**
+         * 作者能不能在這則評論開放安價或修改截止時間：作品作者自己的評論，沒有被封鎖
          * @param {Object} comment - 評論
          * @returns {boolean} 是否顯示開放安價的選項
          */
         canOpenAnkaOn(comment) {
-            return this.canOpenAnka && comment.profileID === this.ownerId && !comment.voting && !(comment.anka && comment.anka.isDrawn);
+            return this.canOpenAnka && comment.profileID === this.ownerId && !comment.isBlocked && !comment.voting && !(comment.anka && comment.anka.isDrawn);
         },
         /**
          * 作者能不能在這則評論新增投票：作品作者自己的評論，還沒有安價與投票，也沒有被封鎖（Issue #426）
@@ -997,11 +1005,11 @@ const createCommentSectionApp = (el) => createApp({
                     })
                 });
 
-                if (response.status === 401 || response.status === 403) {
+                if (response.status === 401) {
                     alert('請先登入或確認您有權限發言');
                     return;
                 }
-                if ([400, 409, 413].includes(response.status)) {
+                if ([400, 403, 404, 409, 413].includes(response.status)) {
                     alert(await getErrorMessageAsync(response, '無法新增訊息'));
                     return;
                 }
@@ -1042,14 +1050,10 @@ const createCommentSectionApp = (el) => createApp({
 
             try {
                 const response = await fetch(`/api/v1/messages/${message.messageID}/agree`, { method: 'POST', headers: getCsrfHeaders() });
-                if (response.status === 401 || response.status === 403) {
-                    alert('請先登入');
-                    // Revert UI
-                    message.isAgreedByCurrentUser = originalAgreed;
-                    message.agrees.length = originalCount;
-                    return;
+                if (!response.ok) {
+                    alert(response.status === 401 ? '請先登入' : await getErrorMessageAsync(response, '目前不能按讚，請重新整理後再試。'));
+                    throw new Error(`Failed to toggle agree: ${response.status}`);
                 }
-                if (!response.ok) throw new Error('Failed to toggle agree');
                 const data = await response.json();
                 // Update count with server's response
                 message.agrees.length = data.agreesCount;
@@ -1146,7 +1150,7 @@ const createCommentSectionApp = (el) => createApp({
                 });
 
                 if (response.status === 401 || response.status === 403) {
-                    alert('您沒有權限編輯此訊息');
+                    alert(await getErrorMessageAsync(response, '您沒有權限編輯此訊息'));
                     message.content = originalContent; // Revert
                     return;
                 }
@@ -1182,11 +1186,10 @@ const createCommentSectionApp = (el) => createApp({
 
             try {
                 const response = await fetch(`/api/v1/comments/${comment.commentID}/agree`, { method: 'POST', headers: getCsrfHeaders() });
-                if (response.status === 401) {
-                    alert('請先登入才能按讚。');
-                    throw new Error('Unauthorized');
+                if (!response.ok) {
+                    alert(response.status === 401 ? '請先登入才能按讚。' : await getErrorMessageAsync(response, '目前不能按讚，請重新整理後再試。'));
+                    throw new Error(`Failed to toggle agree: ${response.status}`);
                 }
-                if (!response.ok) throw new Error('Failed to toggle agree');
                 const data = await response.json();
                 comment.agreesCount = data.agreesCount;
 
@@ -1314,8 +1317,7 @@ const createCommentSectionApp = (el) => createApp({
                     body: JSON.stringify({ content: newContent })
                 });
                 if (!response.ok) {
-                    const messages = { 401: '請先登入才能編輯評論。', 403: '編輯失敗。' };
-                    errorMessage = messages[response.status] || await getErrorMessageAsync(response, errorMessage);
+                    errorMessage = response.status === 401 ? '請先登入才能編輯評論。' : await getErrorMessageAsync(response, errorMessage);
                     throw new Error(`Failed to save comment: ${response.status}`);
                 }
                 if (comment.anka) {

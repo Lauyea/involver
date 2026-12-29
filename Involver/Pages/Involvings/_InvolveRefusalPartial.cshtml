@@ -1,0 +1,13 @@
+@model Involver.Pages.Involvings.InvolveRefusal
+
+@* 不能 Involve 時，用這段說明取代表單 *@
+<div class="alert alert-info">
+    @if (Model == Involver.Pages.Involvings.InvolveRefusal.Self)
+    {
+        <p class="mb-0">不能 Involve 自己。讀者給你的支持，可以在創作者中心的<a class="alert-link" asp-page="/Creator/Income">收入</a>查看。</p>
+    }
+    else
+    {
+        <p class="mb-0">這位創作者的帳號目前被封鎖，不能 Involve。已經設定的每月 Involve 仍然可以取消。</p>
+    }
+</div>

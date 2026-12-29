@@ -17,7 +17,9 @@ using InvolverTest.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using NSubstitute;
@@ -27,7 +29,7 @@ using NUnit.Framework;
 namespace InvolverTest.Areas.Admin.Users
 {
     /// <summary>
-    /// 後台用戶詳細資料（/Admin/Users/Details）的管理操作紀錄：撥款紀錄依撥款權限顯示
+    /// 後台用戶詳細資料（/Admin/Users/Details）：撥款紀錄依撥款權限顯示、有管理角色的用戶不能直接封鎖
     /// </summary>
     [TestFixture]
     public class DetailsModelTests
@@ -99,6 +101,35 @@ namespace InvolverTest.Areas.Admin.Users
             Assert.That(page.RecentLogs[0].Action, Is.EqualTo(AdminAuditAction.PayoutMarkedPaid));
         }
 
+        [TestCase(null, false, true)]
+        [TestCase("NovelManagers", false, false)]
+        [TestCase("ProfileAdministrators", false, false)]
+        [TestCase("NovelManagers", true, false)]
+        public async Task OnPostToggleBanAsync_ByTargetRole_RefusesToBanOnlyAdmins(string? targetRole, bool isBanned, bool expected)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Profiles.ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, isBanned));
+                if (targetRole != null)
+                {
+                    setup.Roles.Add(new IdentityRole(targetRole) { Id = targetRole });
+                    setup.UserRoles.Add(new IdentityUserRole<string> { UserId = TargetId, RoleId = targetRole });
+                    await setup.SaveChangesAsync();
+                }
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, "ProfileManagers");
+
+            var result = await page.OnPostToggleBanAsync(CancellationToken.None);
+
+            // 已經被封鎖的管理者仍然可以解除
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            using var check = _database.CreateContext();
+            Assert.That((await check.Profiles.SingleAsync()).Banned, Is.EqualTo(expected));
+            Assert.That(page.StatusMessage!.StartsWith("錯誤", StringComparison.Ordinal), Is.EqualTo(!expected && !isBanned));
+        }
+
         /// <summary>
         /// 建立一筆對 <see cref="TargetId"/> 的管理操作紀錄
         /// </summary>
@@ -128,13 +159,17 @@ namespace InvolverTest.Areas.Admin.Users
             var roleManager = Substitute.For<RoleManager<IdentityRole>>(
                 Substitute.For<IRoleStore<IdentityRole>>(), null, null, null, null);
 
+            var voteRevocation = Substitute.For<IVoteRevocationService>();
+            voteRevocation.RestoreAsync(Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+                .Returns(new VoteRevocationResult(0, 0, 0));
+
             return new DetailsModel(
                 context,
                 userManager,
                 roleManager,
                 _authorizationService,
                 Substitute.For<IAdminAuditService>(),
-                Substitute.For<IVoteRevocationService>())
+                voteRevocation)
             {
                 Id = TargetId,
                 PageContext = new PageContext

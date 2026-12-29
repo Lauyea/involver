@@ -477,6 +477,21 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task UpdateEpisodeCharactersAsync_WhenNovelIsBlocked_MarksWithoutNotifying()
+        {
+            var submissionId = await CreateAdoptedAsync();
+            using var context = _database.CreateContext();
+            await context.Novels
+                .Where(n => n.NovelID == MainLineId)
+                .ExecuteUpdateAsync(s => s.SetProperty(n => n.Block, true));
+
+            await CreateService(context).UpdateEpisodeCharactersAsync(11, [], [submissionId]);
+
+            Assert.That(await context.EpisodeCharacters.CountAsync(), Is.EqualTo(1));
+            await _notifications.DidNotReceiveWithAnyArgs().ForCharacterAppearedAsync(default, default, default, default, default, default);
+        }
+
+        [Test]
         public async Task GetPublicAsync_ForReader_ListsOnlyOwnSubmissions()
         {
             await CreateSubmissionAsync();

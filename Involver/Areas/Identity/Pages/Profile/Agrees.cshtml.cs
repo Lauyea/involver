@@ -1,9 +1,11 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
+using Involver.Helpers;
 using Involver.Services;
 using Involver.Services.NotificationSetterService;
 
@@ -51,7 +53,7 @@ public class AgreesModel(
     public List<AgreeViewModel> Agrees { get; set; }
 
     /// <summary>
-    /// 取得使用者按過的讚，並找出被讚的評論或留言所在的頁面
+    /// 取得使用者按過的讚，並找出被讚的評論或留言所在的頁面；只列目前的觀看者看得到的作品
     /// </summary>
     /// <param name="id">使用者 ID</param>
     /// <param name="pageIndex">頁碼（從 1 開始）</param>
@@ -61,6 +63,7 @@ public class AgreesModel(
         var agrees = await Context.Agrees
             .Include(a => a.Comment)
             .Include(a => a.Message).ThenInclude(m => m.Comment)
+            .WhereReadable(User.ToContentViewer(UserManager.GetUserId(User)), DateTime.UtcNow)
             .Where(a => a.ProfileID == id)
             .OrderByDescending(a => a.UpdateTime)
             .Skip((Math.Max(pageIndex, 1) - 1) * Parameters.PageSize)
@@ -82,7 +85,7 @@ public class AgreesModel(
 
             if (agree.Comment != null)
             {
-                vm.Content = agree.Comment.Content.ToPlainTextPreview(Parameters.ContentLength);
+                vm.Content = BlockedContentHelper.Preview(agree.Comment.Content, agree.Comment.Block, Parameters.ContentLength);
 
                 if (targets.TryGetValue(agree.Comment.CommentID, out var target))
                 {
@@ -96,8 +99,10 @@ public class AgreesModel(
             }
             else if (agree.Message != null)
             {
-                vm.Content = agree.Message.Content.ToPlainTextPreview(Parameters.ContentLength);
-                vm.DestinationTitle = agree.Message.Comment?.Content.ToPlainTextPreview(Parameters.SmallContentLength) ?? "（評論已不存在）";
+                vm.Content = BlockedContentHelper.Preview(agree.Message.Content, agree.Message.Block, Parameters.ContentLength);
+                vm.DestinationTitle = agree.Message.Comment is { } comment
+                    ? BlockedContentHelper.Preview(comment.Content, comment.Block, Parameters.SmallContentLength)
+                    : "（評論已不存在）";
 
                 if (targets.TryGetValue(agree.Message.CommentID, out var target))
                 {

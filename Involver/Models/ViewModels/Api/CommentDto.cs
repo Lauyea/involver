@@ -29,6 +29,11 @@ namespace Involver.Models.ViewModels.Api
         public bool CanEdit { get; set; }
         public bool CanDelete { get; set; }
         public bool CanBlock { get; set; }
+
+        /// <summary>
+        /// 所在的作品能不能互動（回覆、贊同）；評論本身被封鎖時也不能，前端另外看 <see cref="IsBlocked"/>
+        /// </summary>
+        public bool CanInteract { get; set; }
         public bool IsBlocked { get; set; }
 
         /// <summary>

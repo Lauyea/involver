@@ -7,12 +7,15 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Common;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace Involver.Areas.Identity.Pages.Account.Manage
 {
+    [AllowBannedMember("個人資料的權利")]
     public class DownloadPersonalDataModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;

@@ -66,7 +66,7 @@ IAchievementService achievementService,
         }
 
         Episode = await Context.Episodes
-            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id, cancellationToken);
+            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id && !m.IsDeleted && !m.Novel.IsDeleted, cancellationToken);
 
         if (Episode == null)
         {
@@ -114,7 +114,7 @@ IAchievementService achievementService,
         Episode episode = await Context
             .Episodes
             .Include(e => e.Novel)
-            .FirstOrDefaultAsync(a => a.EpisodeID == id, cancellationToken);
+            .FirstOrDefaultAsync(a => a.EpisodeID == id && !a.IsDeleted && !a.Novel.IsDeleted, cancellationToken);
 
         if (episode == null)
         {

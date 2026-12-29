@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
@@ -168,6 +169,76 @@ namespace InvolverTest.Controllers
             var errors = new List<ValidationResult>();
             Validator.TryValidateObject(dto, new ValidationContext(dto), errors, validateAllProperties: true);
             return errors;
+        }
+
+        [TestCase(false, false, true)]
+        [TestCase(true, false, false)]
+        [TestCase(false, true, false)]
+        public async Task MessageEndpoints_ByContentState_WorkOnlyWhenPublic(bool isNovelDeleted, bool isCommentBlocked, bool works)
+        {
+            var messageId = await AddMessageAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.IsDeleted, isNovelDeleted));
+                await setup.Comments.ExecuteUpdateAsync(s => s.SetProperty(c => c.Block, isCommentBlocked));
+            }
+
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var create = await controller.CreateMessage(new() { CommentId = CommentId, Content = "新的回覆" });
+            var agree = await controller.AgreeAsync(messageId, CancellationToken.None);
+            var update = await controller.UpdateMessage(messageId, new() { Content = "改過的回覆" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(create.Result, Is.InstanceOf(works ? typeof(CreatedAtRouteResult) : typeof(NotFoundObjectResult)));
+                Assert.That(agree, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+                // 成功時直接回傳內容，沒有 Result；評論被封鎖或作品不公開時 404
+                Assert.That(update.Result is NotFoundResult, Is.EqualTo(!works));
+            });
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Messages.CountAsync(), Is.EqualTo(works ? 2 : 1));
+        }
+
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        public async Task GetMessages_ByAnonymousAndNovelState_ReturnsOnlyWhenPublic(bool isNovelDeleted, bool found)
+        {
+            await AddMessageAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.IsDeleted, isNovelDeleted));
+            }
+
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+            controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
+
+            var result = await controller.GetMessagesAsync(CommentId, CancellationToken.None);
+
+            Assert.That(result.Result is NotFoundResult, Is.EqualTo(!found));
+        }
+
+        [Test]
+        public async Task BlockedMessage_ByItsAuthor_CannotBeEditedOrDeleted()
+        {
+            var messageId = await AddMessageAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Messages.ExecuteUpdateAsync(s => s.SetProperty(m => m.Block, true));
+            }
+
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var update = await controller.UpdateMessage(messageId, new() { Content = "改過的回覆" });
+            var delete = await controller.DeleteMessage(messageId);
+
+            Assert.That(update.Result, Is.InstanceOf<ForbidResult>());
+            Assert.That((delete as ObjectResult)?.StatusCode, Is.EqualTo(403));
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo(OriginalContent));
         }
 
         /// <summary>

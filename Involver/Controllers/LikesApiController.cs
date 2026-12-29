@@ -1,6 +1,7 @@
 using DataAccess.Data;
 using DataAccess.Models.Recommendation;
 
+using Involver.Common;
 using Involver.Services.ContentLists;
 
 using Microsoft.AspNetCore.Identity;
@@ -37,6 +38,7 @@ public class LikesApiController(
     /// <param name="id">文章 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>取消後的狀態</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("articles/{id:int}/like")]
     public Task<IActionResult> UnlikeArticleAsync(int id, CancellationToken cancellationToken) =>
         UnlikeAsync(RecommendationContentType.Article, id, cancellationToken);
@@ -57,6 +59,7 @@ public class LikesApiController(
     /// <param name="id">小說 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>取消後的狀態</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("novels/{id:int}/like")]
     public Task<IActionResult> UnlikeNovelAsync(int id, CancellationToken cancellationToken) =>
         UnlikeAsync(RecommendationContentType.Novel, id, cancellationToken);

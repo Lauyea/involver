@@ -10,6 +10,7 @@ using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Involver.Authorization.Article;
 using Involver.Authorization.Comment;
@@ -59,7 +60,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     public IHtmlContent ProcessedContent { get; private set; }
 
     /// <summary>
-    /// 系列與前後篇（Issue #241）；公告與意見回饋沒有
+    /// 文章不公開的原因；只有作者與管理者會看到
+    /// </summary>
+    public ContentStatusNotice StatusNotice { get; private set; }
+
+    /// <summary>
+    /// 系列與前後篇（Issue #241）
     /// </summary>
     public WorkSeriesInfo SeriesInfo { get; set; }
 
@@ -80,9 +86,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return NotFound();
         }
 
+        // 已刪除或被封鎖的文章，看不到的人一律當作不存在
+        var currentUserId = UserManager.GetUserId(User);
         Article = await Context.Articles
             .Include(a => a.Profile)
             .Include(a => a.Tags)
+            .WhereReadable(User.ToContentViewer(currentUserId))
             .FirstOrDefaultAsync(m => m.ArticleID == id, cancellationToken);
 
         if (Article == null)
@@ -90,22 +99,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return NotFound();
         }
 
-        //Check authorization
-        var isAuthorized = User.IsInRole(Authorization.Article.Articles.ArticleManagersRole) ||
-                       User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole);
-
-        var currentUserId = UserManager.GetUserId(User);
-        IsAuthor = currentUserId != null && currentUserId == Article.ProfileID;
-
-        if (!isAuthorized
-            && currentUserId != Article.ProfileID
-            && Article.Block)
+        // 公告與意見回饋有自己的頁面；舊連結與通知可能指到這裡
+        if (Article.Type != ArticleType.General)
         {
-            return Forbid();
+            return RedirectToPage(
+                Article.Type == ArticleType.Announcement ? "/Announcements/Details" : "/Feedbacks/Details",
+                new { id = Article.ArticleID });
         }
 
-        // 被封鎖或已刪除的文章只有作者與管理者看得到：不輸出文章內容，也不讓搜尋引擎收錄
-        PageMeta = Article.Block || Article.IsDeleted
+        IsAuthor = currentUserId != null && currentUserId == Article.ProfileID;
+        StatusNotice = new ContentStatusNotice(Article.IsDeleted, Article.Block);
+
+        // 不公開的文章只有作者與管理者看得到：不輸出文章內容，也不讓搜尋引擎收錄
+        PageMeta = StatusNotice.IsHidden
             ? new PageMeta { Robots = PageMetaBuilder.PrivateRobots }
             : new PageMeta
             {
@@ -113,13 +119,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 Description = PageMetaBuilder.Describe(Article.Content),
                 ImageUrl = Article.ImageUrl,
                 Type = "article",
-                // 公告與意見回饋也能從文章頁打開，canonical 指向它們自己的頁面，與 sitemap 一致
-                CanonicalPath = Url.Page(Article.Type switch
-                {
-                    ArticleType.Announcement => "/Announcements/Details",
-                    ArticleType.Feedback => "/Feedbacks/Details",
-                    _ => "/Articles/Details",
-                }, new { id = Article.ArticleID }),
+                CanonicalPath = Url.Page("/Articles/Details", new { id = Article.ArticleID }),
             };
 
         //TOC
@@ -155,10 +155,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             }
         }
 
-        if (Article.Type == ArticleType.General)
-        {
-            SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Article, Article.ArticleID, cancellationToken);
-        }
+        SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Article, Article.ArticleID, cancellationToken);
 
         await BuildToolbarAsync(cancellationToken);
         ReadingMinutes = ReadingTimeHelper.GetMinutes(Article.Content);
@@ -218,18 +215,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// <param name="cancellationToken">取消權杖</param>
     private async Task BuildToolbarAsync(CancellationToken cancellationToken)
     {
+        // 已刪除的文章只能看，不能再編輯、封鎖或刪除一次
         var menu = new List<ContentMenuItem>();
-        if ((await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Update)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Update)).Succeeded)
         {
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Article.ArticleID })));
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Block)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Block)).Succeeded)
         {
             menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Article.ArticleID }), Article.ArticleID, Article.Block));
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Delete)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Article, ArticleOperations.Delete)).Succeeded)
         {
             menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Article.ArticleID })));
         }
@@ -244,10 +242,10 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         };
     }
 
-    public async Task<IActionResult> OnPostAsync(int id, bool block)
+    public async Task<IActionResult> OnPostAsync(int id, bool block, CancellationToken cancellationToken = default)
     {
         var article = await Context.Articles.FirstOrDefaultAsync(
-                                                  m => m.ArticleID == id);
+                                                  m => m.ArticleID == id && m.Type == ArticleType.General && !m.IsDeleted, cancellationToken);
 
         if (article == null)
         {
@@ -262,7 +260,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
         // article 已被追蹤，SaveChanges 只會寫入 Block；呼叫 Update 會整列寫回，蓋掉期間累積的 In 幣
         article.Block = block;
-        await Context.SaveChangesAsync();
+        await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
     }

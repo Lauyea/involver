@@ -1,5 +1,6 @@
 ﻿using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Services;
 
 using Involver.Extensions;
 using Involver.Models.ViewModels.Feed;
@@ -72,7 +73,8 @@ namespace Involver.Pages.Feed
             }
 
             var articles = context.Articles
-                .Where(a => !a.IsDeleted && !a.Block && authorIds.Contains(a.ProfileID));
+                .WhereReadable(ContentViewer.Anonymous)
+                .Where(a => a.Type == ArticleType.General && authorIds.Contains(a.ProfileID));
 
             var total = await articles.CountAsync(cancellationToken);
             TotalPages = (int)Math.Ceiling(total / (double)PageSize);

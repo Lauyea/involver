@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
@@ -42,6 +43,7 @@ public class ViewesModel(
         // 在資料庫端排序、分頁，只取列表需要的欄位
         var rows = await Context.Set<NovelViewer>()
             .Where(nv => nv.ProfileID == id)
+            .WhereNovelReadable(nv => nv.Novel, User.ToContentViewer(userId))
             .OrderByDescending(nv => nv.ViewDate)
             .Skip((pageIndex - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)

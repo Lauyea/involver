@@ -113,9 +113,10 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return NotFound();
         }
 
+        // 公告與意見回饋有自己的編輯頁
         Article = await Context.Articles
             .Include(a => a.Tags)
-            .FirstOrDefaultAsync(a => a.ArticleID == id, cancellationToken);
+            .FirstOrDefaultAsync(a => a.ArticleID == id && a.Type == ArticleType.General && !a.IsDeleted, cancellationToken);
 
         if (Article == null)
         {
@@ -137,12 +138,8 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, UserManager.GetUserId(User), cancellationToken);
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Article, cancellationToken);
 
-        // 公告與意見回饋不能加入系列，也不能當前作或續作
-        if (Article.Type == ArticleType.General)
-        {
-            SeriesInput = new SeriesFieldsInput { SeriesId = Article.SeriesId, PrequelId = Article.PrequelArticleId };
-            SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Article, Article.ProfileID, Article.ArticleID, SeriesInput, cancellationToken);
-        }
+        SeriesInput = new SeriesFieldsInput { SeriesId = Article.SeriesId, PrequelId = Article.PrequelArticleId };
+        SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Article, Article.ProfileID, Article.ArticleID, SeriesInput, cancellationToken);
 
         return Page();
     }
@@ -153,37 +150,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     // more details see https://aka.ms/RazorPagesCRUD.
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
-        var userId = UserManager.GetUserId(User);
-        TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, userId, cancellationToken);
-        Categories = await categoryService.GetCategoriesAsync(TagTarget.Article, cancellationToken);
-
-        // 系列與前作屬於文章的作者（管理員編輯時也是）；先載入，送出失敗重新顯示時欄位才不會消失
-        var ownerId = await Context.Articles
-            .Where(a => a.ArticleID == id && a.Type == ArticleType.General)
-            .Select(a => a.ProfileID)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (ownerId != null)
-        {
-            SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Article, ownerId, id, SeriesInput, cancellationToken);
-        }
-
-        if (Article.Content?.Length > Parameters.ArticleLength)
-        {
-            return Page();
-        }
-
-        ModelState.AddErrorIfTooComplex("Article.Content", Article.Content);
-
-        if (!ModelState.IsValid)
-        {
-            return Page();
-        }
-
         // Fetch data from DB to get OwnerID.
+        // 先檢查權限：表單有誤時會重新顯示頁面，裡面有作者的文章與系列
         Article articleToUpdate = await Context
             .Articles
             .Include(a => a.Tags)
-            .FirstOrDefaultAsync(a => a.ArticleID == id, cancellationToken);
+            .FirstOrDefaultAsync(a => a.ArticleID == id && a.Type == ArticleType.General && !a.IsDeleted, cancellationToken);
 
         if (articleToUpdate == null)
         {
@@ -196,6 +168,25 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         if (!isAuthorized.Succeeded)
         {
             return Forbid();
+        }
+
+        var userId = UserManager.GetUserId(User);
+        TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, userId, cancellationToken);
+        Categories = await categoryService.GetCategoriesAsync(TagTarget.Article, cancellationToken);
+
+        // 系列與前作屬於文章的作者（管理員編輯時也是）；先載入，送出失敗重新顯示時欄位才不會消失
+        SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Article, articleToUpdate.ProfileID, id, SeriesInput, cancellationToken);
+
+        if (Article.Content?.Length > Parameters.ArticleLength)
+        {
+            return Page();
+        }
+
+        ModelState.AddErrorIfTooComplex("Article.Content", Article.Content);
+
+        if (!ModelState.IsValid)
+        {
+            return Page();
         }
 
         var tagResult = await tagService.ResolveTagsAsync(
@@ -220,16 +211,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return Page();
         }
 
-        SeriesAssignmentResult seriesResult = null;
-        if (articleToUpdate.Type == ArticleType.General)
+        var seriesResult = await seriesService.ResolveAsync(RecommendationContentType.Article, articleToUpdate.ProfileID, id, SeriesInput, cancellationToken);
+        if (!seriesResult.Succeeded)
         {
-            seriesResult = await seriesService.ResolveAsync(RecommendationContentType.Article, articleToUpdate.ProfileID, id, SeriesInput, cancellationToken);
-            if (!seriesResult.Succeeded)
-            {
-                ErrorMessage = seriesResult.ErrorMessage;
-                Article = articleToUpdate; // Re-assign for the view
-                return Page();
-            }
+            ErrorMessage = seriesResult.ErrorMessage;
+            Article = articleToUpdate; // Re-assign for the view
+            return Page();
         }
 
         // 一般標籤裡的分類已併入分類
@@ -241,12 +228,9 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             articleToUpdate.UpdateTime = DateTime.Now;
 
             articleToUpdate.Tags = updatedTags;
-            if (seriesResult != null)
-            {
-                articleToUpdate.SeriesId = seriesResult.SeriesId;
-                articleToUpdate.Series = seriesResult.NewSeries;
-                articleToUpdate.PrequelArticleId = seriesResult.PrequelId;
-            }
+            articleToUpdate.SeriesId = seriesResult.SeriesId;
+            articleToUpdate.Series = seriesResult.NewSeries;
+            articleToUpdate.PrequelArticleId = seriesResult.PrequelId;
 
             try
             {

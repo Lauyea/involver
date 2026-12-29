@@ -1,6 +1,8 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Services;
+
 using Involver.Common;
 using Involver.Services;
 
@@ -21,9 +23,9 @@ public class FollowArticlesModel(
     public DataAccess.Models.Profile Profile { get; set; }
     public List<Article> Articles { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
@@ -33,34 +35,36 @@ public class FollowArticlesModel(
         var followedProfileIds = await Context.Follows
             .Where(f => f.FollowerID == id && f.ProfileID != null)
             .Select(f => f.ProfileID)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         Articles = await Context.Articles
             .Include(a => a.Profile)
-            .Where(a => followedProfileIds.Contains(a.ProfileID) && !a.IsDeleted)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => followedProfileIds.Contains(a.ProfileID) && a.Type == ArticleType.General)
             .OrderByDescending(a => a.UpdateTime)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken = default)
     {
         var followedProfileIds = await Context.Follows
             .Where(f => f.FollowerID == id && f.ProfileID != null)
             .Select(f => f.ProfileID)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var articles = await Context.Articles
             .Include(a => a.Profile)
-            .Where(a => followedProfileIds.Contains(a.ProfileID) && !a.IsDeleted)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => followedProfileIds.Contains(a.ProfileID) && a.Type == ArticleType.General)
             .OrderByDescending(a => a.UpdateTime)
             .Skip((pageIndex - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         return Partial("_FollowArticleListPartial", articles);
     }

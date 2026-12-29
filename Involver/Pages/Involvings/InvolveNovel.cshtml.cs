@@ -6,6 +6,7 @@ using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Services;
@@ -27,6 +28,10 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 {
     [BindProperty]
     public Involving Involving { get; set; }
+
+    /// <summary>
+    /// 要 Involve 的小說；已刪除或被封鎖時為 null，頁面只能取消每月 Involve
+    /// </summary>
     public Novel Novel { get; set; }
     public int NovelID { get; set; }
     public string UserID { get; set; }
@@ -38,16 +43,27 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     /// </summary>
     public bool IsSelf => UserID != null && UserID == Novel?.ProfileID;
 
-    private async Task LoadAsync(int id)
+    /// <summary>
+    /// 不能 Involve 的原因；可以時為 null
+    /// </summary>
+    public InvolveRefusal? Refusal => InvolveRefusals.Find(IsSelf, Novel?.Profile);
+
+    /// <summary>
+    /// 載入小說與登入者；已刪除或被封鎖的小說不能 Involve，當作不存在
+    /// </summary>
+    /// <param name="id">NovelID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task LoadAsync(int id, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
         Novel = await Context.Novels
             .Include(n => n.Profile)
+            .WhereInteractable()
             .Where(n => n.NovelID == id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
         Involver = await Context.Profiles
             .Where(p => p.ProfileID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>
@@ -59,10 +75,10 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await Context.Entry(Novel).ReloadAsync();
     }
 
-    public async Task<IActionResult> OnGetAsync(int id)
+    public async Task<IActionResult> OnGetAsync(int id, CancellationToken cancellationToken = default)
     {
         NovelID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
             return Challenge();
@@ -72,10 +88,11 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         {
             return Page();
         }
-        else
-        {
-            return NotFound();
-        }
+
+        // 小說不公開時，還有每月 Involve 的讀者仍然要能取消；頁面只顯示取消，不寫出作品資訊
+        var hasMonthlyInvolve = await Context.Follows
+            .AnyAsync(f => f.NovelID == id && f.FollowerID == UserID && f.NovelMonthlyInvolver, cancellationToken);
+        return hasMonthlyInvolve ? Page() : NotFound();
     }
 
     /// <summary>
@@ -86,7 +103,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public async Task<IActionResult> OnPostSingleInvolveAsync(int id, CancellationToken cancellationToken)
     {
         NovelID = id;
-        await LoadAsync(NovelID);
+        await LoadAsync(NovelID, cancellationToken);
 
         if (UserID == null)
         {
@@ -104,7 +121,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
 
         // 頁面會說明原因，不顯示 Involve 的表單
-        if (IsSelf)
+        if (Refusal != null)
         {
             return Page();
         }
@@ -181,7 +198,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     {
         NovelID = id;
         int InvolveValue = 150;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
             return Challenge();
@@ -193,7 +210,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
 
         // 頁面會說明原因，不顯示 Involve 的表單
-        if (IsSelf)
+        if (Refusal != null)
         {
             return Page();
         }
@@ -293,10 +310,16 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         return Page();
     }
 
-    public async Task<IActionResult> OnPostUnInvolveAsync(int id)
+    /// <summary>
+    /// 取消每月贊助。小說已刪除或被封鎖時也能取消
+    /// </summary>
+    /// <param name="id">NovelID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    [AllowBannedMember("只會減少影響")]
+    public async Task<IActionResult> OnPostUnInvolveAsync(int id, CancellationToken cancellationToken = default)
     {
         NovelID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
             return Challenge();
@@ -305,24 +328,26 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         Follow follow = await Context.Follows
             .Where(f => f.NovelID == NovelID)
             .Where(f => f.FollowerID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (follow == null)
         {
             StatusMessage = "Error: 無效操作";
-            return Page();
+        }
+        else if (!follow.NovelMonthlyInvolver)
+        {
+            StatusMessage = "Error: 您沒有每月Involve這部創作";
         }
         else
         {
-            if (!follow.NovelMonthlyInvolver)
-            {
-                StatusMessage = "Error: 您沒有每月Involve這部創作";
-                return Page();
-            }
             follow.NovelMonthlyInvolver = false;
+            await Context.SaveChangesAsync(cancellationToken);
+            StatusMessage = "UnInvolve成功";
         }
-        await Context.SaveChangesAsync();
-        StatusMessage = "UnInvolve成功";
-        return Page();
+
+        // 小說不公開時沒有頁面可以顯示，回到自己的 Involve 紀錄
+        return Novel != null
+            ? Page()
+            : RedirectToPage("/Profile/Involving", new { area = "Identity", id = UserID });
     }
 }

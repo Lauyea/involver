@@ -133,6 +133,23 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ForReplyAsync_WhenEpisodeIsNotPublished_NotifiesNobody()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                (await context.Episodes.SingleAsync()).PublishAt = DateTime.UtcNow.AddDays(1);
+                var message = new Message { MessageID = 1, CommentID = 13, ProfileID = Reader3Id, Content = "<p>新的留言</p>" };
+                context.Messages.Add(message);
+                await context.SaveChangesAsync();
+
+                await new NotificationSetter(context).ForReplyAsync(message);
+            }
+
+            await using var verify = _database.CreateContext();
+            Assert.That(await verify.Notifications.AnyAsync(), Is.False);
+        }
+
+        [Test]
         public async Task ForReplyAsync_NotifiesCommenterAndEarlierRepliers_WithRepliesAnchor()
         {
             await using (var context = _database.CreateContext())

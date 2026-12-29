@@ -10,9 +10,12 @@ using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Extensions;
+using Involver.Models.ViewModels;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 using Involver.Services.NotificationSetterService;
@@ -38,6 +41,11 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public string UserID { get; set; }
 
     /// <summary>
+    /// 意見不公開的原因；只有作者與管理者會看到
+    /// </summary>
+    public ContentStatusNotice StatusNotice { get; private set; }
+
+    /// <summary>
     /// 標題下方的圖示按鈕列
     /// </summary>
     public ContentToolbarViewModel Toolbar { get; private set; }
@@ -49,36 +57,29 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             return NotFound();
         }
 
+        UserID = UserManager.GetUserId(User);
+
+        // 文章與公告存在同一張表，這一頁只顯示意見回饋；看不到的人一律當作不存在
         Feedback = await Context.Articles
             .Include(f => f.Profile)
-            .FirstOrDefaultAsync(f => f.ArticleID == id, cancellationToken);
+            .WhereReadable(User.ToContentViewer(UserID))
+            .FirstOrDefaultAsync(f => f.ArticleID == id && f.Type == ArticleType.Feedback, cancellationToken);
 
         if (Feedback == null)
         {
             return NotFound();
         }
 
-        //Comments = Context.Comments.Where(c => c.FeedbackID == id).OrderByDescending(c => c.UpdateTime).ToList();
+        StatusNotice = new ContentStatusNotice(Feedback.IsDeleted, Feedback.Block);
 
-        var isAuthorized = User.IsInRole(Authorization.Article.Articles.ArticleManagersRole) ||
-                       User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole);
-
-        UserID = UserManager.GetUserId(User);
-
-        if (!isAuthorized
-            && UserID != Feedback.ProfileID
-            && Feedback.Block)
-        {
-            return Forbid();
-        }
-
+        // 已刪除的意見只能看，不能再編輯、封鎖或刪除一次
         var menu = new List<ContentMenuItem>();
-        if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Update)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Update)).Succeeded)
         {
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Feedback.ArticleID })));
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Block)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Block)).Succeeded)
         {
             if (Feedback.Accept != true && CanBeAcceptedBy(Feedback, UserID))
             {
@@ -93,7 +94,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Feedback.ArticleID }), Feedback.ArticleID, Feedback.Block));
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Delete)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Feedback, ArticleOperations.Delete)).Succeeded)
         {
             menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Feedback.ArticleID })));
         }
@@ -110,10 +111,10 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         return Page();
     }
 
-    public async Task<IActionResult> OnPostAsync(int id, bool block)
+    public async Task<IActionResult> OnPostAsync(int id, bool block, CancellationToken cancellationToken = default)
     {
         var feedback = await Context.Articles.FirstOrDefaultAsync(
-                                                  m => m.ArticleID == id);
+                                                  m => m.ArticleID == id && m.Type == ArticleType.Feedback && !m.IsDeleted, cancellationToken);
 
         if (feedback == null)
         {
@@ -128,7 +129,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
         // feedback 已被追蹤，SaveChanges 只會寫入 Block；呼叫 Update 會整列寫回，蓋掉期間累積的 In 幣
         feedback.Block = block;
-        await Context.SaveChangesAsync();
+        await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
     }
@@ -141,7 +142,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public async Task<IActionResult> OnPostAcceptAsync(int id, CancellationToken cancellationToken)
     {
         var feedback = await Context.Articles
-            .FirstOrDefaultAsync(m => m.ArticleID == id && m.Type == ArticleType.Feedback, cancellationToken);
+            .FirstOrDefaultAsync(m => m.ArticleID == id && m.Type == ArticleType.Feedback && !m.IsDeleted, cancellationToken);
 
         if (feedback == null)
         {

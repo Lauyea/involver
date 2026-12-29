@@ -2,6 +2,7 @@
 
 using DataAccess.Data;
 
+using Involver.Extensions;
 using Involver.Models.ViewModels.Api;
 using Involver.Services;
 
@@ -26,13 +27,13 @@ public class EpisodeAnkasApiController(IAnkaService ankaService, IVotingSummaryS
     /// </summary>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>安價與投票列表；章節不存在或還沒發布時 404</returns>
+    /// <returns>安價與投票列表；章節不存在，或目前的使用者看不到時 404</returns>
     [HttpGet]
     [AllowAnonymous]
     public async Task<ActionResult<EpisodeAnkaListDto>> GetEpisodeAnkasAsync(int episodeId, CancellationToken cancellationToken)
     {
         var userId = userManager.GetUserId(User);
-        var list = await ankaService.GetEpisodeAnkasAsync(episodeId, userId, cancellationToken);
+        var list = await ankaService.GetEpisodeAnkasAsync(episodeId, User.ToContentViewer(userId), cancellationToken);
         if (list == null)
         {
             return NotFound();

@@ -15,6 +15,19 @@ const EVENT_SOURCE = 'voting';
 const rootElement = document.querySelector('[data-voting-app]');
 
 /**
+ * 從失敗的回應內容取出說明：{ error } 用裡面的文字（例如帳號被封鎖），其他照原樣
+ * @param {string} text - 回應內容
+ * @returns {string} 給使用者看的說明
+ */
+const getErrorText = (text) => {
+    try {
+        return JSON.parse(text)?.error || text;
+    } catch {
+        return text;
+    }
+};
+
+/**
  * 空白的新增投票表單
  * @returns {Object} 表單內容
  */
@@ -299,8 +312,7 @@ const app = createApp({
                     this.isAuthenticated = false;
                     this.showLoginPrompt(votingId);
                 } else {
-                    const errorData = await response.text();
-                    alert(`投票失敗: ${errorData}`);
+                    alert(`投票失敗: ${getErrorText(await response.text())}`);
                     this.getVotingsAsync(); // 可能剛截止或評論剛被封鎖，畫面換成最新的狀態
                 }
             } catch (err) {
@@ -382,7 +394,7 @@ const app = createApp({
                     alert('請先登入，才能建立投票。');
                     window.location.href = '/Identity/Account/Login';
                 } else {
-                    const errorText = await response.text();
+                    const errorText = getErrorText(await response.text());
                     try {
                         const errorData = JSON.parse(errorText);
                         // Handle validation errors from ModelState

@@ -23,7 +23,9 @@ const updateFollowAsync = async (btn, url, followLabel) => {
       return;
     }
     if (!response.ok) {
-      throw new Error(`HTTP 錯誤! 狀態碼: ${response.status}`);
+      // 被封鎖的會員會收到說明；其他錯誤沒有內容
+      const data = await response.json().catch(() => null);
+      throw new Error(data?.error || `HTTP 錯誤! 狀態碼: ${response.status}`);
     }
 
     const { followed, toasts } = await response.json();

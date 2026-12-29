@@ -5,6 +5,7 @@ using DataAccess.Data;
 using DataAccess.Models.ContentListModel;
 using DataAccess.Models.Recommendation;
 
+using Involver.Common;
 using Involver.Services.ContentLists;
 
 using Microsoft.AspNetCore.Identity;
@@ -154,6 +155,7 @@ public class ContentListsApiController(
     /// <param name="id">清單 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>結果</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> DeleteListAsync(int id, CancellationToken cancellationToken)
     {
@@ -211,6 +213,7 @@ public class ContentListsApiController(
     /// <param name="request">作品</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>清單與項目 ID</returns>
+    [AllowBannedMember("只影響自己")]
     [HttpPost("watch-later/items")]
     public async Task<IActionResult> AddWatchLaterItemAsync([FromBody] ItemRequest request, CancellationToken cancellationToken)
     {
@@ -231,6 +234,7 @@ public class ContentListsApiController(
     /// <param name="itemId">清單項目 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>結果</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("{id:int}/items/{itemId:int}")]
     public async Task<IActionResult> RemoveItemAsync(int id, int itemId, CancellationToken cancellationToken)
     {
@@ -268,6 +272,7 @@ public class ContentListsApiController(
     /// <param name="id">清單 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>移除的作品數與清單項目 ID（前端用來移除畫面上的作品並提供復原）</returns>
+    [AllowBannedMember("只會減少影響")]
     [HttpDelete("{id:int}/watched-items")]
     public async Task<IActionResult> RemoveWatchedItemsAsync(int id, CancellationToken cancellationToken)
     {

@@ -21,6 +21,12 @@ public class UserMenuViewComponent(
     IAuthorizationService authorizationService) : ViewComponent
 {
     /// <summary>
+    /// 會員被封鎖時放進 <see cref="HttpContext.Items"/> 的鍵，_Layout 用它決定要不要顯示封鎖的說明。
+    /// 頁首每頁都會查一次會員資料，一起讀出來就不用再查一次
+    /// </summary>
+    public static readonly object BannedItemKey = new();
+
+    /// <summary>
     /// 輸出登入者的頭像選單；未登入時不輸出任何內容
     /// </summary>
     public async Task<IViewComponentResult> InvokeAsync()
@@ -33,14 +39,18 @@ public class UserMenuViewComponent(
         }
 
         var cancellationToken = HttpContext.RequestAborted;
-        var imageUrl = await context.Profiles
+        var profile = await context.Profiles
             .Where(p => p.ProfileID == userId)
-            .Select(p => p.ImageUrl)
+            .Select(p => new { p.ImageUrl, p.Banned })
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
+        if (profile?.Banned == true)
+        {
+            HttpContext.Items[BannedItemKey] = true;
+        }
 
         // 和個人檔案、評論區一樣，沒有設定頭像時用依 ID 產生的預設頭像
-        imageUrl = ImagePlaceholder.AvatarOrDefault(imageUrl, userId);
+        var imageUrl = ImagePlaceholder.AvatarOrDefault(profile?.ImageUrl, userId);
 
         var canAccessAdmin = (await authorizationService.AuthorizeAsync(UserClaimsPrincipal, AdminPolicies.Access)).Succeeded;
 

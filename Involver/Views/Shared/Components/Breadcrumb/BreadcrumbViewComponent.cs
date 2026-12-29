@@ -1,7 +1,9 @@
 using System.Security.Claims;
 
 using DataAccess.Data;
+using DataAccess.Services;
 
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 
 using Microsoft.AspNetCore.Mvc;
@@ -153,6 +155,9 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
 
         string currentUrl = "/";
 
+        // 標題只給看得到內容的人：麵包屑用的是網址的 ID，頁面本身檢查過也不能省略
+        var viewer = UserClaimsPrincipal.ToContentViewer(UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier));
+
         // 系列頁：首頁 / 系列名稱
         if (path.Length == 2
             && path[0].Equals(SeriesSegment, StringComparison.OrdinalIgnoreCase)
@@ -177,7 +182,8 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
             && int.TryParse(path[2], out var recruitmentNovelId))
         {
             var novel = await context.Novels
-                .Where(n => n.NovelID == recruitmentNovelId && !n.IsDeleted)
+                .WhereReadable(viewer)
+                .Where(n => n.NovelID == recruitmentNovelId)
                 .Select(n => new { n.Title, n.SeriesId, SeriesTitle = n.Series!.IsDeleted ? null : n.Series.Title })
                 .AsNoTracking()
                 .FirstOrDefaultAsync(token);
@@ -309,6 +315,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
                 {
                     // 只需要標題，不載入章節與小說的全文
                     var episode = await context.Episodes
+                        .WhereReadable(viewer, DateTime.UtcNow)
                         .Where(e => e.EpisodeID == episodeId)
                         .Select(e => new
                         {
@@ -351,6 +358,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
                     if (int.TryParse(id, out int novelId))
                     {
                         var novel = await context.Novels
+                            .WhereReadable(viewer)
                             .Where(n => n.NovelID == novelId)
                             .Select(n => new { n.Title, n.SeriesId, SeriesTitle = n.Series!.IsDeleted ? null : n.Series.Title })
                             .AsNoTracking()
@@ -367,6 +375,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
                     if (!string.IsNullOrEmpty(idFromQuery) && segment.Equals("Articles", StringComparison.OrdinalIgnoreCase) && int.TryParse(idFromQuery, out int articleId))
                     {
                         var article = await context.Articles
+                            .WhereReadable(viewer)
                             .Where(a => a.ArticleID == articleId)
                             .Select(a => new { a.Title, a.SeriesId, SeriesTitle = a.Series!.IsDeleted ? null : a.Series.Title })
                             .AsNoTracking()

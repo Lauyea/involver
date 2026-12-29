@@ -154,7 +154,9 @@ namespace Involver.Services.NotificationSetterService
         /// <inheritdoc />
         public async Task ForReplyAsync(Message message, CancellationToken cancellationToken = default)
         {
+            // 通知會寫出作品標題與回覆內容，收件人打不開的作品（例如還沒發布的章節）不通知
             var comment = await context.Comments
+                .WhereReadable(ContentViewer.Anonymous, DateTime.UtcNow)
                 .Where(c => c.CommentID == message.CommentID)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken);

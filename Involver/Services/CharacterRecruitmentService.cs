@@ -125,7 +125,7 @@ public interface ICharacterRecruitmentService
 
     /// <summary>
     /// 依章節表單的勾選更新出場標記。只處理作者在表單上改過的角色（和開啟表單時相比），其他的標記不動。
-    /// 已發布的章節立即通知原創者；排定中的章節由 <see cref="FollowUpdateNotifier"/> 在發布後通知。
+    /// 已發布的章節立即通知原創者；排定中的章節由 <see cref="FollowUpdateNotifier"/> 在發布後通知；被封鎖的小說不通知。
     /// 呼叫端要先確認登入者可以編輯這部小說
     /// </summary>
     /// <param name="episodeId">章節 ID，要已經存進資料庫</param>
@@ -482,6 +482,7 @@ public class CharacterRecruitmentService(
             .Where(e => e.EpisodeID == episodeId
                 && !e.IsDeleted
                 && !e.Novel!.IsDeleted
+                && !e.Novel.Block
                 && e.Novel.SeriesId == seriesId
                 && e.Novel.ProfileID == ownerId)
             .WherePublished(nowUtc)
@@ -490,7 +491,7 @@ public class CharacterRecruitmentService(
             .FirstOrDefaultAsync(cancellationToken);
         if (episode == null)
         {
-            return new RecruitmentResult("請選擇這個系列裡已發布的章節。");
+            return new RecruitmentResult("請選擇這個系列裡已發布、公開的章節。");
         }
 
         var exists = await context.EpisodeCharacters
@@ -583,7 +584,7 @@ public class CharacterRecruitmentService(
 
         var episode = await context.Episodes
             .Where(e => e.EpisodeID == episodeId && !e.IsDeleted && e.Novel!.SeriesId != null && !e.Novel.Series!.IsDeleted)
-            .Select(e => new { e.Title, e.PublishAt, SeriesId = e.Novel!.SeriesId!.Value, AuthorId = e.Novel.ProfileID })
+            .Select(e => new { e.Title, e.PublishAt, SeriesId = e.Novel!.SeriesId!.Value, AuthorId = e.Novel.ProfileID, e.Novel.Block })
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
         if (episode == null)
@@ -629,7 +630,8 @@ public class CharacterRecruitmentService(
             await SaveMarksAsync(added.Select(s => s.CharacterSubmissionId));
         }
 
-        if (episode.PublishAt > nowUtc)
+        // 被封鎖的小說只有作者與管理者看得到，不通知原創者
+        if (episode.PublishAt > nowUtc || episode.Block)
         {
             return;
         }
@@ -744,7 +746,7 @@ public class CharacterRecruitmentService(
                 && !s.Recruitment.Novel.IsDeleted);
 
     /// <summary>
-    /// 讀出投稿與出場章節
+    /// 讀出投稿與出場章節；不公開的小說裡的章節不列出
     /// </summary>
     /// <param name="query">投稿的查詢</param>
     /// <param name="includeScheduled">是否列出排定中、尚未發布的章節；給投稿人看時為 false，不提前透露章節</param>
@@ -774,7 +776,8 @@ public class CharacterRecruitmentService(
         var ids = rows.Select(r => r.CharacterSubmissionId).ToList();
         var nowUtc = DateTime.UtcNow;
         var appearances = await context.EpisodeCharacters
-            .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted)
+            .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted
+                && !c.Episode.Novel!.IsDeleted && !c.Episode.Novel.Block)
             .Where(c => includeScheduled || c.Episode!.PublishAt == null || c.Episode.PublishAt <= nowUtc)
             .OrderBy(c => c.EpisodeId)
             .Select(c => new { c.CharacterSubmissionId, c.EpisodeCharacterId, c.EpisodeId, NovelTitle = c.Episode!.Novel!.Title, EpisodeTitle = c.Episode.Title })

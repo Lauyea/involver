@@ -420,6 +420,8 @@ public class HomeFeedService(
 
         var novels = await context.Novels
             .Where(n => n.PrequelNovelId != null && !n.IsDeleted && !n.Block && n.CreateTime >= since && n.ProfileID != profileId)
+            // 卡片會寫出前作的標題，前作不公開時不列
+            .Where(n => !n.PrequelNovel!.IsDeleted && !n.PrequelNovel.Block)
             .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
             .Where(n => context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.PrequelNovelId))
             .Where(n => !context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.NovelID))
@@ -433,6 +435,7 @@ public class HomeFeedService(
         var articles = await context.Articles
             .Where(a => a.PrequelArticleId != null && !a.IsDeleted && !a.Block && a.Type == ArticleType.General
                 && a.CreateTime >= since && a.ProfileID != profileId)
+            .Where(a => !a.PrequelArticle!.IsDeleted && !a.PrequelArticle.Block)
             .Where(a => context.Set<ArticleViewer>().Any(v => v.ProfileID == profileId && v.ArticleID == a.PrequelArticleId))
             .Where(a => !context.Set<ArticleViewer>().Any(v => v.ProfileID == profileId && v.ArticleID == a.ArticleID))
             .Where(a => !context.RecommendationFeedbacks.Any(f => f.ProfileId == profileId

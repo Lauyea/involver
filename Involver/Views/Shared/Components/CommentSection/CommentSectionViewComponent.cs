@@ -36,7 +36,8 @@ namespace Involver.Views.Shared.Components.CommentSection
         /// <param name="fromID">來源的 ID</param>
         /// <param name="ownerId">作者的 ID；有值時顯示「只看作者」</param>
         /// <param name="anchorId">評論區標頭的錨點 id；同一頁放第二個評論區時要給不同的值，避免 id 重複</param>
-        public async Task<IViewComponentResult> InvokeAsync(string from, int fromID, string ownerId = null, string anchorId = DefaultAnchorId)
+        /// <param name="isReadOnly">作品不公開（已刪除或被封鎖），或別人還沒發布的章節：只列出既有的評論，不能新增評論、回覆或開放安價</param>
+        public async Task<IViewComponentResult> InvokeAsync(string from, int fromID, string ownerId = null, string anchorId = DefaultAnchorId, bool isReadOnly = false)
         {
             bool isCommentOrderFixed = false;
             bool canOpenAnka = false;
@@ -63,11 +64,12 @@ namespace Involver.Views.Shared.Components.CommentSection
             var model = new CommentSectionViewModel
             {
                 AnchorId = anchorId,
-                CanOpenAnka = canOpenAnka,
+                CanOpenAnka = canOpenAnka && !isReadOnly,
                 From = from,
                 FromID = fromID,
                 InstanceId = $"comments-{from.ToLower()}-{fromID}",
                 IsCommentOrderFixed = isCommentOrderFixed,
+                IsReadOnly = isReadOnly,
                 MaxLength = Parameters.CommentLength,
                 OwnerId = ownerId
             };
@@ -110,6 +112,11 @@ namespace Involver.Views.Shared.Components.CommentSection
         /// 是否固定評論排序（不顯示排序選單）
         /// </summary>
         public bool IsCommentOrderFixed { get; set; }
+
+        /// <summary>
+        /// 作品不公開，只列出既有的評論，不能新增評論或回覆
+        /// </summary>
+        public bool IsReadOnly { get; set; }
 
         /// <summary>
         /// 評論內容的字數上限

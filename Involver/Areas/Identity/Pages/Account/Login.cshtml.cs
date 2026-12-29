@@ -23,6 +23,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Areas.Identity.Pages.Account;
 
+[AllowBannedMember("帳號安全：登入、密碼、Email 與兩步驟驗證，申訴時也要能收到信")]
 [AllowAnonymous]
 public class LoginModel(SignInManager<InvolverUser> signInManager,
     ILogger<LoginModel> logger,

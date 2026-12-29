@@ -58,8 +58,8 @@ public class WorkModel(ApplicationDbContext context, UserManager<InvolverUser> u
     {
         var me = UserId;
         Title = Type == ContentStatType.Novel
-            ? await context.Novels.Where(n => n.NovelID == Id && n.ProfileID == me).Select(n => n.Title).FirstOrDefaultAsync(cancellationToken)
-            : await context.Articles.Where(a => a.ArticleID == Id && a.ProfileID == me).Select(a => a.Title).FirstOrDefaultAsync(cancellationToken);
+            ? await context.Novels.Where(n => n.NovelID == Id && n.ProfileID == me && !n.IsDeleted).Select(n => n.Title).FirstOrDefaultAsync(cancellationToken)
+            : await context.Articles.Where(a => a.ArticleID == Id && a.ProfileID == me && !a.IsDeleted).Select(a => a.Title).FirstOrDefaultAsync(cancellationToken);
 
         // 不是自己的作品一律當作不存在，不透露別人的作品是否存在
         if (Title == null)

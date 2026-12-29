@@ -3,11 +3,10 @@ using System.Security.Claims;
 using DataAccess.Data;
 using DataAccess.Services;
 
-using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels;
 
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,17 +16,14 @@ namespace Involver.Views.Shared.Components.EpisodeList
     {
         private readonly ApplicationDbContext _context;
 
-        private readonly IAuthorizationService _authorizationService;
-
-        public EpisodeListViewComponent(ApplicationDbContext context, IAuthorizationService authorizationService)
+        public EpisodeListViewComponent(ApplicationDbContext context)
         {
             _context = context;
-            _authorizationService = authorizationService;
         }
 
         /// <summary>
         /// 取得小說某一頁的章節列表（只查列表需要的欄位，不載入章節全文）。
-        /// 排定中、尚未發布的章節只列給作者與可以編輯小說的管理者（Issue #270）
+        /// 只列目前的使用者看得到的章節：看不到的小說是空的，排定中的章節只列給作者與可以編輯小說的管理員（Issue #270）
         /// </summary>
         /// <param name="novelId">小說 ID</param>
         /// <param name="pageIndex">頁碼</param>
@@ -38,10 +34,10 @@ namespace Involver.Views.Shared.Components.EpisodeList
         {
             var token = cancellationToken.CanBeCanceled ? cancellationToken : HttpContext.RequestAborted;
             var nowUtc = DateTime.UtcNow;
-            var includeScheduled = await CanSeeScheduledAsync(novelId, token);
+            var viewer = UserClaimsPrincipal.ToContentViewer(UserClaimsPrincipal.FindFirstValue(ClaimTypes.NameIdentifier));
 
             var episodes = _context.Episodes
-                .WhereVisible(nowUtc, includeScheduled)
+                .WhereReadable(viewer, nowUtc)
                 .Where(e => e.NovelID == novelId && e.IsDeleted == false)
                 .OrderByDescending(e => e.EpisodeID)
                 .Select(e => new EpisodeListItemViewModel
@@ -89,27 +85,6 @@ namespace Involver.Views.Shared.Components.EpisodeList
                     episode.ReachedEnd = reachedEnd;
                 }
             }
-        }
-
-        /// <summary>
-        /// 目前的使用者是否看得到這部小說排定中的章節（作者本人或可以編輯小說的管理者）
-        /// </summary>
-        /// <param name="novelId">小說 ID</param>
-        /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>看得到時為 true</returns>
-        private async Task<bool> CanSeeScheduledAsync(int novelId, CancellationToken cancellationToken)
-        {
-            if (UserClaimsPrincipal.Identity?.IsAuthenticated != true)
-            {
-                return false;
-            }
-
-            var novel = await _context.Novels
-                .AsNoTracking()
-                .FirstOrDefaultAsync(n => n.NovelID == novelId, cancellationToken);
-
-            return novel != null
-                && (await _authorizationService.AuthorizeAsync(UserClaimsPrincipal, novel, NovelOperations.Update)).Succeeded;
         }
     }
 }

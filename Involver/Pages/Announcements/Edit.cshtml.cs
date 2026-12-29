@@ -23,14 +23,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     [BindProperty]
     public Article Announcement { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id)
+    public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
             return NotFound();
         }
 
-        Announcement = await Context.Articles.FirstOrDefaultAsync(m => m.ArticleID == id);
+        Announcement = await Context.Articles.FirstOrDefaultAsync(m => m.ArticleID == id && m.Type == ArticleType.Announcement && !m.IsDeleted, cancellationToken);
 
         if (Announcement == null)
         {
@@ -67,7 +67,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         // Fetch data from DB to get OwnerID.
         var announcement = await Context
             .Articles
-            .FirstOrDefaultAsync(f => f.ArticleID == id, cancellationToken);
+            .FirstOrDefaultAsync(f => f.ArticleID == id && f.Type == ArticleType.Announcement && !f.IsDeleted, cancellationToken);
 
         if (announcement == null)
         {

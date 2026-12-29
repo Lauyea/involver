@@ -107,7 +107,8 @@ public class ProfileParticipationService(ApplicationDbContext context, ICoreRead
                 && !v.NormalOption!.Voting!.Episode!.IsDeleted
                 && (v.NormalOption.Voting.Episode.PublishAt == null || v.NormalOption.Voting.Episode.PublishAt <= nowUtc)
                 && !v.NormalOption.Voting.Episode.Novel!.IsDeleted
-                && !v.NormalOption.Voting.Episode.Novel.Block)
+                && !v.NormalOption.Voting.Episode.Novel.Block
+                && (v.NormalOption.Voting.CommentID == null || !v.NormalOption.Voting.Comment!.Block))
             .OrderByDescending(v => v.VoteID)
             .Skip((pageIndex - 1) * PageSize)
             .Take(PageSize)

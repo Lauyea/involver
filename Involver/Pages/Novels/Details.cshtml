@@ -13,6 +13,8 @@
     <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
 }
 
+<partial name="_ContentStatusNoticePartial" model="Model.StatusNotice" />
+
 <div class="row">
     <div class="col-lg-9">
         @* 封面用整欄寬的大圖，資訊卡往上疊一點（沿用改版前的版面） *@
@@ -103,17 +105,18 @@
                             </span>
                         </a>
                     }
-                    @if (Model.UserId != null)
+                    @* 不公開的作品不能追蹤，已經追蹤的人仍然可以取消 *@
+                    @if (Model.UserId != null && (Model.Followed || !Model.StatusNotice.IsHidden))
                     {
                         <button type="button" onclick="FollowNovel(this, @Model.Novel.NovelID)" class="btn @(Model.Followed ? "btn-secondary" : "btn-primary") novel-hero__button">@(Model.Followed ? "取消追蹤" : "追蹤創作")</button>
                     }
-                    else
+                    else if (Model.UserId == null)
                     {
                         <a class="btn btn-outline-primary novel-hero__button" asp-area="Identity" asp-page="/Account/Login" asp-route-returnUrl="@Url.Page("./Details", new { id = Model.Novel.NovelID })">登入後追蹤</a>
                     }
                     @* 贊助者頁本身有最近／本月／全部的切換，這裡只放一個入口 *@
                     <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-users me-1" aria-hidden="true"></i>贊助者</a>
-                    @if (Model.UserId == null || Model.UserId != Model.Novel.ProfileID)
+                    @if (!Model.StatusNotice.IsHidden && (Model.UserId == null || Model.UserId != Model.Novel.ProfileID))
                     {
                         <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins me-1" aria-hidden="true"></i>Involve</a>
                     }
@@ -162,7 +165,7 @@
                 </section>
             }
 
-            @if (!Model.Novel.Block)
+            @if (!Model.StatusNotice.IsHidden)
             {
                 <div class="novel-hero__list-actions">
                     @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, contentId = Model.Novel.NovelID, title = Model.Novel.Title })
@@ -216,7 +219,7 @@
 
         <section class="content-sheet" aria-labelledby="novel-comments-title">
             <h2 id="novel-comments-title" class="content-section-title">評論</h2>
-            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Novels, fromID = Model.Novel.NovelID })
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Novels, fromID = Model.Novel.NovelID, isReadOnly = Model.StatusNotice.IsHidden })
         </section>
     </div>
     <div class="col-lg-3">
@@ -227,7 +230,10 @@
     </div>
 </div>
 
-<partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Novel, Model.Novel.NovelID.ToString())" />
+@if (!Model.StatusNotice.IsHidden)
+{
+    <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Novel, Model.Novel.NovelID.ToString())" />
+}
 
 @section Scripts {
     <script src="~/js/social-actions.js" asp-append-version="true"></script>
