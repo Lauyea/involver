@@ -89,18 +89,18 @@ public class ViewsApiController(
     }
 
     /// <summary>
-    /// 讀取工作階段 cookie；沒有時建立一個（一天後到期）
+    /// 讀取工作階段 cookie；沒有或不是 GUID 時建立一個並寫回 cookie（一天後到期）
     /// </summary>
-    /// <returns>工作階段 ID</returns>
+    /// <returns>工作階段 ID，一律是 36 字的 GUID（格式 D）</returns>
     private string GetOrCreateSessionId()
     {
-        var sessionId = Request.Cookies[SessionCookieName];
-        if (!string.IsNullOrEmpty(sessionId))
+        // cookie 的值由瀏覽器送來，會寫進資料庫：只接受 GUID，並轉成固定格式
+        if (Guid.TryParse(Request.Cookies[SessionCookieName], out var existingId))
         {
-            return sessionId;
+            return existingId.ToString("D");
         }
 
-        sessionId = Guid.NewGuid().ToString();
+        var sessionId = Guid.NewGuid().ToString("D");
         Response.Cookies.Append(SessionCookieName, sessionId, new CookieOptions
         {
             Expires = DateTimeOffset.Now.AddDays(1),
