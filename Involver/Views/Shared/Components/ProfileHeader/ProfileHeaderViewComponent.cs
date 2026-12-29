@@ -1,5 +1,6 @@
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Services;
 
 using Involver.Areas.Identity.Pages.Profile;
 using Involver.Authorization.Profile;
@@ -46,9 +47,11 @@ public class ProfileHeaderViewComponent(
         var isOwner = userId == profileId;
 
         var novelCount = await context.Novels
-            .CountAsync(n => n.ProfileID == profileId && !n.IsDeleted && !n.Block, cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous)
+            .CountAsync(n => n.ProfileID == profileId, cancellationToken);
         var articleCount = await context.Articles
-            .CountAsync(a => a.ProfileID == profileId && !a.IsDeleted && !a.Block && a.Type == ArticleType.General, cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous)
+            .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.General, cancellationToken);
         var followerCount = await context.Follows
             .CountAsync(f => f.ProfileID == profileId, cancellationToken);
         var followingCount = await context.Follows

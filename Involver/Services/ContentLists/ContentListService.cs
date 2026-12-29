@@ -6,6 +6,7 @@ using DataAccess.Models.ArticleModel;
 using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -705,9 +706,11 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
     private Task<bool> IsWorkAvailableAsync(RecommendationContentType type, int workId, CancellationToken cancellationToken) => type switch
     {
         RecommendationContentType.Novel => context.Novels
-            .AnyAsync(n => n.NovelID == workId && !n.IsDeleted && !n.Block, cancellationToken),
+            .WhereInteractable()
+            .AnyAsync(n => n.NovelID == workId, cancellationToken),
         RecommendationContentType.Article => context.Articles
-            .AnyAsync(a => a.ArticleID == workId && !a.IsDeleted && !a.Block && a.Type == ArticleType.General, cancellationToken),
+            .WhereInteractable()
+            .AnyAsync(a => a.ArticleID == workId && a.Type == ArticleType.General, cancellationToken),
         _ => Task.FromResult(false),
     };
 

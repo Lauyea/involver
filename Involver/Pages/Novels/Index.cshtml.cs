@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
@@ -181,24 +182,17 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
                 break;
         }
 
-        var isAuthorized = User.IsInRole(Authorization.Novel.Novels.NovelManagersRole) ||
-                       User.IsInRole(Authorization.Novel.Novels.NovelAdministratorsRole);
-
         var currentUserId = UserManager.GetUserId(User);
+        var viewer = User.ToContentViewer(currentUserId);
 
-        // Only approved contacts are shown UNLESS you're authorized to see them
-        // or you are the owner.
-        if (!isAuthorized)
-        {
-            novels = novels.Where(a => a.Block == false
-                                        || a.ProfileID == currentUserId);
-        }
+        // 被封鎖的只有作者與管理者看得到
+        novels = novels.WhereReadable(viewer);
 
         // 不顯示軟刪除的資料
         novels = novels.Where(n => n.IsDeleted == false);
 
         // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的作品）時每次重算
-        var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, isAuthorized, currentUserId);
+        var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, viewer.CanModerateNovels, currentUserId);
         var count = await ListCountCache.GetOrCountAsync(cache, countKey, novels, cancellationToken);
 
         // 只取列表要顯示的欄位，不讀簡介與作者的完整資料

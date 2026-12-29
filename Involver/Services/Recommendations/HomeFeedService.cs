@@ -323,7 +323,8 @@ public class HomeFeedService(
     {
         var nowUtc = DateTime.UtcNow;
         return context.Novels
-            .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
+            .WhereReadable(ContentViewer.Anonymous)
+            .WhereHasPublishedEpisode(nowUtc)
             .AsNoTracking();
     }
 
@@ -419,10 +420,11 @@ public class HomeFeedService(
         var nowUtc = DateTime.UtcNow;
 
         var novels = await context.Novels
-            .Where(n => n.PrequelNovelId != null && !n.IsDeleted && !n.Block && n.CreateTime >= since && n.ProfileID != profileId)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(n => n.PrequelNovelId != null && n.CreateTime >= since && n.ProfileID != profileId)
             // 卡片會寫出前作的標題，前作不公開時不列
-            .Where(n => !n.PrequelNovel!.IsDeleted && !n.PrequelNovel.Block)
-            .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
+            .WhereNovelReadable(n => n.PrequelNovel!, ContentViewer.Anonymous)
+            .WhereHasPublishedEpisode(nowUtc)
             .Where(n => context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.PrequelNovelId))
             .Where(n => !context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == n.NovelID))
             .Where(n => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.Episode!.NovelID == n.NovelID))
@@ -433,9 +435,10 @@ public class HomeFeedService(
             .ToListAsync(cancellationToken);
 
         var articles = await context.Articles
-            .Where(a => a.PrequelArticleId != null && !a.IsDeleted && !a.Block && a.Type == ArticleType.General
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => a.PrequelArticleId != null && a.Type == ArticleType.General
                 && a.CreateTime >= since && a.ProfileID != profileId)
-            .Where(a => !a.PrequelArticle!.IsDeleted && !a.PrequelArticle.Block)
+            .WhereArticleReadable(a => a.PrequelArticle!, ContentViewer.Anonymous)
             .Where(a => context.Set<ArticleViewer>().Any(v => v.ProfileID == profileId && v.ArticleID == a.PrequelArticleId))
             .Where(a => !context.Set<ArticleViewer>().Any(v => v.ProfileID == profileId && v.ArticleID == a.ArticleID))
             .Where(a => !context.RecommendationFeedbacks.Any(f => f.ProfileId == profileId
@@ -611,7 +614,8 @@ public class HomeFeedService(
             .ToListAsync(cancellationToken);
 
         var articles = await context.Articles
-            .Where(a => !a.IsDeleted && !a.Block && a.Type == ArticleType.General && a.ProfileID != profileId)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => a.Type == ArticleType.General && a.ProfileID != profileId)
             .Where(a => a.Tags!.Any(t => categoryIds.Contains(t.TagId)))
             .Where(a => !a.ArticleViewers!.Any(v => v.ProfileID == profileId))
             .OrderByDescending(a => a.UpdateTime)
@@ -652,10 +656,7 @@ public class HomeFeedService(
         var now = DateTime.Now;
         var nowUtc = DateTime.UtcNow;
         var open = context.Votings
-            .Where(v => (v.Episode!.PublishAt == null || v.Episode.PublishAt <= nowUtc)
-                && !v.Episode!.IsDeleted
-                && !v.Episode.Novel!.IsDeleted
-                && !v.Episode.Novel.Block)
+            .WhereReadable(ContentViewer.Anonymous, nowUtc)
             .WhereOpen(now);
 
         var scopeIds = followedNovelIds.Concat(recommendedNovelIds).Distinct().ToList();
@@ -736,7 +737,8 @@ public class HomeFeedService(
         }
 
         var rows = await context.Novels
-            .Where(n => idList.Contains(n.NovelID) && !n.IsDeleted && !n.Block)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(n => idList.Contains(n.NovelID))
             .Select(n => new
             {
                 n.NovelID,
@@ -786,7 +788,8 @@ public class HomeFeedService(
         }
 
         var rows = await context.Articles
-            .Where(a => idList.Contains(a.ArticleID) && !a.IsDeleted && !a.Block && a.Type == ArticleType.General)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => idList.Contains(a.ArticleID) && a.Type == ArticleType.General)
             .Select(a => new
             {
                 a.ArticleID,

@@ -13,16 +13,19 @@
 // 連線字串：環境變數 INVOLVER_DEV_CONNECTION，預設為本機 .\SQLEXPRESS 的 Involver 資料庫。
 // 這支工具會新增與刪除資料，只能連本機資料庫；連到其他主機會直接停止。
 // 所有種子帳號的 ProfileID 都以 00000000-de00- 開頭，作品標題都以「[DEV]」開頭。
+// 另外建立一批「看不到的內容」（被封鎖、已刪除、還沒發布），標題與內文都有 VIS- 開頭的代碼，給 Tools/AuthzProbe 檢查有沒有從哪個入口露出來。
 // 角色需要的 AspNetRoles 不存在時會自動建立（名稱與 Involver/Authorization/*/*Operations.cs 相同）。
 
 using System.Text;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.CharacterModel;
 using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
 using DataAccess.Models.StatisticalData;
 
 using Microsoft.AspNetCore.Identity;
@@ -203,7 +206,7 @@ async Task SeedAsync()
             ProfileID = ownerId,
             CreateTime = now.AddDays(-ageDays),
             UpdateTime = now.AddDays(-ageDays),
-            Type = DataAccess.Common.ArticleType.General,
+            Type = ArticleType.General,
         };
         context.Articles.Add(article);
         return article;
@@ -231,10 +234,10 @@ async Task SeedAsync()
     };
     var mainLine = AddNovel(author, "測試主線：可以引用支線的結果", 1, 25);
     mainLine.Series = series;
-    mainLine.SeriesRole = DataAccess.Common.NovelSeriesRole.MainLine;
+    mainLine.SeriesRole = NovelSeriesRole.MainLine;
     var sideStory = AddNovel(author, "測試支線：開放角色募集", 1, 20);
     sideStory.Series = series;
-    sideStory.SeriesRole = DataAccess.Common.NovelSeriesRole.CanonSideStory;
+    sideStory.SeriesRole = NovelSeriesRole.CanonSideStory;
     context.CharacterRecruitments.Add(new CharacterRecruitment
     {
         Novel = sideStory,
@@ -249,7 +252,7 @@ async Task SeedAsync()
                 ProfileId = reader,
                 CharacterName = "測試嚮導",
                 ValuesJson = "[]",
-                Status = DataAccess.Common.CharacterSubmissionStatus.Adopted,
+                Status = CharacterSubmissionStatus.Adopted,
                 CreatedAt = DateTime.UtcNow,
                 ReviewedAt = DateTime.UtcNow,
             },
@@ -257,8 +260,10 @@ async Task SeedAsync()
     });
     context.CoreReaders.Add(new CoreReader { Series = series, ProfileId = reader, CreatedAt = DateTime.UtcNow });
 
+    AddHiddenContent(context, category, series);
+
     var feedback = AddArticle(reader, "測試意見回饋", "這是一則測試用的意見回饋。", 4);
-    feedback.Type = DataAccess.Common.ArticleType.Feedback;
+    feedback.Type = ArticleType.Feedback;
 
     // 作者在章節開放的安價，與讀者的回覆
     var ankaComment = new Comment
@@ -295,7 +300,148 @@ async Task SeedAsync()
     AddList($"{TitlePrefix}已刪除的清單", ContentListKind.Custom, ContentListVisibility.Private, isDeleted: true);
 
     await context.SaveChangesAsync();
-    Console.WriteLine($"已建立 {accounts.Length} 個測試帳號、5 部小說、2 篇文章、1 則意見回饋、1 個系列、4 份清單。");
+    Console.WriteLine($"已建立 {accounts.Length} 個測試帳號、5 部小說、2 篇文章、1 則意見回饋、1 個系列、4 份清單，以及 AuthzProbe 用的看不到的內容。");
+}
+
+// 被封鎖、已刪除、還沒發布的內容各一份，底下有讀者的評論、回覆、投票、追蹤、清單等資料：
+// 作品看不到時，這些資料的入口（個人頁、清單、系列）也不能露出它。瀏覽數設得很高，條件漏掉時會排在列表最前面
+void AddHiddenContent(ApplicationDbContext context, Tag? category, Series series)
+{
+    const int highViews = 99999;
+    var list = new ContentList
+    {
+        ProfileId = reader,
+        Kind = ContentListKind.Custom,
+        Visibility = ContentListVisibility.Public,
+        Title = $"{TitlePrefix}可見性測試清單",
+        CreateTime = now.AddDays(-3),
+        UpdateTime = now.AddDays(-3),
+        Items = [],
+    };
+    context.ContentLists.Add(list);
+
+    void AddThread(string code, Action<Comment> attach, bool isBlocked = false)
+    {
+        var comment = new Comment { Content = $"<p>{code} 評論</p>", ProfileID = reader, UpdateTime = now, Block = isBlocked };
+        attach(comment);
+        // 只封鎖評論時，底下的回覆本身沒有被封鎖，照常顯示，所以不帶代碼
+        var message = new Message { Content = isBlocked ? "<p>【測試回覆】評論被封鎖，這則回覆沒有。</p>" : $"<p>{code} 回覆</p>", ProfileID = reader, Comment = comment, UpdateTime = now };
+        context.Messages.Add(message);
+        context.Agrees.Add(new Agree { Comment = comment, ProfileID = author, UpdateTime = now });
+        context.Agrees.Add(new Agree { Message = message, ProfileID = author, UpdateTime = now });
+    }
+
+    Episode AddEpisode(string code, Novel novel, DateTime publishAt, bool isDeleted = false)
+    {
+        var episode = new Episode
+        {
+            Title = $"{code} 章節",
+            Content = $"<p>【測試資料】{code} 內文。</p>",
+            OwnerID = author,
+            Novel = novel,
+            UpdateTime = now,
+            PublishAt = publishAt,
+            IsScheduled = publishAt > DateTime.UtcNow,
+            IsDeleted = isDeleted,
+            NotifiedAt = DateTime.UtcNow,
+            HasVoting = true,
+        };
+        var option = new NormalOption { OwnerID = author, Content = $"{code} 選項一" };
+        context.Votings.Add(new Voting
+        {
+            OwnerID = author,
+            Title = $"{code} 投票",
+            Episode = episode,
+            CreateTime = now,
+            DeadLine = now.AddDays(30),
+            Limit = LimitType.Time,
+            Policy = PolicyType.Equality,
+            NormalOptions = [option, new NormalOption { OwnerID = author, Content = $"{code} 選項二" }],
+        });
+        context.Votes.Add(new Vote { OwnerID = reader, NormalOption = option, CreatedAt = DateTime.UtcNow, CoinType = CoinType.Virtual });
+        context.EpisodeReads.Add(new EpisodeRead { ProfileId = reader, Episode = episode, FirstReadAt = DateTime.UtcNow, LastReadAt = DateTime.UtcNow });
+        AddThread(code, c => c.Episode = episode);
+        return episode;
+    }
+
+    Novel AddNovel(string code, bool isBlocked, bool isDeleted)
+    {
+        var novel = new Novel
+        {
+            Title = $"{TitlePrefix}{code} 小說",
+            Introduction = $"【測試資料】{code} 簡介。",
+            ProfileID = author,
+            CreateTime = now,
+            UpdateTime = now,
+            Block = isBlocked,
+            IsDeleted = isDeleted,
+            TotalViews = highViews,
+            DailyView = highViews,
+            Series = series,
+            SeriesRole = NovelSeriesRole.CanonSideStory,
+            Tags = category is null ? [] : [category],
+        };
+        context.Follows.Add(new Follow { FollowerID = reader, Novel = novel, UpdateTime = now });
+        context.Involvings.Add(new Involving { InvolverID = reader, Novel = novel, Value = 10, TotalValue = 10, LastTime = now });
+        context.ContentLikes.Add(new ContentLike { ProfileId = reader, Novel = novel, CreateTime = now });
+        context.Set<NovelViewer>().Add(new NovelViewer { ProfileID = reader, Novel = novel, ViewDate = now });
+        list.Items!.Add(new ContentListItem { Novel = novel, SortOrder = list.Items.Count + 1, AddedTime = now });
+        AddThread(code, c => c.Novel = novel);
+        AddEpisode(code, novel, DateTime.UtcNow.AddHours(-1));
+        return novel;
+    }
+
+    void AddArticle(string code, ArticleType type, string ownerId, bool isBlocked, bool isDeleted)
+    {
+        var article = new Article
+        {
+            Title = $"{TitlePrefix}{code} 文章",
+            Content = $"<p>【測試資料】{code} 內文。</p>",
+            ProfileID = ownerId,
+            CreateTime = now,
+            UpdateTime = now,
+            Type = type,
+            Block = isBlocked,
+            IsDeleted = isDeleted,
+            TotalViews = highViews,
+            DailyView = highViews,
+            NotifiedAt = DateTime.UtcNow,
+        };
+        AddThread(code, c => c.Article = article);
+        if (type == ArticleType.General)
+        {
+            article.Series = series;
+            context.Involvings.Add(new Involving { InvolverID = reader, Article = article, Value = 10, TotalValue = 10, LastTime = now });
+            context.ContentLikes.Add(new ContentLike { ProfileId = reader, Article = article, CreateTime = now });
+            context.Set<ArticleViewer>().Add(new ArticleViewer { ProfileID = reader, Article = article, ViewDate = now });
+            list.Items!.Add(new ContentListItem { Article = article, SortOrder = list.Items.Count + 1, AddedTime = now });
+        }
+    }
+
+    AddNovel("VIS-NOVEL-BLOCKED", isBlocked: true, isDeleted: false);
+    AddNovel("VIS-NOVEL-DELETED", isBlocked: false, isDeleted: true);
+
+    // 公開小說裡看不到的章節與被封鎖的評論；小說本身是公開的，所以不帶代碼
+    var open = new Novel
+    {
+        Title = $"{TitlePrefix}可見性測試：公開的小說",
+        Introduction = "【測試資料】裡面有排定中與已刪除的章節。",
+        ProfileID = author,
+        CreateTime = now.AddDays(-15),
+        UpdateTime = now.AddDays(-15),
+        Tags = category is null ? [] : [category],
+    };
+    context.Follows.Add(new Follow { FollowerID = reader, Novel = open, UpdateTime = now });
+    var openEpisode = new Episode { Title = "第 1 章", Content = "<p>【測試資料】公開的章節。</p>", OwnerID = author, Novel = open, UpdateTime = now.AddDays(-15), NotifiedAt = DateTime.UtcNow };
+    AddThread("VIS-COMMENT-BLOCKED", c => c.Episode = openEpisode, isBlocked: true);
+    AddEpisode("VIS-EP-DELETED", open, DateTime.UtcNow.AddHours(-2), isDeleted: true);
+    AddEpisode("VIS-EP-SCHEDULED", open, DateTime.UtcNow.AddYears(1));
+
+    foreach (var (name, type, ownerId) in new[] { ("ARTICLE", ArticleType.General, author), ("FEEDBACK", ArticleType.Feedback, author), ("NOTICE", ArticleType.Announcement, administrator) })
+    {
+        AddArticle($"VIS-{name}-BLOCKED", type, ownerId, isBlocked: true, isDeleted: false);
+        AddArticle($"VIS-{name}-DELETED", type, ownerId, isBlocked: false, isDeleted: true);
+    }
 }
 
 // ── 列出 ──────────────────────────────
@@ -333,6 +479,14 @@ async Task CleanAsync()
 
         -- 評論投票參照評論（外鍵是 NoAction，Issue #426），要先解除才能刪評論；投票本身跟著章節刪除
         UPDATE Votings SET CommentID = NULL WHERE OwnerID LIKE {0};
+        -- 按讚參照評論與回覆（外鍵是 NoAction），要先刪，評論才能連同回覆一起刪除
+        DECLARE @comments TABLE (Id int PRIMARY KEY);
+        INSERT INTO @comments SELECT CommentID FROM Comments WHERE ProfileID LIKE {0}
+            OR NovelID IN (SELECT Id FROM @novels)
+            OR EpisodeID IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
+            OR ArticleID IN (SELECT Id FROM @articles);
+        DELETE FROM Agrees WHERE CommentID IN (SELECT Id FROM @comments)
+            OR MessageID IN (SELECT m.MessageID FROM Messages m WHERE m.ProfileID LIKE {0} OR m.CommentID IN (SELECT Id FROM @comments));
         DELETE FROM Comments WHERE NovelID IN (SELECT Id FROM @novels)
             OR EpisodeID IN (SELECT e.EpisodeID FROM Episodes e WHERE e.NovelID IN (SELECT Id FROM @novels))
             OR ArticleID IN (SELECT Id FROM @articles);
@@ -341,7 +495,7 @@ async Task CleanAsync()
         DELETE FROM ContentListItems WHERE NovelId IN (SELECT Id FROM @novels) OR ArticleId IN (SELECT Id FROM @articles)
             OR ContentListId IN (SELECT ContentListId FROM ContentLists WHERE ProfileId LIKE {0});
         DELETE FROM ContentLikes WHERE NovelId IN (SELECT Id FROM @novels) OR ArticleId IN (SELECT Id FROM @articles);
-        DELETE FROM Involvings WHERE NovelID IN (SELECT Id FROM @novels);
+        DELETE FROM Involvings WHERE NovelID IN (SELECT Id FROM @novels) OR ArticleID IN (SELECT Id FROM @articles);
         DELETE FROM NovelViewer WHERE NovelID IN (SELECT Id FROM @novels);
         DELETE FROM ArticleViewer WHERE ArticleID IN (SELECT Id FROM @articles);
         DELETE FROM Views WHERE NovelId IN (SELECT Id FROM @novels) OR ArticleId IN (SELECT Id FROM @articles);

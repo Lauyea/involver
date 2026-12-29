@@ -302,10 +302,9 @@ public class CharacterRecruitmentService(
     public async Task<RecruitmentPublicView> GetPublicAsync(int novelId, string viewerId, CancellationToken cancellationToken = default)
     {
         var data = await context.CharacterRecruitments
+            .WhereNovelReadable(r => r.Novel!, ContentViewer.Anonymous)
             .Where(r => r.NovelId == novelId
-                && !r.Novel!.IsDeleted
-                && !r.Novel.Block
-                && r.Novel.SeriesId != null
+                && r.Novel!.SeriesId != null
                 && !r.Novel.Series!.IsDeleted
                 && r.Novel.SeriesRole != NovelSeriesRole.MainLine)
             .Select(r => new
@@ -479,13 +478,10 @@ public class CharacterRecruitmentService(
         var seriesId = submission.Recruitment!.Novel!.SeriesId;
         var nowUtc = DateTime.UtcNow;
         var episode = await context.Episodes
+            .WhereReadable(ContentViewer.Anonymous, nowUtc)
             .Where(e => e.EpisodeID == episodeId
-                && !e.IsDeleted
-                && !e.Novel!.IsDeleted
-                && !e.Novel.Block
-                && e.Novel.SeriesId == seriesId
+                && e.Novel!.SeriesId == seriesId
                 && e.Novel.ProfileID == ownerId)
-            .WherePublished(nowUtc)
             .Select(e => new { e.EpisodeID, e.Title })
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
@@ -776,8 +772,8 @@ public class CharacterRecruitmentService(
         var ids = rows.Select(r => r.CharacterSubmissionId).ToList();
         var nowUtc = DateTime.UtcNow;
         var appearances = await context.EpisodeCharacters
-            .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted
-                && !c.Episode.Novel!.IsDeleted && !c.Episode.Novel.Block)
+            .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted)
+            .WhereNovelReadable(c => c.Episode!.Novel!, ContentViewer.Anonymous)
             .Where(c => includeScheduled || c.Episode!.PublishAt == null || c.Episode.PublishAt <= nowUtc)
             .OrderBy(c => c.EpisodeId)
             .Select(c => new { c.CharacterSubmissionId, c.EpisodeCharacterId, c.EpisodeId, NovelTitle = c.Episode!.Novel!.Title, EpisodeTitle = c.Episode.Title })

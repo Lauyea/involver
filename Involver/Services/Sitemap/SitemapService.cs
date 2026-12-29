@@ -62,7 +62,7 @@ public class SitemapService(ApplicationDbContext context, IMemoryCache cache) : 
         entries.AddRange(StaticPaths.Select(path => new SitemapEntry(path, null)));
 
         var novels = await context.Novels
-            .Where(n => !n.IsDeleted && !n.Block)
+            .WhereReadable(ContentViewer.Anonymous)
             .OrderBy(n => n.NovelID)
             .Select(n => new { n.NovelID, n.UpdateTime })
             .AsNoTracking()
@@ -73,7 +73,7 @@ public class SitemapService(ApplicationDbContext context, IMemoryCache cache) : 
             .WherePublished(nowUtc)
             .Where(e => !e.IsDeleted);
         var episodes = await publishedEpisodes
-            .Where(e => !e.Novel!.IsDeleted && !e.Novel.Block)
+            .WhereNovelReadable(e => e.Novel!, ContentViewer.Anonymous)
             // 付費限定的創作：最新一章只有付費會員能讀，不給搜尋引擎
             .Where(e => !e.Novel!.PrimeRead || publishedEpisodes.Any(later => later.NovelID == e.NovelID && later.EpisodeID > e.EpisodeID))
             .OrderBy(e => e.EpisodeID)
@@ -83,7 +83,7 @@ public class SitemapService(ApplicationDbContext context, IMemoryCache cache) : 
         entries.AddRange(episodes.Select(e => new SitemapEntry($"/{Parameters.Episodes}/Details?id={e.EpisodeID}", e.UpdateTime)));
 
         var articles = await context.Articles
-            .Where(a => !a.IsDeleted && !a.Block)
+            .WhereReadable(ContentViewer.Anonymous)
             .Where(a => a.Type == ArticleType.General || a.Type == ArticleType.Announcement)
             .OrderBy(a => a.ArticleID)
             .Select(a => new { a.ArticleID, a.Type, a.UpdateTime })

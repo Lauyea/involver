@@ -22,7 +22,7 @@ namespace DataAccess.Services
         bool CanModerateArticles = false)
     {
         /// <summary>
-        /// 未登入的訪客；用這個身分篩選，留下的就是所有人都看得到的內容
+        /// 未登入的訪客；用這個身分篩選，留下的就是所有人都看得到的內容（公開列表、推薦、sitemap 都用它）
         /// </summary>
         public static readonly ContentViewer Anonymous = new((string?)null);
     }
@@ -146,6 +146,27 @@ namespace DataAccess.Services
             => query.Where(On(article, ArticleReadable(viewer)));
 
         /// <summary>
+        /// 指向的章節看得到的資料，例如投票的票與章節引用
+        /// </summary>
+        /// <typeparam name="T">資料的型別</typeparam>
+        /// <param name="query">查詢</param>
+        /// <param name="episode">指向章節的導覽屬性；一定要有值（可為 null 的外鍵要先篩掉 null）</param>
+        /// <param name="viewer">觀看者</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <returns>章節看得到的資料</returns>
+        public static IQueryable<T> WhereEpisodeReadable<T>(this IQueryable<T> query, Expression<Func<T, Episode>> episode, ContentViewer viewer, DateTime nowUtc)
+            => query.Where(On(episode, EpisodeReadable(viewer, nowUtc)));
+
+        /// <summary>
+        /// 至少有一個已發布、沒有刪除的章節的小說：推薦與動態不列出還沒有內容的小說（排定中的章節不算，Issue #270）
+        /// </summary>
+        /// <param name="query">小說查詢</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <returns>有章節可以讀的小說；小說本身看不看得到要另外用 <c>WhereReadable</c> 篩選</returns>
+        public static IQueryable<Novel> WhereHasPublishedEpisode(this IQueryable<Novel> query, DateTime nowUtc)
+            => query.Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)));
+
+        /// <summary>
         /// 能互動的小說（評論、追蹤、Involve）
         /// </summary>
         /// <param name="query">小說查詢</param>
@@ -190,6 +211,12 @@ namespace DataAccess.Services
         /// <returns>條件</returns>
         private static Expression<Func<Novel, bool>> NovelReadable(ContentViewer viewer)
         {
+            // 訪客只看得到公開的，條件和能互動的相同；直接用它，SQL 不會多出一定不成立的條件
+            if (viewer == ContentViewer.Anonymous)
+            {
+                return NovelInteractable;
+            }
+
             var profileId = viewer.ProfileId;
             var canModerate = viewer.CanModerateNovels;
             return n => canModerate || (!n.IsDeleted && (!n.Block || n.ProfileID == profileId));
@@ -202,6 +229,11 @@ namespace DataAccess.Services
         /// <returns>條件</returns>
         private static Expression<Func<Article, bool>> ArticleReadable(ContentViewer viewer)
         {
+            if (viewer == ContentViewer.Anonymous)
+            {
+                return ArticleInteractable;
+            }
+
             var profileId = viewer.ProfileId;
             var canModerate = viewer.CanModerateArticles;
             return a => canModerate || (!a.IsDeleted && (!a.Block || a.ProfileID == profileId));
@@ -215,6 +247,13 @@ namespace DataAccess.Services
         /// <returns>條件</returns>
         private static Expression<Func<Episode, bool>> EpisodeReadable(ContentViewer viewer, DateTime nowUtc)
         {
+            if (viewer == ContentViewer.Anonymous)
+            {
+                return And(
+                    e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc),
+                    On<Episode, Novel>(e => e.Novel!, NovelInteractable));
+            }
+
             var profileId = viewer.ProfileId;
             var canModerate = viewer.CanModerateNovels;
             var canEdit = viewer.CanEditNovels;

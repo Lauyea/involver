@@ -3,6 +3,7 @@ using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.Recommendation;
 using DataAccess.Services.Sequels;
+using DataAccess.Services;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -616,14 +617,16 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         var articleExclude = type == RecommendationContentType.Article ? excludeSameType.ToList() : [];
 
         var novels = await context.Novels
-            .Where(n => n.SeriesId == seriesId && !n.IsDeleted && !n.Block && !novelExclude.Contains(n.NovelID))
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(n => n.SeriesId == seriesId && !novelExclude.Contains(n.NovelID))
             .OrderByDescending(n => n.UpdateTime)
             .Take(OtherWorksCount)
             .Select(n => new { Link = new WorkLink(RecommendationContentType.Novel, n.NovelID, n.Title), n.UpdateTime })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         var articles = await context.Articles
-            .Where(a => a.SeriesId == seriesId && !a.IsDeleted && !a.Block && a.Type == ArticleType.General && !articleExclude.Contains(a.ArticleID))
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => a.SeriesId == seriesId && a.Type == ArticleType.General && !articleExclude.Contains(a.ArticleID))
             .OrderByDescending(a => a.UpdateTime)
             .Take(OtherWorksCount)
             .Select(a => new { Link = new WorkLink(RecommendationContentType.Article, a.ArticleID, a.Title), a.UpdateTime })

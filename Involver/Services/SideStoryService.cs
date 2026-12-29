@@ -160,7 +160,8 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
 
         return await context.Novels
             .Where(n => n.AnchorEpisodeID == episodeId && n.SeriesId == episode.SeriesId)
-            .Where(n => n.SeriesRole != NovelSeriesRole.MainLine && !n.IsDeleted && !n.Block)
+            .Where(n => n.SeriesRole != NovelSeriesRole.MainLine)
+            .WhereReadable(ContentViewer.Anonymous)
             .OrderBy(n => n.CreateTime)
             .ThenBy(n => n.NovelID)
             .Select(n => new SideStoryLink(n.NovelID, n.Title, n.SeriesRole, n.SideStoryStatus.WithEnd(n.End), n.AnchorNote))
@@ -187,10 +188,9 @@ public class SideStoryService(ApplicationDbContext context) : ISideStoryService
         {
             var nowUtc = DateTime.UtcNow;
             var episode = await context.Episodes
-                .WherePublished(nowUtc)
-                .Where(e => e.EpisodeID == episodeId && !e.IsDeleted)
+                .WhereReadable(ContentViewer.Anonymous, nowUtc)
+                .Where(e => e.EpisodeID == episodeId)
                 .Where(e => e.Novel!.SeriesId == novel.SeriesId && e.Novel.SeriesRole == NovelSeriesRole.MainLine)
-                .Where(e => !e.Novel.IsDeleted && !e.Novel.Block)
                 .Select(e => new { e.EpisodeID, e.Title, e.NovelID, NovelTitle = e.Novel!.Title })
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken);
