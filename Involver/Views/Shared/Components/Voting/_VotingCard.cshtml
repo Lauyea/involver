@@ -11,7 +11,7 @@
         <p v-else-if="voting.policy === 1" class="voting-card__policy">出多少 In 幣由你決定，出得越多，這一票越重。</p>
     </div>
     <div class="card-body">
-        <form v-if="!voting.voted && !voting.end" @@submit.prevent="castVoteAsync(voting.votingID)">
+        <form v-if="!voting.voted && !voting.end" data-js-submit @@submit.prevent="castVoteAsync(voting.votingID)">
             <fieldset class="vote-options">
                 <legend class="visually-hidden">{{ voting.title }}：選擇一個選項</legend>
                 <label v-for="option in voting.options" :key="option.normalOptionID" class="vote-option" :for="'@(Model.IdPrefix)option-' + option.normalOptionID">
