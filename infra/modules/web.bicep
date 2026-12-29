@@ -217,3 +217,6 @@ resource functionAppScmPolicy 'Microsoft.Web/sites/basicPublishingCredentialsPol
     allow: false
   }
 }
+
+@description('網站的 App Service 方案資源 ID')
+output webPlanId string = webPlan.id

@@ -578,3 +578,6 @@ resource involver_unconfirmed_ratio 'microsoft.insights/scheduledQueryRules@2023
 
 @description('Application Insights 資源 ID')
 output appInsightsId string = appInsights.id
+
+@description('收警示通知的 Action Group 資源 ID')
+output alertsActionGroupId string = alertsActionGroup.id

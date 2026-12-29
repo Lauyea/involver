@@ -3,7 +3,7 @@
     Issue #259：用 Azure PowerShell 建立 Involver 的 Azure Monitor 警示（內容與 docs/azure-alerts.md 一致）。
 
 .DESCRIPTION
-    依 -Phase 分三個階段執行，建議依序跑：
+    依 -Phase 分階段執行，前三個建議依序跑：
 
       Check         只讀取，不修改任何東西：列出 App Insights 的角色名稱、確認 Function App 的連線字串、
                     保留天數、網站的 Log 等級覆寫。先跑這個，確認 -WebRoleName / -FunctionRoleName。
@@ -11,12 +11,13 @@
                     每日資料量上限與每月預算。
       AfterDeploy   PR 部署後才執行：設定網站的 Monitoring__AppInsightsResourceId、
                     建立依賴新 EventId 的警示（#3、#9、#11、#12）。
+      Resources     資料庫與 App Service 方案的用量警示（#14～#17）。需要已經有 Action Group，其他階段不用先跑。
 
     所有建立的動作都是「建立或更新」，重跑會覆蓋成這份腳本的設定。
     在 Portal 改過門檻時，請同步改這份腳本與 docs/azure-alerts.md，否則重跑會改回來。
 
     需要的模組：
-      Install-Module Az.Accounts, Az.Monitor, Az.ApplicationInsights, Az.OperationalInsights, Az.Websites -Scope CurrentUser
+      Install-Module Az.Accounts, Az.Monitor, Az.ApplicationInsights, Az.OperationalInsights, Az.Resources, Az.Websites -Scope CurrentUser
 
 .EXAMPLE
     Connect-AzAccount
@@ -25,12 +26,16 @@
 .EXAMPLE
     ./docs/azure-alerts.ps1 -Phase BeforeDeploy -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> `
         -FunctionAppName <func> -WebRoleName <web 角色> -FunctionRoleName <排程角色> -AlertEmail <你的 Email> -MonthlyBudget 30
+
+.EXAMPLE
+    ./docs/azure-alerts.ps1 -Phase Resources -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> `
+        -FunctionAppName <func> -SqlServerName <sql> -SqlDatabaseName <db> -WhatIf
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
     # 執行階段
     [Parameter(Mandatory)]
-    [ValidateSet('Check', 'BeforeDeploy', 'AfterDeploy')]
+    [ValidateSet('Check', 'BeforeDeploy', 'AfterDeploy', 'Resources')]
     [string] $Phase,
 
     # App Insights、網站、Function App 所在的資源群組
@@ -57,6 +62,12 @@ param(
 
     # 收通知的 Email（Action Group 的 Email 與 Azure 手機 App 推播都用這個帳號）
     [string] $AlertEmail,
+
+    # 資料庫所在的 SQL Server 名稱（-Phase Resources 使用）
+    [string] $SqlServerName,
+
+    # 資料庫名稱（-Phase Resources 使用）
+    [string] $SqlDatabaseName,
 
     # 每月預算（訂閱的計費幣別）；0 表示不建立預算
     [decimal] $MonthlyBudget = 0,
@@ -195,6 +206,35 @@ function Set-InvolverLogAlert {
 
 <#
 .SYNOPSIS
+    建立或更新一條資源用量的 metric 警示：指標（百分比）超過門檻時通知
+#>
+function Set-InvolverUsageAlert {
+    param(
+        [Parameter(Mandatory)] [string] $Name,
+        [Parameter(Mandatory)] [string] $ResourceId,
+        [Parameter(Mandatory)] [string] $MetricNamespace,
+        [Parameter(Mandatory)] [string] $MetricName,
+        [Parameter(Mandatory)] [ValidateSet('Average', 'Maximum')] [string] $TimeAggregation,
+        [Parameter(Mandatory)] [double] $Threshold,
+        [Parameter(Mandatory)] [int] $Severity,
+        [Parameter(Mandatory)] [TimeSpan] $Frequency,
+        [Parameter(Mandatory)] [TimeSpan] $Window,
+        [Parameter(Mandatory)] [string] $Description
+    )
+
+    $criteria = New-AzMetricAlertRuleV2Criteria -MetricNamespace $MetricNamespace -MetricName $MetricName `
+        -TimeAggregation $TimeAggregation -Operator GreaterThan -Threshold $Threshold
+
+    if ($PSCmdlet.ShouldProcess($Name, '建立或更新 metric 警示')) {
+        Add-AzMetricAlertRuleV2 -Name $Name -ResourceGroupName $ResourceGroupName -TargetResourceId $ResourceId `
+            -Condition $criteria -WindowSize $Window -Frequency $Frequency -Severity $Severity `
+            -ActionGroupId $script:actionGroupId -Description $Description -ErrorAction Stop | Out-Null
+        Write-Host "  已建立：$Name"
+    }
+}
+
+<#
+.SYNOPSIS
     取得 Action Group 的 Resource ID（BeforeDeploy 建立，AfterDeploy 沿用）
 #>
 function Get-InvolverActionGroupId {
@@ -312,6 +352,48 @@ AppRequests
     }
 
     Write-Host "App Insights Resource ID（AfterDeploy 會設定到網站）：$appInsightsId"
+    return
+}
+
+# ---------------------------------------------------------------------------
+# Resources：資料庫與 App Service 方案的用量警示
+# ---------------------------------------------------------------------------
+
+if ($Phase -eq 'Resources') {
+    if (-not $SqlServerName -or -not $SqlDatabaseName) {
+        throw '-Phase Resources 必須指定 -SqlServerName 與 -SqlDatabaseName。'
+    }
+
+    $script:actionGroupId = Get-InvolverActionGroupId
+    # 找不到時 Get-AzResource 不一定會報錯，所以自己檢查
+    $databaseId = (Get-AzResource -ResourceGroupName $ResourceGroupName -ResourceType 'Microsoft.Sql/servers/databases' `
+            -Name "$SqlServerName/$SqlDatabaseName" -ErrorAction SilentlyContinue).ResourceId
+    if (-not $databaseId) {
+        throw "找不到資料庫 $SqlServerName/$SqlDatabaseName。"
+    }
+    $webPlanId = (Get-AzWebApp -ResourceGroupName $ResourceGroupName -Name $WebAppName -ErrorAction Stop).ServerFarmId
+
+    Write-Host '== 資料庫與 App Service 方案的用量警示 =='
+    $databaseMetric = @{ ResourceId = $databaseId; MetricNamespace = 'Microsoft.Sql/servers/databases' }
+
+    Set-InvolverUsageAlert @databaseMetric -Name 'involver-db-storage' -Severity 2 -Description '#14 資料庫容量超過上限的 60%' `
+        -MetricName 'storage_percent' -TimeAggregation Maximum -Threshold 60 `
+        -Frequency (New-TimeSpan -Minutes 15) -Window (New-TimeSpan -Hours 1)
+
+    # 警示觸發後要等解除才會再通知，所以快滿時另外用一條提醒
+    Set-InvolverUsageAlert @databaseMetric -Name 'involver-db-storage-critical' -Severity 1 -Description '#15 資料庫容量超過上限的 85%，滿了就不能寫入' `
+        -MetricName 'storage_percent' -TimeAggregation Maximum -Threshold 85 `
+        -Frequency (New-TimeSpan -Minutes 15) -Window (New-TimeSpan -Hours 1)
+
+    Set-InvolverUsageAlert @databaseMetric -Name 'involver-db-dtu' -Severity 2 -Description '#16 資料庫 DTU 的 15 分鐘平均超過 80%' `
+        -MetricName 'dtu_consumption_percent' -TimeAggregation Average -Threshold 80 `
+        -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 15)
+
+    # 平時就在 77% 左右，偶爾短暫到 100%，所以看 15 分鐘平均
+    Set-InvolverUsageAlert -Name 'involver-plan-memory' -Severity 2 -Description '#17 App Service 方案記憶體的 15 分鐘平均超過 90%' `
+        -ResourceId $webPlanId -MetricNamespace 'Microsoft.Web/serverfarms' -MetricName 'MemoryPercentage' `
+        -TimeAggregation Average -Threshold 90 `
+        -Frequency (New-TimeSpan -Minutes 5) -Window (New-TimeSpan -Minutes 15)
     return
 }
 

@@ -105,3 +105,12 @@ module security 'modules/security.bicep' = {
     webAppPrincipalId: webAppPrincipalId
   }
 }
+
+module resourceAlerts 'modules/resource-alerts.bicep' = {
+  name: 'resource-alerts'
+  params: {
+    actionGroupId: monitoring.outputs.alertsActionGroupId
+    databaseId: data.outputs.databaseId
+    webPlanId: web.outputs.webPlanId
+  }
+}
