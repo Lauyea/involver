@@ -6355,6 +6355,122 @@ html:has(.recruitment-card__actions) {
     color: var(--md-on-surface-variant);
 }
 
+/* 新增、編輯章節時勾選出場角色（_CharacterPickerPartial、episode-character-picker.js）：角色再多也只在框內捲動 */
+.character-picker__search {
+    margin-bottom: 8px;
+    min-height: 40px;
+}
+
+.character-picker__list {
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    max-height: 320px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+}
+
+.character-picker__group-title {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    padding: 8px 8px 4px;
+}
+
+.character-picker__option {
+    align-items: center;
+    border-radius: 8px;
+    cursor: pointer;
+    display: flex;
+    gap: 12px;
+    min-height: 48px;
+    padding: 4px 8px;
+}
+
+    .character-picker__option:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+    }
+
+.character-picker__input {
+    flex: 0 0 auto;
+    margin-top: 0;
+}
+
+.character-picker__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.character-picker__creator {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+.character-picker__empty {
+    color: var(--md-on-surface-variant);
+    margin: 0;
+    padding: 12px 8px;
+}
+
+/* 章節末尾的讀者原創角色（_EpisodeCharacterCreditsPartial）：每個角色一個小框，橫向排列、自動換行 */
+.character-credits__hint {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+    margin-bottom: 8px;
+}
+
+.character-credits__list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.character-credits__item {
+    align-items: center;
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 8px;
+    column-gap: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    padding: 0 12px;
+}
+
+.character-credits__name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.character-credits__creator {
+    align-items: center;
+    display: inline-flex;
+    font-size: .875rem;
+    min-height: 40px;
+    overflow-wrap: anywhere;
+}
+
+.character-credits__more-summary {
+    color: var(--md-primary);
+    cursor: pointer;
+    margin-top: 8px;
+    padding: 10px 0;
+}
+
+    .character-credits__more-summary:hover {
+        text-decoration: underline;
+    }
+
+    .character-credits__more-summary:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
 /* 主線引用的支線結果（Issue #340 影響回流） */
 .citation-list {
     display: flex;

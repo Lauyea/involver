@@ -441,6 +441,17 @@ public sealed record RecruitmentPublicView(
 public sealed record EpisodeCharacterCredit(string CharacterName, string CreatorId, string CreatorName);
 
 /// <summary>
+/// 新增、編輯章節時可以勾選的出場角色（同一個系列裡採用的投稿）
+/// </summary>
+/// <param name="SubmissionId">投稿 ID</param>
+/// <param name="CharacterName">角色名稱</param>
+/// <param name="CreatorName">原創者名稱</param>
+/// <param name="NovelId">募集這個角色的小說 ID</param>
+/// <param name="NovelTitle">募集這個角色的小說標題</param>
+/// <param name="IsMarked">已經標記在這一章出場</param>
+public sealed record EpisodeCharacterOption(int SubmissionId, string CharacterName, string CreatorName, int NovelId, string NovelTitle, bool IsMarked);
+
+/// <summary>
 /// 操作結果
 /// </summary>
 /// <param name="ErrorMessage">失敗原因；成功時為 null</param>
