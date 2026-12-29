@@ -98,6 +98,7 @@ resource usageAlerts 'Microsoft.Insights/metricAlerts@2018-03-01' = [
             // docs/azure-alerts.ps1 的 cmdlet 固定用這個名稱
             name: 'metric1'
             operator: 'GreaterThan'
+            skipMetricValidation: false
             threshold: alert.threshold
             timeAggregation: alert.timeAggregation
           }
