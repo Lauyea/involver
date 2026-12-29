@@ -26,6 +26,8 @@
 
 <div class="reader-page">
 
+<partial name="_ContentStatusNoticePartial" model="Model.StatusNotice" />
+
 @if (Model.IsSchedulePending)
 {
     <div class="alert alert-info d-flex flex-wrap align-items-center gap-2" role="status">
@@ -88,14 +90,14 @@
     @if (Model.UserID != null)
     {
         @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報。排定中的章節不記閱讀紀錄 *@
-        @if (!Model.IsSchedulePending)
+        @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden)
         {
             <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
         }
         @Html.AntiForgeryToken()
     }
-    @* 作者預覽排定中的章節不算觀看 *@
-    @if (!Model.IsSchedulePending)
+    @* 作者預覽排定中的章節、作者與管理者看不公開的章節，都不算觀看 *@
+    @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden)
     {
         <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Episode, Model.Episode.EpisodeID.ToString())" />
     }
@@ -123,7 +125,7 @@
 
 <section class="content-sheet" aria-labelledby="episode-comments-title">
     <h2 id="episode-comments-title" class="content-section-title">評論</h2>
-    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID })
+    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID, isReadOnly = !Model.CanInteract })
 </section>
 @* 讀完留言直接去下一章（Issue #403）：安科讀者的動線是正文 → 投票 → 留言 → 下一章 *@
 <partial name="_ReaderNavPartial" model='Model.GetReaderNav("留言後的章節導覽")' />
@@ -134,7 +136,7 @@
 
 @section Scripts{
     <script type="module" src="~/js/episode-reader.js" asp-append-version="true"></script>
-    @if (Model.UserID != null && !Model.IsSchedulePending)
+    @if (Model.UserID != null && !Model.IsSchedulePending && !Model.StatusNotice.IsHidden)
     {
         <script type="module" src="~/js/recommendations/episode-read.js" asp-append-version="true"></script>
     }

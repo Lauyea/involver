@@ -113,9 +113,20 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     public bool CanCreateVoting { get; set; } = false;
 
     /// <summary>
-    /// 章節排定中、尚未發布（Issue #270）。只有作者與管理者看得到這種章節
+    /// 章節或小說不公開的原因；只有作者與管理者會看到
+    /// </summary>
+    public ContentStatusNotice StatusNotice { get; private set; }
+
+    /// <summary>
+    /// 章節排定中、尚未發布（Issue #270）。只有作者與可以編輯小說的管理員看得到這種章節
     /// </summary>
     public bool IsSchedulePending { get; set; }
+
+    /// <summary>
+    /// 登入者能不能評論與舉辦投票，和 <see cref="ContentVisibility"/> 的能互動一致：
+    /// 不公開的章節都不行，排定中的章節只有小說的作者可以，管理員只能看
+    /// </summary>
+    public bool CanInteract => !StatusNotice.IsHidden && (!IsSchedulePending || (UserID != null && Novel.ProfileID == UserID));
 
     /// <summary>
     /// 排定的發布時間（台灣時間），<see cref="IsSchedulePending"/> 時才有值
@@ -151,8 +162,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             return NotFound();
         }
 
+        // 已刪除、被封鎖或還沒發布的章節，看不到的人一律當作不存在
+        var nowUtc = DateTime.UtcNow;
         Episode = await Context.Episodes
             .Include(e => e.Novel)
+            .WhereReadable(User.ToContentViewer(UserID), nowUtc)
             .FirstOrDefaultAsync(m => m.EpisodeID == id, cancellationToken);
 
         // 章節不存在時要先回 404，再讀 Episode.Novel
@@ -162,15 +176,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         }
 
         Novel = Episode.Novel;
+        StatusNotice = new ContentStatusNotice(Episode.IsDeleted || Novel.IsDeleted, Novel.Block);
 
-        // 排定中的章節只有作者（與可以編輯小說的管理者）看得到，其他人當作不存在
-        var nowUtc = DateTime.UtcNow;
+        // 排定中的章節只有作者與可以編輯小說的管理員看得到
         var canSeeScheduled = (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Update)).Succeeded;
         IsSchedulePending = !Episode.IsPublished(nowUtc);
-        if (IsSchedulePending && !canSeeScheduled)
-        {
-            return NotFound();
-        }
 
         if (IsSchedulePending)
         {
@@ -246,7 +256,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         // 作者預覽排定中的章節不算觀看、閱讀紀錄與任務
         if (IsSchedulePending)
         {
-            CanCreateVoting = Episode.OwnerID == UserID;
+            CanCreateVoting = UserID != null && Episode.OwnerID == UserID && CanInteract;
             return Page();
         }
 
@@ -270,7 +280,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         }
 
         // 章節閱讀紀錄（讀完率）：進入章節記為開始閱讀，讀到結尾由前端另外回報
-        if (UserID != null && !Episode.IsDeleted)
+        if (UserID != null && !StatusNotice.IsHidden)
         {
             await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID, cancellationToken);
         }
@@ -283,10 +293,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
-        if (Episode.OwnerID == UserID)
-        {
-            CanCreateVoting = true;
-        }
+        CanCreateVoting = UserID != null && Episode.OwnerID == UserID && CanInteract;
 
         return Page();
     }
@@ -298,7 +305,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// <returns>章節頁的分享資訊</returns>
     private PageMeta BuildPageMeta()
     {
-        if (IsSchedulePending || Episode.IsDeleted || Novel.IsDeleted || Novel.Block)
+        if (IsSchedulePending || StatusNotice.IsHidden)
         {
             return new PageMeta { Robots = PageMetaBuilder.PrivateRobots };
         }
@@ -333,23 +340,25 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         };
 
         // OnGetMarkdownAsync 只允許章節作者本人，管理者看不到這個項目
-        if (Episode.OwnerID == UserID)
+        if (UserID != null && Episode.OwnerID == UserID && !StatusNotice.IsDeleted)
         {
             menu.Add(new ContentMenuItem { Label = "複製 Markdown", Icon = "fa-clipboard", ButtonId = "copyMarkdownBtn" });
         }
 
-        if (canUpdate)
+        // 已刪除的內容只能看，不能再編輯或刪除一次
+        if (canUpdate && !StatusNotice.IsDeleted)
         {
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Episode.EpisodeID })));
         }
 
         // 系列主線的作者可以標記這一章引用了哪些正典支線的結果（Issue #340 影響回流）
-        if (Episode.OwnerID == UserID && Novel.SeriesId != null && Novel.SeriesRole == NovelSeriesRole.MainLine && Episode.IsPublished(DateTime.UtcNow))
+        if (UserID != null && Episode.OwnerID == UserID && !StatusNotice.IsHidden
+            && Novel.SeriesId != null && Novel.SeriesRole == NovelSeriesRole.MainLine && Episode.IsPublished(DateTime.UtcNow))
         {
             menu.Add(new ContentMenuItem { Label = "引用支線結果", Icon = "fa-quote-left", Url = Url.Page("/Creator/Citations", new { episodeId = Episode.EpisodeID }) });
         }
 
-        if ((await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)
+        if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Delete)).Succeeded)
         {
             menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Episode.EpisodeID })));
         }
@@ -391,14 +400,16 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// <returns>Markdown 純文字；不是作者本人時為 403</returns>
     public async Task<IActionResult> OnGetMarkdownAsync(int id, CancellationToken cancellationToken)
     {
-        var episode = await Context.Episodes.FindAsync([id], cancellationToken);
+        var currentUser = await UserManager.GetUserAsync(User);
+        var episode = await Context.Episodes
+            .WhereReadable(User.ToContentViewer(currentUser?.Id), DateTime.UtcNow)
+            .FirstOrDefaultAsync(e => e.EpisodeID == id, cancellationToken);
         if (episode == null)
         {
             return NotFound();
         }
 
         // Authorization check
-        var currentUser = await UserManager.GetUserAsync(User);
         if (currentUser == null || episode.OwnerID != currentUser.Id)
         {
             return Forbid();

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
+using DataAccess.Services;
 
 using Involver.Models.ViewModels.Api;
 using Involver.Services;
@@ -514,7 +515,7 @@ namespace InvolverTest.Services
             }
             await using var context = _database.CreateContext();
 
-            var ankas = (await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA))!.Ankas;
+            var ankas = (await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, new ContentViewer(ReaderA)))!.Ankas;
 
             Assert.That(ankas.Select(a => a.CommentId), Is.EqualTo(new[] { closed, open }));
             Assert.That(ankas.Select(a => a.CommentId), Has.None.EqualTo(plain));
@@ -537,7 +538,7 @@ namespace InvolverTest.Services
             }
             await using var context = _database.CreateContext();
 
-            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, new ContentViewer(ReaderA));
 
             Assert.That(list!.LatestAuthorCommentId, Is.EqualTo(result));
         }
@@ -548,7 +549,7 @@ namespace InvolverTest.Services
             await AddCommentAsync(ReaderA, deadline: null);
             await using var context = _database.CreateContext();
 
-            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, new ContentViewer(ReaderA));
 
             Assert.That(list!.LatestAuthorCommentId, Is.Null);
         }
@@ -560,7 +561,7 @@ namespace InvolverTest.Services
             await AddCommentAsync(AuthorId, Now.AddMinutes(10));
             await using var context = _database.CreateContext();
 
-            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, new ContentViewer(userId));
 
             Assert.That(list!.Ankas.Single().HasCurrentUserAnka, Is.Null);
         }
@@ -573,7 +574,7 @@ namespace InvolverTest.Services
             await using var context = _database.CreateContext();
             await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(anka)]);
 
-            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, ReaderA);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, new ContentViewer(ReaderA));
 
             Assert.That(list!.Ankas.Single().IsDrawn, Is.True);
         }
@@ -592,7 +593,7 @@ namespace InvolverTest.Services
             }
             await using var context = _database.CreateContext();
 
-            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, userId);
+            var list = await CreateService(context).GetEpisodeAnkasAsync(EpisodeId, new ContentViewer(userId));
 
             Assert.That(list != null, Is.EqualTo(isVisible));
         }
@@ -602,7 +603,7 @@ namespace InvolverTest.Services
         {
             await using var context = _database.CreateContext();
 
-            Assert.That(await CreateService(context).GetEpisodeAnkasAsync(EpisodeId + 1, null), Is.Null);
+            Assert.That(await CreateService(context).GetEpisodeAnkasAsync(EpisodeId + 1, ContentViewer.Anonymous), Is.Null);
         }
 
         /// <summary>

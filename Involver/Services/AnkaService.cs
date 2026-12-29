@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Services;
 
 using Involver.Extensions;
 using Involver.Helpers;
@@ -94,10 +95,10 @@ public interface IAnkaService
     /// 取得一章裡所有開放過安價的留言，依留言順序排列，以及作者最新的評論；已封鎖的留言不列出（Issue #420、#425）
     /// </summary>
     /// <param name="episodeId">章節 ID</param>
-    /// <param name="currentUserId">目前的使用者；未登入時為 null</param>
+    /// <param name="viewer">觀看者</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>安價列表；章節不存在，或排定中、目前的使用者還看不到時為 null</returns>
-    Task<EpisodeAnkaListDto?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default);
+    /// <returns>安價列表；章節不存在，或觀看者看不到時為 null</returns>
+    Task<EpisodeAnkaListDto?> GetEpisodeAnkasAsync(int episodeId, ContentViewer viewer, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -449,20 +450,21 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
     }
 
     /// <inheritdoc />
-    public async Task<EpisodeAnkaListDto?> GetEpisodeAnkasAsync(int episodeId, string? currentUserId, CancellationToken cancellationToken = default)
+    public async Task<EpisodeAnkaListDto?> GetEpisodeAnkasAsync(int episodeId, ContentViewer viewer, CancellationToken cancellationToken = default)
     {
         var episode = await context.Episodes
+            .WhereReadable(viewer, timeProvider.GetUtcNow().UtcDateTime)
             .Where(e => e.EpisodeID == episodeId)
-            .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
+            .Select(e => new { AuthorId = e.Novel!.ProfileID })
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
-
-        // 排定中、尚未發布的章節只有作者看得到（Issue #270）
-        bool isAuthor = episode != null && currentUserId != null && episode.AuthorId == currentUserId;
-        if (episode == null || (episode.PublishAt > timeProvider.GetUtcNow().UtcDateTime && !isAuthor))
+        if (episode == null)
         {
             return null;
         }
+
+        var currentUserId = viewer.ProfileId;
+        bool isAuthor = currentUserId != null && episode.AuthorId == currentUserId;
 
         var ankas = await context.Comments
             .Where(c => c.EpisodeID == episodeId && c.AnkaDeadline != null && !c.Block)
@@ -523,6 +525,12 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             return new AnkaResult(AnkaOutcome.Forbidden, "只有作者能在自己的留言開放安價。");
         }
 
-        return AnkaResult.Ok;
+        var isInteractable = await context.Comments
+            .WhereInteractable(userId, timeProvider.GetUtcNow().UtcDateTime)
+            .AnyAsync(c => c.CommentID == comment.CommentID, cancellationToken);
+
+        return isInteractable
+            ? AnkaResult.Ok
+            : new AnkaResult(AnkaOutcome.Invalid, "這則評論或所在的作品目前不公開，不能操作安價。");
     }
 }

@@ -4,6 +4,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Services;
 
 using Involver.Authorization.Message;
 using Involver.Common;
@@ -53,10 +54,22 @@ public class MessagesApiController(
     /// </summary>
     /// <param name="commentId">評論 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回覆；評論不存在，或目前的使用者看不到它所在的作品時 404</returns>
     [HttpGet("ByComment/{commentId}", Name = GetMessagesRouteName)]
     [AllowAnonymous]
     public async Task<ActionResult<IEnumerable<object>>> GetMessagesAsync(int commentId, CancellationToken cancellationToken)
     {
+        var currentUserId = userManager.GetUserId(User);
+        var isReadable = await context.Comments
+            .WhereReadable(User.ToContentViewer(currentUserId), DateTime.UtcNow)
+            .AnyAsync(c => c.CommentID == commentId, cancellationToken);
+        if (!isReadable)
+        {
+            return NotFound();
+        }
+
+        var isReadOnly = !await CanInteractAsync(commentId, cancellationToken);
+
         var messages = await context.Messages
             .Include(m => m.Profile)
             .Include(m => m.Agrees)
@@ -65,7 +78,6 @@ public class MessagesApiController(
             .ToListAsync(); // Not AsNoTracking because we need to pass entities to authorization service
 
         var userIds = messages.Select(m => m.ProfileID).Distinct().ToList();
-        var currentUserId = userManager.GetUserId(User);
 
         // 和評論一樣，標示作品所屬系列的核心讀者（Issue #340）
         var seriesId = await coreReaderService.GetSeriesIdOfCommentAsync(commentId, cancellationToken);
@@ -87,8 +99,9 @@ public class MessagesApiController(
         foreach (var message in messages)
         {
             var isLocked = message.IsAnka && isAnkaClosed;
-            var canUpdate = !isLocked && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Update)).Succeeded;
-            var canDelete = !isLocked && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded;
+            // 被封鎖的回覆不能編輯，本人也不能刪除，否則處理違規時沒有內容可以看
+            var canUpdate = !isLocked && !isReadOnly && !message.Block && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Update)).Succeeded;
+            var canDelete = !isLocked && CanDeleteBlocked(message) && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded;
             var canBlock = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Block)).Succeeded;
 
             result.Add(new
@@ -159,9 +172,11 @@ public class MessagesApiController(
         {
             return Unauthorized();
         }
-        if (await context.IsBannedAsync(user.Id))
+
+        // 只能回覆公開作品裡沒有被封鎖的評論；排定中的章節只有作者可以
+        if (!await CanInteractAsync(messageDto.CommentId, CancellationToken.None))
         {
-            return Forbid();
+            return NotFound(new { error = "找不到這則評論，或目前不能回覆。" });
         }
 
         // 安價：還在開放期間、不是作者、每人一則（Issue #403）
@@ -246,6 +261,29 @@ public class MessagesApiController(
     }
 
     /// <summary>
+    /// 目前的使用者能不能和這則評論底下的回覆互動：評論沒有被封鎖，所在的作品也公開
+    /// </summary>
+    /// <param name="commentId">評論 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>可以互動時為 true</returns>
+    private Task<bool> CanInteractAsync(int commentId, CancellationToken cancellationToken)
+    {
+        return context.Comments
+            .WhereInteractable(userManager.GetUserId(User), DateTime.UtcNow)
+            .AnyAsync(c => c.CommentID == commentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// 被封鎖的回覆要留著處理違規與申訴，本人不能刪除，只有回覆管理員可以
+    /// </summary>
+    /// <param name="message">回覆</param>
+    /// <returns>沒有被封鎖，或目前的使用者是回覆管理員時為 true</returns>
+    private bool CanDeleteBlocked(Message message)
+    {
+        return !message.Block || User.IsInRole(Messages.MessageAdministratorsRole);
+    }
+
+    /// <summary>
     /// 回覆太長時的 400 回應
     /// </summary>
     /// <returns>帶有說明的 400</returns>
@@ -308,6 +346,12 @@ public class MessagesApiController(
             await context.SaveChangesAsync(cancellationToken);
 
             return Ok(new { agreesCount = await CountAgreesAsync(id) });
+        }
+
+        // 收回不受限制；新的贊同只能給公開作品裡沒有被封鎖的回覆
+        if (message.Block || !await CanInteractAsync(message.CommentID, cancellationToken))
+        {
+            return NotFound();
         }
 
         // User has not agreed, so agree
@@ -383,6 +427,7 @@ public class MessagesApiController(
     }
 
     // DELETE: api/MessagesApi/5
+    [AllowBannedMember("刪除自己的內容")]
     [HttpDelete("{id}")]
     [Authorize]
     public async Task<IActionResult> DeleteMessage(int id)
@@ -397,6 +442,11 @@ public class MessagesApiController(
         if (!isAuthorized.Succeeded)
         {
             return Forbid();
+        }
+
+        if (!CanDeleteBlocked(message))
+        {
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "這則回覆已被封鎖，不能刪除。" });
         }
 
         // 安價截止後不能刪除（管理員也一樣），違規內容改用封鎖（Issue #403）
@@ -447,10 +497,16 @@ public class MessagesApiController(
             return NotFound();
         }
 
+        // 和評論一樣，被封鎖的回覆不能編輯（管理員也一樣）
         var isAuthorized = await authorizationService.AuthorizeAsync(User, message, MessageOperations.Update);
-        if (!isAuthorized.Succeeded)
+        if (!isAuthorized.Succeeded || message.Block)
         {
             return Forbid();
+        }
+
+        if (!await CanInteractAsync(message.CommentID, CancellationToken.None))
+        {
+            return NotFound();
         }
 
         // 安價截止後不能編輯（Issue #403）

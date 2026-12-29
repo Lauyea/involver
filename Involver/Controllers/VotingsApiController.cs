@@ -115,9 +115,11 @@ public class VotingsApiController(
         // 票價設為 0 的投票是免費投票：所有人都可以投，不扣 In 幣、不計收益
         bool isFreeVote = voteValue == 0;
 
-        var episode = await context.Episodes.FindAsync(voting.EpisodeID);
-        // 排定中、尚未發布的章節還不能投票（Issue #270）
-        if (episode == null || !episode.IsPublished(DateTime.UtcNow))
+        // 只能投公開的章節；排定中、尚未發布的章節連作者也不能投票（Issue #270），所以不帶會員 ID
+        var episode = await context.Episodes
+            .WhereInteractable(profileId: null, DateTime.UtcNow)
+            .FirstOrDefaultAsync(e => e.EpisodeID == voting.EpisodeID, cancellationToken);
+        if (episode == null)
         {
             return NotFound("找不到章節資料。");
         }
@@ -344,11 +346,12 @@ public class VotingsApiController(
 
         // 只有章節的作者能在這一章舉辦投票（Issue #403），和章節頁顯示「新增投票」按鈕的條件一致
         var episode = await context.Episodes
+            .WhereInteractable(profile.ProfileID, DateTime.UtcNow)
             .Where(e => e.EpisodeID == votingVM.EpisodeId)
-            .Select(e => new { e.OwnerID, e.IsDeleted })
+            .Select(e => new { e.OwnerID })
             .AsNoTracking()
-            .FirstOrDefaultAsync();
-        if (episode == null || episode.IsDeleted)
+            .FirstOrDefaultAsync(cancellationToken);
+        if (episode == null)
         {
             return NotFound("找不到章節。");
         }
@@ -519,19 +522,17 @@ public class VotingsApiController(
     /// </summary>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>投票；章節不存在，或目前的使用者看不到時 404</returns>
     [HttpGet("ByEpisode/{episodeId}")]
     [AllowAnonymous]
     public async Task<ActionResult<IEnumerable<object>>> GetByEpisodeIdAsync(int episodeId, CancellationToken cancellationToken = default)
     {
         var userId = userManager.GetUserId(User);
 
-        // 排定中、尚未發布的章節只有作者看得到投票（Issue #270）
-        var episode = await context.Episodes
-            .Where(e => e.EpisodeID == episodeId)
-            .Select(e => new { e.PublishAt, AuthorId = e.Novel!.ProfileID })
-            .AsNoTracking()
-            .FirstOrDefaultAsync();
-        if (episode != null && episode.PublishAt > DateTime.UtcNow && episode.AuthorId != userId)
+        var isReadable = await context.Episodes
+            .WhereReadable(User.ToContentViewer(userId), DateTime.UtcNow)
+            .AnyAsync(e => e.EpisodeID == episodeId, cancellationToken);
+        if (!isReadable)
         {
             return NotFound();
         }

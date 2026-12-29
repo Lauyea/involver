@@ -1,3 +1,4 @@
+using Involver.Common;
 using Involver.Services.Judge;
 
 using Microsoft.AspNetCore.Authorization;
@@ -25,6 +26,7 @@ public class JudgeApiController : ControllerBase
     /// </summary>
     /// <param name="request">算式、門檻與對手</param>
     /// <returns>計算結果；輸入不合法時回 400 與說明，請求內容超過大小上限時回 413</returns>
+    [AllowBannedMember("唯讀，只是用 POST 帶內容")]
     [HttpPost("probabilities")]
     [AllowAnonymous]
     [RequestSizeLimit(MaxProbabilityRequestBytes)]
@@ -38,6 +40,7 @@ public class JudgeApiController : ControllerBase
     /// </summary>
     /// <param name="request">面數、選項與權重</param>
     /// <returns>結果表；輸入不合法時回 400 與說明</returns>
+    [AllowBannedMember("唯讀，只是用 POST 帶內容")]
     [HttpPost("tables")]
     [AllowAnonymous]
     public IActionResult CreateTable([FromBody] OutcomeTableRequest request)

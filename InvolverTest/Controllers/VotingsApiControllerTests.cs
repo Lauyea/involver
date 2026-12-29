@@ -561,6 +561,38 @@ namespace InvolverTest.Controllers
             Options = [new CreateOptionViewModel { Content = "往北走" }, new CreateOptionViewModel { Content = "往南走" }],
         };
 
+        [TestCase("open", true)]
+        [TestCase("blocked", false)]
+        [TestCase("deleted", false)]
+        [TestCase("episode-deleted", false)]
+        public async Task VotingEndpoints_ByContentState_WorkOnlyWhenPublic(string state, bool works)
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Block, state == "blocked")
+                    .SetProperty(n => n.IsDeleted, state == "deleted"));
+                await setup.Episodes.ExecuteUpdateAsync(s => s.SetProperty(e => e.IsDeleted, state == "episode-deleted"));
+            }
+
+            await using var context = _database.CreateContext();
+
+            var list = await CreateController(context, ReaderId).GetByEpisodeIdAsync(EpisodeId);
+            var cast = await CreateController(context, ReaderId)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId });
+            var create = await CreateController(context, AuthorId).CreateVotingAsync(NewVoting(commentId: null));
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(list.Result, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+                Assert.That(cast, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundObjectResult)));
+                Assert.That(create.Result is NotFoundObjectResult, Is.EqualTo(!works));
+            });
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votes.CountAsync(), Is.EqualTo(works ? 1 : 0));
+            Assert.That(await check.Votings.CountAsync(), Is.EqualTo(works ? 2 : 1));
+        }
+
         /// <summary>
         /// 在第一章新增一則作者的評論
         /// </summary>

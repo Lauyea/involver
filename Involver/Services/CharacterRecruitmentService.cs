@@ -460,6 +460,7 @@ public class CharacterRecruitmentService(
             .Where(e => e.EpisodeID == episodeId
                 && !e.IsDeleted
                 && !e.Novel!.IsDeleted
+                && !e.Novel.Block
                 && e.Novel.SeriesId == seriesId
                 && e.Novel.ProfileID == ownerId)
             .WherePublished(nowUtc)
@@ -468,7 +469,7 @@ public class CharacterRecruitmentService(
             .FirstOrDefaultAsync(cancellationToken);
         if (episode == null)
         {
-            return new RecruitmentResult("請選擇這個系列裡已發布的章節。");
+            return new RecruitmentResult("請選擇這個系列裡已發布、公開的章節。");
         }
 
         var exists = await context.EpisodeCharacters
@@ -588,7 +589,7 @@ public class CharacterRecruitmentService(
     }
 
     /// <summary>
-    /// 讀出投稿與出場章節
+    /// 讀出投稿與出場章節；不公開的小說裡的章節不列出
     /// </summary>
     /// <param name="query">投稿的查詢</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -616,7 +617,8 @@ public class CharacterRecruitmentService(
 
         var ids = rows.Select(r => r.CharacterSubmissionId).ToList();
         var appearances = await context.EpisodeCharacters
-            .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted)
+            .Where(c => ids.Contains(c.CharacterSubmissionId) && !c.Episode!.IsDeleted
+                && !c.Episode.Novel!.IsDeleted && !c.Episode.Novel.Block)
             .OrderBy(c => c.EpisodeId)
             .Select(c => new { c.CharacterSubmissionId, c.EpisodeCharacterId, c.EpisodeId, NovelTitle = c.Episode!.Novel!.Title, EpisodeTitle = c.Episode.Title })
             .AsNoTracking()

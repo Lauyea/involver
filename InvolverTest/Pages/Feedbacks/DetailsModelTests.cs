@@ -126,7 +126,6 @@ namespace InvolverTest.Pages.Feedbacks
 
         [TestCase(ReporterId, ArticleType.Feedback, true)]
         [TestCase(ManagerId, ArticleType.Feedback, false)]
-        [TestCase(ReporterId, ArticleType.General, false)]
         public async Task OnGetAsync_AsManager_ShowsAcceptOnlyWhenAcceptable(string ownerId, ArticleType type, bool expected)
         {
             var id = await SeedArticleAsync(ownerId, type);
@@ -137,6 +136,18 @@ namespace InvolverTest.Pages.Feedbacks
 
             Assert.That(result, Is.InstanceOf<PageResult>());
             Assert.That(page.Toolbar.MenuItems.Any(i => i.Label == AcceptLabel), Is.EqualTo(expected));
+        }
+
+        [TestCase(ArticleType.General)]
+        [TestCase(ArticleType.Announcement)]
+        public async Task OnGetAsync_WithOtherArticleType_ReturnsNotFound(ArticleType type)
+        {
+            var id = await SeedArticleAsync(ReporterId, type);
+            using var context = _database.CreateContext();
+
+            var result = await CreatePage(context).OnGetAsync(id, null, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<NotFoundResult>());
         }
 
         /// <summary>

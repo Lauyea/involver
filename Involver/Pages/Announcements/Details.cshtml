@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
 }
 
+<partial name="_ContentStatusNoticePartial" model="Model.StatusNotice" />
+
 <partial name="_TableOfContentsMobilePartial" model="Model.Toc" />
 
 <div class="article-layout-wrapper">
@@ -20,6 +22,12 @@
             <header class="content-head">
                 <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-bullhorn" aria-hidden="true"></i>公告</a>
                 <h1 class="content-head__title">@Model.Announcement.Title</h1>
+                @if (Model.Announcement.Block)
+                {
+                    <div class="content-head__flags">
+                        <span class="work-flag work-flag--error" title="被封鎖的公告只有發布者與管理者看得到"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
+                    </div>
+                }
                 <div class="content-head__row">
                     <p class="content-head__meta">
                         <span>
@@ -42,11 +50,14 @@
 
         <section class="content-sheet" aria-labelledby="announcement-comments-title">
             <h2 id="announcement-comments-title" class="content-section-title">評論</h2>
-            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Announcement.ArticleID })
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Articles, fromID = Model.Announcement.ArticleID, isReadOnly = Model.StatusNotice.IsHidden })
         </section>
     </div>
 
     <partial name="_TableOfContentsSidebarPartial" model="Model.Toc" />
 </div>
 
-<partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Announcement, Model.Announcement.ArticleID.ToString())" />
+@if (!Model.StatusNotice.IsHidden)
+{
+    <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Announcement, Model.Announcement.ArticleID.ToString())" />
+}
