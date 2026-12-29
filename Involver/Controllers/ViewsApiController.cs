@@ -1,6 +1,7 @@
 using DataAccess.Data;
 using DataAccess.Models.AchievementModel;
 
+using Involver.Common;
 using Involver.Services;
 using Involver.Services.Shares;
 
@@ -53,6 +54,7 @@ public class ViewsApiController(
     /// <param name="request">觀看的對象</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>解鎖成就時 200 並回傳通知，否則 204（不透露是否有計算）；對象類型不認得時 400</returns>
+    [AllowBannedMember("閱讀時自動送出的紀錄")]
     [HttpPost]
     public async Task<IActionResult> CreateViewAsync([FromBody] ViewRequest request, CancellationToken cancellationToken)
     {

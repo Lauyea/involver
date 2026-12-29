@@ -1,7 +1,9 @@
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Services;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
@@ -24,7 +26,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
     public string TimeSpan { get; set; }
 
-    private async Task LoadAsync(int id)
+    private async Task LoadAsync(int id, CancellationToken cancellationToken)
     {
         if (TimeSpan == "TotalTime")
         {
@@ -33,7 +35,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             .Where(i => i.ArticleID == id)
             .OrderByDescending(i => i.TotalValue)
             .Take(100)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
         }
         else if (TimeSpan == "Monthly")
         {
@@ -42,7 +44,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             .Where(i => i.ArticleID == id)
             .OrderByDescending(i => i.MonthlyValue)
             .Take(100)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
         }
         else
         {
@@ -51,15 +53,20 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             .Where(i => i.ArticleID == id)
             .OrderByDescending(i => i.LastTime)
             .Take(100)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
         }
     }
 
-    public async Task<IActionResult> OnGetAsync(int id, string TimeSpan)
+    public async Task<IActionResult> OnGetAsync(int id, string timeSpan, CancellationToken cancellationToken = default)
     {
         ArticleID = id;
-        this.TimeSpan = TimeSpan;
-        await LoadAsync(id);
+        TimeSpan = timeSpan;
+        if (!await Context.Articles.WhereReadable(User.ToContentViewer(UserManager.GetUserId(User))).AnyAsync(a => a.ArticleID == id, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        await LoadAsync(id, cancellationToken);
         if (Involvings != null)
         {
             return Page();

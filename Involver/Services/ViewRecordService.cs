@@ -73,7 +73,8 @@ public class ViewRecordService(
     private async Task<bool> RecordArticleAsync(int articleId, string userId, string sessionId, CancellationToken cancellationToken)
     {
         var visible = await context.Articles
-            .AnyAsync(a => a.ArticleID == articleId && !a.IsDeleted && !a.Block, cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous)
+            .AnyAsync(a => a.ArticleID == articleId, cancellationToken);
         if (!visible)
         {
             return false;
@@ -94,7 +95,8 @@ public class ViewRecordService(
     private async Task<bool> RecordAnnouncementAsync(int articleId, CancellationToken cancellationToken)
     {
         var visible = await context.Articles
-            .AnyAsync(a => a.ArticleID == articleId && a.Type == ArticleType.Announcement && !a.IsDeleted, cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous)
+            .AnyAsync(a => a.ArticleID == articleId && a.Type == ArticleType.Announcement, cancellationToken);
         if (!visible)
         {
             return false;
@@ -110,7 +112,8 @@ public class ViewRecordService(
     private async Task<bool> RecordNovelAsync(int novelId, string userId, string sessionId, CancellationToken cancellationToken)
     {
         var visible = await context.Novels
-            .AnyAsync(n => n.NovelID == novelId && !n.IsDeleted && !n.Block, cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous)
+            .AnyAsync(n => n.NovelID == novelId, cancellationToken);
         if (!visible)
         {
             return false;
@@ -126,14 +129,13 @@ public class ViewRecordService(
     }
 
     /// <summary>
-    /// 章節：累加觀看數；還沒發布或已刪除的章節不算
+    /// 章節：累加觀看數；還沒發布或不公開的章節不算
     /// </summary>
     private async Task<bool> RecordEpisodeAsync(int episodeId, CancellationToken cancellationToken)
     {
         var visible = await context.Episodes
-            .Where(e => e.EpisodeID == episodeId && !e.IsDeleted)
-            .WherePublished(timeProvider.GetUtcNow().UtcDateTime)
-            .AnyAsync(cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous, timeProvider.GetUtcNow().UtcDateTime)
+            .AnyAsync(e => e.EpisodeID == episodeId, cancellationToken);
         if (!visible)
         {
             return false;

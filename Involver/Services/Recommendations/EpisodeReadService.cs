@@ -1,5 +1,6 @@
 using DataAccess.Data;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -24,7 +25,7 @@ public interface IEpisodeReadService
     /// <param name="profileId">會員</param>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>章節不存在、已刪除，或會員還沒開啟過這個章節時回傳 false</returns>
+    /// <returns>章節不存在、不公開，或會員還沒開啟過這個章節時回傳 false</returns>
     Task<bool> MarkReachedEndAsync(string profileId, int episodeId, CancellationToken cancellationToken = default);
 }
 
@@ -58,8 +59,10 @@ public class EpisodeReadService(ApplicationDbContext context, ILogger<EpisodeRea
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
 
+        // 和開啟章節時一樣，不公開的章節不算閱讀
         var exists = await context.Episodes
-            .AnyAsync(e => e.EpisodeID == episodeId && !e.IsDeleted, cancellationToken);
+            .WhereReadable(ContentViewer.Anonymous, DateTime.UtcNow)
+            .AnyAsync(e => e.EpisodeID == episodeId, cancellationToken);
         if (!exists)
         {
             return false;

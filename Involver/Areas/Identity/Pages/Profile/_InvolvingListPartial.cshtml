@@ -7,17 +7,28 @@
             <b>@involving.Type</b>
         </div>
         <div class="col-md-5">
-            <a asp-page="@involving.LinkPage"
-               asp-route-id="@involving.LinkID">
-                @if (!string.IsNullOrEmpty(involving.ImageUrl))
+            @if (involving.LinkPage == null)
+            {
+                <span class="text-body-secondary">@involving.Title</span>
+                @if (involving.CancelNovelId is { } cancelNovelId)
                 {
-                    <img loading="lazy" src="@involving.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
-                         alt="Image"
-                         title="@involving.Title"
-                         style="width: 25%; height: auto; display:inline; border-radius:10%">
+                    <a asp-area="" asp-page="/Involvings/InvolveNovel" asp-route-id="@cancelNovelId">取消每月 Involve</a>
                 }
-                @involving.Title
-            </a>
+            }
+            else
+            {
+                <a asp-page="@involving.LinkPage"
+                   asp-route-id="@involving.LinkID">
+                    @if (!string.IsNullOrEmpty(involving.ImageUrl))
+                    {
+                        <img loading="lazy" src="@involving.ImageUrl" data-fallback-src="@ImagePlaceholder.Avatar"
+                             alt="Image"
+                             title="@involving.Title"
+                             style="width: 25%; height: auto; display:inline; border-radius:10%">
+                    }
+                    @involving.Title
+                </a>
+            }
         </div>
         <div class="col-md-2">
             @if (Model.TimeSpan == "TotalTime")

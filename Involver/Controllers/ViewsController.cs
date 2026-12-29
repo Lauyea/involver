@@ -1,11 +1,14 @@
 using System;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Services;
 
 using Involver.Common;
+using Involver.Extensions;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -25,6 +28,11 @@ namespace Involver.Controllers
             _context = context;
         }
 
+        /// <summary>
+        /// 目前的使用者：看不到的作品不回傳標題與觀看數
+        /// </summary>
+        private ContentViewer Viewer => User.ToContentViewer(User.FindFirstValue(ClaimTypes.NameIdentifier));
+
         // GET: api/Views/GetArticleViews/5
         [HttpGet("GetArticleViews/{id}")]
         public async Task<IActionResult> GetArticleViews(int id)
@@ -33,6 +41,7 @@ namespace Involver.Controllers
 
             var views = await _context.Views
                 .Where(v => v.ArticleId == id && v.CreateTime >= daysAgo)
+                .WhereArticleReadable(v => v.Article, Viewer)
                 .GroupBy(v => v.CreateTime.Date)
                 .Select(g => new { Date = g.Key, Views = g.Count() })
                 .OrderBy(g => g.Date)
@@ -49,6 +58,7 @@ namespace Involver.Controllers
 
             var views = await _context.Views
                 .Where(v => v.NovelId == id && v.CreateTime >= daysAgo)
+                .WhereNovelReadable(v => v.Novel, Viewer)
                 .GroupBy(v => v.CreateTime.Date)
                 .Select(g => new { Date = g.Key, Views = g.Count() })
                 .OrderBy(g => g.Date)
@@ -58,6 +68,7 @@ namespace Involver.Controllers
         }
 
         // POST: api/Views/GetBatchArticleViews
+        [AllowBannedMember("唯讀，只是用 POST 帶內容")]
         [HttpPost("GetBatchArticleViews")]
         [IgnoreAntiforgeryToken] // 唯讀查詢，只是用 POST 帶 ID 陣列；列表頁的訪客不一定有 token
         public async Task<IActionResult> GetBatchArticleViews([FromBody] int[] ids)
@@ -71,6 +82,7 @@ namespace Involver.Controllers
 
             var views = await _context.Views
                 .Where(v => v.ArticleId.HasValue && ids.Contains(v.ArticleId.Value) && v.CreateTime >= daysAgo)
+                .WhereArticleReadable(v => v.Article, Viewer)
                 .GroupBy(v => new { v.ArticleId, v.CreateTime.Date })
                 .Select(g => new { g.Key.ArticleId, Date = g.Key.Date, Views = g.Count() })
                 .ToListAsync();
@@ -83,6 +95,7 @@ namespace Involver.Controllers
         }
 
         // POST: api/Views/GetBatchNovelViews
+        [AllowBannedMember("唯讀，只是用 POST 帶內容")]
         [HttpPost("GetBatchNovelViews")]
         [IgnoreAntiforgeryToken] // 唯讀查詢，只是用 POST 帶 ID 陣列；列表頁的訪客不一定有 token
         public async Task<IActionResult> GetBatchNovelViews([FromBody] int[] ids)
@@ -96,6 +109,7 @@ namespace Involver.Controllers
 
             var views = await _context.Views
                 .Where(v => v.NovelId.HasValue && ids.Contains(v.NovelId.Value) && v.CreateTime >= daysAgo)
+                .WhereNovelReadable(v => v.Novel, Viewer)
                 .GroupBy(v => new { v.NovelId, v.CreateTime.Date })
                 .Select(g => new { g.Key.NovelId, Date = g.Key.Date, Views = g.Count() })
                 .ToListAsync();
@@ -113,7 +127,7 @@ namespace Involver.Controllers
         /// <param name="type">novel 或 article</param>
         /// <param name="id">作品或文章 ID</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>標題、日期、每日與累積觀看數</returns>
+        /// <returns>標題、日期、每日與累積觀看數；作品不存在，或目前的使用者看不到時 404</returns>
         // GET: api/Views/Daily?type=novel&id=5
         [HttpGet("Daily")]
         public async Task<IActionResult> GetDailyViewsAsync([FromQuery] string type, [FromQuery] int id, CancellationToken cancellationToken)
@@ -129,6 +143,7 @@ namespace Involver.Controllers
             if (string.Equals(type, "novel", StringComparison.OrdinalIgnoreCase))
             {
                 var novel = await _context.Novels
+                    .WhereReadable(Viewer)
                     .Where(n => n.NovelID == id)
                     .Select(n => new { n.Title, n.TotalViews })
                     .AsNoTracking()
@@ -144,6 +159,7 @@ namespace Involver.Controllers
             else if (string.Equals(type, "article", StringComparison.OrdinalIgnoreCase))
             {
                 var article = await _context.Articles
+                    .WhereReadable(Viewer)
                     .Where(a => a.ArticleID == id)
                     .Select(a => new { a.Title, a.TotalViews })
                     .AsNoTracking()

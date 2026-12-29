@@ -36,15 +36,20 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     /// </summary>
     public bool IsSelf => UserID != null && UserID == Profile?.ProfileID;
 
-    private async Task LoadAsync(string id)
+    /// <summary>
+    /// 不能 Involve 的原因；可以時為 null
+    /// </summary>
+    public InvolveRefusal? Refusal => InvolveRefusals.Find(IsSelf, Profile);
+
+    private async Task LoadAsync(string id, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
         Profile = await Context.Profiles
             .Where(p => p.ProfileID == id)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
         Involver = await Context.Profiles
             .Where(p => p.ProfileID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     /// <summary>
@@ -56,10 +61,10 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await Context.Entry(Profile).ReloadAsync();
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
         ProfileID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
             return Challenge();
@@ -76,7 +81,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public async Task<IActionResult> OnPostSingleInvolveAsync(string id, CancellationToken cancellationToken)
     {
         ProfileID = id;
-        await LoadAsync(ProfileID);
+        await LoadAsync(ProfileID, cancellationToken);
 
         if (UserID == null)
         {
@@ -94,7 +99,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
 
         // 頁面會說明原因，不顯示 Involve 的表單
-        if (IsSelf)
+        if (Refusal != null)
         {
             return Page();
         }
@@ -166,7 +171,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     {
         ProfileID = id;
         int InvolveValue = 150;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
             return Challenge();
@@ -178,7 +183,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
 
         // 頁面會說明原因，不顯示 Involve 的表單
-        if (IsSelf)
+        if (Refusal != null)
         {
             return Page();
         }
@@ -273,10 +278,11 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         return Page();
     }
 
-    public async Task<IActionResult> OnPostUnInvolveAsync(string id)
+    [AllowBannedMember("只會減少影響")]
+    public async Task<IActionResult> OnPostUnInvolveAsync(string id, CancellationToken cancellationToken = default)
     {
         ProfileID = id;
-        await LoadAsync(id);
+        await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
             return Challenge();
@@ -285,7 +291,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         Follow follow = await Context.Follows
             .Where(f => f.ProfileID == ProfileID)
             .Where(f => f.FollowerID == UserID)
-            .FirstOrDefaultAsync();
+            .FirstOrDefaultAsync(cancellationToken);
 
         if (follow == null)
         {
@@ -301,7 +307,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             }
             follow.NovelMonthlyInvolver = false;
         }
-        await Context.SaveChangesAsync();
+        await Context.SaveChangesAsync(cancellationToken);
         StatusMessage = "UnInvolve成功";
         return Page();
     }
