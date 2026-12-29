@@ -64,6 +64,20 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ForCharacterAppearedAsync_WhenMarkedAgain_NotifiesOnce()
+        {
+            await using var context = _database.CreateContext();
+            var setter = new NotificationSetter(context);
+
+            await setter.ForCharacterAppearedAsync(ReaderId, AuthorId, 1, "第一章", "嚮導");
+            await setter.ForCharacterAppearedAsync(ReaderId, AuthorId, 1, "第一章", "嚮導");
+            await setter.ForCharacterAppearedAsync(ReaderId, AuthorId, 1, "第一章", "船長");
+
+            var titles = await context.Notifications.OrderBy(n => n.Id).Select(n => n.Title).ToListAsync();
+            Assert.That(titles, Is.EqualTo(new[] { "你原創的角色〈嚮導〉在〈第一章〉出場了。", "你原創的角色〈船長〉在〈第一章〉出場了。" }));
+        }
+
+        [Test]
         public async Task ForCommentAsync_OnFeedback_LinksToFeedbacksPage()
         {
             await using (var context = _database.CreateContext())

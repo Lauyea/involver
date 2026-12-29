@@ -23,7 +23,8 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-    VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+    VotingEndService votingEndService,
+    ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Episode Episode { get; set; }
@@ -44,6 +45,12 @@ IAchievementService achievementService,
     /// </summary>
     [BindProperty]
     public EpisodeBasedOnVotingForm BasedOnVoting { get; set; } = new();
+
+    /// <summary>
+    /// 這一章出場的讀者原創角色
+    /// </summary>
+    [BindProperty]
+    public EpisodeCharactersForm Characters { get; set; } = new();
 
     /// <summary>
     /// 編輯章節；排定中的章節可以修改發布時間或改為立即發布（Issue #270）
@@ -77,6 +84,8 @@ IAchievementService achievementService,
         BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
             Context, votingEndService, Episode.NovelID, Episode.EpisodeID, Episode.BasedOnVotingID, cancellationToken);
         BasedOnVoting.VotingId = Episode.BasedOnVotingID;
+        Characters = EpisodeCharactersForm.Create(
+            await recruitmentService.GetEpisodeCharacterOptionsAsync(Episode.NovelID, Episode.EpisodeID, cancellationToken));
 
         IsSchedulePending = !Episode.IsPublished(DateTime.UtcNow);
         if (IsSchedulePending)
@@ -102,7 +111,6 @@ IAchievementService achievementService,
         var nowUtc = DateTime.UtcNow;
 
         // Fetch data from DB to get OwnerID.
-        // 先檢查權限：表單有誤時會重新顯示頁面，裡面有這部小說的投票
         Episode episode = await Context
             .Episodes
             .Include(e => e.Novel)
@@ -113,6 +121,7 @@ IAchievementService achievementService,
             return NotFound();
         }
 
+        // 先確認權限再載入選項：採用但還沒出場的角色只有作者與投稿人看得到，表單有誤回到頁面時也不能讓其他人看到
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                               User, episode.Novel,
                                               NovelOperations.Update);
@@ -130,6 +139,8 @@ IAchievementService achievementService,
         {
             BasedOnVoting.VotingId = episode.BasedOnVotingID;
         }
+
+        Characters.Options = await recruitmentService.GetEpisodeCharacterOptionsAsync(episode.NovelID, id, cancellationToken);
 
         if (Episode.Content?.Length > Parameters.ArticleLength)
         {
@@ -208,6 +219,8 @@ IAchievementService achievementService,
                 throw;
             }
         }
+
+        await recruitmentService.UpdateEpisodeCharactersAsync(episode.EpisodeID, Characters.OriginalIds, Characters.SelectedIds, cancellationToken);
 
         return RedirectToPage("/Novels/Details", "OnGet", new { id = episode.NovelID }, "EpisodeHead");
     }

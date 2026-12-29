@@ -19,6 +19,7 @@ namespace DataAccess.Services
     /// <list type="bullet">
     /// <item>找出已發布、<c>NotifiedAt</c> 是 null 的章節與文章，處理完就寫入 <c>NotifiedAt</c>，沒有收件人也一樣</item>
     /// <item>新章節的收件人：追蹤作品的會員、追蹤作者的會員、上一集（依 <see cref="VotingBasis"/>）的投票者；新文章的收件人：追蹤作者的會員。同一個人只收一則，作者自己不收</item>
+    /// <item>章節發布前就標記的出場角色，發布後另外通知原創者（發布後才標記的由網站立即通知）</item>
     /// <item>同一次掃到同一位作者的多篇文章時，每位收件人只收一則合併的通知</item>
     /// <item>發布超過 <see cref="NotifyWindow"/> 才掃到的，或已刪除、被封鎖的，只寫入 <c>NotifiedAt</c>、不發通知</item>
     /// </list>
@@ -98,6 +99,7 @@ namespace DataAccess.Services
 
             var createdLocal = ToLocal(nowUtc);
             var freshIds = fresh.Select(x => x.Episode.EpisodeID).ToHashSet();
+            var characters = await LoadScheduledCharactersAsync(freshIds, cancellationToken);
             var notifications = 0;
 
             await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
@@ -132,11 +134,44 @@ namespace DataAccess.Services
                         followerId, NotificationType.NewEpisode, $"發布了《{novelTitle}》的新章節", episode.Title, url, episode.AuthorId, createdLocal));
                     notifications++;
                 }
+
+                // 原創角色出場是另一件事，追蹤者同時是原創者時兩則都收。文字和網站端的 NotificationSetter.ForCharacterAppearedAsync 相同
+                foreach (var character in characters[episode.EpisodeID].Where(c => c.CreatorId != episode.AuthorId))
+                {
+                    context.Notifications.Add(NotificationBuilder.Create(
+                        character.CreatorId,
+                        NotificationType.CharacterSubmission,
+                        $"你原創的角色〈{NotificationBuilder.Encode(character.Name)}〉在〈{NotificationBuilder.Encode(episode.Title)}〉出場了。",
+                        null,
+                        url,
+                        episode.AuthorId,
+                        createdLocal));
+                    notifications++;
+                }
             }
 
             await context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
             return (pending.Count, notifications);
+        }
+
+        /// <summary>
+        /// 章節發布前就標記的出場角色（採用的投稿），依章節分組
+        /// </summary>
+        /// <param name="episodeIds">章節 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>章節 ID 對應角色名稱與原創者</returns>
+        private async Task<ILookup<int, (string Name, string CreatorId)>> LoadScheduledCharactersAsync(IReadOnlyCollection<int> episodeIds, CancellationToken cancellationToken)
+        {
+            var rows = await context.EpisodeCharacters
+                .Where(c => episodeIds.Contains(c.EpisodeId)
+                    && c.CreatedAt < c.Episode!.PublishAt
+                    && c.Submission!.Status == CharacterSubmissionStatus.Adopted)
+                .OrderBy(c => c.EpisodeCharacterId)
+                .Select(c => new { c.EpisodeId, c.Submission!.CharacterName, c.Submission.ProfileId })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            return rows.ToLookup(c => c.EpisodeId, c => (c.CharacterName, c.ProfileId));
         }
 
         /// <summary>

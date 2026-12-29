@@ -6,6 +6,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.CharacterModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Services;
 
@@ -236,6 +237,47 @@ namespace InvolverTest.Services
             Assert.That(notification.Title, Is.EqualTo("發表了新文章《&lt;b&gt;標題&lt;/b&gt;》"));
             Assert.That(notification.Url, Is.EqualTo("/Articles/Details?id=1"));
         }
+
+        [Test]
+        public async Task RunAsync_WithCharactersMarkedBeforePublish_NotifiesCreatorsOnce()
+        {
+            await AddAsync(context =>
+            {
+                context.Series.Add(new Series { SeriesId = 1, ProfileId = AuthorId, Title = "系列", CreateTime = Now, UpdateTime = Now });
+                context.CharacterRecruitments.Add(new CharacterRecruitment { CharacterRecruitmentId = 1, NovelId = 1, Needs = "角色", CreatedAt = Now, UpdatedAt = Now });
+                context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5)));
+                context.CharacterSubmissions.AddRange(NewCharacter(1, VoterId, "<嚮導>"), NewCharacter(2, NovelFollowerId, "船長"), NewCharacter(3, AuthorId, "作者的角色"));
+                context.EpisodeCharacters.AddRange(
+                    new EpisodeCharacter { EpisodeId = 2, CharacterSubmissionId = 1, CreatedAt = Now.AddHours(-1) },
+                    // 發布後才標記的，網站已經立即通知過
+                    new EpisodeCharacter { EpisodeId = 2, CharacterSubmissionId = 2, CreatedAt = Now.AddMinutes(-1) },
+                    new EpisodeCharacter { EpisodeId = 2, CharacterSubmissionId = 3, CreatedAt = Now.AddHours(-1) });
+            });
+
+            await using var context = _database.CreateContext();
+            await CreateNotifier(context).RunAsync(Now);
+            await CreateNotifier(context).RunAsync(Now.AddMinutes(10));
+
+            var notification = await context.Notifications.AsNoTracking().SingleAsync();
+            Assert.That(notification.ProfileID, Is.EqualTo(VoterId));
+            Assert.That(notification.Type, Is.EqualTo(NotificationType.CharacterSubmission));
+            Assert.That(notification.Title, Is.EqualTo("你原創的角色〈&lt;嚮導&gt;〉在〈第 2 集〉出場了。"));
+            Assert.That(notification.Url, Is.EqualTo("/Episodes/Details?id=2"));
+        }
+
+        /// <summary>
+        /// 建立募集 1 採用的投稿角色
+        /// </summary>
+        private static CharacterSubmission NewCharacter(int id, string profileId, string name) => new()
+        {
+            CharacterSubmissionId = id,
+            CharacterRecruitmentId = 1,
+            ProfileId = profileId,
+            CharacterName = name,
+            ValuesJson = "[]",
+            Status = CharacterSubmissionStatus.Adopted,
+            CreatedAt = Now,
+        };
 
         /// <summary>
         /// 建立以 UTC 為伺服器時區的通知服務

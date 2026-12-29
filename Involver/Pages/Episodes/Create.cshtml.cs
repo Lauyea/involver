@@ -24,7 +24,8 @@ public class CreateModel(
     IAuthorizationService authorizationService,
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService,
-    VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+    VotingEndService votingEndService,
+    ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 新增章節的表單；「依哪次投票寫成」預設選同作品上一集已結束的投票
@@ -50,6 +51,7 @@ public class CreateModel(
 
         BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, votingEndService, Novel.NovelID, null, null, cancellationToken);
         BasedOnVoting.VotingId = await EpisodeVotingLink.GetDefaultVotingIdAsync(Context, Novel.NovelID, BasedOnVoting.Options, DateTime.UtcNow, cancellationToken);
+        Characters = EpisodeCharactersForm.Create(await recruitmentService.GetEpisodeCharacterOptionsAsync(Novel.NovelID, null, cancellationToken));
 
         return Page();
     }
@@ -69,6 +71,12 @@ public class CreateModel(
     [BindProperty]
     public EpisodeBasedOnVotingForm BasedOnVoting { get; set; } = new();
 
+    /// <summary>
+    /// 這一章出場的讀者原創角色
+    /// </summary>
+    [BindProperty]
+    public EpisodeCharactersForm Characters { get; set; } = new();
+
     public string ErrorMessage { get; set; }
     public Novel Novel { get; set; }
 
@@ -86,7 +94,7 @@ public class CreateModel(
             return NotFound();
         }
 
-        // 先檢查權限：表單有誤時會重新顯示頁面，裡面有這部小說的投票
+        // 先確認權限再載入選項：採用但還沒出場的角色只有作者與投稿人看得到，表單有誤回到頁面時也不能讓其他人看到
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                                     User, Novel,
                                                     NovelOperations.Create);
@@ -101,6 +109,8 @@ public class CreateModel(
         {
             BasedOnVoting.VotingId = null;
         }
+
+        Characters.Options = await recruitmentService.GetEpisodeCharacterOptionsAsync(Novel.NovelID, null, cancellationToken);
 
         if (Episode.Content?.Length > Parameters.ArticleLength)
         {
@@ -169,6 +179,7 @@ public class CreateModel(
                     Novel.UpdateTime = DateTime.Now;
                 }
                 await Context.SaveChangesAsync(cancellationToken);
+                await recruitmentService.UpdateEpisodeCharactersAsync(emptyEpisode.EpisodeID, [], Characters.SelectedIds, cancellationToken);
 
                 await transaction.CommitAsync(cancellationToken);
             }
