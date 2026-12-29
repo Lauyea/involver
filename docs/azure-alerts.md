@@ -2,22 +2,24 @@
 
 Issue #259 的警示規則、KQL 與設定值。這份文件只是紀錄，網站和 Azure 都不會讀它。警示被刪掉、換訂閱或重建資源時，照這份文件在 Portal 重新建立。
 
-在 Portal 改了設定（門檻、頻率、收件人），請同步更新這份文件、`docs/azure-alerts.ps1` 與 `infra/modules/monitoring.bicep`，並用 `infra/whatif.ps1` 確認沒有差異。
+在 Portal 改了設定（門檻、頻率、收件人），請同步更新這份文件、`docs/azure-alerts.ps1` 與 Bicep（`infra/modules/monitoring.bicep`，#14～#17 在 `infra/modules/resource-alerts.bicep`），並用 `infra/whatif.ps1` 確認沒有差異。
 
 ## 用 PowerShell 建立
 
-`docs/azure-alerts.ps1` 會建立這份文件裡的所有設定（建立或更新，可以重跑）。分三個階段，依序執行：
+`docs/azure-alerts.ps1` 會建立這份文件裡的所有設定（建立或更新，可以重跑）。前三個階段依序執行，`Resources` 不依賴其他階段的程式碼，有 Action Group 之後隨時可以跑：
 
 ```powershell
 Connect-AzAccount
 ./docs/azure-alerts.ps1 -Phase Check -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func>
 ./docs/azure-alerts.ps1 -Phase BeforeDeploy -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func> -WebRoleName <網站角色> -FunctionRoleName <排程角色> -AlertEmail <Email> -MonthlyBudget <金額>
 ./docs/azure-alerts.ps1 -Phase AfterDeploy -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func> -WebRoleName <網站角色> -FunctionRoleName <排程角色>
+./docs/azure-alerts.ps1 -Phase Resources -ResourceGroupName <rg> -AppInsightsName <ai> -WebAppName <web> -FunctionAppName <func> -SqlServerName <sql> -SqlDatabaseName <db>
 ```
 
 - `Check` 只讀取：列出角色名稱、Function App 的執行紀錄與連線字串、保留天數、網站的 Log 等級覆寫。
 - `BeforeDeploy`：Action Group、Availability test、不依賴新程式碼的警示、每日上限與預算。
 - `AfterDeploy`：PR 部署後才執行，設定網站的 `Monitoring__AppInsightsResourceId`（網站會重新啟動），並建立依賴新 EventId 的警示。
+- `Resources`：資料庫與 App Service 方案的用量警示（#14～#17）。
 - 加上 `-WhatIf` 可以只列出會做的事，不實際建立。
 
 ## 前提
@@ -72,7 +74,7 @@ union traces, exceptions
 
 ## 警示規則
 
-除了 Availability test 和費用，都是 **Log search alert**（Monitor → Alerts → Create → Alert rule → Signal：Custom log search）。
+除了 Availability test、費用和用量警示（#14～#17），都是 **Log search alert**（Monitor → Alerts → Create → Alert rule → Signal：Custom log search）。
 
 共通設定：Measurement 用 **Table rows**，Aggregation granularity 和 Evaluation frequency 依下表，Action 選 `<Action Group>`。
 
@@ -91,6 +93,10 @@ union traces, exceptions
 | 11 | 低 | 登入失敗暴增 | 15 分／15 分 | 筆數 ≥ 30 | Sev 3 | 1 小時 |
 | 12 | 低 | 安全性事件暴增（機器人） | 15 分／15 分 | 筆數 ≥ 50 | Sev 3 | 1 小時 |
 | 13 | 低 | App Insights 費用 | 每日 | 每日上限／預算 | — | — |
+| 14 | 中 | 資料庫容量偏高 | 15 分／1 小時 | 最大值 > 60% | Sev 2 | 無 |
+| 15 | 高 | 資料庫快滿了 | 15 分／1 小時 | 最大值 > 85% | Sev 1 | 無 |
+| 16 | 中 | 資料庫 DTU 偏高 | 5 分／15 分 | 平均 > 80% | Sev 2 | 無 |
+| 17 | 中 | App Service 方案記憶體偏高 | 5 分／15 分 | 平均 > 90% | Sev 2 | 無 |
 
 門檻是初始值，誤報太多或太少時再調整，並更新這張表。
 
@@ -244,6 +250,37 @@ union traces, exceptions
 |---|---|
 | Log Analytics workspace → Usage and estimated costs → Daily cap | 先設 0.5 GB/天，超過時停止收集到隔天 |
 | Cost Management → Budgets | 依每月預算建立，80% 與 100% 時通知 `<Action Group>` |
+
+### 14～17. 資料庫與方案的用量
+
+這四條是 **metric 警示**（Signal 直接選資源的指標，不查 Log）。它依監看的指標數收費，和頻率無關，每個訂閱每月前 10 個免費。觸發後不會重複通知，降回門檻以下時自動解除並再通知一次。
+
+| # | 警示名稱 | 資源 | 指標 |
+|---|---|---|---|
+| 14 | `involver-db-storage` | 資料庫 | Data space used percent（`storage_percent`） |
+| 15 | `involver-db-storage-critical` | 資料庫 | 同上 |
+| 16 | `involver-db-dtu` | 資料庫 | DTU percentage（`dtu_consumption_percent`） |
+| 17 | `involver-plan-memory` | 網站的 App Service 方案 | Memory Percentage（`MemoryPercentage`） |
+
+門檻依 2026-11-29～12-29 的用量決定：
+
+- **容量**：上限 500 MB，這段期間從 13% 增加到 19%。小說試閱自己的上限是 100 MB（20%），試閱全滿也不會單獨觸發 #14。
+- **DTU**：15 分鐘平均最高 4%，短暫的尖峰有到 89%，所以看平均。
+- **記憶體**：平時約 77%，15 分鐘平均最高 83%。11-29～12-21 每天凌晨（台灣時間 0:30～2:30）有一次一分鐘左右的尖峰，最高 100%，原因還沒查，所以看平均。門檻低於 85% 容易誤報。
+
+收到通知時：
+
+- **容量**：先看是哪張資料表變大（在資料庫執行下面的查詢）。是正常成長的話，調高資料庫的 Max data size：S0 方案的費用已經包含 250 GB，調高不加價。同一個 PR 要改 `infra/modules/data.bicep` 的 `maxSizeBytes`。
+- **DTU**：Portal 的資料庫 → Query Performance Insight，看是哪個查詢。
+- **記憶體**：對照網站的 Memory working set。網站本身沒有變大就先觀察；持續上升時重新啟動網站，並找最近一次部署改了什麼。
+
+```sql
+SELECT TOP (10) OBJECT_NAME(object_id) AS TableName,
+    SUM(reserved_page_count) * 8 / 1024 AS ReservedMB
+FROM sys.dm_db_partition_stats
+GROUP BY object_id
+ORDER BY SUM(reserved_page_count) DESC;
+```
 
 ## 不即時警示的項目
 

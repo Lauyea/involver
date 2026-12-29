@@ -53,7 +53,7 @@ description: Involver 部署到正式環境前的檢查：使用者說「準備�
 | `Involver/Program.cs`、`InvolverRoutineWork/Program.cs` | 新的中介軟體或服務是否需要設定值、外部資源（例如 Storage、Key Vault 權限、受控識別的角色） |
 | `appsettings.json` | 新增的 key 是預設值還是要在 Azure 覆寫的空值。`ECPay:Enabled` 必須維持 `false`（實體 In 幣尚未上線） |
 | `*.csproj`、`Involver/Dockerfile` | `TargetFramework` 或 base image 的主版號變了，Function App 的執行階段也要跟著改 |
-| `docs/azure-alerts.*` | 告警門檻要和 `infra/modules/monitoring.bicep` 一致，實際有沒有套用看 what-if |
+| `docs/azure-alerts.*` | 告警門檻要和 `infra/modules/monitoring.bicep`、`resource-alerts.bicep` 一致，實際有沒有套用看 what-if |
 
 ### 設定值
 

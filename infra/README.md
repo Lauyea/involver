@@ -6,9 +6,10 @@
 
 | 檔案 | 內容 |
 |---|---|
-| `main.bicep` | 進入點，串起四個模組 |
+| `main.bicep` | 進入點，串起五個模組 |
 | `main.bicepparam` | 正式環境的參數；個人資料與帳號 ID 用環境變數帶入，不放進 repo |
 | `modules/monitoring.bicep` | Application Insights、可用性測試、Action Group、警示規則（#1～#12） |
+| `modules/resource-alerts.bicep` | 資料庫與 App Service 方案的用量警示（#14～#17） |
 | `modules/web.bicep` | 網站（Linux 容器）與排程 Function App、方案、自訂網域（`involver.tw` 與轉址用的 `www.involver.tw`） |
 | `modules/data.bicep` | Azure SQL、Storage（媒體與 Functions 用） |
 | `modules/security.bicep` | Key Vault、Data Protection 金鑰、Container Registry、角色指派 |
@@ -33,7 +34,7 @@ Connect-AzAccount
 ## 修改的規則
 
 - 在 Portal 改了設定，同一個 PR 要改 Bicep，並在 PR 附上 `whatif.ps1` 最後的結論與差異的屬性名稱。不要貼完整輸出，因為裡面有訂閱 ID 和 principal ID。
-- 警示的門檻同時寫在 `docs/azure-alerts.md`、`docs/azure-alerts.ps1` 和 `modules/monitoring.bicep`，改的時候三處要一起改。
+- 警示的門檻同時寫在 `docs/azure-alerts.md`、`docs/azure-alerts.ps1` 和 Bicep（`modules/monitoring.bicep`，用量警示在 `modules/resource-alerts.bicep`），改的時候三處要一起改。
 - 秘密值、Email、IP、訂閱與物件 ID 不寫進 Bicep。這個 repo 是公開的，需要的值由 `whatif.ps1` 從 Azure 查出，用環境變數帶入 `main.bicepparam`。
 - 角色指派的名稱沿用 Azure 上現有的 GUID。principal ID 用參數帶入，不用 `reference()`，因為 what-if 解析不了 `reference()`。
 - 照 `issue-to-pr` skill 的風險等級，改 `infra/` 算 `Critical - 部署`。

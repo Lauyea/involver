@@ -190,3 +190,6 @@ resource functionContentShare 'Microsoft.Storage/storageAccounts/fileServices/sh
     shareQuota: 102400
   }
 }
+
+@description('資料庫的資源 ID')
+output databaseId string = database.id
