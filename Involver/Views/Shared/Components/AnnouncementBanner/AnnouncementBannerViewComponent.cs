@@ -1,5 +1,6 @@
 using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Services;
 
 using Involver.Models.ViewModels.Navigation;
 
@@ -42,10 +43,8 @@ public class AnnouncementBannerViewComponent(ApplicationDbContext context, IMemo
             var since = DateTime.Now.AddDays(-RecentDays);
 
             return await context.Articles
-                .Where(a => a.Type == ArticleType.Announcement
-                    && !a.IsDeleted
-                    && !a.Block
-                    && a.CreateTime >= since)
+                .WhereReadable(ContentViewer.Anonymous)
+                .Where(a => a.Type == ArticleType.Announcement && a.CreateTime >= since)
                 .OrderByDescending(a => a.CreateTime)
                 .Select(a => new AnnouncementBannerViewModel(a.ArticleID, a.Title))
                 .AsNoTracking()

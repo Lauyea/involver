@@ -141,6 +141,7 @@ namespace InvolverTest.Services
 
             var episodes = await context.Episodes.WhereReadable(who, NowUtc).Select(e => e.Novel!.Title).ToListAsync();
             var votings = await context.Votings.WhereReadable(who, NowUtc).Select(v => v.Episode!.Novel!.Title).ToListAsync();
+            var byEpisode = await context.Votings.WhereEpisodeReadable(v => v.Episode!, who, NowUtc).Select(v => v.Episode!.Novel!.Title).ToListAsync();
             var comments = await context.Comments
                 .WhereReadable(who, NowUtc)
                 .Where(c => c.EpisodeID != null)
@@ -162,6 +163,7 @@ namespace InvolverTest.Services
             {
                 Assert.That(episodes, Is.EquivalentTo(expected), "章節");
                 Assert.That(votings, Is.EquivalentTo(expected), "投票");
+                Assert.That(byEpisode, Is.EquivalentTo(expected), "指向章節的資料");
                 Assert.That(comments, Is.EquivalentTo(expected), "評論");
                 Assert.That(messages, Is.EquivalentTo(expected), "回覆");
                 Assert.That(commentAgrees, Is.EquivalentTo(expected), "評論的贊同");
@@ -185,6 +187,18 @@ namespace InvolverTest.Services
 
             Assert.That(episodes, Is.EquivalentTo(expected));
             Assert.That(comments, Is.EquivalentTo(expected));
+        }
+
+        [Test]
+        public async Task WhereHasPublishedEpisode_IgnoresScheduledAndDeletedEpisodes()
+        {
+            await using var context = _database.CreateContext();
+
+            var novels = await context.Novels.WhereHasPublishedEpisode(NowUtc).Select(n => n.Title).ToListAsync();
+            var listed = await context.Novels.WhereReadable(ContentViewer.Anonymous).WhereHasPublishedEpisode(NowUtc).Select(n => n.Title).ToListAsync();
+
+            Assert.That(novels, Is.EquivalentTo(new[] { Open, Blocked, Deleted, BlockedAndDeleted }));
+            Assert.That(listed, Is.EquivalentTo(new[] { Open }));
         }
 
         [Test]

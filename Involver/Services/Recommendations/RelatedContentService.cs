@@ -2,6 +2,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -50,7 +51,7 @@ public class RelatedContentService(ApplicationDbContext context) : IRelatedConte
         // 排程每小時算一次，這段時間內被刪除或封鎖的作品不顯示
         var visible = await context.Novels
             .Where(n => rankedIds.Contains(n.NovelID) && n.NovelID != novelId)
-            .Where(n => !n.Block && !n.IsDeleted)
+            .WhereReadable(ContentViewer.Anonymous)
             .AsNoTracking()
             .ToDictionaryAsync(n => n.NovelID, cancellationToken);
 
@@ -93,8 +94,8 @@ public class RelatedContentService(ApplicationDbContext context) : IRelatedConte
         var query = context.Novels
             .Where(n => n.NovelID != novelId && !excludeIds.Contains(n.NovelID))
             .Where(n => n.PrequelNovelId != novelId && n.NovelID != source.PrequelNovelId)
-            .Where(n => !n.Block && !n.IsDeleted)
-            .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)));
+            .WhereReadable(ContentViewer.Anonymous)
+            .WhereHasPublishedEpisode(nowUtc);
 
         if (source.SeriesId is { } seriesId)
         {

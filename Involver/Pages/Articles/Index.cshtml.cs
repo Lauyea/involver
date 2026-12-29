@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
@@ -181,24 +182,17 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
         }
 
 
-        var isAuthorized = User.IsInRole(Authorization.Article.Articles.ArticleManagersRole) ||
-                       User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole);
-
         var currentUserId = UserManager.GetUserId(User);
+        var viewer = User.ToContentViewer(currentUserId);
 
-        // Only approved contacts are shown UNLESS you're authorized to see them
-        // or you are the owner.
-        if (!isAuthorized)
-        {
-            articles = articles.Where(a => a.Block == false
-                                        || a.ProfileID == currentUserId);
-        }
+        // 被封鎖的只有作者與管理者看得到
+        articles = articles.WhereReadable(viewer);
 
         // 不顯示軟刪除的資料
         articles = articles.Where(a => a.IsDeleted == false);
 
         // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的文章）時每次重算
-        var countKey = ListCountCache.BuildKey("articles", searchString, categoryFilter, isAuthorized, currentUserId);
+        var countKey = ListCountCache.BuildKey("articles", searchString, categoryFilter, viewer.CanModerateArticles, currentUserId);
         var count = await ListCountCache.GetOrCountAsync(cache, countKey, articles, cancellationToken);
 
         // 只取列表要顯示的欄位：不讀整篇內文，只取開頭一段來做預覽；留言數在資料庫端計算

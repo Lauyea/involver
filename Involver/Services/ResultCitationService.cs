@@ -225,15 +225,12 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
         }
 
         return await context.Episodes
+            .WhereReadable(ContentViewer.Anonymous, DateTime.UtcNow)
             .Where(e => e.EpisodeID == episodeId
-                && !e.IsDeleted
                 && e.Novel!.ProfileID == ownerId
-                && !e.Novel.IsDeleted
-                && !e.Novel.Block
                 && e.Novel.SeriesId != null
                 && e.Novel.SeriesRole == NovelSeriesRole.MainLine
                 && !e.Novel.Series!.IsDeleted)
-            .WherePublished(DateTime.UtcNow)
             .Select(e => new OwnedEpisode(e.EpisodeID, e.Title, e.NovelID, e.Novel!.Title, e.Novel.SeriesId!.Value, e.Novel.Series!.Title))
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
@@ -249,7 +246,8 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
     {
         var nowUtc = DateTime.UtcNow;
         var novels = await context.Novels
-            .Where(n => n.SeriesId == seriesId && n.SeriesRole == NovelSeriesRole.CanonSideStory && !n.IsDeleted && !n.Block)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(n => n.SeriesId == seriesId && n.SeriesRole == NovelSeriesRole.CanonSideStory)
             .OrderBy(n => n.NovelID)
             .Select(n => new { n.NovelID, n.Title })
             .AsNoTracking()

@@ -181,7 +181,8 @@ namespace DataAccess.Services.Recommendations
             // 只推薦至少有一個已發布章節的小說（排定中的章節不算，Issue #270）
             var nowUtc = now.ToUniversalTime();
             var novels = await context.Novels
-                .Where(n => !n.IsDeleted && !n.Block && n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
+                .WhereReadable(ContentViewer.Anonymous)
+                .WhereHasPublishedEpisode(nowUtc)
                 .Select(n => new
                 {
                     n.NovelID,
@@ -197,7 +198,8 @@ namespace DataAccess.Services.Recommendations
                 .ToListAsync(cancellationToken);
 
             var articles = await context.Articles
-                .Where(a => !a.IsDeleted && !a.Block && a.Type == ArticleType.General)
+                .WhereReadable(ContentViewer.Anonymous)
+                .Where(a => a.Type == ArticleType.General)
                 .Select(a => new
                 {
                     a.ArticleID,

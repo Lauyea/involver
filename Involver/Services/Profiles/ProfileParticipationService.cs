@@ -104,11 +104,8 @@ public class ProfileParticipationService(ApplicationDbContext context, ICoreRead
             .Where(v => v.OwnerID == profileId
                 && v.RevokedAt == null
                 && v.NormalOptionID != null
-                && !v.NormalOption!.Voting!.Episode!.IsDeleted
-                && (v.NormalOption.Voting.Episode.PublishAt == null || v.NormalOption.Voting.Episode.PublishAt <= nowUtc)
-                && !v.NormalOption.Voting.Episode.Novel!.IsDeleted
-                && !v.NormalOption.Voting.Episode.Novel.Block
-                && (v.NormalOption.Voting.CommentID == null || !v.NormalOption.Voting.Comment!.Block))
+                && (v.NormalOption!.Voting!.CommentID == null || !v.NormalOption.Voting.Comment!.Block))
+            .WhereEpisodeReadable(v => v.NormalOption!.Voting!.Episode!, ContentViewer.Anonymous, nowUtc)
             .OrderByDescending(v => v.VoteID)
             .Skip((pageIndex - 1) * PageSize)
             .Take(PageSize)
@@ -260,10 +257,7 @@ public class ProfileParticipationService(ApplicationDbContext context, ICoreRead
     {
         var rows = await context.EpisodeCitations
             .Where(c => (c.VotingId != null && votingIds.Contains(c.VotingId.Value)) || (c.NovelId != null && novelIds.Contains(c.NovelId.Value)))
-            .Where(c => !c.Episode!.IsDeleted
-                && (c.Episode.PublishAt == null || c.Episode.PublishAt <= nowUtc)
-                && !c.Episode.Novel!.IsDeleted
-                && !c.Episode.Novel.Block)
+            .WhereEpisodeReadable(c => c.Episode!, ContentViewer.Anonymous, nowUtc)
             .Select(c => new { c.VotingId, c.NovelId, c.EpisodeId, MainNovelId = c.Episode!.NovelID })
             .AsNoTracking()
             .ToListAsync(cancellationToken);

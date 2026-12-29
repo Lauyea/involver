@@ -1,8 +1,10 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Services;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels.Lists;
 using Involver.Services;
 
@@ -101,18 +103,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
         feedbacks = feedbacks.OrderByDescending(f => f.UpdateTime);
 
-        var isAuthorized = User.IsInRole(Authorization.Article.Articles.ArticleManagersRole) ||
-                       User.IsInRole(Authorization.Article.Articles.ArticleAdministratorsRole);
-
         var currentUserId = UserManager.GetUserId(User);
 
-        // Only approved contacts are shown UNLESS you're authorized to see them
-        // or you are the owner.
-        if (!isAuthorized)
-        {
-            feedbacks = feedbacks.Where(f => f.Block == false
-                                        || f.ProfileID == currentUserId);
-        }
+        // 被封鎖的只有作者與管理者看得到
+        feedbacks = feedbacks.WhereReadable(User.ToContentViewer(currentUserId));
 
         Feedbacks = await PaginatedList<Article>.CreateAsync(
             feedbacks.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);

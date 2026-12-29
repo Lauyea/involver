@@ -60,7 +60,8 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
         ArgumentException.ThrowIfNullOrEmpty(profileId);
 
         var novelIds = await context.Follows
-            .Where(f => f.FollowerID == profileId && f.NovelID != null && !f.Novel!.IsDeleted && !f.Novel.Block)
+            .Where(f => f.FollowerID == profileId && f.NovelID != null)
+            .WhereNovelReadable(f => f.Novel!, ContentViewer.Anonymous)
             .OrderByDescending(f => f.Novel!.UpdateTime)
             .Select(f => f.NovelID!.Value)
             .Take(MaxBookshelfCount)
@@ -186,7 +187,8 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
         if (type == RecommendationContentType.Novel)
         {
             var novelIds = await context.Novels
-                .Where(n => n.ProfileID == profileId && !n.IsDeleted && !n.Block)
+                .WhereReadable(ContentViewer.Anonymous)
+                .Where(n => n.ProfileID == profileId)
                 .OrderByDescending(n => n.UpdateTime)
                 .ThenByDescending(n => n.NovelID)
                 .Skip(skip)
@@ -198,7 +200,8 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
         }
 
         var articleIds = await context.Articles
-            .Where(a => a.ProfileID == profileId && !a.IsDeleted && !a.Block && a.Type == ArticleType.General)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => a.ProfileID == profileId && a.Type == ArticleType.General)
             .OrderByDescending(a => a.UpdateTime)
             .ThenByDescending(a => a.ArticleID)
             .Skip(skip)
@@ -215,13 +218,15 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
         ArgumentException.ThrowIfNullOrEmpty(profileId);
 
         var novelIds = await context.Novels
-            .Where(n => n.ProfileID == profileId && !n.IsDeleted && !n.Block)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(n => n.ProfileID == profileId)
             .OrderByDescending(n => n.UpdateTime)
             .Take(count)
             .Select(n => n.NovelID)
             .ToListAsync(cancellationToken);
         var articleIds = await context.Articles
-            .Where(a => a.ProfileID == profileId && !a.IsDeleted && !a.Block && a.Type == ArticleType.General)
+            .WhereReadable(ContentViewer.Anonymous)
+            .Where(a => a.ProfileID == profileId && a.Type == ArticleType.General)
             .OrderByDescending(a => a.UpdateTime)
             .Take(count)
             .Select(a => a.ArticleID)

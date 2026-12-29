@@ -191,15 +191,16 @@ public class ShareTrackingService(ApplicationDbContext context, TimeProvider tim
         {
             case ShareContentType.Novel:
                 return target.VotingId == null && await context.Novels
-                    .AnyAsync(n => n.NovelID == target.ContentId && !n.IsDeleted && !n.Block, cancellationToken);
+                    .WhereReadable(ContentViewer.Anonymous)
+                    .AnyAsync(n => n.NovelID == target.ContentId, cancellationToken);
             case ShareContentType.Article:
                 return target.VotingId == null && await context.Articles
-                    .AnyAsync(a => a.ArticleID == target.ContentId && !a.IsDeleted && !a.Block, cancellationToken);
+                    .WhereReadable(ContentViewer.Anonymous)
+                    .AnyAsync(a => a.ArticleID == target.ContentId, cancellationToken);
             case ShareContentType.Episode:
                 var published = await context.Episodes
-                    .Where(e => e.EpisodeID == target.ContentId && !e.IsDeleted && !e.Novel!.IsDeleted && !e.Novel.Block)
-                    .WherePublished(nowUtc)
-                    .AnyAsync(cancellationToken);
+                    .WhereReadable(ContentViewer.Anonymous, nowUtc)
+                    .AnyAsync(e => e.EpisodeID == target.ContentId, cancellationToken);
                 if (!published)
                 {
                     return false;
