@@ -16,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Pages.Novels;
 
+[AllowBannedMember("刪除自己的作品：隱私權政策請會員在刪除帳號前自行刪除")]
 public class DeleteModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
@@ -26,7 +27,7 @@ ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationSer
     [BindProperty]
     public Novel Novel { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id)
+    public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
@@ -36,7 +37,7 @@ ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationSer
         Novel = await Context.Novels
             .Include(n => n.Profile)
             .Include(n => n.Tags)
-            .FirstOrDefaultAsync(m => m.NovelID == id);
+            .FirstOrDefaultAsync(m => m.NovelID == id && !m.IsDeleted, cancellationToken);
 
         if (Novel == null)
         {
@@ -63,7 +64,12 @@ ISideStoryService sideStoryService) : DI_BasePageModel(context, authorizationSer
             return NotFound();
         }
 
-        Novel = await Context.Novels.FindAsync(id);
+        Novel = await Context.Novels.FirstOrDefaultAsync(m => m.NovelID == id && !m.IsDeleted, cancellationToken);
+
+        if (Novel == null)
+        {
+            return NotFound();
+        }
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                              User, Novel,

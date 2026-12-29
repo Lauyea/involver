@@ -57,6 +57,10 @@
                         {
                             <span class="work-flag work-flag--tertiary ms-1">新</span>
                         }
+                        @if (item.Block)
+                        {
+                            <span class="work-flag work-flag--error ms-1" title="被封鎖的公告只有發布者與管理者看得到">已封鎖</span>
+                        }
                     </h2>
                     <p class="post-list__meta">
                         <span title="@item.UpdateTime.ToString("yyyy/MM/dd HH:mm")"><i class="far fa-calendar" aria-hidden="true"></i>@item.UpdateTime.ToString("yyyy/MM/dd")</span>

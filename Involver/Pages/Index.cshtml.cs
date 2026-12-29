@@ -60,6 +60,7 @@ IHomeFeedService homeFeedService) : DI_BasePageModel(context, authorizationServi
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回到首頁</returns>
+    [AllowBannedMember("只影響自己")]
     public async Task<IActionResult> OnPostPreferencesAsync(CancellationToken cancellationToken)
     {
         var userId = UserManager.GetUserId(User);

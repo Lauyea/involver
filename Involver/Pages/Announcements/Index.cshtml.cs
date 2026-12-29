@@ -7,6 +7,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Services;
 
 using Involver.Authorization.Comment;
 using Involver.Common;
@@ -82,6 +83,7 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
 
         var announcements = Context.Articles
             .Include(a => a.Profile)
+            .WhereReadable(User.ToContentViewer(UserManager.GetUserId(User)))
             .Where(a => a.Type == ArticleType.Announcement)
             .Where(a => a.IsDeleted == false);
 

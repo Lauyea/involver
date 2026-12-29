@@ -1,9 +1,11 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
+using Involver.Helpers;
 using Involver.Services;
 using Involver.Services.NotificationSetterService;
 
@@ -21,11 +23,6 @@ public class MessagesModel(
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
-    /// <summary>
-    /// 被封鎖的回覆在個人頁顯示的文字
-    /// </summary>
-    private const string BlockedPlaceholder = "本留言已被封鎖。";
-
     /// <summary>
     /// 互動紀錄裡的一則留言
     /// </summary>
@@ -60,7 +57,7 @@ public class MessagesModel(
     public List<MessageViewModel> Messages { get; set; }
 
     /// <summary>
-    /// 取得使用者的留言，並找出每則留言所在的頁面
+    /// 取得使用者的留言，並找出每則留言所在的頁面；只列目前的觀看者看得到的作品
     /// </summary>
     /// <param name="id">使用者 ID</param>
     /// <param name="pageIndex">頁碼（從 1 開始）</param>
@@ -69,6 +66,7 @@ public class MessagesModel(
     {
         var messages = await Context.Messages
             .Include(m => m.Comment)
+            .WhereReadable(User.ToContentViewer(UserManager.GetUserId(User)), DateTime.UtcNow)
             .Where(m => m.ProfileID == id)
             .OrderByDescending(m => m.UpdateTime)
             .Skip((Math.Max(pageIndex, 1) - 1) * Parameters.PageSize)
@@ -81,9 +79,9 @@ public class MessagesModel(
         return messages
             .Select(m => new MessageViewModel
             {
-                // 被封鎖的回覆不在個人頁顯示內容：安價截止後不能刪除，違規內容只能靠封鎖處理（Issue #403）
-                Content = m.Block ? BlockedPlaceholder : m.Content.ToPlainTextPreview(Parameters.ContentLength),
-                CommentPreview = m.Comment?.Content.ToPlainTextPreview(Parameters.SmallContentLength),
+                // 被封鎖的內容不在個人頁顯示：安價截止後不能刪除，違規內容只能靠封鎖處理（Issue #403）
+                Content = BlockedContentHelper.Preview(m.Content, m.Block, Parameters.ContentLength),
+                CommentPreview = m.Comment == null ? null : BlockedContentHelper.Preview(m.Comment.Content, m.Comment.Block, Parameters.SmallContentLength),
                 Url = targets.TryGetValue(m.CommentID, out var target) ? target.RepliesUrl(m.CommentID) : null,
                 UpdateTime = m.UpdateTime,
             })

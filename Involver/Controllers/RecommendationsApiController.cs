@@ -3,6 +3,8 @@ using System.ComponentModel.DataAnnotations;
 using DataAccess.Data;
 using DataAccess.Models.Recommendation;
 
+using Involver.Common;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -90,6 +92,7 @@ public class RecommendationsApiController(
     /// <param name="request">內容</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
+    [AllowBannedMember("只影響自己")]
     [HttpPost("feedback")]
     public async Task<IActionResult> CreateFeedbackAsync([FromBody] ContentRequest request, CancellationToken cancellationToken)
     {
@@ -137,6 +140,7 @@ public class RecommendationsApiController(
     /// <param name="contentId">作品或文章 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
+    [AllowBannedMember("只影響自己")]
     [HttpDelete("feedback/{contentType}/{contentId:int}")]
     public async Task<IActionResult> DeleteFeedbackAsync(RecommendationContentType contentType, int contentId, CancellationToken cancellationToken)
     {
@@ -159,6 +163,7 @@ public class RecommendationsApiController(
     /// <param name="request">曝光</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
+    [AllowBannedMember("閱讀時自動送出的紀錄")]
     [HttpPost("impressions")]
     public async Task<IActionResult> CreateImpressionsAsync([FromBody] ImpressionsRequest request, CancellationToken cancellationToken)
     {
@@ -208,6 +213,7 @@ public class RecommendationsApiController(
     /// <param name="request">點擊</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
+    [AllowBannedMember("閱讀時自動送出的紀錄")]
     [HttpPost("clicks")]
     public async Task<IActionResult> CreateClickAsync([FromBody] ClickRequest request, CancellationToken cancellationToken)
     {

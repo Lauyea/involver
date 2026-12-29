@@ -1,6 +1,7 @@
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Extensions;
@@ -47,6 +48,7 @@ public class ViewedArticlesModel(
         // 在資料庫端排序、分頁，且只取內文開頭一段做摘要，不載入全文
         var rows = await Context.Set<ArticleViewer>()
             .Where(av => av.ProfileID == id)
+            .WhereArticleReadable(av => av.Article, User.ToContentViewer(userId))
             .OrderByDescending(av => av.ViewDate)
             .Skip((pageIndex - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)

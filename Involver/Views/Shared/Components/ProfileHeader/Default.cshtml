@@ -80,11 +80,10 @@
             }
             @if (Model.CanBan)
             {
-                <form method="post" asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@Model.ProfileId">
-                    <button type="submit" class="btn @(Model.Banned ? "btn-outline-success" : "btn-outline-danger")">
-                        @(Model.Banned ? "解除封鎖" : "封鎖")
-                    </button>
-                </form>
+                @* 封鎖只在後台操作：那裡會留下操作紀錄，解除封鎖時也會恢復被撤銷的投票 *@
+                <a class="btn btn-outline-secondary" asp-area="Admin" asp-page="/Users/Details" asp-route-id="@Model.ProfileId">
+                    <i class="fas fa-shield-halved me-1" aria-hidden="true"></i>管理這位會員
+                </a>
             }
         </div>
     </div>

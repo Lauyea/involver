@@ -2,7 +2,6 @@ using System.Text.Json;
 
 using DataAccess.Data;
 
-using Involver.Authorization.Profile;
 using Involver.Common;
 using Involver.Models.ViewModels.Feed;
 using Involver.Models.ViewModels.Profiles;
@@ -135,33 +134,5 @@ public class IndexModel(
         }
 
         return Page();
-    }
-
-    /// <summary>
-    /// 封鎖或解除封鎖（頂部的按鈕送到這裡）
-    /// </summary>
-    /// <param name="id">ProfileID</param>
-    /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>回到總覽</returns>
-    public async Task<IActionResult> OnPostAsync(string id, CancellationToken cancellationToken)
-    {
-        if (!await LoadProfileAsync(id, cancellationToken))
-        {
-            return NotFound();
-        }
-
-        // 畫面只對有權限的人顯示按鈕，伺服器端也必須檢查，否則任何人都能直接 POST 封鎖別人
-        var isAuthorized = await AuthorizationService.AuthorizeAsync(User, Profile, ProfileOperations.Ban);
-        if (!isAuthorized.Succeeded)
-        {
-            return Forbid();
-        }
-
-        // 封鎖狀態以 Profiles.Banned 為唯一來源
-        Profile.Banned = !Profile.Banned;
-        await Context.SaveChangesAsync(cancellationToken);
-        StatusMessage = Profile.Banned ? "已封鎖這位會員。" : "已解除封鎖。";
-
-        return RedirectToPage(new { id });
     }
 }

@@ -127,6 +127,7 @@ public class NotificationsModel(
     /// </summary>
     /// <param name="id">Profile ID（只能標自己的）</param>
     /// <param name="cancellationToken">取消權杖</param>
+    [AllowBannedMember("只影響自己")]
     public async Task<IActionResult> OnPostReadAllAsync(string id, CancellationToken cancellationToken)
     {
         var userId = UserManager.GetUserId(User);

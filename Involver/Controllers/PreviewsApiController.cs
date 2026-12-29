@@ -21,6 +21,7 @@ namespace Involver.Controllers
     // 試閱以密碼保護，讀者多半沒有登入；跨站請求不知道密碼就做不了任何事，所以不驗證 anti-forgery token
     [IgnoreAntiforgeryToken]
     [EnableRateLimiting(RateLimitPolicies.PreviewAuth)]
+    [AllowBannedMember("用試閱的密碼存取，和帳號無關")]
     public class PreviewsApiController : ControllerBase
     {
         private readonly ApplicationDbContext _context;

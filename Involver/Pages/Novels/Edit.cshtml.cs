@@ -115,7 +115,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         Novel = await Context.Novels
             .Include(n => n.Profile)
             .Include(n => n.Tags)
-            .FirstOrDefaultAsync(m => m.NovelID == id, cancellationToken);
+            .FirstOrDefaultAsync(m => m.NovelID == id && !m.IsDeleted, cancellationToken);
 
         if (Novel == null)
         {
@@ -151,30 +151,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     // more details see https://aka.ms/RazorPagesCRUD.
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
-        var userId = UserManager.GetUserId(User);
-        TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, userId, cancellationToken);
-        Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
-
-        // 系列與前作屬於作品的作者（管理員編輯時也是）；先載入，送出失敗重新顯示時欄位才不會消失
-        var ownerId = await Context.Novels
-            .Where(n => n.NovelID == id)
-            .Select(n => n.ProfileID)
-            .FirstOrDefaultAsync(cancellationToken);
-        if (ownerId != null)
-        {
-            SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, ownerId, id, SeriesInput, cancellationToken);
-        }
-
-        if (!ModelState.IsValid)
-        {
-            return Page();
-        }
-
         // Fetch data from DB to get OwnerID.
+        // 先檢查權限：表單有誤時會重新顯示頁面，裡面有作者的作品與系列
         Novel novelToUpdate = await Context
             .Novels
             .Include(n => n.Tags)
-            .FirstOrDefaultAsync(n => n.NovelID == id, cancellationToken);
+            .FirstOrDefaultAsync(n => n.NovelID == id && !n.IsDeleted, cancellationToken);
 
         if (novelToUpdate == null)
         {
@@ -187,6 +169,18 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         if (!isAuthorized.Succeeded)
         {
             return Forbid();
+        }
+
+        var userId = UserManager.GetUserId(User);
+        TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, userId, cancellationToken);
+        Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
+
+        // 系列與前作屬於作品的作者（管理員編輯時也是）；先載入，送出失敗重新顯示時欄位才不會消失
+        SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, novelToUpdate.ProfileID, id, SeriesInput, cancellationToken);
+
+        if (!ModelState.IsValid)
+        {
+            return Page();
         }
 
         var tagResult = await tagService.ResolveTagsAsync(

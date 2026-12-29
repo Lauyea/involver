@@ -20,6 +20,7 @@ namespace Involver.Areas.Identity.Pages.Account;
 /// </summary>
 /// <param name="userManager">用 Email 找帳號</param>
 /// <param name="accountEmails">寄出驗證信</param>
+[AllowBannedMember("帳號安全：登入、密碼、Email 與兩步驟驗證，申訴時也要能收到信")]
 [AllowAnonymous]
 [RequireRecaptcha("ResendEmailConfirmation")]
 [EnableRateLimiting(RateLimitPolicies.AccountEmail)]

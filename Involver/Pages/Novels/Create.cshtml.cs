@@ -136,11 +136,6 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return Page();
         }
 
-        if (await Context.IsBannedAsync(userId, cancellationToken))
-        {
-            return Forbid();
-        }
-
         Novel.ProfileID = userId;
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(

@@ -5,7 +5,7 @@
 {
     <div class="row">
         <div class="col-md-5">
-            @comment.Content.ToPlainTextPreview(Parameters.ContentLength)
+            @Involver.Helpers.BlockedContentHelper.Preview(comment.Content, comment.Block, Parameters.ContentLength)
         </div>
         <div class="col-md-4">
             @if (comment.NovelID != null)

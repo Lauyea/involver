@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 
+using Involver.Common;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Identity;
@@ -15,6 +16,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Involver.Areas.Identity.Pages.Account.Manage
 {
+    [AllowBannedMember("個人資料的權利")]
     public class DeletePersonalDataModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;

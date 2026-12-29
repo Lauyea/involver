@@ -59,7 +59,7 @@ IAchievementService achievementService,
         }
 
         Episode = await Context.Episodes
-            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id, cancellationToken);
+            .Include(e => e.Novel).FirstOrDefaultAsync(m => m.EpisodeID == id && !m.IsDeleted && !m.Novel.IsDeleted, cancellationToken);
 
         if (Episode == null)
         {
@@ -100,41 +100,13 @@ IAchievementService achievementService,
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
         var nowUtc = DateTime.UtcNow;
-        var before = await Context.Episodes
-            .Where(e => e.EpisodeID == id)
-            .Select(e => new { e.PublishAt, e.NovelID, e.BasedOnVotingID })
-            .AsNoTracking()
-            .FirstOrDefaultAsync(cancellationToken);
-        IsSchedulePending = before?.PublishAt > nowUtc;
-
-        // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，維持原本的標記
-        if (before != null)
-        {
-            BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
-                Context, votingEndService, before.NovelID, id, before.BasedOnVotingID, cancellationToken);
-            if (BasedOnVoting.Options.Count == 0)
-            {
-                BasedOnVoting.VotingId = before.BasedOnVotingID;
-            }
-        }
-
-        if (Episode.Content?.Length > Parameters.ArticleLength)
-        {
-            return Page();
-        }
-
-        ModelState.AddErrorIfTooComplex("Episode.Content", Episode.Content);
-
-        if (!ModelState.IsValid)
-        {
-            return Page();
-        }
 
         // Fetch data from DB to get OwnerID.
+        // 先檢查權限：表單有誤時會重新顯示頁面，裡面有這部小說的投票
         Episode episode = await Context
             .Episodes
             .Include(e => e.Novel)
-            .FirstOrDefaultAsync(a => a.EpisodeID == id, cancellationToken);
+            .FirstOrDefaultAsync(a => a.EpisodeID == id && !a.IsDeleted && !a.Novel.IsDeleted, cancellationToken);
 
         if (episode == null)
         {
@@ -147,6 +119,28 @@ IAchievementService achievementService,
         if (!isAuthorized.Succeeded)
         {
             return Forbid();
+        }
+
+        IsSchedulePending = !episode.IsPublished(nowUtc);
+
+        // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，維持原本的標記
+        BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(
+            Context, votingEndService, episode.NovelID, id, episode.BasedOnVotingID, cancellationToken);
+        if (BasedOnVoting.Options.Count == 0)
+        {
+            BasedOnVoting.VotingId = episode.BasedOnVotingID;
+        }
+
+        if (Episode.Content?.Length > Parameters.ArticleLength)
+        {
+            return Page();
+        }
+
+        ModelState.AddErrorIfTooComplex("Episode.Content", Episode.Content);
+
+        if (!ModelState.IsValid)
+        {
+            return Page();
         }
 
         if (!EpisodeVotingLink.IsAllowed(BasedOnVoting.Options, BasedOnVoting.VotingId, episode.BasedOnVotingID))

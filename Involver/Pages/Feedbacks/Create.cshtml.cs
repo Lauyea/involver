@@ -62,11 +62,6 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
 
         var user = await UserManager.GetUserAsync(User);
 
-        if (await Context.IsBannedAsync(user.Id, cancellationToken))
-        {
-            return Forbid();
-        }
-
         Feedback.ProfileID = UserManager.GetUserId(User);
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(

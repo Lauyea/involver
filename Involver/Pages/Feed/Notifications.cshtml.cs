@@ -120,6 +120,7 @@ public class NotificationsModel(
     /// 將登入者的通知全部設為已讀
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
+    [AllowBannedMember("只影響自己")]
     public async Task<IActionResult> OnPostReadAsync(CancellationToken cancellationToken)
     {
         var userId = UserManager.GetUserId(User);

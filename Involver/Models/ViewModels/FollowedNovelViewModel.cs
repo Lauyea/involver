@@ -1,4 +1,5 @@
 using DataAccess.Models;
+using DataAccess.Services;
 
 namespace Involver.Models.ViewModels;
 
@@ -52,14 +53,16 @@ public class FollowedNovelViewModel
     /// </summary>
     /// <param name="follows">Follows 資料來源</param>
     /// <param name="followerId">追蹤者的 ProfileID</param>
+    /// <param name="viewer">觀看者；看不到的小說不列出</param>
     /// <returns>可再分頁的查詢</returns>
-    public static IQueryable<FollowedNovelViewModel> QueryByFollower(IQueryable<Follow> follows, string followerId)
+    public static IQueryable<FollowedNovelViewModel> QueryByFollower(IQueryable<Follow> follows, string followerId, ContentViewer viewer)
     {
         // 最新章節只看已發布、未刪除的（Issue #270）
         var nowUtc = DateTime.UtcNow;
         return follows
             .Where(f => f.FollowerID == followerId)
             .Where(f => f.NovelID != null)
+            .WhereNovelReadable(f => f.Novel, viewer)
             .OrderByDescending(f => f.Novel.UpdateTime)
             .Select(f => new FollowedNovelViewModel
             {

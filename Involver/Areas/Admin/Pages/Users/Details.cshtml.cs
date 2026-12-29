@@ -100,7 +100,8 @@ public class DetailsModel(
     }
 
     /// <summary>
-    /// 封鎖或解除封鎖。封鎖時可以同時撤銷投票；解除封鎖時恢復被撤銷的票（撤銷的理由就是封鎖）
+    /// 封鎖或解除封鎖。封鎖時可以同時撤銷投票；解除封鎖時恢復被撤銷的票（撤銷的理由就是封鎖）。
+    /// 不能封鎖自己，也不能直接封鎖有管理角色的用戶
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回到本頁</returns>
@@ -115,6 +116,13 @@ public class DetailsModel(
         if (profile.ProfileID == userManager.GetUserId(User))
         {
             StatusMessage = "錯誤：不能封鎖自己。";
+            return RedirectToPage(new { Id });
+        }
+
+        // 被封鎖的帳號不能使用後台。管理角色要先由用戶管理員移除，才不會有人用封鎖把其他管理者擋在外面
+        if (!profile.Banned && await HasAdminRoleAsync(profile.ProfileID, cancellationToken))
+        {
+            StatusMessage = "錯誤：這位用戶有管理角色，請先移除角色再封鎖。";
             return RedirectToPage(new { Id });
         }
 
@@ -272,6 +280,20 @@ public class DetailsModel(
 
         StatusMessage = await RoleAssignment.RemoveAsync(context, userManager, auditService, User, Id, Role, cancellationToken);
         return RedirectToPage(new { Id });
+    }
+
+    /// <summary>
+    /// 用戶有沒有任何管理角色
+    /// </summary>
+    /// <param name="userId">用戶 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>有任一角色時為 true</returns>
+    private Task<bool> HasAdminRoleAsync(string userId, CancellationToken cancellationToken)
+    {
+        return context.UserRoles
+            .Where(ur => ur.UserId == userId)
+            .Join(context.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name)
+            .AnyAsync(name => AdminPolicies.AllRoles.Contains(name), cancellationToken);
     }
 
     private async Task<bool> LoadAsync(CancellationToken cancellationToken)

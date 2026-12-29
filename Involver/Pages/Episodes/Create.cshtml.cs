@@ -34,7 +34,11 @@ public class CreateModel(
     /// <returns>新增章節頁</returns>
     public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
     {
-        Novel = await Context.Novels.Where(n => n.NovelID == id).SingleOrDefaultAsync(cancellationToken);
+        Novel = await Context.Novels.Where(n => n.NovelID == id && !n.IsDeleted).SingleOrDefaultAsync(cancellationToken);
+        if (Novel == null)
+        {
+            return NotFound();
+        }
 
         var isAuthorized = await AuthorizationService.AuthorizeAsync(
                                                     User, Novel,
@@ -76,15 +80,26 @@ public class CreateModel(
     /// <returns>成功時回到小說頁</returns>
     public async Task<IActionResult> OnPostAsync(int id, CancellationToken cancellationToken)
     {
-        Novel = await Context.Novels.Where(n => n.NovelID == id).FirstOrDefaultAsync(cancellationToken);
-        if (Novel != null)
+        Novel = await Context.Novels.Where(n => n.NovelID == id && !n.IsDeleted).FirstOrDefaultAsync(cancellationToken);
+        if (Novel == null)
         {
-            // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，送來的值一律不採用
-            BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, votingEndService, Novel.NovelID, null, null, cancellationToken);
-            if (BasedOnVoting.Options.Count == 0)
-            {
-                BasedOnVoting.VotingId = null;
-            }
+            return NotFound();
+        }
+
+        // 先檢查權限：表單有誤時會重新顯示頁面，裡面有這部小說的投票
+        var isAuthorized = await AuthorizationService.AuthorizeAsync(
+                                                    User, Novel,
+                                                    NovelOperations.Create);
+        if (!isAuthorized.Succeeded)
+        {
+            return Forbid();
+        }
+
+        // 表單有誤回到頁面時也要有選項；沒有可選的投票時欄位不顯示，送來的值一律不採用
+        BasedOnVoting.Options = await EpisodeBasedOnVotingForm.LoadOptionsAsync(Context, votingEndService, Novel.NovelID, null, null, cancellationToken);
+        if (BasedOnVoting.Options.Count == 0)
+        {
+            BasedOnVoting.VotingId = null;
         }
 
         if (Episode.Content?.Length > Parameters.ArticleLength)
@@ -116,14 +131,6 @@ public class CreateModel(
         }
 
         Episode.OwnerID = UserManager.GetUserId(User);
-
-        var isAuthorized = await AuthorizationService.AuthorizeAsync(
-                                                    User, Novel,
-                                                    NovelOperations.Create);
-        if (!isAuthorized.Succeeded)
-        {
-            return Forbid();
-        }
 
         Episode emptyEpisode = new()
         {

@@ -250,6 +250,8 @@ public class ReadersModel(
     private async Task LoadVotingsAsync(string me, CancellationToken cancellationToken)
     {
         var votings = await context.Votings
+            .WhereReadable(new ContentViewer(me), DateTime.UtcNow)
+            .WhereCommentNotBlocked()
             .Where(v => v.Episode!.Novel!.ProfileID == me)
             .OrderByDescending(v => v.CreateTime)
             .Take(VotingCount)

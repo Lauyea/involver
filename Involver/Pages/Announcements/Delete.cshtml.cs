@@ -1,3 +1,4 @@
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
 
@@ -21,14 +22,14 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     [BindProperty]
     public Article Announcement { get; set; }
 
-    public async Task<IActionResult> OnGetAsync(int? id)
+    public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
             return NotFound();
         }
 
-        Announcement = await Context.Articles.Include(a => a.Profile).FirstOrDefaultAsync(a => a.ArticleID == id);
+        Announcement = await Context.Articles.Include(a => a.Profile).FirstOrDefaultAsync(a => a.ArticleID == id && a.Type == ArticleType.Announcement && !a.IsDeleted, cancellationToken);
 
         if (Announcement == null)
         {
@@ -54,14 +55,15 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     /// NO ACTION 外鍵而失敗，且觀看與贊助紀錄不應連帶消失。
     /// </remarks>
     /// <param name="id">ArticleID</param>
-    public async Task<IActionResult> OnPostAsync(int? id)
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostAsync(int? id, CancellationToken cancellationToken = default)
     {
         if (id == null)
         {
             return NotFound();
         }
 
-        Announcement = await Context.Articles.FindAsync(id);
+        Announcement = await Context.Articles.FirstOrDefaultAsync(a => a.ArticleID == id && a.Type == ArticleType.Announcement && !a.IsDeleted, cancellationToken);
 
         if (Announcement == null)
         {
@@ -77,7 +79,7 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         }
 
         Announcement.IsDeleted = true;
-        await Context.SaveChangesAsync();
+        await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
     }
