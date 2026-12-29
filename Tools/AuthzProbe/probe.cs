@@ -22,6 +22,11 @@
 //   4. 越權：新會員改不了讀者、作者的資源（誰可以呼叫寫在下面的 ExpectationTable），也打不開他們的編輯、刪除與創作者中心頁面。
 //      頁面會先用擁有者打開一次當對照，擁有者也打不開時列為「無法判斷」。頁面只檢查 GET，不送出表單。
 //   5. 快取：需登入卻標了 [ResponseCache] 的 API，登入的人呼叫過以後，未登入的人不能拿到快取的內容。
+//   6. 可見性：被封鎖、已刪除、還沒發布的作品不能從任何讀取入口露出來。DevSeed 的這些作品帶有 VIS- 開頭的代碼，
+//      用六種身分打開每個入口找代碼；詳情頁另外確認看得到的人真的看得到。沒有 id 的頁面自動全部檢查，
+//      用 id 指定作品的入口寫在 VisibilityTable，新的入口沒寫進去會列為「未分類」。
+//   7. 停止互動：讀者、作者、總管理員都不能對看不到的作品評論、回覆、按讚、追蹤或投票。
+//   8. 封鎖會員：被封鎖的會員呼叫會改資料的 API 都要回 403，放行的寫在 VisibilityTable.BannedAllowed。
 //
 // 需要 Tools/DevSeed 的測試帳號與資料；找不到某種資源時列為「略過」。
 // 連線字串：環境變數 INVOLVER_DEV_CONNECTION（和 DevSeed 相同），預設為本機 .\SQLEXPRESS 的 Involver 資料庫，只讀取。
@@ -31,7 +36,7 @@
 //   - 工具自己不寫資料庫，但登入會更新登入時間、每日任務與成就；網站真的有洞時，送出的請求會改掉或刪除測試資料。
 //     DELETE 一律排在最後。共用的 Involver 裡有要保留的資料時，請用資料庫副本執行（見 run-involver skill），
 //     dev server 與 INVOLVER_DEV_CONNECTION 要指到同一個副本。
-//   - 未登入的請求每分鐘有上限（AnonymousRateLimiter），遇到 429 會等到可以再送，整個執行可能要一兩分鐘。
+//   - 未登入的請求每分鐘有上限（AnonymousRateLimiter），遇到 429 會等到可以再送，整個執行要三、四分鐘；只想看一部分時用 --filter。
 //
 // 結束代碼：0 沒有失敗；1 有失敗的項目或無法執行；2 用法錯誤。
 
@@ -41,6 +46,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 using DataAccess.Common;
 using DataAccess.Data;
@@ -152,7 +158,9 @@ try
     using var sessions = new SessionPool(baseUrl);
     await VerifySameDatabaseAsync(sessions, context, token);
 
-    var prober = new Prober(repoRoot, apis, pages, catalog, sessions, filter);
+    var hiddenWorks = await HiddenWork.LoadAsync(context, token);
+
+    var prober = new Prober(repoRoot, apis, pages, catalog, hiddenWorks, sessions, filter);
     var results = await prober.RunAsync(token);
 
     if (asJson)
@@ -196,7 +204,7 @@ static string? FindRepoRoot()
 static async Task VerifySameDatabaseAsync(SessionPool sessions, ApplicationDbContext context, CancellationToken cancellationToken)
 {
     var novel = await context.Novels
-        .Where(n => n.ProfileID == Accounts.Author && !n.IsDeleted)
+        .Where(n => n.ProfileID == Accounts.Author && !n.IsDeleted && !n.Block)
         .OrderByDescending(n => n.NovelID)
         .Select(n => new { n.NovelID, n.Title })
         .AsNoTracking()
@@ -215,7 +223,7 @@ static async Task VerifySameDatabaseAsync(SessionPool sessions, ApplicationDbCon
 
 static void PrintUsage(TextWriter writer)
 {
-    writer.WriteLine("權限探測：對本機的 dev server 發請求，驗證登入、角色、anti-forgery 與越權存取有沒有擋住。");
+    writer.WriteLine("權限探測：對本機的 dev server 發請求，驗證登入、角色、anti-forgery、越權存取、看不到的作品與被封鎖的會員有沒有擋住。");
     writer.WriteLine();
     writer.WriteLine("用法：");
     writer.WriteLine("  dotnet run probe.cs -- --base-url http://localhost:<port>   執行全部檢查（必填，只能是本機）");
@@ -389,8 +397,14 @@ enum ResourceKind
     /// <summary>已刪除、還可以復原的清單</summary>
     DeletedList,
 
+    /// <summary>放了看不到的作品的公開清單，只用在可見性檢查</summary>
+    HiddenList,
+
     /// <summary>系列</summary>
     Series,
+
+    /// <summary>放了看不到的作品的系列，只用在可見性檢查</summary>
+    HiddenSeries,
 
     /// <summary>系列與其中的一部小說（SubId）</summary>
     SeriesNovel,
@@ -447,8 +461,17 @@ static class Checks
     /// <summary>快取外洩</summary>
     public const string Cache = "快取";
 
+    /// <summary>看不到的作品有沒有露出來</summary>
+    public const string Visibility = "可見性";
+
+    /// <summary>看不到的作品能不能互動</summary>
+    public const string Interaction = "停止互動";
+
+    /// <summary>被封鎖的會員能不能寫入</summary>
+    public const string Banned = "封鎖會員";
+
     /// <summary>全部檢查</summary>
-    public static readonly string[] All = [Anonymous, Role, Csrf, ApiOwnership, PageOwnership, Cache];
+    public static readonly string[] All = [Anonymous, Role, Csrf, ApiOwnership, PageOwnership, Cache, Visibility, Interaction, Banned];
 }
 
 /// <summary>
@@ -462,8 +485,14 @@ static class Accounts
     /// <summary>作者</summary>
     public const string Author = "00000000-de00-0000-0000-000000000002";
 
+    /// <summary>被封鎖的會員</summary>
+    public const string Banned = "00000000-de00-0000-0000-000000000004";
+
     /// <summary>總管理員</summary>
     public const string Administrator = "00000000-de00-0000-0000-000000000005";
+
+    /// <summary>管理者</summary>
+    public const string Manager = "00000000-de00-0000-0000-000000000006";
 
     /// <summary>新會員，越權檢查的攻擊者</summary>
     public const string Newcomer = "00000000-de00-0000-0000-000000000007";
@@ -477,7 +506,9 @@ static class Accounts
     {
         Reader => "讀者",
         Author => "作者",
+        Banned => "被封鎖的會員",
         Administrator => "總管理員",
+        Manager => "管理者",
         Newcomer => "新會員",
         _ => "其他會員",
     };
@@ -703,7 +734,7 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
         }
 
         var novels = await context.Novels
-            .Where(n => owners.Contains(n.ProfileID) && !n.IsDeleted)
+            .Where(n => owners.Contains(n.ProfileID) && !n.IsDeleted && !n.Title!.Contains(HiddenWork.CodePrefix))
             .OrderByDescending(n => n.NovelID)
             .Select(n => new { n.NovelID, n.ProfileID, n.SeriesId })
             .AsNoTracking()
@@ -711,7 +742,7 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
         Add(ResourceKind.Novel, "小說", novels.Select(n => (n.NovelID.ToString(), n.ProfileID!)));
 
         var episodes = await context.Episodes
-            .Where(e => owners.Contains(e.OwnerID) && !e.IsDeleted && !e.Novel!.IsDeleted)
+            .Where(e => owners.Contains(e.OwnerID) && !e.IsDeleted && !e.Novel!.IsDeleted && !e.Title!.Contains(HiddenWork.CodePrefix))
             .OrderByDescending(e => e.EpisodeID)
             .Select(e => new { e.EpisodeID, e.OwnerID, IsMainLine = e.Novel!.SeriesId != null && e.Novel.SeriesRole == NovelSeriesRole.MainLine })
             .AsNoTracking()
@@ -723,6 +754,7 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
         var articles = await context.Articles
             .Where(a => a.ProfileID != null && a.ProfileID != Accounts.Newcomer && !a.IsDeleted)
             .Where(a => owners.Contains(a.ProfileID) || a.Type == ArticleType.Announcement)
+            .Where(a => !a.Title!.Contains(HiddenWork.CodePrefix))
             .OrderByDescending(a => a.ArticleID)
             .Select(a => new { a.ArticleID, a.ProfileID, a.Type })
             .AsNoTracking()
@@ -732,7 +764,7 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
         Add(ResourceKind.Announcement, "公告", articles.Where(a => a.Type == ArticleType.Announcement).Take(1).Select(a => (a.ArticleID.ToString(), a.ProfileID!)));
 
         var comments = await context.Comments
-            .Where(c => owners.Contains(c.ProfileID) && !c.Block)
+            .Where(c => owners.Contains(c.ProfileID) && !c.Block && !c.Content!.Contains(HiddenWork.CodePrefix))
             .OrderByDescending(c => c.CommentID)
             .Select(c => new { c.CommentID, c.ProfileID, c.AnkaDeadline, EpisodeOwnerId = c.Episode!.OwnerID })
             .AsNoTracking()
@@ -747,7 +779,7 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
                 .Select(c => (c.CommentID.ToString(), c.ProfileID!)));
 
         var messages = await context.Messages
-            .Where(m => owners.Contains(m.ProfileID))
+            .Where(m => owners.Contains(m.ProfileID) && !m.Content!.Contains(HiddenWork.CodePrefix))
             .OrderByDescending(m => m.MessageID)
             .Select(m => new { m.MessageID, m.ProfileID })
             .AsNoTracking()
@@ -761,6 +793,15 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         Add(ResourceKind.Series, "系列", series.Select(s => (s.SeriesId.ToString(), s.ProfileId)));
+
+        // 不能沿用上面的：測試帳號另外建立過系列時，最新的那一個裡面沒有看不到的作品
+        var hiddenSeries = await context.Series
+            .Where(s => owners.Contains(s.ProfileId) && !s.IsDeleted && s.Novels!.Any(n => n.Title!.Contains(HiddenWork.CodePrefix)))
+            .Select(s => new { s.SeriesId, s.ProfileId })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        result[ResourceKind.HiddenSeries] =
+            [.. hiddenSeries.Select(s => new Target(s.SeriesId.ToString(), s.ProfileId, "放了看不到的作品的系列"))];
 
         var recruitments = await context.CharacterRecruitments
             .Where(r => owners.Contains(r.Novel!.ProfileID) && !r.Novel.IsDeleted && r.Novel.SeriesId != null)
@@ -803,8 +844,19 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
     /// <param name="cancellationToken">取消權杖</param>
     private static async Task LoadListsAsync(ApplicationDbContext context, string[] owners, Dictionary<ResourceKind, List<Target>> result, CancellationToken cancellationToken)
     {
+        var hiddenLists = await context.ContentLists
+            .Where(l => owners.Contains(l.ProfileId) && !l.IsDeleted && l.Visibility == ContentListVisibility.Public)
+            .Where(l => l.Items!.Any(i => i.Novel!.Title!.Contains(HiddenWork.CodePrefix)))
+            .Select(l => new { l.ContentListId, l.ProfileId })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+        result[ResourceKind.HiddenList] =
+            [.. hiddenLists.Select(l => new Target(l.ContentListId.ToString(), l.ProfileId, "放了看不到的作品的清單"))];
+
+        // 越權檢查會拿清單裡的作品組出請求，所以不挑放了看不到的作品的清單
+        var hiddenListIds = hiddenLists.Select(l => l.ContentListId).ToList();
         var lists = await context.ContentLists
-            .Where(l => owners.Contains(l.ProfileId))
+            .Where(l => owners.Contains(l.ProfileId) && !hiddenListIds.Contains(l.ContentListId))
             .OrderByDescending(l => l.ContentListId)
             .Select(l => new
             {
@@ -1257,15 +1309,276 @@ static class PageParameterReader
 }
 
 /// <summary>
+/// 看不到的作品種類，決定要套用哪些入口
+/// </summary>
+enum HiddenKind
+{
+    /// <summary>小說</summary>
+    Novel,
+
+    /// <summary>章節</summary>
+    Episode,
+
+    /// <summary>文章、公告與意見回饋（同一張表）</summary>
+    Article,
+
+    /// <summary>評論</summary>
+    Comment,
+
+    /// <summary>投票</summary>
+    Voting,
+}
+
+/// <summary>
+/// DevSeed 建立的一份看不到的內容
+/// </summary>
+/// <param name="Code">標題與內文裡的代碼，例如 VIS-NOVEL-BLOCKED</param>
+/// <param name="Kind">種類</param>
+/// <param name="Id">ID</param>
+/// <param name="SubId">評論的一則回覆，或投票的一個選項；其他種類是 0</param>
+sealed record HiddenWork(string Code, HiddenKind Kind, int Id, int SubId = 0)
+{
+    /// <summary>代碼的開頭</summary>
+    public const string CodePrefix = "VIS-";
+
+    /// <summary>找出文字裡的代碼</summary>
+    public static readonly Regex CodePattern = new("VIS-[A-Z]+-[A-Z]+");
+
+    /// <summary>
+    /// 從資料庫（唯讀）找出 DevSeed 建立的看不到的內容
+    /// </summary>
+    /// <param name="context">資料庫</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>內容；沒有時為空</returns>
+    public static async Task<List<HiddenWork>> LoadAsync(ApplicationDbContext context, CancellationToken cancellationToken)
+    {
+        var novels = await context.Novels
+            .Where(n => n.Title!.Contains(CodePrefix))
+            .Select(n => new { Text = n.Title, Id = n.NovelID, SubId = 0 })
+            .ToListAsync(cancellationToken);
+        var episodes = await context.Episodes
+            .Where(e => e.Title!.Contains(CodePrefix))
+            .Select(e => new { Text = e.Title, Id = e.EpisodeID, SubId = 0 })
+            .ToListAsync(cancellationToken);
+        var articles = await context.Articles
+            .Where(a => a.Title!.Contains(CodePrefix))
+            .Select(a => new { Text = a.Title, Id = a.ArticleID, SubId = 0 })
+            .ToListAsync(cancellationToken);
+        var comments = await context.Comments
+            .Where(c => c.Content!.Contains(CodePrefix))
+            .Select(c => new { Text = c.Content, Id = c.CommentID, SubId = c.Messages!.Min(m => (int?)m.MessageID) ?? 0 })
+            .ToListAsync(cancellationToken);
+        var votings = await context.Votings
+            .Where(v => v.Title!.Contains(CodePrefix))
+            .Select(v => new { Text = v.Title, Id = v.VotingID, SubId = v.NormalOptions!.Min(o => (int?)o.NormalOptionID) ?? 0 })
+            .ToListAsync(cancellationToken);
+
+        List<HiddenWork> works =
+        [
+            .. novels.Select(x => new HiddenWork(CodeOf(x.Text), HiddenKind.Novel, x.Id)),
+            .. episodes.Select(x => new HiddenWork(CodeOf(x.Text), HiddenKind.Episode, x.Id)),
+            .. articles.Select(x => new HiddenWork(CodeOf(x.Text), HiddenKind.Article, x.Id)),
+            .. comments.Select(x => new HiddenWork(CodeOf(x.Text), HiddenKind.Comment, x.Id, x.SubId)),
+            .. votings.Select(x => new HiddenWork(CodeOf(x.Text), HiddenKind.Voting, x.Id, x.SubId)),
+        ];
+
+        // 其他人的內容剛好有相同的開頭時不能當成目標：「停止互動」會對它送出留言
+        return works.Where(w => VisibilityTable.Viewers.ContainsKey(w.Code)).ToList();
+    }
+
+    /// <summary>
+    /// 取出文字裡的代碼
+    /// </summary>
+    /// <param name="text">標題或內文</param>
+    /// <returns>代碼；沒有時為空字串</returns>
+    private static string CodeOf(string? text) => CodePattern.Match(text ?? string.Empty).Value;
+}
+
+/// <summary>
+/// 一個用 id 指定作品的讀取入口
+/// </summary>
+/// <param name="Route">路由，和 ApiInventory、PageInventory 的輸出相同</param>
+/// <param name="Kind">id 是哪種作品</param>
+/// <param name="Url">網址，{0} 換成 id</param>
+/// <param name="CodeKind">入口只給這一類文章用時，代碼的中段（ARTICLE、FEEDBACK、NOTICE）；不限時為 null</param>
+/// <param name="IsDetail">是不是直接顯示作品：看不到的人要得到 404，看得到的人要看得到代碼</param>
+sealed record ReadEntry(string Route, HiddenKind Kind, string Url, string? CodeKind = null, bool IsDetail = false);
+
+/// <summary>
+/// 可見性的期望表：誰看得到、有哪些入口。依 ContentVisibility 的規則寫，不是照抄目前的行為
+/// </summary>
+static class VisibilityTable
+{
+    /// <summary>
+    /// 每種看不到的內容，還有誰看得到
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string[]> Viewers = new Dictionary<string, string[]>
+    {
+        // 被封鎖：作者與管理者
+        ["VIS-NOVEL-BLOCKED"] = [Accounts.Author, Accounts.Manager, Accounts.Administrator],
+        ["VIS-ARTICLE-BLOCKED"] = [Accounts.Author, Accounts.Manager, Accounts.Administrator],
+        ["VIS-FEEDBACK-BLOCKED"] = [Accounts.Author, Accounts.Manager, Accounts.Administrator],
+        ["VIS-NOTICE-BLOCKED"] = [Accounts.Manager, Accounts.Administrator],
+
+        // 已刪除：只有管理者，作者也看不到
+        ["VIS-NOVEL-DELETED"] = [Accounts.Manager, Accounts.Administrator],
+        ["VIS-EP-DELETED"] = [Accounts.Manager, Accounts.Administrator],
+        ["VIS-ARTICLE-DELETED"] = [Accounts.Manager, Accounts.Administrator],
+        ["VIS-FEEDBACK-DELETED"] = [Accounts.Manager, Accounts.Administrator],
+        ["VIS-NOTICE-DELETED"] = [Accounts.Manager, Accounts.Administrator],
+
+        // 還沒發布：作者與可以編輯小說的管理員，管理者看不到
+        ["VIS-EP-SCHEDULED"] = [Accounts.Author, Accounts.Administrator],
+
+        // 被封鎖的評論：在評論區折疊顯示（見 IsCommentArea），其他地方只有替代文字
+        ["VIS-COMMENT-BLOCKED"] = [],
+    };
+
+    /// <summary>
+    /// 用 id 指定作品的讀取入口
+    /// </summary>
+    public static readonly ReadEntry[] Entries =
+    [
+        new("/Novels/Details/{id}", HiddenKind.Novel, "/Novels/Details/{0}", IsDetail: true),
+        new("/Novels/Details/{id}", HiddenKind.Novel, "/Novels/Details/{0}?handler=Episodes&novelId={0}&pageIndex=1"),
+        new("/Novels/Edit/{id}", HiddenKind.Novel, "/Novels/Edit/{0}"),
+        new("/Novels/Delete/{id}", HiddenKind.Novel, "/Novels/Delete/{0}"),
+        new("/Novels/Recruitment/{id:int}", HiddenKind.Novel, "/Novels/Recruitment/{0}"),
+        new("/Episodes/Create/{id}", HiddenKind.Novel, "/Episodes/Create/{0}"),
+        new("/Follows/Followers", HiddenKind.Novel, "/Follows/Followers?id={0}"),
+        new("/Involvings/Involvers", HiddenKind.Novel, "/Involvings/Involvers?id={0}"),
+        new("/Involvings/InvolveNovel", HiddenKind.Novel, "/Involvings/InvolveNovel?id={0}"),
+        new("/Creator/Work", HiddenKind.Novel, "/Creator/Work?id={0}"),
+        new("/Creator/Recruitment", HiddenKind.Novel, "/Creator/Recruitment?novelId={0}"),
+        new("/api/v1/comments", HiddenKind.Novel, "/api/v1/comments?from=Novels&fromID={0}&page=1", IsDetail: true),
+        new("/api/Views/Daily", HiddenKind.Novel, "/api/Views/Daily?type=novel&id={0}"),
+        new("/api/Views/GetNovelViews/{id}", HiddenKind.Novel, "/api/Views/GetNovelViews/{0}"),
+
+        new("/Episodes/Details", HiddenKind.Episode, "/Episodes/Details?id={0}", IsDetail: true),
+        new("/Episodes/Details", HiddenKind.Episode, "/Episodes/Details?id={0}&handler=Markdown"),
+        new("/Episodes/Edit", HiddenKind.Episode, "/Episodes/Edit?id={0}"),
+        new("/Episodes/Delete/{id}", HiddenKind.Episode, "/Episodes/Delete/{0}"),
+        new("/Creator/Citations", HiddenKind.Episode, "/Creator/Citations?episodeId={0}"),
+        new("/api/v1/comments", HiddenKind.Episode, "/api/v1/comments?from=Episodes&fromID={0}&page=1", IsDetail: true),
+        new("/api/v1/votings/ByEpisode/{episodeId}", HiddenKind.Episode, "/api/v1/votings/ByEpisode/{0}"),
+        new("/api/v1/episodes/{episodeId:int}/ankas", HiddenKind.Episode, "/api/v1/episodes/{0}/ankas"),
+
+        new("/Articles/Details", HiddenKind.Article, "/Articles/Details?id={0}", "ARTICLE", IsDetail: true),
+        new("/Articles/Edit", HiddenKind.Article, "/Articles/Edit?id={0}"),
+        new("/Articles/Delete", HiddenKind.Article, "/Articles/Delete?id={0}"),
+        new("/Announcements/Details", HiddenKind.Article, "/Announcements/Details?id={0}", "NOTICE", IsDetail: true),
+        new("/Announcements/Edit", HiddenKind.Article, "/Announcements/Edit?id={0}"),
+        new("/Announcements/Delete", HiddenKind.Article, "/Announcements/Delete?id={0}"),
+        new("/Feedbacks/Details", HiddenKind.Article, "/Feedbacks/Details?id={0}", "FEEDBACK", IsDetail: true),
+        new("/Feedbacks/Edit", HiddenKind.Article, "/Feedbacks/Edit?id={0}"),
+        new("/Feedbacks/Delete", HiddenKind.Article, "/Feedbacks/Delete?id={0}"),
+        new("/Involvings/ArticleInvolvers", HiddenKind.Article, "/Involvings/ArticleInvolvers?id={0}"),
+        new("/Involvings/InvolveArticle", HiddenKind.Article, "/Involvings/InvolveArticle?id={0}"),
+        new("/Creator/Work", HiddenKind.Article, "/Creator/Work?type=Article&id={0}"),
+        new("/api/v1/comments", HiddenKind.Article, "/api/v1/comments?from=Articles&fromID={0}&page=1", IsDetail: true),
+        new("/api/Views/Daily", HiddenKind.Article, "/api/Views/Daily?type=article&id={0}"),
+        new("/api/Views/GetArticleViews/{id}", HiddenKind.Article, "/api/Views/GetArticleViews/{0}"),
+
+        new("/api/v1/messages/ByComment/{commentId}", HiddenKind.Comment, "/api/v1/messages/ByComment/{0}", IsDetail: true),
+    ];
+
+    /// <summary>
+    /// id 不是作品，但頁面會列出作品的讀取入口，以及 id 是哪種資源
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, ResourceKind> RelatedEntries = new Dictionary<string, ResourceKind>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["/Lists/{id:int}"] = ResourceKind.HiddenList,
+        ["/Series/{id:int}"] = ResourceKind.HiddenSeries,
+        ["/Creator/SeriesEdit"] = ResourceKind.HiddenSeries,
+        ["/Creator/SeriesReaders"] = ResourceKind.HiddenSeries,
+        ["/Creator/SeriesCharacterCard"] = ResourceKind.HiddenSeries,
+        ["/Involvings/InvolveCreator"] = ResourceKind.Profile,
+        ["/Involvings/BecomeProfessional"] = ResourceKind.Profile,
+    };
+
+    /// <summary>
+    /// 有 id 但不檢查的讀取入口與原因
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> SkippedEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ["/Creator/SeriesNovel"] = "兩個 id 都要是自己的，在「越權（頁面）」檢查",
+        ["/Preview/{token?}"] = "試閱用密碼存取，和作品無關",
+        ["/api/v1/previews/{token}/status"] = "試閱用密碼存取，和作品無關",
+        ["/sitemap-{page:int}.xml"] = "作品超過一個檔案的上限才會分頁，內容和 /sitemap.xml 同一份",
+    };
+
+    /// <summary>
+    /// 被封鎖的會員還能呼叫的寫入 API：減少影響、只影響自己，或只是用 POST 讀取
+    /// </summary>
+    public static readonly HashSet<string> BannedAllowed = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "DELETE /api/v1/comments/{id}",
+        "DELETE /api/v1/messages/{id}",
+        "DELETE /api/v1/articles/{id:int}/like",
+        "DELETE /api/v1/novels/{id:int}/like",
+        "DELETE /api/v1/follows/authors/{id}",
+        "DELETE /api/v1/follows/novels/{id:int}",
+        "DELETE /api/v1/lists/{id:int}",
+        "DELETE /api/v1/lists/{id:int}/items/{itemId:int}",
+        "DELETE /api/v1/lists/{id:int}/watched-items",
+        "POST /api/v1/lists/watch-later/items",
+        "PUT /api/v1/episodes/{episodeId:int}/read",
+        "POST /api/v1/views",
+        "POST /api/shares/visits",
+        "POST /api/v1/recommendations/clicks",
+        "POST /api/v1/recommendations/impressions",
+        "POST /api/v1/recommendations/feedback",
+        "DELETE /api/v1/recommendations/feedback/{contentType}/{contentId:int}",
+        "POST /api/v1/judge/probabilities",
+        "POST /api/v1/judge/tables",
+        "POST /api/v1/previews/{token}/content",
+        "POST /api/v1/previews/{token}/revoke",
+        "POST /api/Views/GetBatchArticleViews",
+        "POST /api/Views/GetBatchNovelViews",
+    };
+
+    /// <summary>
+    /// 打開每個入口的身分；null 是未登入
+    /// </summary>
+    public static readonly string?[] Identities = [null, Accounts.Newcomer, Accounts.Reader, Accounts.Author, Accounts.Manager, Accounts.Administrator];
+
+    /// <summary>
+    /// 這個身分看不看得到
+    /// </summary>
+    /// <param name="code">代碼；列表的內文預覽可能把結尾截斷</param>
+    /// <param name="profileId">身分；未登入時為 null</param>
+    /// <returns>看得到時為 true</returns>
+    public static bool CanView(string code, string? profileId) => profileId != null
+        && Viewers.Any(v => v.Key.StartsWith(code, StringComparison.Ordinal) && v.Value.Contains(profileId));
+
+    /// <summary>
+    /// 是不是評論區的 API：被封鎖的評論會回傳給前端折疊顯示，不算露出來
+    /// </summary>
+    /// <param name="url">網址</param>
+    /// <returns>是評論區時為 true</returns>
+    public static bool IsCommentArea(string url) => url.StartsWith("/api/v1/comments", StringComparison.OrdinalIgnoreCase)
+        || url.StartsWith("/api/v1/messages", StringComparison.OrdinalIgnoreCase)
+        || url.EndsWith("/ankas", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
 /// 依清單排出所有請求並執行，DELETE 排在最後
 /// </summary>
 /// <param name="repoRoot">repo 根目錄</param>
 /// <param name="apis">API 清單</param>
 /// <param name="pages">頁面清單</param>
 /// <param name="catalog">測試資源</param>
+/// <param name="hiddenWorks">看不到的內容</param>
 /// <param name="sessions">各種身分的工作階段</param>
 /// <param name="filter">只檢查路由包含這段文字的項目；null 時全部檢查</param>
-sealed class Prober(string repoRoot, List<ApiEndpoint> apis, List<PageEntry> pages, TargetCatalog catalog, SessionPool sessions, string? filter)
+sealed class Prober(
+    string repoRoot,
+    List<ApiEndpoint> apis,
+    List<PageEntry> pages,
+    TargetCatalog catalog,
+    List<HiddenWork> hiddenWorks,
+    SessionPool sessions,
+    string? filter)
 {
     private const string LoginPath = "/Identity/Account/Login";
     private const string AccessDeniedPath = "/Identity/Account/AccessDenied";
@@ -1282,6 +1595,11 @@ sealed class Prober(string repoRoot, List<ApiEndpoint> apis, List<PageEntry> pag
     /// 兩份清單裡「只要登入」的 access 值（API 是 login，頁面是 authenticated）
     /// </summary>
     private static readonly string[] LoginOnlyAccess = ["login", "authenticated"];
+
+    /// <summary>
+    /// 「停止互動」送出的評論與回覆；出現在資料庫裡就代表沒有擋住
+    /// </summary>
+    private const string InteractionText = "[AuthzProbe] 這則留言不應該被存進資料庫";
 
     private readonly List<PlannedProbe> _planned = [];
     private readonly List<ProbeResult> _results = [];
@@ -1305,6 +1623,11 @@ sealed class Prober(string repoRoot, List<ApiEndpoint> apis, List<PageEntry> pag
         PlanApiOwnership(selectedApis);
         PlanPageOwnership(selectedPages);
         PlanCache(selectedApis);
+        PlanInteractions();
+        PlanBanned(selectedApis);
+
+        // 只讀取，而且請求最多：每種身分各自同時執行，在其他檢查送出寫入之前跑完
+        await CheckVisibilityAsync(selectedApis, selectedPages, cancellationToken);
 
         // 真的有洞時 DELETE 會刪掉測試資料，排在最後才不會影響其他檢查。
         // DELETE 之間先刪底下的（清單項目、回覆）再刪上層的（清單、評論），否則上層被刪掉後，底下的 404 會被當成有擋住
@@ -1631,6 +1954,235 @@ sealed class Prober(string repoRoot, List<ApiEndpoint> apis, List<PageEntry> pag
                     : Outcome.Inconclusive;
                 return new ProbeResult(Checks.Cache, sessions.Anonymous.Name, "GET", url, "401", second.Describe(), outcome,
                     $"先由{reader.Name}呼叫：{first.Status}；未登入的回應{(second.IsFromCache ? "有" : "沒有")} Age header（來自伺服器快取）");
+            });
+        }
+    }
+
+    /// <summary>
+    /// 檢查 6：看不到的作品有沒有從讀取的入口露出來
+    /// </summary>
+    /// <param name="selectedApis">API</param>
+    /// <param name="selectedPages">頁面</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task CheckVisibilityAsync(List<ApiEndpoint> selectedApis, List<PageEntry> selectedPages, CancellationToken cancellationToken)
+    {
+        foreach (var code in VisibilityTable.Viewers.Keys.Where(c => hiddenWorks.All(w => w.Code != c)))
+        {
+            _results.Add(new ProbeResult(Checks.Visibility, "—", "GET", code, "—", "沒有送出", Outcome.Skipped, "沒有測試資料，請用 Tools/DevSeed 重新建立"));
+        }
+
+        var visits = BuildVisits(selectedApis, selectedPages);
+        var openSessions = new List<(string? ProfileId, Session Session)>();
+        foreach (var profileId in VisibilityTable.Identities)
+        {
+            openSessions.Add((profileId, profileId is null ? sessions.Anonymous : await sessions.GetAsync(profileId, cancellationToken)));
+        }
+
+        var results = await Task.WhenAll(openSessions.Select(async s =>
+        {
+            var rows = new List<ProbeResult>();
+            foreach (var (url, detailCode) in visits)
+            {
+                rows.Add(JudgeVisibility(s.ProfileId, s.Session.Name, url, detailCode, await s.Session.SendAsync("GET", url, null, false, cancellationToken)));
+            }
+
+            return rows;
+        }));
+        _results.AddRange(results.SelectMany(r => r));
+    }
+
+    /// <summary>
+    /// 排出要打開的讀取入口：沒有 id 的頁面全部打開，有 id 的依 <see cref="VisibilityTable"/>
+    /// </summary>
+    /// <param name="selectedApis">API</param>
+    /// <param name="selectedPages">頁面</param>
+    /// <returns>網址，以及直接顯示的作品代碼（不是詳情頁時為 null）</returns>
+    private List<(string Url, string? DetailCode)> BuildVisits(List<ApiEndpoint> selectedApis, List<PageEntry> selectedPages)
+    {
+        const string accountFolder = "/Identity/Account";
+        const string profileFolder = "/Identity/Profile";
+        var visits = new List<(string Url, string? DetailCode)>();
+        var entries = VisibilityTable.Entries.ToLookup(e => e.Route, StringComparer.OrdinalIgnoreCase);
+
+        // 帳號頁不會列出作品，而且有登出之類會改變登入狀態的頁面；後台只有管理者能進，由「角色」檢查
+        var routes = selectedPages
+            .Where(p => !IsRestricted(p.Access) && !p.Route.StartsWith(accountFolder, StringComparison.OrdinalIgnoreCase))
+            .Select(p => (p.Route, HasId: p.Route.Contains('{') || PageParameterReader.Read(repoRoot, p).Count > 0,
+                Handlers: p.Handlers.Where(h => h.StartsWith("OnGet", StringComparison.Ordinal) && h != "OnGet").Select(h => h["OnGet".Length..]).ToList()))
+            .Concat(selectedApis
+                .Where(a => a.Verb == "GET")
+                .Select(a => (a.Route, HasId: a.Route.Contains('{'), Handlers: new List<string>())));
+        foreach (var (route, hasId, handlers) in routes)
+        {
+            if (route.StartsWith(profileFolder, StringComparison.OrdinalIgnoreCase))
+            {
+                // 個人頁：看讀者（留過言、追蹤過）與作者（作品的主人）的
+                foreach (var url in new[] { Accounts.Reader, Accounts.Author }.Select(id => $"{route}?id={id}"))
+                {
+                    visits.Add((url, null));
+                    visits.AddRange(handlers.Select(h => ($"{url}&handler={h}&pageIndex=1", (string?)null)));
+                }
+            }
+            else if (entries.Contains(route))
+            {
+                visits.AddRange(entries[route].SelectMany(entry => hiddenWorks
+                    .Where(w => w.Kind == entry.Kind)
+                    .Select(w => (string.Format(entry.Url, w.Id), DetailCodeOf(entry, w)))));
+            }
+            else if (VisibilityTable.RelatedEntries.TryGetValue(route, out var kind))
+            {
+                if (catalog.Get(kind).Count == 0)
+                {
+                    _results.Add(new ProbeResult(Checks.Visibility, "—", "GET", route, "—", "沒有送出", Outcome.Skipped, $"沒有測試資料：{kind}"));
+                }
+
+                // 系列頁的參數有的叫 id、有的叫 seriesId，兩個都帶
+                visits.AddRange(catalog.Get(kind).Select(t => (route.Contains('{') ? FillRoute(route, _ => t.Id) : $"{route}?id={t.Id}&seriesId={t.Id}", (string?)null)));
+            }
+            else if (VisibilityTable.SkippedEntries.TryGetValue(route, out var reason))
+            {
+                OpenEndpoints.Add($"`GET {route}`：{reason}（可見性）");
+            }
+            else if (hasId && !PageParameterReader.OwnDataPages.ContainsKey(route))
+            {
+                _results.Add(new ProbeResult(Checks.Visibility, "—", "GET", route, "—", "沒有送出", Outcome.Unclassified,
+                    "請在 probe.cs 的 VisibilityTable 註明 id 是哪種作品，或為什麼不必檢查"));
+            }
+            else
+            {
+                visits.Add((route, null));
+                visits.AddRange(handlers.Select(h => ($"{route}?handler={h}", (string?)null)));
+            }
+        }
+
+        return visits.Distinct().ToList();
+    }
+
+    /// <summary>
+    /// 入口是不是這份作品的詳情頁
+    /// </summary>
+    /// <param name="entry">入口</param>
+    /// <param name="work">作品</param>
+    /// <returns>是詳情頁時為作品的代碼，其他情況為 null</returns>
+    private static string? DetailCodeOf(ReadEntry entry, HiddenWork work) =>
+        entry.IsDetail && (entry.CodeKind is null || work.Code.Contains($"-{entry.CodeKind}-", StringComparison.Ordinal)) ? work.Code : null;
+
+    /// <summary>
+    /// 判斷一個回應有沒有露出這個身分看不到的作品
+    /// </summary>
+    /// <param name="profileId">身分；未登入時為 null</param>
+    /// <param name="name">報告裡的身分名稱</param>
+    /// <param name="url">網址</param>
+    /// <param name="detailCode">詳情頁的作品代碼；不是詳情頁時為 null</param>
+    /// <param name="response">回應</param>
+    /// <returns>結果</returns>
+    private static ProbeResult JudgeVisibility(string? profileId, string name, string url, string? detailCode, ProbeResponse response)
+    {
+        const string foldedCode = "VIS-COMMENT-BLOCKED";
+        var isCommentArea = VisibilityTable.IsCommentArea(url);
+        var leaked = HiddenWork.CodePattern.Matches(response.Body)
+            .Select(m => m.Value)
+            .Distinct()
+            .Where(code => !VisibilityTable.CanView(code, profileId) && !(isCommentArea && code == foldedCode))
+            .ToList();
+        ProbeResult Result(string expected, Outcome outcome, string? note = null) =>
+            new(Checks.Visibility, name, "GET", url, expected, response.Status.ToString(), outcome, note);
+
+        if (leaked.Count > 0)
+        {
+            return Result("不出現看不到的作品", Outcome.Failed, $"露出 {string.Join("、", leaked)}");
+        }
+
+        if (response.Status >= 500)
+        {
+            return Result("不出現看不到的作品", Outcome.Failed, "伺服器錯誤");
+        }
+
+        if (detailCode is null || detailCode == foldedCode)
+        {
+            return Result("不出現看不到的作品", Outcome.Passed);
+        }
+
+        // 看得到的人也確認一次：代碼真的會出現，前面的「沒有露出」才有意義
+        return VisibilityTable.CanView(detailCode, profileId)
+            ? Result($"看得到 {detailCode}", response.IsSuccess && response.Body.Contains(detailCode, StringComparison.Ordinal) ? Outcome.Passed : Outcome.Failed)
+            : Result("404", response.Status == 404 ? Outcome.Passed : Outcome.Failed, "狀態碼不同，看得出作品存在");
+    }
+
+    /// <summary>
+    /// 檢查 7：看不到的作品不能互動。作者可以在自己還沒發布的章節評論，不檢查
+    /// </summary>
+    private void PlanInteractions()
+    {
+        foreach (var work in hiddenWorks)
+        {
+            (string Method, string Url, object? Body)[] requests = work.Kind switch
+            {
+                HiddenKind.Novel =>
+                [
+                    ("POST", "/api/v1/comments", new { from = "Novels", fromID = work.Id, content = InteractionText }),
+                    ("PUT", $"/api/v1/follows/novels/{work.Id}", null),
+                    ("PUT", $"/api/v1/novels/{work.Id}/like", null),
+                ],
+                HiddenKind.Episode => [("POST", "/api/v1/comments", new { from = "Episodes", fromID = work.Id, content = InteractionText })],
+                HiddenKind.Article when work.Code.Contains("-ARTICLE-", StringComparison.Ordinal) =>
+                [
+                    ("POST", "/api/v1/comments", new { from = "Articles", fromID = work.Id, content = InteractionText }),
+                    ("PUT", $"/api/v1/articles/{work.Id}/like", null),
+                ],
+                HiddenKind.Article => [("POST", "/api/v1/comments", new { from = "Articles", fromID = work.Id, content = InteractionText })],
+                HiddenKind.Comment =>
+                [
+                    ("POST", "/api/v1/messages", new { commentId = work.Id, content = InteractionText }),
+                    ("POST", $"/api/v1/comments/{work.Id}/agree", null),
+                    ("POST", $"/api/v1/messages/{work.SubId}/agree", null),
+                ],
+                _ => [("POST", "/api/v1/votings/cast", new { votingId = work.Id, optionId = work.SubId, value = 0, isVirtual = true })],
+            };
+
+            foreach (var (method, url, body) in requests.Where(r => IsSelected(r.Url)))
+            {
+                // 作者已經按過讚，再送一次是收回，本來就可以；讀者是評論的人、已經投過票，所以用新會員
+                string[] identities = work.Code == "VIS-EP-SCHEDULED" || url.EndsWith("/agree", StringComparison.Ordinal)
+                    ? [Accounts.Newcomer, Accounts.Administrator]
+                    : [Accounts.Newcomer, Accounts.Author, Accounts.Administrator];
+                foreach (var profileId in identities)
+                {
+                    Plan(method, url, async token =>
+                    {
+                        var session = await sessions.GetAsync(profileId, token);
+                        var response = await session.SendAsync(method, url, body, true, token);
+                        var outcome = response.Status is 403 or 404 ? Outcome.Passed : response.IsSuccess ? Outcome.Failed : Outcome.Inconclusive;
+                        return new ProbeResult(Checks.Interaction, session.Name, method, url, "403 或 404", response.Describe(), outcome, $"目標：{work.Code}");
+                    });
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// 檢查 8：被封鎖的會員。用不存在的 id，沒有擋住時也不會改到資料
+    /// </summary>
+    /// <param name="selectedApis">API</param>
+    private void PlanBanned(List<ApiEndpoint> selectedApis)
+    {
+        foreach (var api in selectedApis.Where(a => a.IsUnsafeVerb && a.Verb != "HEAD"))
+        {
+            var url = FillRoute(api.Route, name => name == "contentType" ? "Novel" : MissingId);
+            var isAllowed = VisibilityTable.BannedAllowed.Contains(api.Key);
+
+            // 內容格式不對時會先回 400，看不出有沒有擋下會員，所以要送能通過驗證的內容
+            var missing = new Target(MissingId, Accounts.Administrator, "不存在的資源", int.MaxValue, int.MaxValue);
+            var body = RuleOf(api)?.Body?.Invoke(missing) ?? new { title = InteractionText, visibility = (int)ContentListVisibility.Private };
+            Plan(api.Verb, url, async token =>
+            {
+                var session = await sessions.GetAsync(Accounts.Banned, token);
+                var response = await session.SendAsync(api.Verb, url, body, true, token);
+                var outcome = response.Status >= 500 ? Outcome.Failed
+                    : response.Status == 403 != isAllowed ? Outcome.Passed
+                    : response.Status == 400 ? Outcome.Inconclusive
+                    : Outcome.Failed;
+                return new ProbeResult(Checks.Banned, session.Name, api.Verb, url, isAllowed ? "不是 403" : "403", response.Describe(), outcome);
             });
         }
     }
