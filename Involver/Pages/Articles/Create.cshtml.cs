@@ -118,6 +118,9 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             return Page();
         }
 
+        // 作者一律是登入者，不讀表單的值；ProfileID 是必填，綁定時沒有送出的錯誤要先移除
+        ModelState.Remove($"{nameof(Article)}.{nameof(Article.ProfileID)}");
+
         ModelState.AddErrorIfTooComplex("Article.Content", Article.Content);
 
         if (!ModelState.IsValid)
