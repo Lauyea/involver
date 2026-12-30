@@ -46,7 +46,7 @@ public static class ScannerPaths
 
     /// <summary>
     /// 秘密設定掃描器常試探的目錄或檔名（任何一段完全相同就算），例如 /Env、/assets/env、/config/env/production.js，
-    /// 以及本站沒有的 ASP.NET 診斷頁、API 文件與前端框架設定檔。之後網站真的用到其中的檔名（例如 PWA 的 manifest.json）時，要從這裡移除
+    /// 以及本站沒有的 ASP.NET 診斷頁、API 文件、GraphQL、前端框架設定檔與 App 連結設定。之後網站真的用到其中的檔名（例如 PWA 的 manifest.json、sw.js）時，要從這裡移除
     /// </summary>
     private static readonly string[] Segments =
     [
@@ -72,6 +72,17 @@ public static class ScannerPaths
         "manifest.json",
         "ngsw.json",
         "llms.txt",
+        "env-config.js",
+        "settings.json",
+        "package.json",
+        "build-manifest.json",
+        "mix-manifest.json",
+        "webpack-manifest.json",
+        "service-worker.js",
+        "sw.js",
+        "graphql",
+        "api-docs",
+        "apple-app-site-association",
     ];
 
     /// <summary>

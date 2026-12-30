@@ -412,6 +412,10 @@ app.UseAuthorization();
 // ShortCircuit 讓靜態檔案比對到就直接回應，不經過限流與驗證，和原本的 UseStaticFiles 一樣
 app.MapStaticAssets().ShortCircuit();
 
+// 本站沒有 /webfonts（Font Awesome 從 CDN 載入），但 AdSense 爬蟲會把樣式表裡的 ../webfonts/ 解析成本站網址，一分鐘抓一百多次。
+// 在 UseRouting 就回 404，不占用它的限流額度，否則接著抓的頁面也會收到 429
+app.MapShortCircuit(StatusCodes.Status404NotFound, "webfonts");
+
 // WithStaticAssets：asp-append-version 等 tag helper 改用建置時算好的指紋
 app.MapRazorPages().WithStaticAssets();
 //加上MapDefaultControllerRoute()
