@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
 
+using Microsoft.AspNetCore.Diagnostics;
+
 namespace Involver.Common;
 
 /// <summary>
@@ -32,6 +34,11 @@ public static class AnonymousRateLimiter
     private const string DisabledPartition = "disabled";
 
     /// <summary>
+    /// 為了顯示 404 頁或錯誤頁而重新執行的請求共用的分區名稱，這個分區不限制
+    /// </summary>
+    private const string ReExecutedPartition = "re-executed";
+
+    /// <summary>
     /// 建立全域限流器
     /// </summary>
     /// <param name="permitPerMinute">未登入時每個 IP 每分鐘可以送出的請求數；0 以下表示停用（緊急時可以用設定值關掉，不必重新部署）</param>
@@ -45,6 +52,14 @@ public static class AnonymousRateLimiter
 
         return PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
         {
+            // 404 頁（NotFoundPageExtensions）與錯誤頁（UseExceptionHandler）由同一個請求重新執行產生，第一次執行時已經算過次數；
+            // 再算一次的話，額度用完時 500 會變成 429。這兩個 feature 由 middleware 設定，使用者不能自己帶；直接打開 /NotFound 或 /Error 照樣限制
+            if (httpContext.Features.Get<IStatusCodeReExecuteFeature>() is not null
+                || httpContext.Features.Get<IExceptionHandlerFeature>() is not null)
+            {
+                return RateLimitPartition.GetNoLimiter(ReExecutedPartition);
+            }
+
             var clientIp = GetAnonymousPartitionKey(httpContext);
             if (clientIp is null)
             {

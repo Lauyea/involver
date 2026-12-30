@@ -1,0 +1,49 @@
+@model Involver.Models.ViewModels.NotFoundPanel
+
+@*
+    404 畫面：網址沒有對應的頁面（/NotFound）與找不到內容（_ContentNotFound）共用。
+    下一步做成投票選項的樣子，沿用 site.css 的 .vote-option；其餘樣式在 content.css 的 .status-page，和 500 錯誤頁（Error.cshtml）共用。
+*@
+<section class="status-page" aria-labelledby="status-page-title">
+    @* 岔路：虛線那一條還沒有寫完，讀者停在它的盡頭 *@
+    <svg class="status-page__branches" viewBox="0 0 240 120" width="240" height="120" aria-hidden="true" focusable="false">
+        <path class="status-page__branch" d="M12 60H72C104 60 104 20 136 20H228" />
+        <path class="status-page__branch" d="M72 60H228" />
+        <path class="status-page__branch status-page__branch--lost" d="M72 60C104 60 104 100 136 100H172" />
+        <circle class="status-page__node" cx="12" cy="60" r="6" />
+        <circle class="status-page__node" cx="72" cy="60" r="6" />
+        <circle class="status-page__node" cx="228" cy="20" r="6" />
+        <circle class="status-page__node" cx="228" cy="60" r="6" />
+        <circle class="status-page__node status-page__node--lost" cx="184" cy="100" r="9" />
+    </svg>
+
+    <p class="status-page__code">404</p>
+    <h1 id="status-page-title" class="status-page__title">@Model.Title</h1>
+    <p class="status-page__text">@Model.Text</p>
+
+    <nav class="status-page__next" aria-labelledby="status-page-next-title">
+        <h2 id="status-page-next-title" class="status-page__question">接下來，往哪裡走？</h2>
+        <ul class="vote-options status-page__options">
+            <li>
+                <a class="vote-option status-page__option" asp-area="" asp-page="/Index">
+                    <i class="fa-solid fa-house status-page__option-icon" aria-hidden="true"></i>回到首頁
+                </a>
+            </li>
+            <li>
+                <a class="vote-option status-page__option" asp-area="" asp-page="/Novels/Index">
+                    <i class="fa-solid fa-book-open status-page__option-icon" aria-hidden="true"></i>找一部作品來讀
+                </a>
+            </li>
+            <li>
+                <a class="vote-option status-page__option" asp-area="" asp-page="/Feed/TrendingCreations">
+                    <i class="fa-solid fa-fire status-page__option-icon" aria-hidden="true"></i>看最近的熱門創作
+                </a>
+            </li>
+            <li>
+                <a class="vote-option status-page__option" asp-area="" asp-page="/Articles/Index">
+                    <i class="fa-solid fa-comments status-page__option-icon" aria-hidden="true"></i>逛逛大家的討論
+                </a>
+            </li>
+        </ul>
+    </nav>
+</section>

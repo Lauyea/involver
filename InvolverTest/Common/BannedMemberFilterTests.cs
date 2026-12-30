@@ -55,6 +55,8 @@ namespace InvolverTest.Common
             "Novels.DeleteModel", "Episodes.DeleteModel", "Articles.DeleteModel", "Feedbacks.DeleteModel",
             // 唯讀的工具
             "Functions.MarkdownToHtmlModel",
+            // 錯誤頁：表單送出出錯時以 POST 重新執行，不寫入資料
+            "Pages.ErrorModel",
             // 用試閱的密碼存取，和帳號無關
             "Controllers.PreviewsApiController",
         ];

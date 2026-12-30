@@ -290,6 +290,9 @@ services.ConfigureApplicationCookie(options =>
 
     options.SlidingExpiration = true;
 
+    // 顯示錯誤頁時不查資料庫確認登入狀態，資料庫出錯時登入中的讀者才看得到錯誤頁
+    options.Events.OnValidatePrincipal = ErrorPageCookieValidation.SkipOnErrorPage(options.Events.OnValidatePrincipal);
+
     options.Events.OnRedirectToLogin = context =>
     {
         if (context.Request.Path.StartsWithSegments("/api"))
@@ -376,7 +379,8 @@ if (useForwardedHeaders)
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    // createScopeForErrors：錯誤頁用新的 scope，不沿用出錯的 DbContext 與失敗的登入檢查（見 ErrorPageCookieValidation）
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
@@ -391,6 +395,9 @@ app.UseMiddleware<BrokenLinkLoggingMiddleware>();
 
 // www 轉到主網域、已搬移或刪除的頁面，永久轉址
 app.UseRewriter(InvolverRewriteExtensions.CreateInvolverRewriteOptions());
+
+// 使用者打開的網址沒有對應的頁面時顯示 404 頁。放在 UseRouting 之前，重新執行時才會重新比對路由
+app.UseNotFoundPage();
 
 // 靜態檔案由下面的 MapStaticAssets().ShortCircuit() 在這裡就回應，後面的 middleware（限流、驗證等）都不會執行
 app.UseRouting();

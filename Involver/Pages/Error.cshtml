@@ -1,14 +1,56 @@
-﻿@page
+@page
 @model ErrorModel
 @{
     ViewData["Title"] = "發生錯誤";
+    Layout = "_ErrorLayout";
 }
 
-<header>
-    <h1 class="text-danger">@ViewData["Title"]</h1>
-    <p>處理你的請求時發生問題，請稍後再試一次。</p>
-</header>
+@* 和 404 畫面（_NotFoundPanelPartial）同一個設計，樣式在 content.css 的 .status-page *@
+<section class="status-page" aria-labelledby="status-page-title">
+    @* 故事線在中途斷掉，後面的章節還在 *@
+    <svg class="status-page__branches" viewBox="0 0 240 120" width="240" height="120" aria-hidden="true" focusable="false">
+        <path class="status-page__branch" d="M12 60H84" />
+        <path class="status-page__branch" d="M156 60H228" />
+        <path class="status-page__branch status-page__branch--broken" d="M92 60L102 38L114 82L126 38L138 82L148 60" />
+        <circle class="status-page__node" cx="12" cy="60" r="6" />
+        <circle class="status-page__node" cx="48" cy="60" r="6" />
+        <circle class="status-page__node" cx="192" cy="60" r="6" />
+        <circle class="status-page__node" cx="228" cy="60" r="6" />
+    </svg>
 
-<p>如果一直發生，回報問題時請附上這個代碼：<code class="text-break">@Model.TraceId</code></p>
+    <p class="status-page__code">500</p>
+    <h1 id="status-page-title" class="status-page__title">故事在這裡卡住了</h1>
+    <p class="status-page__text">網站處理你的請求時發生問題，請稍後再試一次。</p>
+    @if (Model.IsFormSubmission)
+    {
+        <p class="status-page__notice">
+            @* 有表單的頁面是 no-store，按「上一頁」會重新載入空白表單；留在這一頁重新整理，瀏覽器才會把同樣的內容再送一次 *@
+            剛才送出的內容可能沒有儲存。先不要關閉這一頁或按「上一頁」，否則寫好的內容會不見；請稍後重新整理，瀏覽器詢問時選擇重新送出。
+        </p>
+    }
 
-<a class="btn btn-lg btn-primary" href="/">回首頁</a>
+    <nav class="status-page__next" aria-labelledby="status-page-next-title">
+        <h2 id="status-page-next-title" class="status-page__question">接下來，往哪裡走？</h2>
+        <ul class="vote-options status-page__options">
+            @if (!Model.IsFormSubmission)
+            {
+                <li>
+                    @* 空的 href 就是網址列上的網址，也就是出錯的那一頁 *@
+                    <a class="vote-option status-page__option" href="">
+                        <i class="fa-solid fa-rotate-right status-page__option-icon" aria-hidden="true"></i>再試一次
+                    </a>
+                </li>
+            }
+            <li>
+                <a class="vote-option status-page__option" asp-area="" asp-page="/Index">
+                    <i class="fa-solid fa-house status-page__option-icon" aria-hidden="true"></i>回到首頁
+                </a>
+            </li>
+        </ul>
+    </nav>
+
+    <p class="status-page__trace">
+        如果一直發生，請到<a asp-area="" asp-page="/Feedbacks/Index">回報與意見</a>告訴我們，並附上這個代碼：
+        <code class="status-page__trace-id">@Model.TraceId</code>
+    </p>
+</section>
