@@ -261,7 +261,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         }
 
         // 觀看數由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
-        await CheckMissionWatchArticle();
+        await CheckMissionWatchArticleAsync(cancellationToken);
 
         try
         {
@@ -373,14 +373,18 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         };
     }
 
-    private async Task CheckMissionWatchArticle()
+    /// <summary>
+    /// 登入的會員看章節時，完成每週任務「看文章」
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task CheckMissionWatchArticleAsync(CancellationToken cancellationToken)
     {
         //Check mission:WatchArticle
-        string UserID = UserManager.GetUserId(User);
-        if (UserID != null)
+        string userId = UserManager.GetUserId(User);
+        if (userId != null)
         {
             // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-            if (await missionService.CompleteAsync(UserID, MissionType.WatchArticle))
+            if (await missionService.CompleteAsync(userId, MissionType.WatchArticle, cancellationToken))
             {
                 StatusMessage = MissionMessages.Completed(MissionType.WatchArticle);
             }

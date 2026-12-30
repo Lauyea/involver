@@ -120,7 +120,8 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             if (result.Succeeded)
             {
                 logger.LogInformation("User logged in.");
-                await ProfileOperation(Input.Username);
+                // 已經登入成功，登入時間、每日任務與成就不因使用者離開而中斷
+                await UpdateProfileOnLoginAsync(Input.Username, CancellationToken.None);
                 return LocalRedirect(returnUrl);
             }
             if (result.RequiresTwoFactor)
@@ -186,7 +187,8 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
     /// </summary>
     /// <param name="devUserId">要登入的使用者 ID。</param>
     /// <param name="returnUrl">登入後導回的網址。</param>
-    public async Task<IActionResult> OnPostDevLoginAsync([FromForm] string devUserId, string returnUrl = null)
+    /// <param name="cancellationToken">取消權杖</param>
+    public async Task<IActionResult> OnPostDevLoginAsync([FromForm] string devUserId, string returnUrl = null, CancellationToken cancellationToken = default)
     {
         if (!IsDevelopment)
         {
@@ -212,18 +214,23 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
 
         await signInManager.SignInAsync(user, isPersistent: false);
         logger.LogWarning("[DEV] User {UserId} logged in by ID without password.", user.Id);
-        await ProfileOperation(user.UserName);
+        await UpdateProfileOnLoginAsync(user.UserName, CancellationToken.None);
         return LocalRedirect(returnUrl);
     }
 
-    private async Task ProfileOperation(string userName)
+    /// <summary>
+    /// 登入成功後更新登入時間，並檢查每日登入任務與成就
+    /// </summary>
+    /// <param name="userName">登入的用戶名</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task UpdateProfileOnLoginAsync(string userName, CancellationToken cancellationToken)
     {
         DataAccess.Models.Profile userProfile = await context
                                 .Profiles
                                 .Where(p => p.UserName == userName)
                                 .Include(p => p.Achievements)
                                 .Include(p => p.Missions)
-                                .FirstOrDefaultAsync();
+                                .FirstOrDefaultAsync(cancellationToken);
 
         if (userProfile != null)
         {
@@ -232,16 +239,16 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
 
             userProfile.LastTimeLogin = DateTime.Now;//登入時間
             // 每日登入任務：旗標與獎勵由任務服務原子更新
-            if (await missionService.CompleteAsync(userProfile.ProfileID, MissionType.DailyLogin))
+            if (await missionService.CompleteAsync(userProfile.ProfileID, MissionType.DailyLogin, cancellationToken))
             {
                 StatusMessage = MissionMessages.Completed(MissionType.DailyLogin);
             }
 
             // 年資、Beta、節日，以及排程章節到時間後才發表的創作成就
-            List<Toast> toasts = await achievementService.EvaluateAsync(userProfile.ProfileID, AchievementTriggers.Login);
+            List<Toast> toasts = await achievementService.EvaluateAsync(userProfile.ProfileID, AchievementTriggers.Login, cancellationToken);
 
             // 沒有解鎖成就時不會順便存檔，登入時間要自己存
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
 
             if (toasts.Count > 0)
             {

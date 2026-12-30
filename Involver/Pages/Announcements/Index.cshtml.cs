@@ -100,7 +100,7 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
 
         announcements = announcements.OrderByDescending(a => a.UpdateTime);
 
-        await CheckMissionViewAnnouncement();
+        await CheckMissionViewAnnouncementAsync(cancellationToken);
 
         Announcements = await PaginatedList<Article>.CreateAsync(
             announcements.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
@@ -125,14 +125,18 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
         };
     }
 
-    private async Task CheckMissionViewAnnouncement()
+    /// <summary>
+    /// 登入的會員看公告時，完成每週任務「看公告」
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task CheckMissionViewAnnouncementAsync(CancellationToken cancellationToken)
     {
         //Check mission:ViewAnnouncement
-        string UserID = UserManager.GetUserId(User);
-        if (UserID != null)
+        string userId = UserManager.GetUserId(User);
+        if (userId != null)
         {
             // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-            if (await missionService.CompleteAsync(UserID, MissionType.ViewAnnouncement))
+            if (await missionService.CompleteAsync(userId, MissionType.ViewAnnouncement, cancellationToken))
             {
                 StatusMessage = MissionMessages.Completed(MissionType.ViewAnnouncement);
             }

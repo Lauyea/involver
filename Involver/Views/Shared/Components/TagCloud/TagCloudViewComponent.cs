@@ -75,7 +75,7 @@ namespace Involver.Views.Shared.Components.TagCloud
                 {
                     // 分成 5 個等級
                     tag.Size = (int)Math.Ceiling(tag.Count / maxCount * 5);
-                    if(tag.Size == 0)
+                    if (tag.Size == 0)
                     {
                         tag.Size = 1;
                     }

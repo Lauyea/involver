@@ -120,7 +120,7 @@ namespace Involver.Extensions
         /// <summary>
         /// 前後要補空白的標籤：區塊、換行與表格的儲存格
         /// </summary>
-        private static readonly HashSet<string> _blockTags =
+        private static readonly HashSet<string> BlockTags =
         [
             "p", "div", "br", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
             "blockquote", "pre", "tr", "td", "th", "table", "figure", "figcaption", "hr", "section", "article"
@@ -161,7 +161,7 @@ namespace Involver.Extensions
 
                     // 區塊與換行元素前後補空白，避免不同段落的字黏在一起
                     case HtmlTokenType.StartTag or HtmlTokenType.EndTag:
-                        needsSpace |= _blockTags.Contains(token.Name);
+                        needsSpace |= BlockTags.Contains(token.Name);
                         break;
 
                     case HtmlTokenType.Character when skippedTag == null:

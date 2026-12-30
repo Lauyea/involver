@@ -41,7 +41,15 @@ public class InvolversModel(
     public DataAccess.Models.Profile Profile { get; set; }
     public InvolverPageViewModel PageViewModel { get; set; }
 
-    private async Task<List<InvolverViewModel>> GetInvolvers(string id, string timeSpan, int page = 1)
+    /// <summary>
+    /// 取得一頁Involve 這位創作者的人
+    /// </summary>
+    /// <param name="id">會員 ID</param>
+    /// <param name="timeSpan">排序的期間</param>
+    /// <param name="page">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>一頁紀錄</returns>
+    private async Task<List<InvolverViewModel>> GetInvolversAsync(string id, string timeSpan, int page, CancellationToken cancellationToken)
     {
         IQueryable<Involving> query = Context.Involvings
             .Include(i => i.Involver)
@@ -64,7 +72,7 @@ public class InvolversModel(
             .Skip((page - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var involverViewModels = new List<InvolverViewModel>();
         foreach (var involving in involvers)
@@ -88,15 +96,15 @@ public class InvolversModel(
         return involverViewModels;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id, string timeSpan)
+    public async Task<IActionResult> OnGetAsync(string id, string timeSpan, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
         if (Profile == null)
         {
             return NotFound();
         }
 
-        var involvers = await GetInvolvers(id, timeSpan);
+        var involvers = await GetInvolversAsync(id, timeSpan, page: 1, cancellationToken);
         PageViewModel = new InvolverPageViewModel
         {
             Involvers = involvers,
@@ -106,9 +114,9 @@ public class InvolversModel(
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, string timeSpan, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, string timeSpan, int pageIndex, CancellationToken cancellationToken = default)
     {
-        var involvers = await GetInvolvers(id, timeSpan, pageIndex);
+        var involvers = await GetInvolversAsync(id, timeSpan, pageIndex, cancellationToken);
         var pageViewModel = new InvolverPageViewModel
         {
             Involvers = involvers,

@@ -8,15 +8,18 @@ using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.CharacterModel;
-using DataAccess.Models.NovelModel;
 using DataAccess.Models.ContentListModel;
+using DataAccess.Models.NovelModel;
+
 using Involver.Services;
+
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Services
@@ -300,12 +303,12 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void SaveChanges_WhenProfileHasNoUser_ThrowsDbUpdateException()
+        public async Task SaveChanges_WhenProfileHasNoUser_ThrowsDbUpdateException()
         {
             using var context = CreateContext();
             context.Profiles.Add(new Profile { ProfileID = "no-user", UserName = "nouser", SeqNo = 3 });
 
-            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
         }
     }
 }

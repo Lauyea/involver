@@ -200,7 +200,7 @@ namespace InvolverTest.Services
             int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
             await AddAnkaAsync(commentId, ReaderA, "往北走");
 
-            Assert.ThrowsAsync<DbUpdateException>(() => AddAnkaAsync(commentId, ReaderA, "往南走"));
+            await Assert.ThrowsAsync<DbUpdateException>(() => AddAnkaAsync(commentId, ReaderA, "往南走"));
         }
 
         [Test]
@@ -209,7 +209,7 @@ namespace InvolverTest.Services
             int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
             await AddAnkaAsync(commentId, null, "往北走");
 
-            Assert.DoesNotThrowAsync(() => AddAnkaAsync(commentId, null, "往南走"));
+            await Assert.DoesNotThrowAsync(() => AddAnkaAsync(commentId, null, "往南走"));
         }
 
         [Test]

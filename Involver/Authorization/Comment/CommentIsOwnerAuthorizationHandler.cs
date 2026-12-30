@@ -42,8 +42,8 @@ namespace Involver.Authorization.Comment
                 return Task.CompletedTask;
             }
 
-            string UserID = _userManager.GetUserId(context.User);
-            if (resource.ProfileID == UserID)
+            string userId = _userManager.GetUserId(context.User);
+            if (resource.ProfileID == userId)
             {
                 context.Succeed(requirement);
             }

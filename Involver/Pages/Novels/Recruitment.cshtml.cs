@@ -1,8 +1,8 @@
+using System.Text;
+
 using DataAccess.Data;
 
 using Involver.Services;
-
-using System.Text;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;

@@ -63,51 +63,51 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         client.DefaultRequestHeaders.TryAddWithoutValidation("Content-Type", "application/x-www-form-urlencoded");
 
         //### 建立Service
-        CommonService _CommonService = new CommonService();
+        CommonService commonService = new CommonService();
 
         //### 組合檢查碼
-        string PostURL = "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5";
-        string MerchantID = "3216093";
-        string HashKey = Configuration["ECPay:HashKey"];
-        string HashIV = Configuration["ECPay:HashIV"];
+        string postUrl = "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5";
+        string merchantId = "3216093";
+        string hashKey = Configuration["ECPay:HashKey"];
+        string hashIv = Configuration["ECPay:HashIV"];
 
-        SortedDictionary<string, string> PostCollection = new SortedDictionary<string, string>();
-        PostCollection.Add("MerchantID", MerchantID);
-        PostCollection.Add("MerchantTradeNo", DateTime.Now.ToString("yyyyMMddHHmmss"));//廠商訂單編號
-        PostCollection.Add("MerchantTradeDate", DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss"));//廠商訂單日期
-        PostCollection.Add("PaymentType", "aio");//固定帶aio
-        PostCollection.Add("TotalAmount", (Quantity * 150).ToString());
-        PostCollection.Add("TradeDesc", "交易描述:Involver的ECPay訂單");
-        PostCollection.Add("ItemName", "Involver實體In幣");
-        PostCollection.Add("ReturnURL", "https://involver.tw/api/CheckOutFeedback");//廠商通知付款結果API
-        PostCollection.Add("ChoosePayment", "ALL");//選擇預設付款方式   
-        PostCollection.Add("OrderResultURL", ""); //導回頁面
-        PostCollection.Add("EncryptType", "1");//固定
-        PostCollection.Add("StoreID", ""); //特店旗下店舖代號
-        PostCollection.Add("CustomField1", UserID); //會員ID
+        SortedDictionary<string, string> postCollection = new SortedDictionary<string, string>();
+        postCollection.Add("MerchantID", merchantId);
+        postCollection.Add("MerchantTradeNo", DateTime.Now.ToString("yyyyMMddHHmmss"));//廠商訂單編號
+        postCollection.Add("MerchantTradeDate", DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss"));//廠商訂單日期
+        postCollection.Add("PaymentType", "aio");//固定帶aio
+        postCollection.Add("TotalAmount", (Quantity * 150).ToString());
+        postCollection.Add("TradeDesc", "交易描述:Involver的ECPay訂單");
+        postCollection.Add("ItemName", "Involver實體In幣");
+        postCollection.Add("ReturnURL", "https://involver.tw/api/CheckOutFeedback");//廠商通知付款結果API
+        postCollection.Add("ChoosePayment", "ALL");//選擇預設付款方式   
+        postCollection.Add("OrderResultURL", ""); //導回頁面
+        postCollection.Add("EncryptType", "1");//固定
+        postCollection.Add("StoreID", ""); //特店旗下店舖代號
+        postCollection.Add("CustomField1", UserID); //會員ID
 
         //壓碼
         string str = string.Empty;
         string str_pre = string.Empty;
-        foreach (var item in PostCollection)
+        foreach (var item in postCollection)
         {
             str += string.Format("&{0}={1}", item.Key, item.Value);
         }
 
-        str_pre += string.Format("HashKey={0}" + str + "&HashIV={1}", HashKey, HashIV);
+        str_pre += string.Format("HashKey={0}" + str + "&HashIV={1}", hashKey, hashIv);
 
         string urlEncodeStrPost = HttpUtility.UrlEncode(str_pre);
-        string ToLower = urlEncodeStrPost.ToLower();
-        string sCheckMacValue = _CommonService.GetSHA256(ToLower);
-        PostCollection.Add("CheckMacValue", sCheckMacValue);
+        string loweredStrPost = urlEncodeStrPost.ToLower();
+        string sCheckMacValue = commonService.GetSHA256(loweredStrPost);
+        postCollection.Add("CheckMacValue", sCheckMacValue);
 
         //### Form Post To ECPay
-        string ParameterString = string.Join("&", PostCollection.Select(p => p.Key + "=" + p.Value));
+        string parameterString = string.Join("&", postCollection.Select(p => p.Key + "=" + p.Value));
 
         System.Text.StringBuilder sb = new System.Text.StringBuilder();
         sb.Append("<html><body>").AppendLine();
-        sb.Append("<form name='ECPayAIO'  id='ECPayAIO' action='" + PostURL + "' method='POST'>").AppendLine();
-        foreach (var aa in PostCollection)
+        sb.Append("<form name='ECPayAIO'  id='ECPayAIO' action='" + postUrl + "' method='POST'>").AppendLine();
+        foreach (var aa in postCollection)
         {
             sb.Append("<input type='hidden' name='" + aa.Key + "' value='" + aa.Value + "'>").AppendLine();
         }
@@ -119,9 +119,9 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         TempData["PostForm"] = sb.ToString();
 
         //use http client
-        //var formData = new FormUrlEncodedContent(PostCollection);
+        //var formData = new FormUrlEncodedContent(postCollection);
 
-        //using var response = await client.PostAsync(PostURL, formData);
+        //using var response = await client.PostAsync(postUrl, formData);
 
         //if (response.IsSuccessStatusCode)
         //{

@@ -57,10 +57,10 @@ public class VotingsApiController(
 
         var voter = await context.Profiles
             .Include(p => p.Missions)
-            .FirstOrDefaultAsync(p => p.ProfileID == userId);
+            .FirstOrDefaultAsync(p => p.ProfileID == userId, cancellationToken);
 
         var voting = await context.Votings
-            .FirstOrDefaultAsync(v => v.VotingID == voteVM.VotingId);
+            .FirstOrDefaultAsync(v => v.VotingID == voteVM.VotingId, cancellationToken);
 
         if (voter == null || voting == null)
         {
@@ -74,21 +74,22 @@ public class VotingsApiController(
             return BadRequest("這場投票所在的評論已被封鎖，不能投票。");
         }
 
-        // 過了期限或已經達到上限、只是還沒被排程結束的投票，先結束再拒絕這一票（Issue #295）
-        if (voting.End || await votingEndService.EndIfDueAsync(voting.VotingID, DateTime.UtcNow))
+        // 過了期限或已經達到上限、只是還沒被排程結束的投票，先結束再拒絕這一票（Issue #295）。
+        // 結束投票會寫入並通知投票者，不因讀者離開而中斷
+        if (voting.End || await votingEndService.EndIfDueAsync(voting.VotingID, DateTime.UtcNow, CancellationToken.None))
         {
             return BadRequest("投票已經結束了。");
         }
 
         // 只查自己有沒有投過，不載入這個投票的所有選票
         bool alreadyVoted = await context.Votes
-            .AnyAsync(v => v.OwnerID == userId && v.NormalOption.VotingID == voting.VotingID);
+            .AnyAsync(v => v.OwnerID == userId && v.NormalOption.VotingID == voting.VotingID, cancellationToken);
         if (alreadyVoted)
         {
             return BadRequest("您已經投過票了。");
         }
 
-        var option = await context.NormalOptions.FindAsync(voteVM.OptionId);
+        var option = await context.NormalOptions.FindAsync([voteVM.OptionId], cancellationToken);
         if (option == null || option.VotingID != voteVM.VotingId)
         {
             return NotFound("找不到投票選項。");
@@ -124,20 +125,21 @@ public class VotingsApiController(
             return NotFound("找不到章節資料。");
         }
 
-        var novel = await context.Novels.FindAsync(episode.NovelID);
+        var novel = await context.Novels.FindAsync([episode.NovelID], cancellationToken);
         if (novel == null)
         {
             return NotFound("找不到小說資料。");
         }
 
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        // 從這裡開始扣款並記錄這一票，不因讀者離開而中斷，所以都不傳 cancellationToken
+        await using var transaction = await context.Database.BeginTransactionAsync(CancellationToken.None);
 
         if (isFreeVote)
         {
             // 免費投票沒有扣款，改用不改值的 UPDATE 鎖住投票者的資料列，下面的重新檢查才擋得住重複送出
             await context.Profiles
                 .Where(p => p.ProfileID == userId)
-                .ExecuteUpdateAsync(s => s.SetProperty(p => p.UsedCoins, p => p.UsedCoins));
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.UsedCoins, p => p.UsedCoins), CancellationToken.None);
         }
         else
         {
@@ -147,7 +149,7 @@ public class VotingsApiController(
                 CoinReferenceType.Voting,
                 voting.VotingID.ToString(),
                 CounterpartyProfileId: novel.ProfileID);
-            if (!await coinService.TrySpendAsync(userId, voteValue, voteInfo, voteVM.IsVirtual))
+            if (!await coinService.TrySpendAsync(userId, voteValue, voteInfo, voteVM.IsVirtual, CancellationToken.None))
             {
                 return BadRequest(voteVM.IsVirtual ? "虛擬In幣餘額不足。" : "實體In幣餘額不足。");
             }
@@ -155,7 +157,7 @@ public class VotingsApiController(
 
         // 扣款（或上面的鎖定）會鎖住投票者的資料列直到交易結束，在這之後重新檢查才擋得住重複送出的投票
         bool votedConcurrently = await context.Votes
-            .AnyAsync(v => v.OwnerID == userId && v.NormalOption.VotingID == voting.VotingID);
+            .AnyAsync(v => v.OwnerID == userId && v.NormalOption.VotingID == voting.VotingID, CancellationToken.None);
         if (votedConcurrently)
         {
             return BadRequest("您已經投過票了。");
@@ -176,7 +178,7 @@ public class VotingsApiController(
         var missionMessage = string.Empty;
         string missionUrl = null;
         // 免費投票不算每週任務：否則作者可以在自己的章節開免費投票，每週零成本領 In 幣
-        if (!isFreeVote && await missionService.CompleteAsync(userId, MissionType.Vote))
+        if (!isFreeVote && await missionService.CompleteAsync(userId, MissionType.Vote, CancellationToken.None))
         {
             missionMessage = MissionMessages.Completed(MissionType.Vote);
             // 前端用這個網址在通知裡附上「查看任務」
@@ -188,23 +190,23 @@ public class VotingsApiController(
             .Where(v => v.VotingID == voting.VotingID)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(v => v.TotalCoins, v => v.TotalCoins + voteValue)
-                .SetProperty(v => v.TotalNumber, v => v.TotalNumber + 1));
+                .SetProperty(v => v.TotalNumber, v => v.TotalNumber + 1), CancellationToken.None);
         await context.NormalOptions
             .Where(o => o.NormalOptionID == option.NormalOptionID)
             .ExecuteUpdateAsync(s => s
-                .SetProperty(o => o.TotalCoins, o => o.TotalCoins + voteValue));
+                .SetProperty(o => o.TotalCoins, o => o.TotalCoins + voteValue), CancellationToken.None);
 
         if (isFreeVote)
         {
-            await context.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await context.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
             await TryEndVotingAsync(voting.VotingID, CancellationToken.None);
 
-            var freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast]);
+            var freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast], CancellationToken.None);
             return Ok(new { Toasts = freeVoteToasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
         }
 
-        await coinService.AddNovelCoinsAsync(novel.NovelID, voteValue);
+        await coinService.AddNovelCoinsAsync(novel.NovelID, voteValue, CancellationToken.None);
 
         // 只有讀者用實體 In 幣投的票才分潤；作者投自己的創作不產生收入
         if (!voteVM.IsVirtual && novel.ProfileID != userId)
@@ -218,12 +220,13 @@ public class VotingsApiController(
                     CoinReferenceType.Voting,
                     voting.VotingID.ToString(),
                     CounterpartyProfileId: userId,
-                    Note: "投票分潤"));
+                    Note: "投票分潤"),
+                CancellationToken.None);
         }
 
         // Update Involving
         var involving = await context.Involvings
-            .FirstOrDefaultAsync(i => i.NovelID == novel.NovelID && i.InvolverID == userId);
+            .FirstOrDefaultAsync(i => i.NovelID == novel.NovelID && i.InvolverID == userId, CancellationToken.None);
         if (involving != null)
         {
             involving.Value = voteValue;
@@ -245,20 +248,21 @@ public class VotingsApiController(
             context.Involvings.Add(newInvolving);
         }
 
-        await context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await context.SaveChangesAsync(CancellationToken.None);
+        await transaction.CommitAsync(CancellationToken.None);
 
         // 這一票達到票數或 In 幣上限時，投票就在這裡結束並通知投票者（Issue #295）
         await TryEndVotingAsync(voting.VotingID, CancellationToken.None);
 
         // 成就服務會用同一個 DbContext 修改 voter，必須先載入最新餘額，避免以舊值覆寫
-        await context.Entry(voter).ReloadAsync();
+        await context.Entry(voter).ReloadAsync(CancellationToken.None);
 
         // 用 In 幣投票同時也是贊助作者（上面會建立或更新 Involving）
         var toasts = await achievementService.EvaluateAsync(
             userId,
-            [AchievementMetric.VotesCast, AchievementMetric.CoinsSpentOnVotes, .. AchievementTriggers.Sponsored]);
-        await achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived);
+            [AchievementMetric.VotesCast, AchievementMetric.CoinsSpentOnVotes, .. AchievementTriggers.Sponsored],
+            CancellationToken.None);
+        await achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived, CancellationToken.None);
 
         return Ok(new { Toasts = toasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
     }
@@ -289,7 +293,7 @@ public class VotingsApiController(
     /// <returns>建立的投票</returns>
     [HttpPost]
     public async Task<ActionResult<Voting>> CreateVotingAsync(CreateVotingViewModel votingVM, CancellationToken cancellationToken = default)
-    { 
+    {
         if (!ModelState.IsValid)
         {
             return BadRequest(ModelState);
@@ -337,7 +341,7 @@ public class VotingsApiController(
                 return BadRequest("Invalid limit type.");
         }
 
-        var profile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == userManager.GetUserId(User));
+        var profile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == userManager.GetUserId(User), cancellationToken);
 
         if (profile == null)
         {
@@ -425,7 +429,7 @@ public class VotingsApiController(
             await TryNotifyVotingOpenedAsync(votingCommentId, CancellationToken.None);
         }
 
-        var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted]);
+        var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted], CancellationToken.None);
 
         var result = new
         {
@@ -563,7 +567,7 @@ public class VotingsApiController(
             .Where(vote => vote.RevokedAt == null)
             .GroupBy(vote => vote.NormalOptionID.Value)
             .Select(g => new { OptionId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.OptionId, x => x.Count);
+            .ToDictionaryAsync(x => x.OptionId, x => x.Count, cancellationToken);
 
         var votedOptionIds = new HashSet<int>();
 
@@ -575,7 +579,7 @@ public class VotingsApiController(
                     && optionIds.Contains(vote.NormalOptionID.Value))
                 .Select(vote => vote.NormalOptionID.Value)
                 .Distinct()
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             votedOptionIds = [.. votedIds];
         }
@@ -590,7 +594,7 @@ public class VotingsApiController(
                 .OrderBy(e => e.EpisodeID)
                 .Select(e => new { VotingId = e.BasedOnVotingID.Value, e.EpisodeID, e.Title })
                 .AsNoTracking()
-                .ToListAsync())
+                .ToListAsync(cancellationToken))
             .DistinctBy(e => e.VotingId)
             .ToDictionary(e => e.VotingId, e => new { e.EpisodeID, e.Title });
 

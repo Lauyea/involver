@@ -1,4 +1,7 @@
-﻿using Azure.Identity;
+﻿using System.IO.Compression;
+using System.Threading.RateLimiting;
+
+using Azure.Identity;
 using Azure.Monitor.OpenTelemetry.AspNetCore;
 
 using DataAccess.Data;
@@ -29,8 +32,6 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 using OpenTelemetry.Instrumentation.AspNetCore;
 
-using System.IO.Compression;
-using System.Threading.RateLimiting;
 using SendGrid;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -364,7 +365,7 @@ var app = builder.Build();
 
 //    var testUserPw = builder.Configuration.GetValue<string>("SeedUserPW");
 
-//    await SeedData.Initialize(serviceProvider, testUserPw);
+//    await SeedData.InitializeAsync(serviceProvider, testUserPw);
 //}
 
 // Configure the HTTP request pipeline.

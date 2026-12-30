@@ -2,19 +2,19 @@ using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
 
 using Involver.Authorization.Article;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Services;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Involver.Extensions;
 
 namespace Involver.Pages.Feedbacks;
 
@@ -52,7 +52,8 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
             // 看 ModelState 錯誤內容
             var errorList = ModelState
                 .Where(ms => ms.Value.Errors.Any())
-                .Select(ms => new {
+                .Select(ms => new
+                {
                     Field = ms.Key,
                     Errors = ms.Value.Errors.Select(e => e.ErrorMessage).ToList()
                 }).ToList();

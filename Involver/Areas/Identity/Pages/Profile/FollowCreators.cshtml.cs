@@ -33,7 +33,14 @@ public class FollowCreatorsModel(
     public DataAccess.Models.Profile Profile { get; set; }
     public List<FollowedCreatorViewModel> Creators { get; set; }
 
-    private async Task<List<FollowedCreatorViewModel>> GetFollowedCreators(string id, int page = 1)
+    /// <summary>
+    /// 取得一頁追蹤的創作者
+    /// </summary>
+    /// <param name="id">會員 ID</param>
+    /// <param name="page">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>一頁紀錄</returns>
+    private async Task<List<FollowedCreatorViewModel>> GetFollowedCreatorsAsync(string id, int page, CancellationToken cancellationToken)
     {
         var follows = await Context.Follows
             .Include(f => f.Profile)
@@ -42,7 +49,7 @@ public class FollowCreatorsModel(
             .Skip((page - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var creatorViewModels = new List<FollowedCreatorViewModel>();
 
@@ -66,23 +73,23 @@ public class FollowCreatorsModel(
         return creatorViewModels;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
             return NotFound();
         }
 
-        Creators = await GetFollowedCreators(id);
+        Creators = await GetFollowedCreatorsAsync(id, page: 1, cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken = default)
     {
-        var creators = await GetFollowedCreators(id, pageIndex);
+        var creators = await GetFollowedCreatorsAsync(id, pageIndex, cancellationToken);
         return Partial("_FollowCreatorListPartial", creators);
     }
 }

@@ -2,8 +2,8 @@ using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Services;
@@ -144,17 +144,17 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作直接贊助分潤" }, cancellationToken);
         await coinService.AddNovelCoinsAsync(NovelID, Involving.Value, cancellationToken);
 
-        Involving ExistingInvolving = await Context.Involvings
+        Involving existingInvolving = await Context.Involvings
             .Where(i => i.NovelID == NovelID)
             .Where(i => i.InvolverID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (ExistingInvolving != null)
+        if (existingInvolving != null)
         {
-            ExistingInvolving.Value = Involving.Value;
-            ExistingInvolving.MonthlyValue += Involving.Value;
-            ExistingInvolving.TotalValue += Involving.Value;
-            ExistingInvolving.LastTime = DateTime.Now;
+            existingInvolving.Value = Involving.Value;
+            existingInvolving.MonthlyValue += Involving.Value;
+            existingInvolving.TotalValue += Involving.Value;
+            existingInvolving.LastTime = DateTime.Now;
         }
         else
         {
@@ -197,7 +197,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public async Task<IActionResult> OnPostMonthlyInvolveAsync(int id, CancellationToken cancellationToken)
     {
         NovelID = id;
-        int InvolveValue = 150;
+        int involveValue = 150;
         await LoadAsync(id, cancellationToken);
         if (UserID == null)
         {
@@ -223,7 +223,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             CoinReferenceType.Novel,
             NovelID.ToString(),
             CounterpartyProfileId: Novel.ProfileID);
-        if (!await coinService.TrySpendAsync(UserID, InvolveValue, spendInfo, cancellationToken: cancellationToken))
+        if (!await coinService.TrySpendAsync(UserID, involveValue, spendInfo, cancellationToken: cancellationToken))
         {
             StatusMessage = "Error: 帳戶餘額不足";
             return Page();
@@ -259,29 +259,29 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
 
         await coinService.AddCreatorIncomeAsync(
             Novel.ProfileID,
-            InvolveValue * Parameters.MonthlyInvolveShareRatio,
+            involveValue * Parameters.MonthlyInvolveShareRatio,
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作每月贊助分潤" }, cancellationToken);
-        await coinService.AddNovelCoinsAsync(NovelID, InvolveValue, cancellationToken);
+        await coinService.AddNovelCoinsAsync(NovelID, involveValue, cancellationToken);
 
-        Involving ExistingInvolving = await Context.Involvings
+        Involving existingInvolving = await Context.Involvings
             .Where(i => i.NovelID == NovelID)
             .Where(i => i.InvolverID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (ExistingInvolving != null)
+        if (existingInvolving != null)
         {
-            ExistingInvolving.Value = InvolveValue;
-            ExistingInvolving.MonthlyValue += InvolveValue;
-            ExistingInvolving.TotalValue += InvolveValue;
-            ExistingInvolving.LastTime = DateTime.Now;
+            existingInvolving.Value = involveValue;
+            existingInvolving.MonthlyValue += involveValue;
+            existingInvolving.TotalValue += involveValue;
+            existingInvolving.LastTime = DateTime.Now;
         }
         else
         {
             Involving newInvolving = new Involving()
             {
-                Value = InvolveValue,
-                MonthlyValue = InvolveValue,
-                TotalValue = InvolveValue,
+                Value = involveValue,
+                MonthlyValue = involveValue,
+                TotalValue = involveValue,
                 LastTime = DateTime.Now,
                 InvolverID = UserID,
                 NovelID = NovelID

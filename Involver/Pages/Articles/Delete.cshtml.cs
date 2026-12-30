@@ -20,7 +20,7 @@ namespace Involver.Pages.Articles;
 public class DeleteModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
-UserManager<InvolverUser> userManager, 
+UserManager<InvolverUser> userManager,
 IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]

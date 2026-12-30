@@ -2,8 +2,8 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.Recommendation;
-using DataAccess.Services.Sequels;
 using DataAccess.Services;
+using DataAccess.Services.Sequels;
 
 using Microsoft.EntityFrameworkCore;
 

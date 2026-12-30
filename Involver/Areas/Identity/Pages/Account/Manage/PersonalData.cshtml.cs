@@ -22,7 +22,12 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             _logger = logger;
         }
 
-        public async Task<IActionResult> OnGet()
+        /// <summary>
+        /// 顯示個人資料頁
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>頁面；找不到使用者時為 404</returns>
+        public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)

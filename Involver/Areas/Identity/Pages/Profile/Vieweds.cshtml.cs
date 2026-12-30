@@ -32,7 +32,14 @@ public class ViewesModel(
     public DataAccess.Models.Profile Profile { get; set; }
     public List<ViewedNovelViewModel> Novels { get; set; }
 
-    private async Task<List<ViewedNovelViewModel>> GetViewedNovels(string id, int pageIndex = 1)
+    /// <summary>
+    /// 取得一頁看過的小說
+    /// </summary>
+    /// <param name="id">會員 ID</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>一頁紀錄</returns>
+    private async Task<List<ViewedNovelViewModel>> GetViewedNovelsAsync(string id, int pageIndex, CancellationToken cancellationToken)
     {
         var userId = UserManager.GetUserId(User);
         if (id != userId)
@@ -55,7 +62,7 @@ public class ViewesModel(
                 nv.ViewDate,
             })
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var novels = rows
             .Select(r => new ViewedNovelViewModel
@@ -70,9 +77,9 @@ public class ViewesModel(
         return novels;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
@@ -85,12 +92,12 @@ public class ViewesModel(
             return Forbid();
         }
 
-        Novels = await GetViewedNovels(id);
+        Novels = await GetViewedNovelsAsync(id, pageIndex: 1, cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken = default)
     {
         // 觀看紀錄只有本人看得到，載入下一頁也要檢查
         if (id != UserManager.GetUserId(User))
@@ -98,7 +105,7 @@ public class ViewesModel(
             return Forbid();
         }
 
-        var novels = await GetViewedNovels(id, pageIndex);
+        var novels = await GetViewedNovelsAsync(id, pageIndex, cancellationToken);
         return Partial("_ViewedNovelListPartial", novels);
     }
 }

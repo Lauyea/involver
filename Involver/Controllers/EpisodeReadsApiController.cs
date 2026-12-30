@@ -5,10 +5,9 @@ using Involver.Common;
 using Involver.Services;
 using Involver.Services.Recommendations;
 
-using Microsoft.EntityFrameworkCore;
-
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Controllers;
 

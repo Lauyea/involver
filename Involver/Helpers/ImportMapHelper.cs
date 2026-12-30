@@ -11,7 +11,7 @@ public static class ImportMapHelper
     /// <summary>
     /// import map 的對應表：key 為 JS 中 import 的名稱，value 為 wwwroot 底下的實際路徑。
     /// </summary>
-    private static readonly IReadOnlyDictionary<string, string> _imports = new Dictionary<string, string>
+    private static readonly IReadOnlyDictionary<string, string> Imports = new Dictionary<string, string>
     {
         // Vue 使用含模板編譯器的 ESM 版本：元件模板直接寫在 .cshtml 的 HTML 裡，需在瀏覽器編譯
         ["vue"] = "/lib/vue/vue.esm-browser.prod.min.js",
@@ -63,7 +63,7 @@ public static class ImportMapHelper
     /// <returns>可傳給 <c>&lt;script type="importmap" asp-importmap="..."&gt;</c> 的 import map</returns>
     public static ImportMapDefinition Create(ResourceAssetCollection assets, IFileVersionProvider fileVersionProvider, PathString pathBase)
     {
-        var imports = _imports.ToDictionary(
+        var imports = Imports.ToDictionary(
             entry => entry.Key,
             entry => ResolveUrl(entry.Value, assets, fileVersionProvider, pathBase));
 

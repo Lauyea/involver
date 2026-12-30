@@ -19,13 +19,13 @@ using Involver.Pages;
 using Involver.Services;
 using Involver.Services.ECPay;
 
-using PaymentProvider = DataAccess.Models.StatisticalData.PaymentProvider;
-
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+
+using PaymentProvider = DataAccess.Models.StatisticalData.PaymentProvider;
 
 namespace Involver.Controllers
 {
@@ -60,11 +60,17 @@ namespace Involver.Controllers
             return "Version 1.0.0";
         }
 
+        /// <summary>
+        /// 綠界付款結果通知：驗證檢查碼、加值並記錄帳單
+        /// </summary>
+        /// <param name="feedback">綠界回傳的欄位</param>
+        /// <param name="cancellationToken">取消權杖；不使用，加值與記錄帳單要做完，不因綠界中斷連線而取消</param>
+        /// <returns>回覆綠界的文字，成功時為 1|OK</returns>
         // POST: api/TodoItems
         // To protect from overposting attacks, enable the specific properties you want to bind to, for
         // more details, see https://go.microsoft.com/fwlink/?linkid=2123754.
         [HttpPost]
-        public async Task<ContentResult> PostCheckOutFeedbackAsync([FromForm] Feedback feedback)
+        public async Task<ContentResult> PostCheckOutFeedbackAsync([FromForm] Feedback feedback, CancellationToken cancellationToken = default)
         {
             // 綠界的測試金鑰是公開的，未正式啟用前，任何人都能用它偽造付款成功的通知來加值
             if (!_configuration.GetValue<bool>("ECPay:Enabled"))
@@ -76,7 +82,7 @@ namespace Involver.Controllers
             List<string> enErrors = new List<string>();
             Hashtable htFeedback = null;
             /* 支付後的回傳的基本參數 */
-            string CustomField1 = string.Empty;
+            string customField1 = string.Empty;
             string szMerchantID = string.Empty;
             string szMerchantTradeNo = string.Empty;
             string szPaymentDate = string.Empty;
@@ -89,7 +95,7 @@ namespace Involver.Controllers
             string szTradeDate = string.Empty;
             string szTradeNo = string.Empty;
 
-            string QueryString = "";
+            string queryString = "";
 
             //紀錄HTTP Request內容用
             //HttpRequest req = Request;
@@ -122,7 +128,7 @@ namespace Involver.Controllers
                     oPayment.HashKey = _configuration["ECPay:HashKey"];//ECPay 提供的 HashKey
                     oPayment.HashIV = _configuration["ECPay:HashIV"];//ECPay 提供的 HashIV
                     /* 取回付款結果 */
-                    enErrors.AddRange(oPayment.CheckOutFeedback(ref htFeedback, Request, ref QueryString));
+                    enErrors.AddRange(oPayment.CheckOutFeedback(ref htFeedback, Request, ref queryString));
                 }
                 // 取回所有資料
                 if (enErrors.Count() == 0)
@@ -133,7 +139,7 @@ namespace Involver.Controllers
                         switch (szKey)
                         {
                             /* 支付後的回傳的基本參數 */
-                            case "CustomField1": CustomField1 = htFeedback[szKey].ToString(); break;
+                            case "CustomField1": customField1 = htFeedback[szKey].ToString(); break;
                             case "MerchantID": szMerchantID = htFeedback[szKey].ToString(); break;
                             case "MerchantTradeNo": szMerchantTradeNo = htFeedback[szKey].ToString(); break;
                             case "PaymentDate": szPaymentDate = htFeedback[szKey].ToString(); break;
@@ -157,7 +163,7 @@ namespace Involver.Controllers
                         switch (szKey)
                         {
                             /* 支付後的回傳的基本參數 */
-                            case "CustomField1": CustomField1 = htFeedback[szKey].ToString(); break;
+                            case "CustomField1": customField1 = htFeedback[szKey].ToString(); break;
                             case "MerchantID": szMerchantID = htFeedback[szKey].ToString(); break;
                             case "MerchantTradeNo": szMerchantTradeNo = htFeedback[szKey].ToString(); break;
                             case "PaymentDate": szPaymentDate = htFeedback[szKey].ToString(); break;
@@ -180,23 +186,23 @@ namespace Involver.Controllers
                 enErrors.Add(ex.Message);
             }
 
-            string ReturnString = "";
+            string returnString = "";
 
             // Serializable：同一筆訂單的重複通知同時進來時，只有一個能通過下面的重複加值檢查
-            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable);
+            await using var transaction = await _context.Database.BeginTransactionAsync(IsolationLevel.Serializable, CancellationToken.None);
 
             // 回覆成功訊息。
             if (enErrors.Count() == 0)
             {
-                ReturnString = "1|OK";
-                if (szSimulatePaid == "0" && szRtnCode == "1" && CustomField1 != "")
+                returnString = "1|OK";
+                if (szSimulatePaid == "0" && szRtnCode == "1" && customField1 != "")
                 {
                     // 綠界沒收到 1|OK 時會重送通知，同一筆訂單只能加值一次
                     bool alreadyCredited = await _context.Payments.AnyAsync(p =>
                         p.MerchantTradeNo == szMerchantTradeNo
                         && p.RtnCode == 1
                         && p.SimulatePaid == 0
-                        && p.ReturnString == "1|OK");
+                        && p.ReturnString == "1|OK", CancellationToken.None);
 
                     if (alreadyCredited)
                     {
@@ -204,14 +210,15 @@ namespace Involver.Controllers
                     }
                     //用戶資料增加 RealCoins
                     else if (!await _coinService.AddRealCoinsAsync(
-                        CustomField1,
+                        customField1,
                         decimal.Parse(szTradeAmt),
                         CoinTransactionInfo.ForTopUp(
                             PaymentProvider.ECPay,
                             szMerchantTradeNo,
-                            $"綠界交易編號 {szTradeNo}")))
+                            $"綠界交易編號 {szTradeNo}"),
+                        CancellationToken.None))
                     {
-                        _logger.LogError("付款通知找不到用戶，未加值。InvolverID: {InvolverID}, MerchantTradeNo: {MerchantTradeNo}", CustomField1, szMerchantTradeNo);
+                        _logger.LogError("付款通知找不到用戶，未加值。InvolverID: {InvolverID}, MerchantTradeNo: {MerchantTradeNo}", customField1, szMerchantTradeNo);
                     }
                 }
 
@@ -219,7 +226,7 @@ namespace Involver.Controllers
             // 回覆錯誤訊息。
             else
             {
-                ReturnString = string.Format("0|{0}", string.Join("\\r\\n", enErrors));
+                returnString = string.Format("0|{0}", string.Join("\\r\\n", enErrors));
             }
 
             //紀錄帳單與回應資訊
@@ -228,7 +235,7 @@ namespace Involver.Controllers
                 _context.Payments.Add(
                 new DataAccess.Models.StatisticalData.Payment
                 {
-                    InvolverID = CustomField1,
+                    InvolverID = customField1,
                     PaymentDate = szPaymentDate,
                     PaymentTime = ParseEcpayDate(szPaymentDate, nameof(DataAccess.Models.StatisticalData.Payment.PaymentDate), szMerchantTradeNo),
                     RtnMsg = szRtnMsg,
@@ -236,8 +243,8 @@ namespace Involver.Controllers
                     TradeDate = szTradeDate,
                     TradeTime = ParseEcpayDate(szTradeDate, nameof(DataAccess.Models.StatisticalData.Payment.TradeDate), szMerchantTradeNo),
                     TradeNo = szTradeNo,
-                    ReturnString = ReturnString,
-                    RequestBody = QueryString,
+                    ReturnString = returnString,
+                    RequestBody = queryString,
                     MerchantTradeNo = szMerchantTradeNo,
                     RtnCode = int.Parse(szRtnCode),
                     SimulatePaid = int.Parse(szSimulatePaid)
@@ -253,15 +260,15 @@ namespace Involver.Controllers
                     // 固定格式，不隨伺服器文化設定輸出「下午」等字樣
                     PaymentDate = now.ToString(EcpayDateFormat, CultureInfo.InvariantCulture),
                     PaymentTime = now,
-                    ReturnString = ReturnString,
-                    RequestBody = QueryString
+                    ReturnString = returnString,
+                    RequestBody = queryString
                 });
             }
 
-            await _context.SaveChangesAsync();
-            await transaction.CommitAsync();
+            await _context.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
 
-            return Content(ReturnString);
+            return Content(returnString);
         }
 
         /// <summary>
@@ -292,17 +299,17 @@ namespace Involver.Controllers
             return null;
         }
 
-        private async Task<string> GetRequestBodyAsync(HttpRequest Request)
+        private async Task<string> GetRequestBodyAsync(HttpRequest request, CancellationToken cancellationToken)
         {
-            string BodyString = "";
-            Request.EnableBuffering();
-            Request.Body.Seek(0, SeekOrigin.Begin);
-            using (StreamReader reader = new StreamReader(Request.Body, Encoding.UTF8, false, 1024, true))
+            string bodyString = "";
+            request.EnableBuffering();
+            request.Body.Seek(0, SeekOrigin.Begin);
+            using (StreamReader reader = new StreamReader(request.Body, Encoding.UTF8, false, 1024, true))
             {
-                BodyString = await reader.ReadToEndAsync();
+                bodyString = await reader.ReadToEndAsync(cancellationToken);
             }
-            Request.Body.Position = 0;
-            return BodyString;
+            request.Body.Position = 0;
+            return bodyString;
         }
     }
 }

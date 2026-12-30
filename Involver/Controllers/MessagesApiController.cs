@@ -75,7 +75,7 @@ public class MessagesApiController(
             .Include(m => m.Agrees)
             .Where(m => m.CommentID == commentId)
             .OrderBy(m => m.MessageID)
-            .ToListAsync(); // Not AsNoTracking because we need to pass entities to authorization service
+            .ToListAsync(cancellationToken); // Not AsNoTracking because we need to pass entities to authorization service
 
         var userIds = messages.Select(m => m.ProfileID).Distinct().ToList();
 
@@ -157,10 +157,16 @@ public class MessagesApiController(
     }
 
     // POST: api/MessagesApi
+    /// <summary>
+    /// 新增回覆，並通知評論者與之前留言過的人
+    /// </summary>
+    /// <param name="messageDto">評論 ID、內容與是否為安價</param>
+    /// <param name="cancellationToken">取消權杖；回覆存檔後就不再使用，通知要送完</param>
+    /// <returns>新增的回覆</returns>
     [HttpPost]
     [Authorize]
     [RequestSizeLimit(MaxRequestBytes)]
-    public async Task<ActionResult<object>> CreateMessage(MessageCreateDto messageDto)
+    public async Task<ActionResult<object>> CreateMessageAsync(MessageCreateDto messageDto, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(messageDto.Content))
         {
@@ -174,7 +180,7 @@ public class MessagesApiController(
         }
 
         // 只能回覆公開作品裡沒有被封鎖的評論；排定中的章節只有作者可以
-        if (!await CanInteractAsync(messageDto.CommentId, CancellationToken.None))
+        if (!await CanInteractAsync(messageDto.CommentId, cancellationToken))
         {
             return NotFound(new { error = "找不到這則評論，或目前不能回覆。" });
         }
@@ -182,7 +188,7 @@ public class MessagesApiController(
         // 安價：還在開放期間、不是作者、每人一則（Issue #403）
         if (messageDto.IsAnka)
         {
-            var check = await ankaService.CanSubmitAsync(messageDto.CommentId, user.Id);
+            var check = await ankaService.CanSubmitAsync(messageDto.CommentId, user.Id, cancellationToken);
             if (!check.Succeeded)
             {
                 return check.ToActionResult(this);
@@ -214,7 +220,7 @@ public class MessagesApiController(
         context.Messages.Add(message);
         try
         {
-            await context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException) when (message.IsAnka)
         {
@@ -222,14 +228,15 @@ public class MessagesApiController(
             return Conflict(new { error = "你已經提過安價了，每人一則。" });
         }
 
-        // 通知評論者與之前留言過的人；網址由 NotificationSetter 依評論所在的頁面組出
-        await notificationSetter.ForReplyAsync(message);
+        // 通知評論者與之前留言過的人；網址由 NotificationSetter 依評論所在的頁面組出。
+        // 回覆已經存檔，從這裡開始不因讀者離開而中斷
+        await notificationSetter.ForReplyAsync(message, CancellationToken.None);
 
         // Reload the message to include related entities for the response
         var createdMessage = await context.Messages
             .Include(m => m.Profile)
             .Include(m => m.Agrees)
-            .FirstOrDefaultAsync(m => m.MessageID == message.MessageID);
+            .FirstOrDefaultAsync(m => m.MessageID == message.MessageID, CancellationToken.None);
 
         var result = new
         {
@@ -427,12 +434,18 @@ public class MessagesApiController(
     }
 
     // DELETE: api/MessagesApi/5
+    /// <summary>
+    /// 刪除回覆，連同它收到的按讚
+    /// </summary>
+    /// <param name="id">回覆 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>成功時為 204</returns>
     [AllowBannedMember("刪除自己的內容")]
     [HttpDelete("{id}")]
     [Authorize]
-    public async Task<IActionResult> DeleteMessage(int id)
+    public async Task<IActionResult> DeleteMessageAsync(int id, CancellationToken cancellationToken = default)
     {
-        var message = await context.Messages.FindAsync(id);
+        var message = await context.Messages.FindAsync([id], cancellationToken);
         if (message == null)
         {
             return NotFound();
@@ -450,21 +463,21 @@ public class MessagesApiController(
         }
 
         // 安價截止後不能刪除（管理員也一樣），違規內容改用封鎖（Issue #403）
-        if (await ankaService.IsMessageLockedAsync(message))
+        if (await ankaService.IsMessageLockedAsync(message, cancellationToken))
         {
             return BadRequest(new { error = "安價截止後不能刪除，違規內容請用封鎖。" });
         }
 
         // Agrees 對回覆的 FK 是 NO ACTION，要先刪掉按讚，否則有人按過讚的回覆會刪除失敗
-        await using var transaction = await context.Database.BeginTransactionAsync();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
         await context.Agrees
             .Where(a => a.MessageID == id)
-            .ExecuteDeleteAsync();
+            .ExecuteDeleteAsync(cancellationToken);
 
         context.Messages.Remove(message);
-        await context.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return NoContent();
     }
@@ -482,15 +495,22 @@ public class MessagesApiController(
     }
 
     // PUT: api/MessagesApi/5
+    /// <summary>
+    /// 編輯回覆
+    /// </summary>
+    /// <param name="id">回覆 ID</param>
+    /// <param name="messageUpdateDto">新的內容</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>編輯後的回覆</returns>
     [HttpPut("{id}")]
     [Authorize]
     [RequestSizeLimit(MaxRequestBytes)]
-    public async Task<ActionResult<object>> UpdateMessage(int id, MessageUpdateDto messageUpdateDto)
+    public async Task<ActionResult<object>> UpdateMessageAsync(int id, MessageUpdateDto messageUpdateDto, CancellationToken cancellationToken = default)
     {
         var message = await context.Messages
             .Include(m => m.Profile)
             .Include(m => m.Agrees)
-            .FirstOrDefaultAsync(m => m.MessageID == id);
+            .FirstOrDefaultAsync(m => m.MessageID == id, cancellationToken);
 
         if (message == null)
         {
@@ -504,13 +524,13 @@ public class MessagesApiController(
             return Forbid();
         }
 
-        if (!await CanInteractAsync(message.CommentID, CancellationToken.None))
+        if (!await CanInteractAsync(message.CommentID, cancellationToken))
         {
             return NotFound();
         }
 
         // 安價截止後不能編輯（Issue #403）
-        if (await ankaService.IsMessageLockedAsync(message))
+        if (await ankaService.IsMessageLockedAsync(message, cancellationToken))
         {
             return BadRequest(new { error = "安價截止後不能編輯。" });
         }
@@ -529,7 +549,7 @@ public class MessagesApiController(
         message.Content = sanitizedContent;
         message.UpdateTime = DateTime.Now;
 
-        await context.SaveChangesAsync();
+        await context.SaveChangesAsync(cancellationToken);
 
         var result = new
         {

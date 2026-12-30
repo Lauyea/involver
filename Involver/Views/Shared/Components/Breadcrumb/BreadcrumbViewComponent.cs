@@ -26,7 +26,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
     /// <summary>
     /// 和會員首頁共用分頁標籤的動態頁
     /// </summary>
-    private static readonly HashSet<string> _feedTabPages = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> FeedTabPages = new(StringComparer.OrdinalIgnoreCase)
     {
         "FollowArticles",
         "TrendingCreations",
@@ -228,7 +228,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         // 動態（/Feed）沒有索引頁。追蹤文章、熱門創作和會員首頁是同一組分頁標籤（_FeedTabsPartial），不顯示麵包屑
         if (path.Length == 2
             && path[0].Equals(FeedSegment, StringComparison.OrdinalIgnoreCase)
-            && _feedTabPages.Contains(path[1]))
+            && FeedTabPages.Contains(path[1]))
         {
             return View(new List<BreadcrumbItemViewModel>());
         }

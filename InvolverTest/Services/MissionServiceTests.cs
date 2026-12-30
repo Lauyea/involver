@@ -1,12 +1,16 @@
 using System.Linq;
 using System.Threading.Tasks;
+
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.StatisticalData;
+
 using Involver.Services;
+
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Services

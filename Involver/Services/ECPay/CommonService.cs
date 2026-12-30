@@ -10,10 +10,10 @@ namespace Involver.Services.ECPay
     public class CommonService
     {
         #region 加密
-        public string GetSHA256(string ToLower)
+        public string GetSHA256(string value)
         {
-            SHA256 SHA256Hasher = SHA256.Create();
-            byte[] data = SHA256Hasher.ComputeHash(Encoding.Default.GetBytes(ToLower));
+            SHA256 sha256Hasher = SHA256.Create();
+            byte[] data = sha256Hasher.ComputeHash(Encoding.Default.GetBytes(value));
             StringBuilder sBuilder = new StringBuilder();
             for (int i = 0; i < data.Length; i++)
             {
