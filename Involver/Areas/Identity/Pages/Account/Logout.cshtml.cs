@@ -32,7 +32,13 @@ namespace Involver.Areas.Identity.Pages.Account
         {
         }
 
-        public async Task<IActionResult> OnPost(string returnUrl = null)
+        /// <summary>
+        /// 登出
+        /// </summary>
+        /// <param name="returnUrl">登出後導回的網址</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>導回指定的網址，沒有指定時重新整理這一頁</returns>
+        public async Task<IActionResult> OnPostAsync(string returnUrl = null, CancellationToken cancellationToken = default)
         {
             await _signInManager.SignOutAsync();
             _logger.LogInformation("User logged out.");

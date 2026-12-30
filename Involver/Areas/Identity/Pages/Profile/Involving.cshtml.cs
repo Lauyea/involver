@@ -64,8 +64,9 @@ public class InvolvingModel(
     /// <param name="id">Involver 的 ProfileID</param>
     /// <param name="timeSpan">排序的期間</param>
     /// <param name="page">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
     /// <returns>一頁紀錄</returns>
-    private async Task<List<InvolvingViewModel>> GetInvolvings(string id, string timeSpan, int page = 1)
+    private async Task<List<InvolvingViewModel>> GetInvolvingsAsync(string id, string timeSpan, int page, CancellationToken cancellationToken)
     {
         var viewer = User.ToContentViewer(UserManager.GetUserId(User));
         IQueryable<Involving> query = Context.Involvings
@@ -96,14 +97,14 @@ public class InvolvingModel(
             .Skip((page - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var pageIds = involvings.Select(i => i.InvolvingID).ToList();
         var readableIds = (await Context.Involvings
             .WhereReadable(viewer)
             .Where(i => pageIds.Contains(i.InvolvingID))
             .Select(i => i.InvolvingID)
-            .ToListAsync())
+            .ToListAsync(cancellationToken))
             .ToHashSet();
 
         // 不公開的小說沒有頁面可以進去，列出取消每月 Involve 的連結。這種紀錄只會出現在自己的列表
@@ -116,7 +117,7 @@ public class InvolvingModel(
             : await Context.Follows
                 .Where(f => f.FollowerID == id && f.NovelMonthlyInvolver && hiddenNovelIds.Contains(f.NovelID))
                 .Select(f => f.NovelID)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
         var involvingViewModels = new List<InvolvingViewModel>();
         foreach (var involving in involvings)
@@ -166,15 +167,15 @@ public class InvolvingModel(
         return involvingViewModels;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id, string timeSpan)
+    public async Task<IActionResult> OnGetAsync(string id, string timeSpan, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
         if (Profile == null)
         {
             return NotFound();
         }
 
-        var involvings = await GetInvolvings(id, timeSpan);
+        var involvings = await GetInvolvingsAsync(id, timeSpan, page: 1, cancellationToken);
         PageViewModel = new InvolvingPageViewModel
         {
             Involvings = involvings,
@@ -184,9 +185,9 @@ public class InvolvingModel(
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, string timeSpan, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, string timeSpan, int pageIndex, CancellationToken cancellationToken = default)
     {
-        var involvings = await GetInvolvings(id, timeSpan, pageIndex);
+        var involvings = await GetInvolvingsAsync(id, timeSpan, pageIndex, cancellationToken);
         var pageViewModel = new InvolvingPageViewModel
         {
             Involvings = involvings,

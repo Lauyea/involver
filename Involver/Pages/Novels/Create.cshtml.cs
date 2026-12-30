@@ -9,6 +9,7 @@ using DataAccess.Models.Recommendation;
 
 using Involver.Authorization.Novel;
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Helpers;
 using Involver.Models.ViewModels;
 using Involver.Services;
@@ -18,8 +19,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
-
-using Involver.Extensions;
 
 namespace Involver.Pages.Novels;
 

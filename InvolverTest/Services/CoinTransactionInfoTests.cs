@@ -1,6 +1,9 @@
 using System;
+
 using DataAccess.Models.StatisticalData;
+
 using Involver.Services;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Services

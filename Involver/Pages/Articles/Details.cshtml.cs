@@ -134,10 +134,10 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 觀看數與觀看紀錄由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         if (currentUserId != null)
         {
-            await AddViewer(currentUserId);
+            await AddViewerAsync(currentUserId, cancellationToken);
         }
 
-        await CheckMissionWatchArticle();
+        await CheckMissionWatchArticleAsync(cancellationToken);
 
         try
         {
@@ -169,11 +169,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// 直接以 (ProfileID, ArticleID) 查 ArticleViewers 那一筆，不載入所有看過的人。
     /// </summary>
     /// <param name="currentUserId">目前使用者 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
     /// TODO: 之後可能要與 AddView 合併
-    private async Task AddViewer(string currentUserId)
+    private async Task AddViewerAsync(string currentUserId, CancellationToken cancellationToken)
     {
         var articleViewer = await Context.Set<ArticleViewer>()
-            .FirstOrDefaultAsync(v => v.ProfileID == currentUserId && v.ArticleID == Article.ArticleID);
+            .FirstOrDefaultAsync(v => v.ProfileID == currentUserId && v.ArticleID == Article.ArticleID, cancellationToken);
 
         if (articleViewer != null)
         {
@@ -190,14 +191,18 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         }
     }
 
-    private async Task CheckMissionWatchArticle()
+    /// <summary>
+    /// 登入的會員看文章時，完成每週任務「看文章」
+    /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task CheckMissionWatchArticleAsync(CancellationToken cancellationToken)
     {
         //Check mission:WatchArticle
-        string UserID = UserManager.GetUserId(User);
-        if (UserID != null)
+        string userId = UserManager.GetUserId(User);
+        if (userId != null)
         {
             // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-            if (await missionService.CompleteAsync(UserID, MissionType.WatchArticle))
+            if (await missionService.CompleteAsync(userId, MissionType.WatchArticle, cancellationToken))
             {
                 StatusMessage = MissionMessages.Completed(MissionType.WatchArticle);
             }

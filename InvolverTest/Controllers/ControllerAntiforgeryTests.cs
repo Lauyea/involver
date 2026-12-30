@@ -27,8 +27,8 @@ namespace InvolverTest.Controllers
             ["CheckOutFeedbackController.PostCheckOutFeedbackAsync"] = "綠界伺服器回呼，沒有使用者的 token",
             ["PreviewsApiController.GetContentAsync"] = "以閱讀密碼保護，讀者多半沒有登入",
             ["PreviewsApiController.RevokeAsync"] = "以撤銷密碼保護，讀者多半沒有登入",
-            ["ViewsController.GetBatchArticleViews"] = "唯讀查詢，只是用 POST 帶 ID 陣列",
-            ["ViewsController.GetBatchNovelViews"] = "唯讀查詢，只是用 POST 帶 ID 陣列",
+            ["ViewsController.GetBatchArticleViewsAsync"] = "唯讀查詢，只是用 POST 帶 ID 陣列",
+            ["ViewsController.GetBatchNovelViewsAsync"] = "唯讀查詢，只是用 POST 帶 ID 陣列",
         };
 
         private static readonly string[] SafeMethods = ["GET", "HEAD", "OPTIONS", "TRACE"];

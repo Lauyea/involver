@@ -102,21 +102,21 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void HandleOpenEventsAsync_StatusIsOpen_ThrowsArgumentException()
+        public async Task HandleOpenEventsAsync_StatusIsOpen_ThrowsArgumentException()
         {
             using var context = _database.CreateContext();
 
-            Assert.ThrowsAsync<ArgumentException>(() => ImportantEventStatusUpdater.HandleOpenEventsAsync(
+            await Assert.ThrowsAsync<ArgumentException>(() => ImportantEventStatusUpdater.HandleOpenEventsAsync(
                 context, [1], ImportantEventStatus.Open, Admin, CancellationToken.None));
         }
 
         [Test]
-        public void HandleOpenEventsAsync_TooManyIds_ThrowsArgumentException()
+        public async Task HandleOpenEventsAsync_TooManyIds_ThrowsArgumentException()
         {
             using var context = _database.CreateContext();
             var ids = Enumerable.Range(1, ImportantEventStatusUpdater.MaxBatchSize + 1).Select(i => (long)i);
 
-            Assert.ThrowsAsync<ArgumentException>(() => ImportantEventStatusUpdater.HandleOpenEventsAsync(
+            await Assert.ThrowsAsync<ArgumentException>(() => ImportantEventStatusUpdater.HandleOpenEventsAsync(
                 context, ids, ImportantEventStatus.Acknowledged, Admin, CancellationToken.None));
         }
 

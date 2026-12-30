@@ -45,7 +45,12 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
         [TempData]
         public string StatusMessage { get; set; }
 
-        public async Task<IActionResult> OnGet()
+        /// <summary>
+        /// 顯示兩步驟驗證的狀態
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>頁面；找不到使用者時為 404</returns>
+        public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
@@ -61,7 +66,12 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             return Page();
         }
 
-        public async Task<IActionResult> OnPost()
+        /// <summary>
+        /// 讓目前的瀏覽器不再略過兩步驟驗證
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>重新整理這一頁；找不到使用者時為 404</returns>
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)

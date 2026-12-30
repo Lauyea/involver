@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using DataAccess.Data;
 
 using Involver.Data;
@@ -6,7 +8,6 @@ using Involver.Services.Profiles;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 
 namespace Involver.Views.Shared.Components.Voting
 {

@@ -34,8 +34,14 @@ namespace Involver.Controllers
         private ContentViewer Viewer => User.ToContentViewer(User.FindFirstValue(ClaimTypes.NameIdentifier));
 
         // GET: api/Views/GetArticleViews/5
+        /// <summary>
+        /// 文章過去 30 天的每日觀看數
+        /// </summary>
+        /// <param name="id">作品 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>每日觀看數；看不到的作品沒有資料</returns>
         [HttpGet("GetArticleViews/{id}")]
-        public async Task<IActionResult> GetArticleViews(int id)
+        public async Task<IActionResult> GetArticleViewsAsync(int id, CancellationToken cancellationToken = default)
         {
             var daysAgo = DateTime.Now.Date.AddDays(Parameters.ViewRecordDays);
 
@@ -45,14 +51,20 @@ namespace Involver.Controllers
                 .GroupBy(v => v.CreateTime.Date)
                 .Select(g => new { Date = g.Key, Views = g.Count() })
                 .OrderBy(g => g.Date)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             return Ok(views);
         }
 
         // GET: api/Views/GetNovelViews/5
+        /// <summary>
+        /// 小說過去 30 天的每日觀看數
+        /// </summary>
+        /// <param name="id">作品 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>每日觀看數；看不到的作品沒有資料</returns>
         [HttpGet("GetNovelViews/{id}")]
-        public async Task<IActionResult> GetNovelViews(int id)
+        public async Task<IActionResult> GetNovelViewsAsync(int id, CancellationToken cancellationToken = default)
         {
             var daysAgo = DateTime.Now.Date.AddDays(Parameters.ViewRecordDays);
 
@@ -62,16 +74,22 @@ namespace Involver.Controllers
                 .GroupBy(v => v.CreateTime.Date)
                 .Select(g => new { Date = g.Key, Views = g.Count() })
                 .OrderBy(g => g.Date)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             return Ok(views);
         }
 
         // POST: api/Views/GetBatchArticleViews
+        /// <summary>
+        /// 多篇文章過去 30 天的每日觀看數
+        /// </summary>
+        /// <param name="ids">作品 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>作品 ID → 每日觀看數；看不到的作品不列出</returns>
         [AllowBannedMember("唯讀，只是用 POST 帶內容")]
         [HttpPost("GetBatchArticleViews")]
         [IgnoreAntiforgeryToken] // 唯讀查詢，只是用 POST 帶 ID 陣列；列表頁的訪客不一定有 token
-        public async Task<IActionResult> GetBatchArticleViews([FromBody] int[] ids)
+        public async Task<IActionResult> GetBatchArticleViewsAsync([FromBody] int[] ids, CancellationToken cancellationToken = default)
         {
             if (ids == null || ids.Length == 0)
             {
@@ -85,7 +103,7 @@ namespace Involver.Controllers
                 .WhereArticleReadable(v => v.Article, Viewer)
                 .GroupBy(v => new { v.ArticleId, v.CreateTime.Date })
                 .Select(g => new { g.Key.ArticleId, Date = g.Key.Date, Views = g.Count() })
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             var result = views
                 .GroupBy(v => v.ArticleId.Value)
@@ -95,10 +113,16 @@ namespace Involver.Controllers
         }
 
         // POST: api/Views/GetBatchNovelViews
+        /// <summary>
+        /// 多部小說過去 30 天的每日觀看數
+        /// </summary>
+        /// <param name="ids">作品 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>作品 ID → 每日觀看數；看不到的作品不列出</returns>
         [AllowBannedMember("唯讀，只是用 POST 帶內容")]
         [HttpPost("GetBatchNovelViews")]
         [IgnoreAntiforgeryToken] // 唯讀查詢，只是用 POST 帶 ID 陣列；列表頁的訪客不一定有 token
-        public async Task<IActionResult> GetBatchNovelViews([FromBody] int[] ids)
+        public async Task<IActionResult> GetBatchNovelViewsAsync([FromBody] int[] ids, CancellationToken cancellationToken = default)
         {
             if (ids == null || ids.Length == 0)
             {
@@ -112,7 +136,7 @@ namespace Involver.Controllers
                 .WhereNovelReadable(v => v.Novel, Viewer)
                 .GroupBy(v => new { v.NovelId, v.CreateTime.Date })
                 .Select(g => new { g.Key.NovelId, Date = g.Key.Date, Views = g.Count() })
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             var result = views
                 .GroupBy(v => v.NovelId.Value)

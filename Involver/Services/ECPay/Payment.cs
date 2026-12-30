@@ -36,7 +36,7 @@ namespace Involver.Services.ECPay
         [Required(ErrorMessage = "{0} is required.")]
         public string HashIV { get; set; }
 
-        public IEnumerable<string> CheckOutFeedback(ref Hashtable feedback, HttpRequest request, ref string QueryString)
+        public IEnumerable<string> CheckOutFeedback(ref Hashtable feedback, HttpRequest request, ref string queryString)
         {
             string szParameters = string.Empty;
             string szCheckMacValue = string.Empty;
@@ -51,7 +51,7 @@ namespace Involver.Services.ECPay
                 foreach (var key in request.Form.Keys)
                 {
                     qscoll.Add(key, request.Form[key]);
-                    QueryString += " Key: " + key + ", Value: " + request.Form[key];
+                    queryString += " Key: " + key + ", Value: " + request.Form[key];
                 }
             }
 

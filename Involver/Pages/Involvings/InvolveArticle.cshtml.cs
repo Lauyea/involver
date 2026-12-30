@@ -2,10 +2,10 @@ using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 using DataAccess.Models;
-using DataAccess.Models.StatisticalData;
+using DataAccess.Models.AchievementModel;
 using DataAccess.Models.ArticleModel;
+using DataAccess.Models.StatisticalData;
 using DataAccess.Services;
 
 using Involver.Common;
@@ -131,17 +131,17 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "文章直接贊助分潤" }, cancellationToken);
         await coinService.AddArticleCoinsAsync(ArticleID, Involving.Value, cancellationToken);
 
-        Involving ExistingInvolving = await Context.Involvings
+        Involving existingInvolving = await Context.Involvings
             .Where(i => i.ArticleID == ArticleID)
             .Where(i => i.InvolverID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (ExistingInvolving != null)
+        if (existingInvolving != null)
         {
-            ExistingInvolving.Value = Involving.Value;
-            ExistingInvolving.MonthlyValue += Involving.Value;
-            ExistingInvolving.TotalValue += Involving.Value;
-            ExistingInvolving.LastTime = DateTime.Now;
+            existingInvolving.Value = Involving.Value;
+            existingInvolving.MonthlyValue += Involving.Value;
+            existingInvolving.TotalValue += Involving.Value;
+            existingInvolving.LastTime = DateTime.Now;
         }
         else
         {

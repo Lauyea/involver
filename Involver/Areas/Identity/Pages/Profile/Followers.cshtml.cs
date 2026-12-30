@@ -32,7 +32,14 @@ public class FollowersModel(
     public DataAccess.Models.Profile Profile { get; set; }
     public List<FollowerViewModel> Followers { get; set; }
 
-    private async Task<List<FollowerViewModel>> GetFollowers(string id, int page = 1)
+    /// <summary>
+    /// 取得一頁追蹤者
+    /// </summary>
+    /// <param name="id">會員 ID</param>
+    /// <param name="page">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>一頁紀錄</returns>
+    private async Task<List<FollowerViewModel>> GetFollowersAsync(string id, int page, CancellationToken cancellationToken)
     {
         var follows = await Context.Follows
             .Include(f => f.Follower)
@@ -41,7 +48,7 @@ public class FollowersModel(
             .Skip((page - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var followerViewModels = new List<FollowerViewModel>();
 
@@ -64,23 +71,23 @@ public class FollowersModel(
         return followerViewModels;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
             return NotFound();
         }
 
-        Followers = await GetFollowers(id);
+        Followers = await GetFollowersAsync(id, page: 1, cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken = default)
     {
-        var followers = await GetFollowers(id, pageIndex);
+        var followers = await GetFollowersAsync(id, pageIndex, cancellationToken);
         return Partial("_FollowerListPartial", followers);
     }
 }

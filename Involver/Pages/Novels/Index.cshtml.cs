@@ -111,7 +111,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
         string sortOrder,
         string currentFilter,
         string searchString,
-        int? PageIndex,
+        int? pageIndex,
         CancellationToken cancellationToken)
     {
         CurrentSort = sortOrder;
@@ -119,7 +119,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
 
         if (searchType != null || searchString != null)
         {
-            PageIndex = 1;
+            pageIndex = 1;
         }
         else
         {
@@ -215,7 +215,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
             .AsNoTracking();
 
         Novels = await PaginatedList<NovelListRow>.CreateAsync(
-            rows, count, PageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
+            rows, count, pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
         SequelPositions = await seriesService.GetChainPositionsAsync(
             DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.Id), cancellationToken);
 

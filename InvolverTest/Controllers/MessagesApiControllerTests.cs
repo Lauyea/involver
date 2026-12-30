@@ -96,7 +96,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var content = CreateText(0);
 
-            var result = await CreateController(context).CreateMessage(new() { CommentId = CommentId, Content = content });
+            var result = await CreateController(context).CreateMessageAsync(new() { CommentId = CommentId, Content = content });
 
             Assert.That(result.Result, Is.InstanceOf<CreatedAtRouteResult>());
             await using var check = _database.CreateContext();
@@ -109,7 +109,7 @@ namespace InvolverTest.Controllers
             // & 跳脫後變成 &amp;，送出時在上限內，消毒後超過
             await using var context = _database.CreateContext();
 
-            var result = await CreateController(context).CreateMessage(new() { CommentId = CommentId, Content = new string('&', Parameters.MessageLength) });
+            var result = await CreateController(context).CreateMessageAsync(new() { CommentId = CommentId, Content = new string('&', Parameters.MessageLength) });
 
             Assert.That(result.Result, Is.InstanceOf<BadRequestObjectResult>());
             await using var check = _database.CreateContext();
@@ -123,7 +123,7 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var content = CreateText(0);
 
-            await CreateController(context).UpdateMessage(messageId, new() { Content = content });
+            await CreateController(context).UpdateMessageAsync(messageId, new() { Content = content });
 
             await using var check = _database.CreateContext();
             Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo(content));
@@ -135,15 +135,15 @@ namespace InvolverTest.Controllers
             var messageId = await AddMessageAsync();
             await using var context = _database.CreateContext();
 
-            var result = await CreateController(context).UpdateMessage(messageId, new() { Content = new string('&', Parameters.MessageLength) });
+            var result = await CreateController(context).UpdateMessageAsync(messageId, new() { Content = new string('&', Parameters.MessageLength) });
 
             Assert.That(result.Result, Is.InstanceOf<BadRequestObjectResult>());
             await using var check = _database.CreateContext();
             Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo(OriginalContent));
         }
 
-        [TestCase(nameof(MessagesApiController.CreateMessage))]
-        [TestCase(nameof(MessagesApiController.UpdateMessage))]
+        [TestCase(nameof(MessagesApiController.CreateMessageAsync))]
+        [TestCase(nameof(MessagesApiController.UpdateMessageAsync))]
         public void RequestSizeLimit_OnContentActions_AllowsContentAtLimit(string actionName)
         {
             var limit = typeof(MessagesApiController).GetMethod(actionName)!.GetCustomAttribute<RequestSizeLimitAttribute>() as IRequestSizeLimitMetadata;
@@ -186,9 +186,9 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context);
 
-            var create = await controller.CreateMessage(new() { CommentId = CommentId, Content = "新的回覆" });
+            var create = await controller.CreateMessageAsync(new() { CommentId = CommentId, Content = "新的回覆" });
             var agree = await controller.AgreeAsync(messageId, CancellationToken.None);
-            var update = await controller.UpdateMessage(messageId, new() { Content = "改過的回覆" });
+            var update = await controller.UpdateMessageAsync(messageId, new() { Content = "改過的回覆" });
 
             Assert.Multiple(() =>
             {
@@ -232,8 +232,8 @@ namespace InvolverTest.Controllers
             await using var context = _database.CreateContext();
             var controller = CreateController(context);
 
-            var update = await controller.UpdateMessage(messageId, new() { Content = "改過的回覆" });
-            var delete = await controller.DeleteMessage(messageId);
+            var update = await controller.UpdateMessageAsync(messageId, new() { Content = "改過的回覆" });
+            var delete = await controller.DeleteMessageAsync(messageId);
 
             Assert.That(update.Result, Is.InstanceOf<ForbidResult>());
             Assert.That((delete as ObjectResult)?.StatusCode, Is.EqualTo(403));

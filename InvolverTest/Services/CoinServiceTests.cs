@@ -2,14 +2,18 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
+
 using Involver.Services;
+
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+
 using NUnit.Framework;
 
 namespace InvolverTest.Services
@@ -173,12 +177,12 @@ namespace InvolverTest.Services
 
         [TestCase(0)]
         [TestCase(-10)]
-        public void TrySpendAsync_WithNonPositiveAmount_ThrowsArgumentOutOfRangeException(decimal amount)
+        public async Task TrySpendAsync_WithNonPositiveAmount_ThrowsArgumentOutOfRangeException(decimal amount)
         {
             using var context = CreateContext();
             var service = new CoinService(context);
 
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.TrySpendAsync(PayerId, amount, SpendInfo));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.TrySpendAsync(PayerId, amount, SpendInfo));
         }
 
         [Test]
@@ -518,12 +522,12 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void AdjustAsync_WithZeroAmount_ThrowsArgumentOutOfRangeException()
+        public async Task AdjustAsync_WithZeroAmount_ThrowsArgumentOutOfRangeException()
         {
             using var context = CreateContext();
             var service = new CoinService(context);
 
-            Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.AdjustAsync(PayerId, CoinType.Real, 0, AdjustInfo));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.AdjustAsync(PayerId, CoinType.Real, 0, AdjustInfo));
         }
     }
 }

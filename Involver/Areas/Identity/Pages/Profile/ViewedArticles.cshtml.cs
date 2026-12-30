@@ -37,7 +37,14 @@ public class ViewedArticlesModel(
     public DataAccess.Models.Profile Profile { get; set; }
     public List<ViewedArticleViewModel> Articles { get; set; }
 
-    private async Task<List<ViewedArticleViewModel>> GetViewedArticles(string id, int pageIndex = 1)
+    /// <summary>
+    /// 取得一頁看過的文章
+    /// </summary>
+    /// <param name="id">會員 ID</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>一頁紀錄</returns>
+    private async Task<List<ViewedArticleViewModel>> GetViewedArticlesAsync(string id, int pageIndex, CancellationToken cancellationToken)
     {
         var userId = UserManager.GetUserId(User);
         if (id != userId)
@@ -60,7 +67,7 @@ public class ViewedArticlesModel(
                 av.ViewDate,
             })
             .AsNoTracking()
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
         var articles = rows
             .Select(r =>
@@ -102,9 +109,9 @@ public class ViewedArticlesModel(
         return prefix;
     }
 
-    public async Task<IActionResult> OnGetAsync(string id)
+    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
-        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id);
+        Profile = await Context.Profiles.AsNoTracking().FirstOrDefaultAsync(p => p.ProfileID == id, cancellationToken);
 
         if (Profile == null)
         {
@@ -117,12 +124,12 @@ public class ViewedArticlesModel(
             return Forbid();
         }
 
-        Articles = await GetViewedArticles(id);
+        Articles = await GetViewedArticlesAsync(id, pageIndex: 1, cancellationToken);
 
         return Page();
     }
 
-    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex)
+    public async Task<IActionResult> OnGetLoadMoreAsync(string id, int pageIndex, CancellationToken cancellationToken = default)
     {
         // 觀看紀錄只有本人看得到，載入下一頁也要檢查
         if (id != UserManager.GetUserId(User))
@@ -130,7 +137,7 @@ public class ViewedArticlesModel(
             return Forbid();
         }
 
-        var articles = await GetViewedArticles(id, pageIndex);
+        var articles = await GetViewedArticlesAsync(id, pageIndex, cancellationToken);
         return Partial("_ViewedArticleListPartial", articles);
     }
 }

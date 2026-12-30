@@ -17,7 +17,7 @@ namespace Involver.Areas.Identity.Pages.Profile;
 public class FollowArticlesModel(
     ApplicationDbContext context,
     IAuthorizationService authorizationService,
-    UserManager<InvolverUser> userManager, 
+    UserManager<InvolverUser> userManager,
     IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public DataAccess.Models.Profile Profile { get; set; }

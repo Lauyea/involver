@@ -1,12 +1,12 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
 using HtmlAgilityPack;
 
 using Involver.Models.ViewModels;
 
 using Microsoft.AspNetCore.Html;
-
-using System.Collections.Generic;
-using System.Linq;
-using System.Text.RegularExpressions;
 
 namespace Involver.Helpers
 {

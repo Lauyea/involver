@@ -65,7 +65,7 @@ namespace InvolverTest.Common
         private static readonly string[] AllowedMethods =
         [
             // 刪除自己的內容
-            "CommentsApiController.DeleteCommentAsync", "MessagesApiController.DeleteMessage",
+            "CommentsApiController.DeleteCommentAsync", "MessagesApiController.DeleteMessageAsync",
             // 只會減少影響
             "FollowsApiController.UnfollowAuthorAsync", "FollowsApiController.UnfollowNovelAsync",
             "LikesApiController.UnlikeArticleAsync", "LikesApiController.UnlikeNovelAsync",
@@ -78,7 +78,7 @@ namespace InvolverTest.Common
             "ViewsApiController.CreateViewAsync", "EpisodeReadsApiController.UpdateReadAsync", "SharesApiController.PostVisitAsync",
             "RecommendationsApiController.CreateImpressionsAsync", "RecommendationsApiController.CreateClickAsync",
             // 唯讀
-            "ViewsController.GetBatchArticleViews", "ViewsController.GetBatchNovelViews",
+            "ViewsController.GetBatchArticleViewsAsync", "ViewsController.GetBatchNovelViewsAsync",
             "JudgeApiController.CreateProbability", "JudgeApiController.CreateTable",
         ];
 

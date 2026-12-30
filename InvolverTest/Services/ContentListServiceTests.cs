@@ -80,13 +80,13 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void SaveChanges_WithSecondWatchLater_ThrowsDbUpdateException()
+        public async Task SaveChanges_WithSecondWatchLater_ThrowsDbUpdateException()
         {
             using var context = _database.CreateContext();
             context.ContentLists.Add(NewList(OwnerId, ContentListKind.WatchLater));
             context.ContentLists.Add(NewList(OwnerId, ContentListKind.WatchLater));
 
-            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
         }
 
         [Test]
@@ -204,7 +204,7 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void SaveChanges_WithDuplicateItem_ThrowsDbUpdateException()
+        public async Task SaveChanges_WithDuplicateItem_ThrowsDbUpdateException()
         {
             using var context = _database.CreateContext();
             var list = NewList(OwnerId, ContentListKind.Custom);
@@ -213,7 +213,7 @@ namespace InvolverTest.Services
             context.ContentListItems.Add(new ContentListItem { ContentListId = list.ContentListId, ArticleId = ArticleId });
             context.ContentListItems.Add(new ContentListItem { ContentListId = list.ContentListId, ArticleId = ArticleId, SortOrder = 1 });
 
-            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
         }
 
         [TestCase(RecommendationContentType.Article, AnnouncementId)]
@@ -265,13 +265,13 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void SaveChanges_WithDuplicateLike_ThrowsDbUpdateException()
+        public async Task SaveChanges_WithDuplicateLike_ThrowsDbUpdateException()
         {
             using var context = _database.CreateContext();
             context.ContentLikes.Add(new ContentLike { ProfileId = OwnerId, NovelId = NovelId });
             context.ContentLikes.Add(new ContentLike { ProfileId = OwnerId, NovelId = NovelId });
 
-            Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
+            await Assert.ThrowsAsync<DbUpdateException>(() => context.SaveChangesAsync());
         }
 
         [Test]

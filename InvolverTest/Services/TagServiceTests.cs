@@ -100,12 +100,12 @@ namespace InvolverTest.Services
         private static ClaimsPrincipal UserInRole(string role) =>
             new(new ClaimsIdentity([new Claim(ClaimTypes.Role, role)], "test"));
 
-        private static int _novelId = 100;
+        private static int s_novelId = 100;
 
         private static Novel NewNovel(string profileId, IEnumerable<Tag> tags, bool deleted = false) => new()
         {
-            NovelID = ++_novelId,
-            Title = $"小說{_novelId}",
+            NovelID = ++s_novelId,
+            Title = $"小說{s_novelId}",
             Introduction = "介紹",
             ProfileID = profileId,
             IsDeleted = deleted,

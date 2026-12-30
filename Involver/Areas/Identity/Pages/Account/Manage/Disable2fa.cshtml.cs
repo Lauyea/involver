@@ -34,7 +34,12 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
         [TempData]
         public string StatusMessage { get; set; }
 
-        public async Task<IActionResult> OnGet()
+        /// <summary>
+        /// 顯示關閉兩步驟驗證的確認頁
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>頁面；找不到使用者時為 404</returns>
+        public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)

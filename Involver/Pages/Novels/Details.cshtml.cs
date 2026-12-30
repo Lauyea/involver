@@ -209,7 +209,7 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         // 觀看數與觀看紀錄由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         if (UserId != null)
         {
-            await AddViewer();
+            await AddViewerAsync(cancellationToken);
         }
 
         try
@@ -408,11 +408,12 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
     /// 記錄目前使用者看過這部小說：已有紀錄就更新觀看時間，沒有就新增一筆（尚未存檔）。
     /// 直接以 (ProfileID, NovelID) 查 NovelViewers 那一筆，不載入所有看過的人。
     /// </summary>
+    /// <param name="cancellationToken">取消權杖</param>
     /// TODO: 之後可能要與 AddView 合併
-    private async Task AddViewer()
+    private async Task AddViewerAsync(CancellationToken cancellationToken)
     {
         var novelViewer = await Context.Set<NovelViewer>()
-            .FirstOrDefaultAsync(v => v.ProfileID == UserId && v.NovelID == Novel.NovelID);
+            .FirstOrDefaultAsync(v => v.ProfileID == UserId && v.NovelID == Novel.NovelID, cancellationToken);
 
         if (novelViewer != null)
         {

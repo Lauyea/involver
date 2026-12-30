@@ -21,7 +21,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
     {
         private readonly UserManager<InvolverUser> _userManager;
         private readonly SignInManager<InvolverUser> _signInManager;
-        private readonly ApplicationDbContext Context;
+        private readonly ApplicationDbContext _context;
         private readonly IUserAccountService _userAccountService;
 
         public IndexModel(
@@ -32,7 +32,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
         {
             _userManager = userManager;
             _signInManager = signInManager;
-            Context = context;
+            _context = context;
             _userAccountService = userAccountService;
         }
 
@@ -43,8 +43,6 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
 
         [BindProperty]
         public InputModel Input { get; set; }
-
-        public InvolverUser user { get; set; }
 
         public DataAccess.Models.Profile Profile { get; set; }
 
@@ -72,28 +70,28 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             };
         }
 
-        public async Task<IActionResult> OnGetAsync()
+        public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken = default)
         {
-            user = await _userManager.GetUserAsync(User);
+            var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
             }
-            Profile = await Context.Profiles.Where(p => p.ProfileID == user.Id).FirstOrDefaultAsync();
+            Profile = await _context.Profiles.Where(p => p.ProfileID == user.Id).FirstOrDefaultAsync(cancellationToken);
 
             await LoadAsync(user);
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
-            user = await _userManager.GetUserAsync(User);
+            var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
             }
 
-            Profile = await Context.Profiles.Where(p => p.ProfileID == user.Id).FirstOrDefaultAsync();
+            Profile = await _context.Profiles.Where(p => p.ProfileID == user.Id).FirstOrDefaultAsync(cancellationToken);
             if (Profile == null)
             {
                 return NotFound($"Unable to load profile with ID '{user.Id}'.");
@@ -116,7 +114,7 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
                 }
 
                 // AspNetUsers 與 Profiles 的用戶名一律經由同一個服務一起變更
-                var error = await _userAccountService.ChangeUserNameAsync(user, Input.UserName);
+                var error = await _userAccountService.ChangeUserNameAsync(user, Input.UserName, cancellationToken);
                 if (error != null)
                 {
                     ModelState.AddModelError("Input.UserName", error);
