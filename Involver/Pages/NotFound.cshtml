@@ -1,0 +1,13 @@
+@page
+@model NotFoundModel
+@{
+    ViewData["Title"] = "找不到這個頁面";
+    ViewData["HideBreadcrumb"] = true;
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+<partial name="_NotFoundPanelPartial"
+         model='new Involver.Models.ViewModels.NotFoundPanel("故事裡沒有這一頁", "網址可能打錯了，或是頁面已經搬走。")' />

@@ -676,6 +676,113 @@ nav.list-pager {
     padding: 24px 16px;
 }
 
+/* ---------- 404 畫面（_NotFoundPanelPartial） ---------- */
+.not-found {
+    align-items: center;
+    display: flex;
+    flex-direction: column;
+    margin-inline: auto;
+    max-width: 40rem;
+    padding: 32px 0 48px;
+    text-align: center;
+}
+
+.not-found__branches {
+    height: auto;
+    margin-bottom: 16px;
+    max-width: 100%;
+}
+
+.not-found__branch {
+    fill: none;
+    stroke: var(--md-outline-variant);
+    stroke-linecap: round;
+    stroke-width: 3;
+}
+
+.not-found__branch--lost {
+    stroke: var(--md-primary);
+    stroke-dasharray: 2 9;
+}
+
+.not-found__node {
+    fill: var(--md-outline-variant);
+}
+
+.not-found__node--lost {
+    fill: var(--md-primary-fill);
+}
+
+.not-found__code {
+    color: var(--md-primary);
+    font-weight: 700;
+    letter-spacing: .2em;
+    margin: 0 0 4px;
+    /* 抵銷最後一個字後面的字距，數字才會在正中間 */
+    text-indent: .2em;
+}
+
+.not-found__title {
+    font-size: 1.75rem;
+    font-weight: 700;
+    margin: 0 0 8px;
+    text-wrap: balance;
+}
+
+.not-found__text {
+    color: var(--md-on-surface-variant);
+    margin: 0;
+    text-wrap: balance;
+}
+
+.not-found__next {
+    margin-top: 32px;
+    width: 100%;
+}
+
+.not-found__question {
+    font-size: 1.0625rem;
+    font-weight: 600;
+    margin: 0 0 12px;
+}
+
+/* 選項沿用投票的 .vote-options、.vote-option（site.css） */
+.not-found__options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    list-style: none;
+    padding: 0;
+}
+
+.not-found__option {
+    background-color: var(--card-bg-color);
+    color: var(--md-on-surface);
+    min-height: 56px;
+    text-align: start;
+    text-decoration: none;
+}
+
+    .not-found__option:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, var(--card-bg-color));
+        border-color: var(--md-primary);
+        color: var(--md-on-surface);
+    }
+
+    .not-found__option:active {
+        background-color: color-mix(in oklab, var(--md-on-surface) 12%, var(--card-bg-color));
+    }
+
+    .not-found__option:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: 2px;
+    }
+
+.not-found__option-icon {
+    color: var(--md-primary);
+    flex: none;
+    text-align: center;
+    width: 1.5rem;
+}
+
 /* ---------- 內容頁（公告、討論、回報、創作、章節） ---------- */
 .content-sheet {
     background-color: var(--card-bg-color);

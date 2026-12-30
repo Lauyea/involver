@@ -4,6 +4,7 @@ using System.Security.Claims;
 
 using Involver.Common;
 
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 
 using NUnit.Framework;
@@ -90,6 +91,28 @@ public class AnonymousRateLimiterTests
             using var lease = limiter.AttemptAcquire(httpContext);
             Assert.That(lease.IsAcquired, Is.True, $"第 {i + 1} 次請求");
         }
+    }
+
+    [Test]
+    public void Create_WhenReExecutedForNotFoundPage_DoesNotCountAgain()
+    {
+        using var limiter = AnonymousRateLimiter.Create(1);
+        var httpContext = CreateContext("203.0.113.5", authenticated: false);
+
+        using var original = limiter.AttemptAcquire(httpContext);
+        httpContext.Features.Set<IStatusCodeReExecuteFeature>(new StatusCodeReExecuteFeature());
+        using var reExecuted = limiter.AttemptAcquire(httpContext);
+
+        // 404 頁處理完，middleware 會移除 feature；下一個請求照常計數
+        httpContext.Features.Set<IStatusCodeReExecuteFeature>(null);
+        using var next = limiter.AttemptAcquire(httpContext);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(original.IsAcquired, Is.True);
+            Assert.That(reExecuted.IsAcquired, Is.True);
+            Assert.That(next.IsAcquired, Is.False);
+        });
     }
 
     [Test]

@@ -392,6 +392,9 @@ app.UseMiddleware<BrokenLinkLoggingMiddleware>();
 // www 轉到主網域、已搬移或刪除的頁面，永久轉址
 app.UseRewriter(InvolverRewriteExtensions.CreateInvolverRewriteOptions());
 
+// 使用者打開的網址沒有對應的頁面時顯示 404 頁。放在 UseRouting 之前，重新執行時才會重新比對路由
+app.UseNotFoundPage();
+
 // 靜態檔案由下面的 MapStaticAssets().ShortCircuit() 在這裡就回應，後面的 middleware（限流、驗證等）都不會執行
 app.UseRouting();
 
