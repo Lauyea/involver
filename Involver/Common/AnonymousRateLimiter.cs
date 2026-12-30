@@ -34,7 +34,7 @@ public static class AnonymousRateLimiter
     private const string DisabledPartition = "disabled";
 
     /// <summary>
-    /// 為了顯示 404 頁而重新執行的請求共用的分區名稱，這個分區不限制
+    /// 為了顯示 404 頁或錯誤頁而重新執行的請求共用的分區名稱，這個分區不限制
     /// </summary>
     private const string ReExecutedPartition = "re-executed";
 
@@ -52,9 +52,10 @@ public static class AnonymousRateLimiter
 
         return PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
         {
-            // 404 頁由同一個請求重新執行產生（NotFoundPageExtensions），第一次執行時已經算過次數。
-            // 這個 feature 由 middleware 設定，使用者不能自己帶；直接打開 /NotFound 沒有它，照樣限制
-            if (httpContext.Features.Get<IStatusCodeReExecuteFeature>() is not null)
+            // 404 頁（NotFoundPageExtensions）與錯誤頁（UseExceptionHandler）由同一個請求重新執行產生，第一次執行時已經算過次數；
+            // 再算一次的話，額度用完時 500 會變成 429。這兩個 feature 由 middleware 設定，使用者不能自己帶；直接打開 /NotFound 或 /Error 照樣限制
+            if (httpContext.Features.Get<IStatusCodeReExecuteFeature>() is not null
+                || httpContext.Features.Get<IExceptionHandlerFeature>() is not null)
             {
                 return RateLimitPartition.GetNoLimiter(ReExecutedPartition);
             }

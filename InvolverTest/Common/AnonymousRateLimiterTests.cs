@@ -116,6 +116,23 @@ public class AnonymousRateLimiterTests
     }
 
     [Test]
+    public void Create_WhenReExecutedForErrorPage_DoesNotCountAgain()
+    {
+        using var limiter = AnonymousRateLimiter.Create(1);
+        var httpContext = CreateContext("203.0.113.5", authenticated: false);
+
+        using var original = limiter.AttemptAcquire(httpContext);
+        httpContext.Features.Set<IExceptionHandlerFeature>(new ExceptionHandlerFeature { Error = new InvalidOperationException() });
+        using var reExecuted = limiter.AttemptAcquire(httpContext);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(original.IsAcquired, Is.True);
+            Assert.That(reExecuted.IsAcquired, Is.True);
+        });
+    }
+
+    [Test]
     public void Create_WhenLimitIsZero_NeverRejects()
     {
         using var limiter = AnonymousRateLimiter.Create(0);

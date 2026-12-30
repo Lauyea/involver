@@ -290,6 +290,9 @@ services.ConfigureApplicationCookie(options =>
 
     options.SlidingExpiration = true;
 
+    // 顯示錯誤頁時不查資料庫確認登入狀態，資料庫出錯時登入中的讀者才看得到錯誤頁
+    options.Events.OnValidatePrincipal = ErrorPageCookieValidation.SkipOnErrorPage(options.Events.OnValidatePrincipal);
+
     options.Events.OnRedirectToLogin = context =>
     {
         if (context.Request.Path.StartsWithSegments("/api"))
@@ -376,7 +379,8 @@ if (useForwardedHeaders)
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    // createScopeForErrors：錯誤頁用新的 scope，不沿用出錯的 DbContext 與失敗的登入檢查（見 ErrorPageCookieValidation）
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }

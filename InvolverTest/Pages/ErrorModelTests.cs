@@ -3,7 +3,9 @@ using System.Linq;
 using Involver.Pages;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 
 using NUnit.Framework;
 
@@ -22,6 +24,17 @@ namespace InvolverTest.Pages
 
             Assert.That(attributes.OfType<AllowAnonymousAttribute>(), Is.Not.Empty);
             Assert.That(attributes.OfType<IgnoreAntiforgeryTokenAttribute>(), Is.Not.Empty);
+        }
+
+        [TestCase("GET", false)]
+        [TestCase("POST", true)]
+        public void IsFormSubmission_WithMethod_IsTrueOnlyForPost(string method, bool expected)
+        {
+            var httpContext = new DefaultHttpContext();
+            httpContext.Request.Method = method;
+            var model = new ErrorModel { PageContext = new PageContext { HttpContext = httpContext } };
+
+            Assert.That(model.IsFormSubmission, Is.EqualTo(expected));
         }
     }
 }
