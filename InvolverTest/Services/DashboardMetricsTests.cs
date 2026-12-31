@@ -66,7 +66,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId, Reader2Id]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -86,7 +86,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: []);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -101,7 +101,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId], revoked: true);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -116,7 +116,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(3), voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -131,7 +131,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -149,7 +149,7 @@ namespace InvolverTest.Services
                 // 期限是台灣時間 20:00（UTC 12:00），沒人打開章節頁，所以 End 還是 false
                 AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId], deadLine: WeekStart.AddDays(2).AddHours(20));
                 // 下一集在 UTC 13:00 發布；若把期限誤當成 UTC 20:00 就不會算
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2).AddHours(13));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2).AddHours(13), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -168,7 +168,7 @@ namespace InvolverTest.Services
                 // 最後一票（達到上限）在第 1 天，但第 3 天才有人打開頁面寫入 EndedAt
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(3), voterIds: [ReaderId],
                     votedAt: WeekStart.AddDays(1), limit: LimitType.Number);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -195,14 +195,14 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task GetCompletedLoopsAsync_WhenPreviousEpisodeBelongsToAnotherNovel_DoesNotCount()
+        public async Task GetCompletedLoopsAsync_WhenEpisodeIsNotMarked_DoesNotCount()
         {
             using (var context = _database.CreateContext())
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId]);
-                // 作品二的第一集，章節 ID 比較大，但前面沒有同作品的章節
-                AddEpisode(context, 2, novelId: 2, publishAt: WeekStart.AddDays(2));
+                // 上一集的投票已經結束，但作者選了「不是依投票寫成」
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
                 await context.SaveChangesAsync();
             }
 
@@ -230,14 +230,14 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task GetCompletedLoopsAsync_WhenPreviousEpisodeHasTwoVotings_CountsNextEpisodeOnce()
+        public async Task GetCompletedLoopsAsync_WhenPreviousEpisodeHasTwoVotings_UsesMarkedVoting()
         {
             using (var context = _database.CreateContext())
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId]);
                 AddVoting(context, 2, episodeId: 1, endedAt: WeekStart.AddDays(1).AddHours(1), voterIds: [Reader2Id]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -245,7 +245,7 @@ namespace InvolverTest.Services
             var loops = await DashboardMetrics.GetCompletedLoopsAsync(query, WeekStart, End, TimeZoneInfo.Utc);
 
             Assert.That(loops, Has.Count.EqualTo(1));
-            Assert.That(loops[0].VotingId, Is.EqualTo(2), "取最晚結束的那場");
+            Assert.That(loops[0].VotingId, Is.EqualTo(1), "用作者標記的那場，不是最晚結束的");
         }
 
         [Test]
@@ -255,8 +255,8 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-10));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(-9), voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(-1));
-                AddEpisode(context, 3, novelId: 1, publishAt: WeekStart.AddDays(2), deleted: true);
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(-1), basedOnVotingId: 1);
+                AddEpisode(context, 3, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1, deleted: true);
                 await context.SaveChangesAsync();
             }
 
@@ -373,7 +373,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: cohortStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: cohortStart.AddDays(1), voterIds: [ReaderId, Reader2Id, AuthorId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: nextPublishedAt);
+                AddEpisode(context, 2, novelId: 1, publishAt: nextPublishedAt, basedOnVotingId: 1);
                 AddRead(context, ReaderId, 2, firstReadAt: nextPublishedAt.AddDays(6));
                 // 超過 7 天才回來讀，不算回訪
                 AddRead(context, Reader2Id, 2, firstReadAt: nextPublishedAt.AddDays(8));
@@ -473,7 +473,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 

@@ -47,8 +47,8 @@ namespace DataAccess.Models.NovelModel
         public DateTime? NotifiedAt { get; set; }
 
         /// <summary>
-        /// 這一篇依哪次投票的結果寫成（Issue #301 規劃、#294 新增欄位）。null 代表作者沒有標記，
-        /// 飛輪指標會退回「同作品上一集的投票」推斷。外鍵不連帶刪除：章節與投票都是軟刪除
+        /// 這一篇依哪次投票的結果寫成（Issue #301 規劃、#294 新增欄位）。null 代表不是依投票寫成
+        /// （作者選了「不是依投票寫成」，或寫的時候沒有已經結束的投票可以選）。外鍵不連帶刪除：章節與投票都是軟刪除
         /// </summary>
         public int? BasedOnVotingID { get; set; }
 

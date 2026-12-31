@@ -163,7 +163,7 @@ public class IndexModel(
             RatioCard(KpiMetric.ReadToVoteRate, "2. 閱讀到投票", current.ReadToVote, lastWeek?.ReadToVote, compare, "fa-book-open-reader", targets,
                 $"近 7 天讀到有投票章節結尾 {current.ReadToVote.Denominator:N0} 人次，{current.ReadToVote.Numerator:N0} 人次投了票"),
             Card(KpiMetric.WeeklyCompletedLoops, "3. 完成的互動循環", current.CompletedLoops, lastWeek?.CompletedLoops, compare, "fa-rotate", targets,
-                isCore: true, hint: "近 7 天，投票結束後同作品發布了下一集", labelTooltip: "北極星指標"),
+                isCore: true, hint: "近 7 天發布、作者標記依投票結果寫成的章節", labelTooltip: "北極星指標"),
             RatioCard(KpiMetric.ReturnAfterVoteRate, "4. 投票後回訪", current.ReturnAfterVote, lastWeek?.ReturnAfterVote, compare, "fa-arrow-rotate-left", targets,
                 $"下一集在 8～14 天前發布的循環：{current.ReturnAfterVote.Denominator:N0} 位投票者，{current.ReturnAfterVote.Numerator:N0} 位在 7 天內讀了下一集"),
             Card(KpiMetric.MonthlyReaderToCreators, "讀者轉作者", current.ReaderToCreators.Numerator, lastWeek?.ReaderToCreators.Numerator, compare, "fa-user-pen", targets,
