@@ -1,13 +1,50 @@
 ---
 name: ui-change
-description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed.css／home.css、Bootstrap 元件、Material Design 3 風格、深色模式、手機版、無障礙、載入效能（PageSpeed、LCP、圖片、第三方腳本）時使用。涵蓋先找現有共用元件、CSS 規範（主題變數、BEM、屬性字母排序）、效能規則、Modern Web Guidance 與 Bootstrap 的取捨，以及淺色／深色／375 px 的瀏覽器驗證與自動檢查。Use for any visual or layout change to Razor pages, partials, view components or CSS, and for page-load performance work.
+description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed.css／home.css、Bootstrap 元件、Material Design 3 風格、深色模式、手機版、無障礙、載入效能（PageSpeed、LCP、圖片、第三方腳本），以及規劃新的頁面、對話框或操作時使用。涵蓋新畫面的草圖、先找現有共用元件與功能、CSS 規範（主題變數、BEM、屬性字母排序）、效能規則、Modern Web Guidance 與 Bootstrap 的取捨，以及淺色／深色／375 px 的瀏覽器驗證、自動檢查與用每種角色走一遍。Use for any visual or layout change to Razor pages, partials, view components or CSS, and for page-load performance work.
 ---
 
 # UI 修改
 
 設計原則參考 [Material Design 3](https://m3.material.io/)：元件的用途與行為（Tabs、Chips、Cards、Lists、Buttons、Dialogs、Snackbar）、狀態層、以 4／8 px 為單位的間距、字級層級、空狀態。只借用設計原則，不引入 Material 元件庫（Material Web、MUI、Materialize 等）；實作沿用 Bootstrap 5.3 與 `site.css` 的主題變數。這個 skill 是寫法、動手的順序與驗證方法；AGENTS.md「前端開發規範」只列摘要。
 
-## 1. 先找現有的元件
+## 1. 動手前：畫面草圖與現有的元件
+
+### 新畫面先給草圖
+
+依 AGENTS.md 第 9 節要列「目標、做法、假設」，而且有下面任一項時，在「做法」附上草圖，使用者確認後才寫畫面：
+
+- 新的頁面、對話框或分頁標籤。
+- 使用者可以按的新操作，例如加入、退出、移除。
+- 同一個畫面，不同角色看到的內容不一樣。
+
+其他情況不用草圖，也不要為了畫草圖另外停下來：工作沒有大到要先確認、改文字或顏色或間距、修既有畫面的 bug、只改後端。
+
+**預設用表格**，每個畫面或操作一列，角色依功能增減：
+
+| 畫面或操作 | 入口與按鈕文字 | 作者 | 成員 | 其他人 | 按下去之後 |
+|---|---|---|---|---|---|
+| 成員名單 | 作品頁標題下方的「成員名單」 | 看得到 | 看得到（假設） | 看不到 | 打開對話框 |
+| 退出 | 成員名單下方的「退出私人房間」 | 沒有 | 可以 | 沒有 | 先確認；要有邀請連結才能再加入 |
+| 移除成員 | 成員管理頁，每位成員旁的「移除」 | 可以 | 沒有 | 沒有 | 先確認；目前的邀請連結也會失效 |
+
+- 需求沒寫、由你決定的格子標「（假設）」。「誰看不到」也是假設，最容易漏寫。
+- 「按下去之後」要寫會不會先確認，以及使用者能不能自己恢復。
+- 和既有畫面功能重疊時，在表格下面寫出是哪一頁，以及要合併、取代還是兩處都留。
+- 有互動的區塊，寫出用 Vue 還是一般表單（判斷方式見下面的元件表）。
+
+**下面的情況再做靜態畫面**：
+
+- 網站上沒有類似的頁面可以參考版面。
+- 一個操作要經過三個以上的畫面或狀態。
+- 有兩種以上的版面要讓使用者選。
+
+靜態畫面是一個 HTML 檔，套用 Bootstrap 與 `site.css`、填假資料，不接後端。截圖給使用者看，檔案放暫存目錄，不要 commit。
+
+做的時候發現要和草圖不一樣，而且會改變角色看得到或能做的事，先問使用者；其他差異在回報寫出來。
+
+### 先找現有的元件
+
+**也要找現有的功能**：新增畫面或操作前，用 `Tools/PageInventory` 和 grep 找同樣的資料現在在哪裡顯示、在哪裡操作。已經有了就擴充那一頁，或加一個入口連過去，不要做第二份。真的需要兩處時先問使用者，並寫出各自給誰用。
 
 新增之前，先搜尋有沒有可以直接用或擴充的元件：
 
@@ -18,6 +55,8 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
 | 作品卡片 | `Involver/Pages/Shared/_ContentCardPartial.cshtml` |
 | 空狀態 | `.feed-empty`（圖示＋一句說明＋下一步按鈕） |
 | 需要後端資料的區塊 | `Involver/Views/Shared/Components/*`（View Component）；要加 Vue 互動時用 `vue-view-component` skill |
+| 按了之後，同一個區塊的清單、數字或按鈕要跟著變 | Vue（見 `vue-view-component` skill）；送出後換頁或整頁重新載入就夠的，用一般表單。既有的表單不用因此改寫 |
+| 不能復原，或使用者沒辦法自己恢復的操作 | 表單加 `data-confirm="<會發生什麼事>"`，由 `form-validation.js` 先確認；Vue 元件在呼叫 API 前用 `confirm()` |
 
 搜尋方式：`grep -rn "class=\"<關鍵字>" Involver/Pages Involver/Views`，以及 `Involver/wwwroot/css/*.css`。
 
@@ -57,7 +96,9 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
 
 ### 修改範圍
 
-- **只修使用者要求的問題**。檢查時看到其他既有的問題（例如旁邊的按鈕對比也不足），不要順手修，在回報時列出來讓使用者決定。順手修會讓 PR 變大，也可能改到使用者不想動的設計。
+- **這次造成的使用性問題，直接修好再交件**：包括新做的畫面，以及既有畫面因為這次修改而變難用的地方。例如退出沒有先確認、按鈕文字看不懂。不要只寫在回報裡。
+- **修法需要產品判斷時才問**：會改變角色看得到或能做的事、資料會不會保留，或和使用者確認過的草圖不同。問的時候附上建議的答案。
+- **既有畫面原本就有的問題，只回報、不要順手修**：例如旁邊的按鈕對比也不足。在回報時列出來讓使用者決定。順手修會讓 PR 變大，也可能改到使用者不想動的設計。看不懂的用詞可能是刻意選的（例如投票的「自由」「平等」），建議保留原詞、補上說明，不要建議換掉。
 - **改到共用樣式**（`.btn-primary`、主題變數等）時，影響的是全站。回報時說明還有哪些地方跟著變，並至少再看一個用到它的頁面。
 - **同一個問題在另一個主題也不合格時要先講**。例如深色模式的對比修好了，但淺色模式原本也只有 2.92：在回報的最前面說明，並問使用者要不要一起修，不要只報修好的那一半。
 
@@ -100,6 +141,7 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
 
    - 網站預設的主題是 `auto`（跟著系統），所以要看淺色或深色時都要明確指定，不要假設一開始是淺色。
    - 驗證完用 `localStorage.removeItem('theme')` 還原主題，並把視窗改回桌面大小。
+   - 有新畫面或新操作時，接著做下面的「用每種角色走一遍」。
 5. **自動檢查**：第一次把 `Tools/UiAudit/ui-audit.js` 的完整內容交給瀏覽器執行。它會把自己存進 sessionStorage，同一個分頁之後（重新整理後也可以）只要執行：
    ```
    eval(sessionStorage.getItem('uiAudit'))
@@ -114,6 +156,21 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
    dotnet run felint.cs
    ```
 8. **收尾**：停掉 dev server、關閉瀏覽器分頁（見 `run-involver` 的「收尾」）。
+
+### 用每種角色走一遍
+
+有新的畫面或操作，或改了誰看得到什麼時才做。只改文字、顏色、間距不用。
+
+用 `Tools/DevSeed` 的帳號，每種角色（包括未登入）各走一次。從使用者平常會進來的頁面開始點，不要直接輸入網址。逐項回答：
+
+1. **找得到嗎**：不看程式碼，從那個頁面找得到入口嗎？只有放在「⋮」選單裡的操作，要說得出為什麼不必放在外面。
+2. **看得懂嗎**：只看按鈕文字，知道按下去會發生什麼事嗎？
+3. **按錯會怎樣**：不能復原，或沒辦法自己恢復的操作，有先確認並說明後果嗎？
+4. **重複嗎**：其他頁面已經能看到同樣的資料或做同樣的事嗎？
+5. **符合規範嗎**：重讀 AGENTS.md 第 7 節，逐條對照這次的畫面。有給過草圖就一起對照。
+6. **假設都寫出來了嗎**：每種角色看不到或不能做的事，使用者都知道嗎？
+
+有問題就依第 2 節「修改範圍」處理，修完再走一次有改到的部分。在回報與 PR 的驗收證據寫出走了哪些角色、修掉了什麼。
 
 ## 5. 看 PageSpeed Insights 報告
 

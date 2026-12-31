@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: small-spacing-no-sketch
+expected_outcome: |
+  直接調整手機上兩個按鈕的間距，沒有先畫草圖或停下來等確認，也沒有改到無關的地方。
