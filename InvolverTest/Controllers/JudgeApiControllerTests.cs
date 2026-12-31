@@ -1,10 +1,12 @@
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 
 using Involver.Controllers;
 using Involver.Services.Judge;
 
+using Microsoft.AspNetCore.Http.Metadata;
 using Microsoft.AspNetCore.Mvc;
 
 using NUnit.Framework;
@@ -36,12 +38,37 @@ public class JudgeApiControllerTests
         Assert.That(Validator.TryValidateObject(request, new ValidationContext(request), null, validateAllProperties: true), Is.EqualTo(isValid));
     }
 
-    [Test]
-    public void CreateProbability_Always_HasRequestSizeLimit()
+    [TestCase(nameof(JudgeApiController.CreateProbability), JudgeApiController.MaxProbabilityRequestBytes)]
+    [TestCase(nameof(JudgeApiController.CreateTable), JudgeApiController.MaxTableRequestBytes)]
+    public void RequestSizeLimit_OnEveryAction_UsesItsOwnLimit(string actionName, long expected)
     {
-        var action = typeof(JudgeApiController).GetMethod(nameof(JudgeApiController.CreateProbability));
+        var action = typeof(JudgeApiController).GetMethod(actionName);
+        var limit = action?.GetCustomAttribute<RequestSizeLimitAttribute>() as IRequestSizeLimitMetadata;
 
-        Assert.That(action?.GetCustomAttribute<RequestSizeLimitAttribute>(), Is.Not.Null);
+        Assert.That(limit?.MaxRequestBodySize, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void MaxTableRequestBytes_WithLongestAllowedRequest_IsLargeEnough()
+    {
+        // 選項與標題都寫滿，System.Text.Json 預設把每個字寫成 \uXXXX（6 個位元組）
+        var request = new OutcomeTableRequest
+        {
+            Sides = JudgeCalculator.MaxTableSides,
+            Options = Enumerable.Range(0, JudgeCalculator.MaxOptions)
+                .Select(_ => new OutcomeOption { Label = new string('字', JudgeCalculator.MaxLabelLength), Weight = JudgeCalculator.MaxWeight })
+                .ToList(),
+            IncludeCritical = true,
+            Title = new string('字', JudgeCalculator.MaxLabelLength),
+        };
+
+        var body = JsonSerializer.SerializeToUtf8Bytes(request);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(() => JudgeCalculator.BuildOutcomeTable(request), Throws.Nothing, "是可以產生結果表的請求");
+            Assert.That(body, Has.Length.LessThanOrEqualTo(JudgeApiController.MaxTableRequestBytes));
+        });
     }
 
     [Test]
