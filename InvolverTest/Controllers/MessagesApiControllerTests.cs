@@ -29,13 +29,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using NUnit.Framework;
 
 namespace InvolverTest.Controllers
 {
     /// <summary>
-    /// MessagesApiController 新增、編輯與刪除回覆：長度上限、作品與評論的狀態、安價截止
+    /// MessagesApiController 新增、編輯與刪除回覆：長度上限、作品與評論的狀態、安價截止，以及通知失敗時的回應
     /// </summary>
     [TestFixture]
     public class MessagesApiControllerTests
@@ -359,6 +360,20 @@ namespace InvolverTest.Controllers
             Assert.That(await check.Messages.AnyAsync(), Is.EqualTo(!isDeleted));
         }
 
+        [Test]
+        public async Task CreateMessage_WhenNotificationFails_StillReturnsCreatedMessage()
+        {
+            await using var context = _database.CreateContext();
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            notificationSetter.ForReplyAsync(Arg.Any<Message>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("通知失敗"));
+
+            var result = await CreateController(context, notificationSetter: notificationSetter).CreateMessageAsync(new() { CommentId = CommentId, Content = "新的回覆" });
+
+            Assert.That(result.Result, Is.InstanceOf<CreatedAtRouteResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo("新的回覆"));
+        }
+
         /// <summary>
         /// 在評論上開放安價，並新增一位可以提出安價的讀者
         /// </summary>
@@ -410,8 +425,9 @@ namespace InvolverTest.Controllers
         /// </summary>
         /// <param name="context">資料庫</param>
         /// <param name="userId">登入的使用者</param>
+        /// <param name="notificationSetter">要控制通知時傳入；預設是什麼都不做的替身</param>
         /// <returns>controller</returns>
-        private static MessagesApiController CreateController(ApplicationDbContext context, string userId = UserId)
+        private static MessagesApiController CreateController(ApplicationDbContext context, string userId = UserId, INotificationSetter? notificationSetter = null)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -435,11 +451,12 @@ namespace InvolverTest.Controllers
                 context,
                 authorizationService,
                 userManager,
-                Substitute.For<INotificationSetter>(),
+                notificationSetter ?? Substitute.For<INotificationSetter>(),
                 Substitute.For<IAchievementService>(),
                 Substitute.For<IMissionService>(),
                 Substitute.For<ICoreReaderService>(),
-                new AnkaService(context, TimeProvider.System))
+                new AnkaService(context, TimeProvider.System),
+                NullLogger<MessagesApiController>.Instance)
             {
                 ControllerContext = new ControllerContext
                 {

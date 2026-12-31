@@ -32,7 +32,8 @@ public class CommentsApiController(
     IMissionService missionService,
     ICoreReaderService coreReaderService,
     IAnkaService ankaService,
-    IVotingSummaryService votingSummaryService) : ControllerBase
+    IVotingSummaryService votingSummaryService,
+    ILogger<CommentsApiController> logger) : ControllerBase
 {
     /// <summary>
     /// 新增與編輯評論的請求大小上限。UTF-8 一個字元最多 3 個位元組，再加上其他欄位；
@@ -423,26 +424,28 @@ public class CommentsApiController(
 
         await context.SaveChangesAsync(cancellationToken);
 
-        var commenterProfile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == user.Id, cancellationToken);
-
         // Mission check：任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
         // TODO: Add a way to notify user of mission completion
-        // 評論已經存檔，任務與通知不因使用者離開頁面而中斷
-        await missionService.CompleteAsync(user.Id, MissionType.LeaveComment, CancellationToken.None);
+        // 評論已經存檔，任務、通知與成就不因使用者離開頁面而中斷，失敗也只記錄
+        await context.TryFollowUpAsync(logger, "LeaveComment mission", comment.CommentID,
+            token => missionService.CompleteAsync(user.Id, MissionType.LeaveComment, token), CancellationToken.None);
 
         // 通知作品作者；網址由 NotificationSetter 依評論所在的頁面組出
-        await notificationSetter.ForCommentAsync(comment, CancellationToken.None);
+        await context.TryFollowUpAsync(logger, "Comment notification", comment.CommentID,
+            token => notificationSetter.ForCommentAsync(comment, token), CancellationToken.None);
 
         // 作者開了新的安價：馬上通知讀者，不等排程，否則即時場可能已經截止（Issue #425）
         if (comment.AnkaDeadline != null)
         {
-            await notificationSetter.ForAnkaOpenedAsync(comment.CommentID, CancellationToken.None);
+            await context.TryFollowUpAsync(logger, "Anka notification", comment.CommentID,
+                token => notificationSetter.ForAnkaOpenedAsync(comment.CommentID, token), CancellationToken.None);
         }
 
         // Achievement check and get achievement toasts
-        var toasts = await achievementService.EvaluateAsync(
+        List<Toast> toasts = [];
+        await context.TryFollowUpAsync(logger, "Comment achievements", comment.CommentID, async token => toasts = await achievementService.EvaluateAsync(
             user.Id,
-            hasDices ? [.. AchievementTriggers.CommentPosted, .. AchievementTriggers.DiceRolled] : AchievementTriggers.CommentPosted, cancellationToken);
+            hasDices ? [.. AchievementTriggers.CommentPosted, .. AchievementTriggers.DiceRolled] : AchievementTriggers.CommentPosted, token), CancellationToken.None);
 
         // Calculate the new total pages
         IQueryable<Comment> commentsQuery = context.Comments;
@@ -462,6 +465,7 @@ public class CommentsApiController(
         var newTotalPages = (int)Math.Ceiling(totalComments / (double)Parameters.CommetPageSize);
 
         // Map to DTO to return
+        var commenterProfile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == user.Id, cancellationToken);
         var newCommentDto = new CommentDto
         {
             CommentID = comment.CommentID,

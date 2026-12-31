@@ -31,7 +31,8 @@ public class MessagesApiController(
     IAchievementService achievementService,
     IMissionService missionService,
     ICoreReaderService coreReaderService,
-    IAnkaService ankaService) : ControllerBase
+    IAnkaService ankaService,
+    ILogger<MessagesApiController> logger) : ControllerBase
 {
     /// <summary>
     /// 取得回覆列表的路由名稱，新增回覆後的 Location 標頭用
@@ -233,8 +234,9 @@ public class MessagesApiController(
         }
 
         // 通知評論者與之前留言過的人；網址由 NotificationSetter 依評論所在的頁面組出。
-        // 回覆已經存檔，從這裡開始不因讀者離開而中斷
-        await notificationSetter.ForReplyAsync(message, CancellationToken.None);
+        // 回覆已經存檔，從這裡開始不因讀者離開而中斷，通知失敗也只記錄
+        await context.TryFollowUpAsync(logger, "Reply notification", message.MessageID,
+            token => notificationSetter.ForReplyAsync(message, token), CancellationToken.None);
 
         // Reload the message to include related entities for the response
         var createdMessage = await context.Messages
