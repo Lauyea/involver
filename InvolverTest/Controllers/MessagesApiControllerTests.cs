@@ -275,6 +275,34 @@ namespace InvolverTest.Controllers
         }
 
         [Test]
+        public async Task CreateMessage_AnkaWhenCommentDeletedMeanwhile_ReturnsNotFound()
+        {
+            await OpenAnkaAsync();
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other => other.Comments.ExecuteDelete());
+
+            var result = await CreateController(context, AnkaReaderId).CreateMessageAsync(new() { CommentId = CommentId, Content = "往北走", IsAnka = true });
+
+            Assert.That(result.Result, Is.InstanceOf<NotFoundObjectResult>());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task CreateMessage_AnkaWhenSanitizedContentOverLimit_ExplainsLimit(bool hasSubmitted)
+        {
+            await OpenAnkaAsync();
+            if (hasSubmitted)
+            {
+                await AddMessageAsync(isAnka: true);
+            }
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AnkaReaderId).CreateMessageAsync(
+                new() { CommentId = CommentId, Content = new string('&', Parameters.MessageLength), IsAnka = true });
+
+            Assert.That(GetError(result.Result), Does.StartWith($"留言最多 {Parameters.MessageLength} 個字"));
+        }
+
+        [Test]
         public async Task UpdateMessage_AnkaWhileOpen_SavesContent()
         {
             await OpenAnkaAsync();

@@ -226,16 +226,7 @@ public class MessagesApiController(
         }
 
         context.Messages.Add(message);
-        try
-        {
-            await context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException) when (message.IsAnka)
-        {
-            // 連點送出時，唯一索引擋下同一位讀者的第二則安價
-            return Conflict(new { error = "你已經提過安價了，每人一則。" });
-        }
-
+        await context.SaveChangesAsync(cancellationToken);
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
