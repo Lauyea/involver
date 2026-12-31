@@ -31,6 +31,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using NUnit.Framework;
 
@@ -456,6 +457,83 @@ namespace InvolverTest.Controllers
         }
 
         [Test]
+        public async Task DeleteComment_WhenAnkaClosedMeanwhile_ReturnsBadRequestAndKeepsComment()
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>安價</p>", withTextDice: false);
+            await using (var setup = _database.CreateContext())
+            {
+                (await setup.Comments.SingleAsync()).AnkaDeadline = System.DateTime.Now.AddDays(1);
+                setup.Messages.Add(new Message { CommentID = commentId, ProfileID = ReaderId, Content = "往北走", IsAnka = true });
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(
+                other => other.Comments.Single().AnkaDeadline = System.DateTime.Now.AddSeconds(-1));
+
+            var result = await CreateController(context).DeleteCommentAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Messages.CountAsync(m => m.CommentID == commentId), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CreateComment_WhenFollowUpWorkFails_StillReturnsCreatedCommentAndRunsTheRest()
+        {
+            await using var context = _database.CreateContext();
+            var missionService = Substitute.For<IMissionService>();
+            missionService.CompleteAsync(default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("任務失敗"));
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            // 存檔失敗的通知會留在 DbContext 裡，不能讓後面的工作再寫一次
+            notificationSetter.ForCommentAsync(default!, default).ReturnsForAnyArgs(async _ =>
+            {
+                context.Notifications.Add(new Notification { ProfileID = "missing", Title = "通知", Url = "/" });
+                await context.SaveChangesAsync();
+            });
+            var achievementService = Substitute.For<IAchievementService>();
+            achievementService.EvaluateAsync(default, default!, default).ReturnsForAnyArgs(async _ =>
+            {
+                await context.SaveChangesAsync();
+                return new List<Toast> { new() { Header = "成就", Body = "內容" } };
+            });
+            var controller = CreateController(context, notificationSetter: notificationSetter, missionService: missionService, achievementService: achievementService);
+            var dto = new CreateCommentDto { Content = "<p>第一回合</p>", From = "episodes", FromID = EpisodeId, AnkaDeadline = System.DateTime.Now.AddDays(1) };
+
+            var result = await controller.CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(GetCreatedComment(result).UserName, Is.EqualTo(AuthorId));
+            Assert.That(GetToasts(result), Has.Count.EqualTo(1));
+            await notificationSetter.ReceivedWithAnyArgs(1).ForAnkaOpenedAsync(default, default);
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Comments.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CreateComment_WhenAchievementsFail_ReturnsNoToasts()
+        {
+            await using var context = _database.CreateContext();
+            var achievementService = Substitute.For<IAchievementService>();
+            achievementService.EvaluateAsync(default, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("成就失敗"));
+            var dto = new CreateCommentDto { Content = "<p>留言</p>", From = "episodes", FromID = EpisodeId };
+
+            var result = await CreateController(context, achievementService: achievementService).CreateCommentAsync(dto, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<CreatedAtActionResult>());
+            Assert.That(GetToasts(result), Is.Empty);
+        }
+
+        /// <summary>
+        /// 讀出新增評論的回應裡解鎖的成就
+        /// </summary>
+        /// <param name="result">API 回應</param>
+        /// <returns>成就通知</returns>
+        private static List<Toast>? GetToasts(IActionResult result)
+        {
+            var value = ((CreatedAtActionResult)result).Value!;
+            return value.GetType().GetProperty("Toasts")!.GetValue(value) as List<Toast>;
+        }
+
+        [Test]
         public async Task DeleteComment_WithVoting_ReturnsBadRequestAndKeepsCommentAndVoting()
         {
             int commentId = await AddCommentWithVotingAsync();
@@ -814,7 +892,9 @@ namespace InvolverTest.Controllers
         /// <param name="userId">登入的使用者，預設是作者</param>
         /// <param name="notificationSetter">要檢查通知時傳入；預設是什麼都不做的替身</param>
         /// <param name="whileAuthorizing">檢查權限時執行的動作，這時 controller 已經讀出評論、還沒存檔</param>
-        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null, Action? whileAuthorizing = null)
+        /// <param name="missionService">要控制任務時傳入；預設是什麼都不做的替身</param>
+        /// <param name="achievementService">要控制成就時傳入；預設不解鎖任何成就</param>
+        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null, Action? whileAuthorizing = null, IMissionService? missionService = null, IAchievementService? achievementService = null)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -836,8 +916,11 @@ namespace InvolverTest.Controllers
                     return AuthorizationResult.Success();
                 });
 
-            var achievementService = Substitute.For<IAchievementService>();
-            achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
+            if (achievementService == null)
+            {
+                achievementService = Substitute.For<IAchievementService>();
+                achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
+            }
 
             var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "Test");
 
@@ -847,10 +930,11 @@ namespace InvolverTest.Controllers
                 authorizationService,
                 notificationSetter ?? Substitute.For<INotificationSetter>(),
                 achievementService,
-                Substitute.For<IMissionService>(),
+                missionService ?? Substitute.For<IMissionService>(),
                 Substitute.For<ICoreReaderService>(),
                 new AnkaService(context, TimeProvider.System),
-                new VotingSummaryService(context, TimeProvider.System))
+                new VotingSummaryService(context, TimeProvider.System),
+                NullLogger<CommentsApiController>.Instance)
             {
                 ControllerContext = new ControllerContext
                 {

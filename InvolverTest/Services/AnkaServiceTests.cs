@@ -126,6 +126,35 @@ namespace InvolverTest.Services
             Assert.That(await GetDeadlineAsync(commentId), Is.Null);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task OpenAsync_WhenClosedMeanwhile_ReturnsConflictAndKeepsDeadline(bool isDrawn)
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other =>
+            {
+                var comment = other.Comments.Single();
+                comment.AnkaDeadline = Now;
+                comment.AnkaDrawnAt = isDrawn ? Now : null;
+            });
+
+            var result = await CreateService(context).OpenAsync(commentId, AuthorId, Now.AddDays(2));
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
+            Assert.That(await GetDeadlineAsync(commentId), Is.EqualTo(Now));
+        }
+
+        [Test]
+        public async Task OpenAsync_WhenCommentDeletedMeanwhile_ReturnsNotFound()
+        {
+            int commentId = await AddCommentAsync(AuthorId, deadline: null);
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other => other.Comments.ExecuteDelete());
+
+            var result = await CreateService(context).OpenAsync(commentId, AuthorId, Now.AddDays(1));
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.NotFound));
+        }
+
         [Test]
         public async Task CloseAsync_WhileOpen_SetsDeadlineToNow()
         {
@@ -364,6 +393,58 @@ namespace InvolverTest.Services
             await using var check = _database.CreateContext();
             Assert.That((await check.Messages.SingleAsync(m => m.MessageID == first)).IsAnkaDrawn, Is.True);
             Assert.That((await check.Messages.SingleAsync(m => m.MessageID == second)).IsAnkaAdopted, Is.False);
+        }
+
+        [Test]
+        public async Task DrawAsync_WhenExtendedMeanwhile_ReturnsInvalidAndDoesNotDraw()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now);
+            int anka = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(
+                other => other.Comments.Single().AnkaDeadline = Now.AddDays(1));
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(anka)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Invalid));
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.Null);
+            Assert.That((await check.Messages.SingleAsync()).IsAnkaAdopted, Is.Null);
+        }
+
+        [Test]
+        public async Task DrawAsync_WhenDrawnMeanwhile_ReturnsConflictAndKeepsResult()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            int second = await AddAnkaAsync(commentId, ReaderB, "往南走");
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other =>
+            {
+                other.Comments.Single().AnkaDrawnAt = Now.AddSeconds(-1);
+                var drawn = other.Messages.Single(m => m.MessageID == first);
+                drawn.IsAnkaAdopted = true;
+                drawn.IsAnkaDrawn = true;
+            });
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(second)]);
+
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync(m => m.IsAnkaDrawn)).MessageID, Is.EqualTo(first));
+        }
+
+        [Test]
+        public async Task DrawAsync_WhenAnkaAddedMeanwhile_TreatsItAsRejected()
+        {
+            int commentId = await AddCommentAsync(AuthorId, Now);
+            int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other =>
+                other.Messages.Add(new Message { CommentID = commentId, ProfileID = ReaderB, Content = "往南走", IsAnka = true, UpdateTime = Now }));
+
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
+
+            Assert.That(result.Succeeded, Is.True);
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync(m => m.ProfileID == ReaderB)).IsAnkaAdopted, Is.False);
         }
 
         [Test]

@@ -93,6 +93,7 @@
 | HTML 消毒 | `CustomHtmlSanitizer.SanitizeHtml`（HtmlSanitizer） | `Helpers/CustomHtmlSanitizer.cs` |
 | 誰看得到、誰能互動（刪除、封鎖、排定發布） | `ContentVisibility` 的 `WhereReadable`、`WhereInteractable`，觀看者用 `User.ToContentViewer`，公開列表用 `ContentViewer.Anonymous`；不要自己組合 `IsDeleted`、`Block`、`PublishAt` | `Pages/Episodes/Details.cshtml.cs` |
 | 被封鎖的會員 | 全站的寫入預設擋下（`BannedMemberFilter`），不必自己檢查；要放行才標 `[AllowBannedMember]` | `Controllers/FollowsApiController.cs` |
+| 存檔後的附帶工作（任務、通知、成就）失敗只記錄 | `TryFollowUpAsync` | `Extensions/FollowUpWorkExtensions.cs` |
 | JSON 序列化與解析 | `System.Text.Json` | |
 | 匯出 CSV | `CsvHelper` | `Helpers/CsvHelper.cs` |
 | 產生圖片 | 瀏覽器的 Canvas（不在伺服器繪圖，正式環境只有一顆核心） | `wwwroot/js/tools/create-cover.js` |
