@@ -1,5 +1,6 @@
 @page
 @model Involver.Areas.Admin.Pages.Users.SuspiciousModel
+@using DataAccess.Models.Recommendation
 @using DataAccess.Services.Abuse
 @{
     ViewData["Title"] = "可疑帳號";
@@ -77,14 +78,14 @@
 
 <section aria-labelledby="concentrations-heading" class="mb-4">
     <h2 id="concentrations-heading" class="h6 text-body-secondary">
-        新帳號集中投票（最近 @AbuseAnomalyDetector.ObservationDays 天，@Model.Settings.AbuseVoteMinAccounts 個以上註冊未滿 @Model.Settings.TrustMinAccountAgeDays 天的帳號用虛擬 In 幣投同一個選項，占 @Model.Settings.AbuseVoteMinShare.ToString("P0") 以上）
+        新帳號集中投票（最近 @AbuseAnomalyDetector.ObservationDays 天，@Model.Settings.AbuseVoteMinAccounts 個以上註冊未滿 @Model.Settings.TrustMinAccountAgeDays 天的帳號用虛擬 In 幣或免費投票投同一個選項，占該選項 In 幣或票數的 @Model.Settings.AbuseVoteMinShare.ToString("P0") 以上）
     </h2>
     <div class="dashboard__card table-responsive">
         <table class="table table-sm align-middle mb-0 dashboard__table">
             <thead>
                 <tr>
                     <th scope="col">投票／選項</th>
-                    <th scope="col" class="text-end">新帳號 In 幣</th>
+                    <th scope="col" class="text-end">新帳號／選項全部</th>
                     <th scope="col" class="text-end">占比</th>
                     <th scope="col">帳號</th>
                 </tr>
@@ -97,7 +98,16 @@
                             <a asp-area="" asp-page="/Episodes/Details" asp-route-id="@item.EpisodeId" target="_blank" rel="noopener">@item.VotingTitle</a>
                             <div class="small text-body-secondary">@item.NovelTitle／@item.OptionContent</div>
                         </td>
-                        <td class="text-end">@item.NewAccountCoins.ToString("N0") ／ @item.OptionCoins.ToString("N0")</td>
+                        <td class="text-end">
+                            @if (item.IsFree)
+                            {
+                                @:@item.NewAccountVotes.ToString("N0") ／ @item.OptionVotes.ToString("N0") 票（免費）
+                            }
+                            else
+                            {
+                                @:@item.NewAccountCoins.ToString("N0") ／ @item.OptionCoins.ToString("N0") In
+                            }
+                        </td>
                         <td class="text-end">@item.Share.ToString("P0")</td>
                         <td>
                             <ul class="list-inline mb-0">
@@ -112,6 +122,42 @@
                 @if (Model.Report.VoteConcentrations.Count == 0)
                 {
                     <tr><td colspan="4" class="text-center text-body-secondary py-3">沒有</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<section aria-labelledby="view-concentrations-heading" class="mb-4">
+    <h2 id="view-concentrations-heading" class="h6 text-body-secondary">
+        未登入觀看集中（最近 @AbuseAnomalyDetector.ObservationDays 天，@AbuseAnomalyDetector.ViewMinSessions 個以上未登入的工作階段只看過這一部，占觀看數 @AbuseAnomalyDetector.ViewMinShare.ToString("P0") 以上）
+    </h2>
+    <p class="small text-body-secondary">作品被外部網站分享時也會出現，請先看作品的分享來源與每日觀看趨勢再判斷。</p>
+    <div class="dashboard__card table-responsive">
+        <table class="table table-sm align-middle mb-0 dashboard__table">
+            <thead>
+                <tr>
+                    <th scope="col">作品</th>
+                    <th scope="col" class="text-end">工作階段／觀看數</th>
+                    <th scope="col" class="text-end">占比</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Report.ViewConcentrations)
+                {
+                    var isNovel = item.Content.Type == RecommendationContentType.Novel;
+                    <tr>
+                        <td>
+                            <a asp-area="" asp-page="@(isNovel ? "/Novels/Details" : "/Articles/Details")" asp-route-id="@item.Content.Id" target="_blank" rel="noopener">@item.Title</a>
+                            <span class="small text-body-secondary">@(isNovel ? "小說" : "文章")</span>
+                        </td>
+                        <td class="text-end">@item.SingleViewSessions.ToString("N0") ／ @item.Views.ToString("N0")</td>
+                        <td class="text-end">@item.Share.ToString("P0")</td>
+                    </tr>
+                }
+                @if (Model.Report.ViewConcentrations.Count == 0)
+                {
+                    <tr><td colspan="3" class="text-center text-body-secondary py-3">沒有</td></tr>
                 }
             </tbody>
         </table>

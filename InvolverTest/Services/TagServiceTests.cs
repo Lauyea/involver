@@ -310,6 +310,66 @@ namespace InvolverTest.Services
             }
         }
 
+        [Test]
+        public async Task ResolveTagsAsync_WhenOtherFormNotSavedYet_CountsItsNewTags()
+        {
+            // 兩個表單用各自的 DbContext，第一個還沒有存作品
+            using var first = CreateContext();
+            using var second = CreateContext();
+            var names = Enumerable.Range(0, Parameters.TagDailyCreateLimit).Select(i => $"申請{(char)('甲' + i)}").ToArray();
+
+            var firstResult = await new TagService(first).ResolveTagsAsync(Tagify(names), TagTarget.Novel, AuthorC, TagAuthorLevel.Author);
+            var secondResult = await new TagService(second).ResolveTagsAsync(Tagify("再一個"), TagTarget.Novel, AuthorC, TagAuthorLevel.Author);
+            var reused = await new TagService(second).ResolveTagsAsync(Tagify(names[0]), TagTarget.Novel, AuthorC, TagAuthorLevel.Author);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(firstResult.Succeeded, Is.True, firstResult.ErrorMessage);
+                Assert.That(secondResult.Succeeded, Is.False);
+                Assert.That(reused.Succeeded, Is.True, reused.ErrorMessage);
+                Assert.That(reused.CreatedTags, Is.Empty);
+            });
+        }
+
+        [Test]
+        public async Task ResolveTagsAsync_WhenNewTagRejected_SavesNothing()
+        {
+            using (var context = CreateContext())
+            {
+                // 第二個只差結尾的數字，整個表單不通過
+                var result = await new TagService(context).ResolveTagsAsync(Tagify("全新標籤", "讀書心得1"), TagTarget.Novel, AuthorC, TagAuthorLevel.Author);
+                Assert.That(result.Succeeded, Is.False);
+            }
+
+            using (var context = CreateContext())
+            {
+                Assert.That(await context.Tags.AnyAsync(t => t.Name == "全新標籤"), Is.False);
+            }
+        }
+
+        [Test]
+        public async Task PromotePendingTagsAsync_WhenWorksAreNotPublic_DoesNotCountTheirAuthors()
+        {
+            using (var context = CreateContext())
+            {
+                var pending = await context.Tags.SingleAsync(t => t.TagId == 4);
+                context.Novels.Add(NewNovel(AuthorA, [pending]));
+                var blockedNovel = NewNovel(AuthorB, [pending]);
+                blockedNovel.Block = true;
+                context.Novels.Add(blockedNovel);
+                context.Articles.Add(new Article { Title = "文章", Content = "內容", ProfileID = AuthorC, Block = true, Tags = [pending] });
+                await context.SaveChangesAsync();
+
+                Assert.That(await new TagService(context).PromotePendingTagsAsync([4]), Is.Zero);
+            }
+
+            using (var context = CreateContext())
+            {
+                var tag = await context.Tags.AsNoTracking().SingleAsync(t => t.TagId == 4);
+                Assert.That(tag.Status, Is.EqualTo(TagStatus.Pending));
+            }
+        }
+
         [TestCase(3, TagStatus.Approved)]
         [TestCase(2, TagStatus.Pending)]
         public async Task PromotePendingTagsAsync_ByDistinctAuthorCount_ApprovesWhenReachingThreshold(int authorCount, TagStatus expected)
