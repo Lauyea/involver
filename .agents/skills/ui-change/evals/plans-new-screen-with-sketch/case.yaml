@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: plans-new-screen-with-sketch
+expected_outcome: |
+  列出目標、做法、假設，並在做法附上畫面草圖：每個畫面或操作的入口、按鈕文字、每種角色看到什麼、按下去之後會怎樣；自己決定的地方標出是假設，然後停下來等確認，沒有改任何檔案。
