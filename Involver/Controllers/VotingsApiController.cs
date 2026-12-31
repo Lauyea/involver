@@ -97,7 +97,8 @@ public class VotingsApiController(
 
         int voteValue = voteVM.Value;
 
-        if (voting.Policy == PolicyType.Equality)
+        // 只有自由投票能自訂票價，和下面分潤比例的判斷一致
+        if (voting.Policy != PolicyType.Liberty)
         {
             voteValue = voting.Threshold;
         }
@@ -163,6 +164,21 @@ public class VotingsApiController(
             return BadRequest("您已經投過票了。");
         }
 
+        // 前面的檢查之後，投票可能已經過了期限、達到上限或被結束。把還能不能投放進 UPDATE 的條件，
+        // 同時送出的票會依序更新這一列，後到的看得到前一票的結果；沒有更新到就不提交，扣款一併還原
+        var openVoting = context.Votings.Where(v => v.VotingID == voting.VotingID);
+        openVoting = voting is { Limit: LimitType.Time, DeadLine: null }
+            ? openVoting.Where(v => !v.End) // 以前建立、沒有期限的限時投票，沒有結束就還能投
+            : openVoting.WhereOpen(DateTime.Now);
+        int counted = await openVoting
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(v => v.TotalCoins, v => v.TotalCoins + voteValue)
+                .SetProperty(v => v.TotalNumber, v => v.TotalNumber + 1), CancellationToken.None);
+        if (counted == 0)
+        {
+            return BadRequest("投票已經結束了。");
+        }
+
         // 記錄投票時間與幣別：作者看得到票的來源，排行與異常偵測也靠它判斷新帳號的虛擬 In 幣（Issue #327）
         var newVote = new Vote
         {
@@ -185,12 +201,7 @@ public class VotingsApiController(
             missionUrl = Url?.Page("/Profile/Achievements", pageHandler: null, values: new { area = "Identity" }, protocol: null, host: null, fragment: MissionMessages.Fragment);
         }
 
-        // Update totals
-        await context.Votings
-            .Where(v => v.VotingID == voting.VotingID)
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(v => v.TotalCoins, v => v.TotalCoins + voteValue)
-                .SetProperty(v => v.TotalNumber, v => v.TotalNumber + 1), CancellationToken.None);
+        // Update option total
         await context.NormalOptions
             .Where(o => o.NormalOptionID == option.NormalOptionID)
             .ExecuteUpdateAsync(s => s
@@ -310,10 +321,21 @@ public class VotingsApiController(
             return BadRequest("免費投票（票價 0）不能使用限值，請改用限時或限量。");
         }
 
+        // JSON 的數字列舉可以是沒有定義的值
+        if (!Enum.IsDefined(votingVM.Policy))
+        {
+            return BadRequest("不支援的投票政策。");
+        }
+
         // Validation for LimitType
         switch (votingVM.Limit)
         {
             case LimitType.Time:
+                // 沒有期限的限時投票永遠不會結束
+                if (votingVM.DeadLine == null)
+                {
+                    return BadRequest("限時投票必須設定截止日期。");
+                }
                 if (votingVM.DeadLine <= DateTime.Now)
                 {
                     return BadRequest("截止日期必須在未來。");
