@@ -156,6 +156,54 @@ namespace InvolverTest.Pages.Involvings
             Assert.That(check.Follows.Any(), Is.False);
         }
 
+        [Test]
+        public async Task OnPostMonthlyInvolve_ForCreator_SetsProfileFlag()
+        {
+            using (var context = _database.CreateContext())
+            {
+                await PostAsync(context, "Creator.Monthly", ReaderId);
+            }
+
+            using var check = _database.CreateContext();
+            var follow = await check.Follows.SingleAsync();
+            Assert.That(follow.ProfileID, Is.EqualTo(AuthorId));
+            Assert.That(follow.ProfileMonthlyInvolver, Is.True);
+            Assert.That(follow.NovelMonthlyInvolver, Is.False);
+        }
+
+        /// <summary>
+        /// 舊資料把創作者的每月贊助記在 NovelMonthlyInvolver：不能重複扣款，也要能取消
+        /// </summary>
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task OnPostMonthlyInvolve_WhenAlreadyInvolvedCreator_KeepsCoinsAndCanCancel(bool profileFlag, bool novelFlag)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, ProfileID = AuthorId, ProfileMonthlyInvolver = profileFlag, NovelMonthlyInvolver = novelFlag });
+                await setup.SaveChangesAsync();
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                await PostAsync(context, "Creator.Monthly", ReaderId);
+            }
+
+            using (var check = _database.CreateContext())
+            {
+                Assert.That((await check.Profiles.SingleAsync(p => p.ProfileID == ReaderId)).RealCoins, Is.EqualTo(1000m));
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                await PostAsync(context, "Creator.Cancel", ReaderId);
+            }
+
+            using var final = _database.CreateContext();
+            var follow = await final.Follows.SingleAsync();
+            Assert.That(follow.ProfileMonthlyInvolver || follow.NovelMonthlyInvolver, Is.False);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task OnPostUnInvolve_WhenNovelIsBlocked_StillCancels(bool isBlocked)
@@ -229,6 +277,7 @@ namespace InvolverTest.Pages.Involvings
                 "Article" => await article.OnPostAsync(WorkId, CancellationToken.None),
                 "Creator.Single" => await creator.OnPostSingleInvolveAsync(AuthorId, CancellationToken.None),
                 "Creator.Monthly" => await creator.OnPostMonthlyInvolveAsync(AuthorId, CancellationToken.None),
+                "Creator.Cancel" => await creator.OnPostUnInvolveAsync(AuthorId, CancellationToken.None),
                 _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
             };
         }
