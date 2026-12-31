@@ -7,6 +7,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Services.Abuse;
@@ -190,6 +191,56 @@ namespace InvolverTest.Services
             Assert.That(item.Accounts, Has.Count.EqualTo(3));
             Assert.That(item.IsFree, Is.EqualTo(value == 0));
             Assert.That(item.Share, Is.EqualTo(expectedShare).Within(1e-9));
+        }
+
+        [Test]
+        public async Task DetectAsync_FindsWorksViewedMostlyBySingleViewSessions()
+        {
+            using var database = new SqliteTestDatabase();
+            var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+            const int sessions = AbuseAnomalyDetector.ViewMinSessions;
+            using (var context = database.CreateContext())
+            {
+                context.Users.Add(new InvolverUser { Id = "author", UserName = "author" });
+                context.Profiles.Add(new Profile { ProfileID = "author", UserName = "author", SeqNo = 1, EnrollmentDate = now.AddYears(-1) });
+                context.Novels.AddRange(
+                    NewNovel(1, "集中"),
+                    NewNovel(2, "同一批人也看別的作品"),
+                    NewNovel(3, "已封鎖", block: true),
+                    NewNovel(4, "人數不夠"),
+                    NewNovel(5, "觀察期間以前"));
+                context.Articles.Add(new Article { ArticleID = 1, Title = "文章", Content = "內容", ProfileID = "author" });
+                await context.SaveChangesAsync();
+
+                for (int i = 0; i < sessions; i++)
+                {
+                    context.Views.AddRange(
+                        new View { NovelId = 1, SessionId = $"a{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 2, SessionId = $"b{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 4, SessionId = $"b{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 3, SessionId = $"c{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 5, SessionId = $"d{i}", CreateTime = now.AddDays(-8) },
+                        new View { ArticleId = 1, SessionId = $"e{i}", CreateTime = now.AddDays(-6) });
+                }
+
+                // 會員的觀看算進總數，不算工作階段
+                context.Views.Add(new View { NovelId = 1, UserId = "author", SessionId = "member", CreateTime = now.AddHours(-1) });
+                await context.SaveChangesAsync();
+            }
+
+            using var check = database.CreateContext();
+            var report = await new AbuseAnomalyDetector(check).DetectAsync(new RecommendationSettings(), now, now);
+
+            Assert.That(report.ViewConcentrations, Is.EqualTo(new[]
+            {
+                new ViewConcentration(ContentKey.Novel(1), "集中", sessions, sessions + 1),
+                new ViewConcentration(ContentKey.Article(1), "文章", sessions, sessions),
+            }));
+            Assert.That(report.IsEmpty, Is.False);
+            Assert.That(report.OpenSuspectCount, Is.Zero);
+
+            static Novel NewNovel(int id, string title, bool block = false) =>
+                new() { NovelID = id, Title = title, Introduction = "介紹", ProfileID = "author", Block = block };
         }
 
         [Test]

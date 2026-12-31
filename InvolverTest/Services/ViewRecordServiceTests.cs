@@ -13,6 +13,7 @@ using Involver.Services;
 using InvolverTest.Infrastructure;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 using NUnit.Framework;
 
@@ -33,10 +34,12 @@ namespace InvolverTest.Services
         private const int ScheduledEpisodeId = 2;
 
         private SqliteTestDatabase _database = null!;
+        private MemoryCache _cache = null!;
 
         [SetUp]
         public void SetUp()
         {
+            _cache = new MemoryCache(new MemoryCacheOptions());
             _database = new SqliteTestDatabase();
 
             using var context = _database.CreateContext();
@@ -55,16 +58,81 @@ namespace InvolverTest.Services
         [TearDown]
         public void TearDown()
         {
+            _cache.Dispose();
             _database.Dispose();
         }
 
         /// <summary>
-        /// 建立要測試的服務
+        /// 建立要測試的服務；同一個測試裡的服務共用快取，和正式環境一樣
         /// </summary>
         /// <param name="context">資料庫內容</param>
+        /// <param name="timeProvider">現在時間；沒有指定時是系統時間</param>
         /// <returns>服務</returns>
-        private static ViewRecordService CreateService(ApplicationDbContext context)
-            => new(context, new ViewCountService(context), TimeProvider.System);
+        private ViewRecordService CreateService(ApplicationDbContext context, TimeProvider? timeProvider = null)
+            => new(context, new ViewCountService(context), _cache, timeProvider ?? TimeProvider.System);
+
+        /// <summary>
+        /// 章節、個人頁或公告目前的觀看數（一開始都是 10）
+        /// </summary>
+        /// <param name="type">對象類型</param>
+        /// <returns>觀看數</returns>
+        private async Task<int> GetViewsAsync(ViewTargetType type)
+        {
+            using var context = _database.CreateContext();
+            return type switch
+            {
+                ViewTargetType.Episode => await context.Episodes.Where(e => e.EpisodeID == EpisodeId).Select(e => e.Views).SingleAsync(),
+                ViewTargetType.Profile => await context.Profiles.Where(p => p.ProfileID == CreatorId).Select(p => p.Views).SingleAsync(),
+                _ => await context.Articles.Where(a => a.ArticleID == AnnouncementId).Select(a => a.TotalViews).SingleAsync(),
+            };
+        }
+
+        [TestCase(ViewTargetType.Episode, "1")]
+        [TestCase(ViewTargetType.Announcement, "2")]
+        [TestCase(ViewTargetType.Profile, CreatorId)]
+        public async Task RecordAsync_SameViewerWithinAnHour_CountsOnce(ViewTargetType type, string targetId)
+        {
+            // 每個請求都是新的 DbContext 與服務
+            async Task<bool> RecordAsync(string? userId, string sessionId)
+            {
+                using var context = _database.CreateContext();
+                return await CreateService(context).RecordAsync(type, targetId, userId, sessionId);
+            }
+
+            var results = new[]
+            {
+                await RecordAsync(null, "session-1"),
+                await RecordAsync(null, "session-1"),
+                // 同一個工作階段登入後再看，不重複計算
+                await RecordAsync(ReaderId, "session-1"),
+                await RecordAsync(ReaderId, "session-2"),
+                // 同一位會員換裝置
+                await RecordAsync(ReaderId, "session-3"),
+                await RecordAsync(null, "session-4"),
+            };
+
+            Assert.Multiple(async () =>
+            {
+                Assert.That(results, Is.EqualTo(new[] { true, false, false, true, false, true }));
+                Assert.That(await GetViewsAsync(type), Is.EqualTo(13));
+            });
+        }
+
+        [Test]
+        public async Task RecordAsync_EpisodeAfterRepeatWindow_CountsAgain()
+        {
+            var start = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+            using var context = _database.CreateContext();
+
+            foreach (var minutes in new[] { 0, 59, 61 })
+            {
+                await CreateService(context, new FixedTimeProvider(start.AddMinutes(minutes)))
+                    .RecordAsync(ViewTargetType.Episode, EpisodeId.ToString(), null, "session-1");
+            }
+
+            // 第 59 分鐘不算，也不會重新起算；第 61 分鐘再算一次
+            Assert.That(await GetViewsAsync(ViewTargetType.Episode), Is.EqualTo(12));
+        }
 
         /// <summary>
         /// 重新讀出文章
@@ -202,13 +270,13 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task RecordAsync_PublishedEpisode_IncrementsViewsEveryTime()
+        public async Task RecordAsync_PublishedEpisode_CountsEachSession()
         {
             using var context = _database.CreateContext();
             var service = CreateService(context);
 
             await service.RecordAsync(ViewTargetType.Episode, EpisodeId.ToString(), null, "session-1");
-            await service.RecordAsync(ViewTargetType.Episode, EpisodeId.ToString(), null, "session-1");
+            await service.RecordAsync(ViewTargetType.Episode, EpisodeId.ToString(), null, "session-2");
 
             using var verify = _database.CreateContext();
             var episode = await verify.Episodes.AsNoTracking().SingleAsync(e => e.EpisodeID == EpisodeId);

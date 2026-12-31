@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Involver.Areas.Admin.Pages.Users;
 
 /// <summary>
-/// 可疑帳號（Issue #327）：短時間大量領成就獎勵、集中註冊、新帳號集中投票。
+/// 可疑帳號（Issue #327）：短時間大量領成就獎勵、集中註冊、新帳號集中投票，以及未登入觀看集中的作品。
 /// 開啟時計算；處理方式是到用戶詳細資料頁封鎖、撤銷投票，或到成就頁撤回成就
 /// </summary>
 /// <param name="context">資料庫內容</param>
