@@ -9,7 +9,7 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Involver.Common;
 
 /// <summary>
-/// 超過限流（HTTP 429）時的回應：帶上 <c>Retry-After</c>、記錄 Log（爬蟲試探的路徑不記），頁面請求再附上一段看得懂的文字。
+/// 超過限流（HTTP 429）時的回應：帶上 <c>Retry-After</c>、記錄 Log（爬蟲試探的路徑不記），並附上看得懂的說明。
 /// </summary>
 public static class RateLimitRejection
 {
@@ -42,9 +42,10 @@ public static class RateLimitRejection
                 .LogWarning(LogEventIds.RateLimitExceeded, "Rate limit exceeded: {Method} {Path}", httpContext.Request.Method, httpContext.Request.Path);
         }
 
-        // API 只回 429；頁面與表單送出給一段看得懂的文字
+        // API 用和其他失敗相同的 { error }，前端可以直接顯示；頁面與表單送出給純文字
         if (httpContext.Request.Path.StartsWithSegments("/api"))
         {
+            await httpContext.Response.WriteAsJsonAsync(new { error = BuildMessage(retryAfter) }, cancellationToken);
             return;
         }
 

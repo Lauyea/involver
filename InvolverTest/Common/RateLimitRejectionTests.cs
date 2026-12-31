@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Net;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.RateLimiting;
 using System.Threading.Tasks;
@@ -73,14 +75,17 @@ public class RateLimitRejectionTests
     }
 
     [Test]
-    public async Task OnRejectedAsync_WhenApiPath_WritesNoBody()
+    public async Task OnRejectedAsync_WhenApiPath_WritesJsonError()
     {
         var (httpContext, _) = CreateContext("203.0.113.5", "/api/v1/comments");
+        using var body = new MemoryStream();
+        httpContext.Response.Body = body;
         var context = await CreateRejectedContextAsync(httpContext);
 
         await RateLimitRejection.OnRejectedAsync(context, CancellationToken.None);
 
-        Assert.That(httpContext.Response.ContentType, Is.Null);
+        using var json = JsonDocument.Parse(body.ToArray());
+        Assert.That(json.RootElement.GetProperty("error").GetString(), Does.StartWith("操作太頻繁"));
     }
 
     [Test]

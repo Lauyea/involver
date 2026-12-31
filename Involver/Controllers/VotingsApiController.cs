@@ -6,6 +6,7 @@ using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Services;
 
+using Involver.Common;
 using Involver.Extensions;
 using Involver.Helpers;
 using Involver.Models.ViewModels;
@@ -302,6 +303,7 @@ public class VotingsApiController(
     /// <param name="votingVM">投票的設定與選項</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>建立的投票</returns>
+    [MemberWriteGroup(MemberWriteGroup.Publish)]
     [HttpPost]
     public async Task<ActionResult<Voting>> CreateVotingAsync(CreateVotingViewModel votingVM, CancellationToken cancellationToken = default)
     {
