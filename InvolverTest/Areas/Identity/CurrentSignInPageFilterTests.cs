@@ -120,7 +120,12 @@ namespace InvolverTest.Areas.Identity
         [Test]
         public async Task Disable2fa_WhenDisabled_KeepsCurrentBrowserSignedIn()
         {
-            await _browser.SendAsync(r => r.Attach(new Disable2faModel(r.UserManager, r.SignInManager, NullLogger<Disable2faModel>.Instance)).OnPostAsync());
+            await _browser.SendAsync(r =>
+            {
+                var page = r.Attach(new Disable2faModel(r.UserManager, r.SignInManager, NullLogger<Disable2faModel>.Instance));
+                page.Input = new Disable2faModel.InputModel { Password = _password };
+                return page.OnPostAsync();
+            });
 
             await AssertOnlyCurrentBrowserIsSignedInAsync();
         }
