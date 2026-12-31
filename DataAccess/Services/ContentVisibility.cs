@@ -1,9 +1,11 @@
 using System.Linq.Expressions;
 
+using DataAccess.Common;
 using DataAccess.Models;
 using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 
 namespace DataAccess.Services
@@ -28,10 +30,18 @@ namespace DataAccess.Services
     }
 
     /// <summary>
-    /// 「誰看得到、誰能互動」的唯一規則。頁面、API 與列表都從這裡取得條件，不要自己組合 <c>IsDeleted</c>、<c>Block</c> 與 <c>PublishAt</c>。
+    /// 會員對一部小說能做的事（Issue #396）
+    /// </summary>
+    /// <param name="CanInteract">能互動：投票、贊同、追蹤、Involve</param>
+    /// <param name="CanComment">能發言：評論、回覆、安價</param>
+    public sealed record NovelAccess(bool CanInteract, bool CanComment);
+
+    /// <summary>
+    /// 「誰看得到、誰能互動、誰能發言」的唯一規則。頁面、API 與列表都從這裡取得條件，不要自己組合 <c>IsDeleted</c>、<c>Block</c>、<c>Visibility</c> 與 <c>PublishAt</c>。
     /// <list type="bullet">
-    /// <item>看得到（Readable）：已刪除的只有管理者看得到；被封鎖的只有作者與管理者看得到；還沒發布的章節只有作者與可以編輯小說的管理員看得到</item>
-    /// <item>能互動（Interactable，留言、贊同、追蹤、Involve 等）：已刪除或被封鎖的，所有人都不能，包含作者；還沒發布的章節只有作者可以</item>
+    /// <item>看得到（Readable）：已刪除的只有管理者看得到；被封鎖的只有作者與管理者看得到；私人房間（只有成員能看，Issue #396）只有作者、成員與管理者看得到；還沒發布的章節只有作者與可以編輯小說的管理員看得到</item>
+    /// <item>能互動（Interactable，投票、贊同、追蹤、Involve 等）：已刪除或被封鎖的，所有人都不能，包含作者；私人房間只有作者與成員可以；還沒發布的章節只有作者可以</item>
+    /// <item>能發言（Commentable，評論、回覆、安價）：能互動，而且作品沒有限制只有成員能發言，或是作者、成員</item>
     /// </list>
     /// 章節的狀態包含所屬的小說；留言、回覆與投票看它所在的作品，本身有沒有被封鎖由呼叫端另外處理
     /// </summary>
@@ -167,12 +177,74 @@ namespace DataAccess.Services
             => query.Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)));
 
         /// <summary>
-        /// 能互動的小說（評論、追蹤、Involve）
+        /// 能互動的小說（追蹤、Involve）
         /// </summary>
         /// <param name="query">小說查詢</param>
-        /// <returns>沒有刪除也沒有被封鎖的小說</returns>
-        public static IQueryable<Novel> WhereInteractable(this IQueryable<Novel> query)
-            => query.Where(NovelInteractable);
+        /// <param name="profileId">要互動的會員；私人房間只有作者與成員可以</param>
+        /// <returns>這位會員能互動的小說</returns>
+        public static IQueryable<Novel> WhereInteractable(this IQueryable<Novel> query, string? profileId)
+            => query.Where(NovelInteractable(profileId));
+
+        /// <summary>
+        /// 能發言的小說（評論）
+        /// </summary>
+        /// <param name="query">小說查詢</param>
+        /// <param name="profileId">要發言的會員</param>
+        /// <returns>這位會員能發言的小說</returns>
+        public static IQueryable<Novel> WhereCommentable(this IQueryable<Novel> query, string? profileId)
+            => query.Where(NovelCommentable(profileId));
+
+        /// <summary>
+        /// 私人房間以外的小說；小說本身看不看得到要另外用 <c>WhereReadable</c> 篩選
+        /// </summary>
+        /// <param name="query">小說查詢</param>
+        /// <returns>所有人都能看的小說</returns>
+        public static IQueryable<Novel> WhereNotPrivate(this IQueryable<Novel> query)
+            => query.Where(NovelNotPrivate);
+
+        /// <summary>
+        /// 會員對一部小說能不能互動、能不能發言，給詳情頁決定要不要顯示按鈕。公開又沒有限制發言的小說不必查成員名單
+        /// </summary>
+        /// <param name="query">小說查詢</param>
+        /// <param name="novel">小說</param>
+        /// <param name="profileId">會員；未登入時為 null</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>能不能互動與發言；未登入的訪客看公開的小說時，回傳的是登入後可以做的事</returns>
+        public static async Task<NovelAccess> GetAccessAsync(this IQueryable<Novel> query, Novel novel, string? profileId, CancellationToken cancellationToken = default)
+        {
+            if (novel.IsDeleted || novel.Block)
+            {
+                return new NovelAccess(CanInteract: false, CanComment: false);
+            }
+
+            if (novel.Visibility == NovelVisibility.Public && novel.CommentPolicy == NovelCommentPolicy.Everyone)
+            {
+                return new NovelAccess(CanInteract: true, CanComment: true);
+            }
+
+            return new NovelAccess(
+                CanInteract: await query.WhereInteractable(profileId).AnyAsync(n => n.NovelID == novel.NovelID, cancellationToken),
+                CanComment: await query.WhereCommentable(profileId).AnyAsync(n => n.NovelID == novel.NovelID, cancellationToken));
+        }
+
+        /// <summary>
+        /// 私人房間以外的小說。閱讀、留言、投票等活動在私人房間裡不計入成就，也不發虛擬 In 幣（Issue #396）
+        /// </summary>
+        /// <typeparam name="T">資料的型別</typeparam>
+        /// <param name="query">查詢</param>
+        /// <param name="novel">指向小說的導覽屬性；一定要有值（可為 null 的外鍵要先篩掉 null）</param>
+        /// <returns>指向的小說不是私人房間的資料</returns>
+        public static IQueryable<T> WhereNovelNotPrivate<T>(this IQueryable<T> query, Expression<Func<T, Novel>> novel)
+            => query.Where(On(novel, NovelNotPrivate));
+
+        /// <summary>
+        /// 不在私人房間裡的評論（Issue #396）
+        /// </summary>
+        /// <param name="query">評論查詢</param>
+        /// <returns>文章的評論，以及所在的小說不是私人房間的評論</returns>
+        public static IQueryable<Comment> WhereNotPrivate(this IQueryable<Comment> query)
+            => query.Where(c => (c.NovelID == null || c.Novel!.Visibility == NovelVisibility.Public)
+                && (c.EpisodeID == null || c.Episode!.Novel!.Visibility == NovelVisibility.Public));
 
         /// <summary>
         /// 能互動的文章（包含公告與意見回饋，不篩選類型）
@@ -183,7 +255,7 @@ namespace DataAccess.Services
             => query.Where(ArticleInteractable);
 
         /// <summary>
-        /// 能互動的章節（評論、安價、舉辦投票）
+        /// 能互動的章節（投票、舉辦投票）
         /// </summary>
         /// <param name="query">章節查詢</param>
         /// <param name="profileId">要互動的會員；還沒發布的章節只有作者可以</param>
@@ -193,7 +265,17 @@ namespace DataAccess.Services
             => query.Where(EpisodeInteractable(profileId, nowUtc));
 
         /// <summary>
-        /// 能互動的評論（回覆、贊同、安價）：評論沒有被封鎖，所在的作品也能互動
+        /// 能發言的章節（評論、安價）
+        /// </summary>
+        /// <param name="query">章節查詢</param>
+        /// <param name="profileId">要發言的會員；還沒發布的章節只有作者可以</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <returns>這位會員能發言的章節</returns>
+        public static IQueryable<Episode> WhereCommentable(this IQueryable<Episode> query, string? profileId, DateTime nowUtc)
+            => query.Where(EpisodeCommentable(profileId, nowUtc));
+
+        /// <summary>
+        /// 能互動的評論（贊同）：評論沒有被封鎖，所在的作品也能互動
         /// </summary>
         /// <param name="query">評論查詢</param>
         /// <param name="profileId">要互動的會員</param>
@@ -202,7 +284,19 @@ namespace DataAccess.Services
         public static IQueryable<Comment> WhereInteractable(this IQueryable<Comment> query, string? profileId, DateTime nowUtc)
             => query
                 .Where(c => !c.Block)
-                .Where(OnContent(NovelInteractable, EpisodeInteractable(profileId, nowUtc), ArticleInteractable));
+                .Where(OnContent(NovelInteractable(profileId), EpisodeInteractable(profileId, nowUtc), ArticleInteractable));
+
+        /// <summary>
+        /// 能發言的評論（回覆、安價）：評論沒有被封鎖，所在的作品也能發言
+        /// </summary>
+        /// <param name="query">評論查詢</param>
+        /// <param name="profileId">要發言的會員</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <returns>這位會員能發言的評論</returns>
+        public static IQueryable<Comment> WhereCommentable(this IQueryable<Comment> query, string? profileId, DateTime nowUtc)
+            => query
+                .Where(c => !c.Block)
+                .Where(OnContent(NovelCommentable(profileId), EpisodeCommentable(profileId, nowUtc), ArticleInteractable));
 
         /// <summary>
         /// 小說看不看得到
@@ -211,15 +305,18 @@ namespace DataAccess.Services
         /// <returns>條件</returns>
         private static Expression<Func<Novel, bool>> NovelReadable(ContentViewer viewer)
         {
-            // 訪客只看得到公開的，條件和能互動的相同；直接用它，SQL 不會多出一定不成立的條件
+            // 訪客只看得到公開的；直接用它，SQL 不會多出一定不成立的條件
             if (viewer == ContentViewer.Anonymous)
             {
-                return NovelInteractable;
+                return NovelOpen;
             }
 
             var profileId = viewer.ProfileId;
             var canModerate = viewer.CanModerateNovels;
-            return n => canModerate || (!n.IsDeleted && (!n.Block || n.ProfileID == profileId));
+            return n => canModerate
+                || (!n.IsDeleted
+                    && (n.ProfileID == profileId
+                        || (!n.Block && (n.Visibility == NovelVisibility.Public || n.Members!.Any(m => m.ProfileId == profileId)))));
         }
 
         /// <summary>
@@ -251,7 +348,7 @@ namespace DataAccess.Services
             {
                 return And(
                     e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc),
-                    On<Episode, Novel>(e => e.Novel!, NovelInteractable));
+                    On<Episode, Novel>(e => e.Novel!, NovelOpen));
             }
 
             var profileId = viewer.ProfileId;
@@ -273,9 +370,38 @@ namespace DataAccess.Services
             => OnContent(NovelReadable(viewer), EpisodeReadable(viewer, nowUtc), ArticleReadable(viewer));
 
         /// <summary>
+        /// 小說是不是所有人都看得到
+        /// </summary>
+        private static readonly Expression<Func<Novel, bool>> NovelOpen = n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public;
+
+        /// <summary>
+        /// 小說是不是私人房間以外的
+        /// </summary>
+        private static readonly Expression<Func<Novel, bool>> NovelNotPrivate = n => n.Visibility == NovelVisibility.Public;
+
+        /// <summary>
         /// 小說能不能互動
         /// </summary>
-        private static readonly Expression<Func<Novel, bool>> NovelInteractable = n => !n.IsDeleted && !n.Block;
+        /// <param name="profileId">要互動的會員；未登入時為 null</param>
+        /// <returns>條件</returns>
+        private static Expression<Func<Novel, bool>> NovelInteractable(string? profileId)
+            => profileId == null
+                ? NovelOpen
+                : n => !n.IsDeleted
+                    && !n.Block
+                    && (n.Visibility == NovelVisibility.Public || n.ProfileID == profileId || n.Members!.Any(m => m.ProfileId == profileId));
+
+        /// <summary>
+        /// 小說能不能發言。只有成員能看的作品一律只有成員能發言，不看 <see cref="Novel.CommentPolicy"/>
+        /// </summary>
+        /// <param name="profileId">要發言的會員；未登入時為 null</param>
+        /// <returns>條件</returns>
+        private static Expression<Func<Novel, bool>> NovelCommentable(string? profileId)
+            => n => !n.IsDeleted
+                && !n.Block
+                && ((n.Visibility == NovelVisibility.Public && n.CommentPolicy == NovelCommentPolicy.Everyone)
+                    || n.ProfileID == profileId
+                    || n.Members!.Any(m => m.ProfileId == profileId));
 
         /// <summary>
         /// 文章能不能互動
@@ -289,9 +415,25 @@ namespace DataAccess.Services
         /// <param name="nowUtc">現在時間（UTC）</param>
         /// <returns>條件</returns>
         private static Expression<Func<Episode, bool>> EpisodeInteractable(string? profileId, DateTime nowUtc)
-            => And(
-                e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc || e.Novel!.ProfileID == profileId),
-                On<Episode, Novel>(e => e.Novel!, NovelInteractable));
+            => And(EpisodeActive(profileId, nowUtc), On<Episode, Novel>(e => e.Novel!, NovelInteractable(profileId)));
+
+        /// <summary>
+        /// 章節能不能發言
+        /// </summary>
+        /// <param name="profileId">要發言的會員</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <returns>條件</returns>
+        private static Expression<Func<Episode, bool>> EpisodeCommentable(string? profileId, DateTime nowUtc)
+            => And(EpisodeActive(profileId, nowUtc), On<Episode, Novel>(e => e.Novel!, NovelCommentable(profileId)));
+
+        /// <summary>
+        /// 章節本身沒有刪除，而且已經發布（作者例外）；不看所屬的小說
+        /// </summary>
+        /// <param name="profileId">會員</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <returns>條件</returns>
+        private static Expression<Func<Episode, bool>> EpisodeActive(string? profileId, DateTime nowUtc)
+            => e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc || e.Novel!.ProfileID == profileId);
 
         /// <summary>
         /// 依評論掛在哪一種作品套用對應的條件

@@ -204,6 +204,36 @@ namespace InvolverTest.Controllers
             Assert.That(await check.Messages.CountAsync(), Is.EqualTo(works ? 2 : 1));
         }
 
+        [Test]
+        public async Task MessageEndpoints_WhenOnlyMembersCanComment_NonMembersCanOnlyAgree()
+        {
+            var messageId = await AddMessageAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                // 作品改到別人名下，登入的人就不是作者，也不是成員
+                setup.Users.Add(new InvolverUser { Id = "owner", UserName = "owner" });
+                setup.Profiles.Add(new Profile { ProfileID = "owner", UserName = "owner", SeqNo = 99 });
+                await setup.SaveChangesAsync();
+                await setup.Novels.ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.CommentPolicy, NovelCommentPolicy.MembersOnly)
+                    .SetProperty(n => n.ProfileID, "owner"));
+            }
+
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context);
+
+            var create = await controller.CreateMessageAsync(new() { CommentId = CommentId, Content = "新的回覆" });
+            var agree = await controller.AgreeAsync(messageId, CancellationToken.None);
+            var update = await controller.UpdateMessageAsync(messageId, new() { Content = "改過的回覆" });
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(create.Result, Is.InstanceOf<NotFoundObjectResult>());
+                Assert.That(agree, Is.InstanceOf<OkObjectResult>());
+                Assert.That(update.Result, Is.InstanceOf<NotFoundResult>());
+            });
+        }
+
         [TestCase(false, true)]
         [TestCase(true, false)]
         public async Task GetMessages_ByAnonymousAndNovelState_ReturnsOnlyWhenPublic(bool isNovelDeleted, bool found)

@@ -1,0 +1,96 @@
+@model DataAccess.Models.NovelModel.Novel
+@using DataAccess.Common
+
+@*
+    作品頁的成員名單對話框（Issue #396），作者與成員共用：作者可以移除成員、管理邀請連結，成員可以退出。
+    由標題下方的成員按鈕打開，網址帶 #members 時自動打開（通知、建立私人房間後與編輯作品頁的連結）。
+    互動由 /js/components/novel-members-dialog.js 處理；第一次打開才掛載 Vue 並載入名單，模板放在 <template> 裡。
+*@
+@Html.AntiForgeryToken()
+<div class="modal fade novel-members" data-novel-members-dialog data-novel-id="@Model.NovelID" data-fallback-avatar="@ImagePlaceholder.Avatar"
+     tabindex="-1" aria-labelledby="novel-members-title" aria-hidden="true">
+    <template data-novel-members-template>
+        <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="novel-members-title" ref="title" tabindex="-1">成員名單<span v-if="roster">（{{ roster.members.length }}／@Parameters.MaxNovelMembers）</span></h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body">
+                    <div v-if="isLoading" class="text-center text-body-secondary py-3">
+                        <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>正在載入名單…
+                    </div>
+                    <template v-if="roster">
+                        <p class="small text-body-secondary">
+                            <template v-if="roster.isPrivate">私人房間：只有作者、成員和網站管理者看得到內容。</template>
+                            <template v-else-if="roster.isRestricted">所有人都能閱讀與投票，只有作者和成員能發言。</template>
+                            <template v-else>這部作品是公開的，成員沒有額外的權限。<template v-if="roster.isAuthor">要限制誰能看或發言，請到<a asp-page="/Novels/Edit" asp-route-id="@Model.NovelID">編輯作品</a>的進階設定。</template></template>
+                            這份名單只有作者和成員看得到。
+                        </p>
+
+                        <section v-if="roster.isAuthor" class="novel-members__invite" aria-labelledby="novel-members-invite-title">
+                            <h3 id="novel-members-invite-title" class="h6">邀請連結</h3>
+                            <template v-if="roster.inviteUrl">
+                                <div class="input-group">
+                                    <input type="text" class="form-control" :value="roster.inviteUrl" readonly aria-label="邀請連結" ref="inviteUrl">
+                                    <button type="button" class="btn btn-primary" ref="copyInvite" @@click="copyInviteAsync"><i class="fas fa-copy me-1" aria-hidden="true"></i>複製</button>
+                                </div>
+                                <p class="small text-body-secondary mt-1 mb-2">登入的會員打開就能加入。連結沒有期限，只傳給你想邀請的人。</p>
+                                <div v-if="confirming === 'invite'" class="novel-members__confirm">
+                                    <p class="mb-2">目前的連結會失效，已經加入的成員不受影響。</p>
+                                    <button type="button" class="btn btn-primary" ref="confirm" @@click="createInviteAsync">確定重新產生</button>
+                                    <button type="button" class="btn btn-outline-secondary" @@click="cancelConfirming">取消</button>
+                                </div>
+                                <button v-else type="button" class="btn btn-outline-secondary" data-confirm-key="invite" @@click="startConfirming('invite')"><i class="fas fa-rotate me-1" aria-hidden="true"></i>重新產生連結</button>
+                            </template>
+                            <template v-else>
+                                <p class="small text-body-secondary mb-2">產生連結後傳給想邀請的人，登入後打開就能加入。</p>
+                                <button type="button" class="btn btn-primary" @@click="createInviteAsync"><i class="fas fa-link me-1" aria-hidden="true"></i>產生邀請連結</button>
+                            </template>
+                            <p v-if="roster.members.length >= @Parameters.MaxNovelMembers" class="small text-body-secondary mt-2 mb-0">成員已滿，有人退出或被移除後才能再加入。</p>
+                        </section>
+
+                        <ul class="novel-members__list" aria-label="作者與成員">
+                            <li v-for="person in people" :key="person.id">
+                                <div class="novel-members__item">
+                                    <a class="novel-members__person" :href="person.profileUrl">
+                                        <img class="novel-members__avatar" loading="lazy" :src="person.imageUrl" alt="" width="40" height="40" @@error="showFallbackAvatar">
+                                        <span class="novel-members__name">{{ person.name }}</span>
+                                        <span v-if="person.id === roster.author.id" class="work-flag">作者</span>
+                                        <span v-if="person.isYou" class="work-flag work-flag--tertiary">你</span>
+                                    </a>
+                                    <button v-if="roster.isAuthor && !person.isYou && confirming !== person.id" type="button" class="btn btn-outline-secondary novel-members__action"
+                                            :data-confirm-key="person.id" :aria-label="'移除成員 ' + person.name" @@click="startConfirming(person.id)">移除</button>
+                                </div>
+                                <div v-if="confirming === person.id" class="novel-members__confirm">
+                                    <p class="mb-2">要移除「{{ person.name }}」嗎？對方會收到通知，之前的留言會保留。邀請連結也會失效，要再邀請別人得產生新的連結。</p>
+                                    <button type="button" class="btn btn-danger" ref="confirm" @@click="deleteMemberAsync(person)">確定移除</button>
+                                    <button type="button" class="btn btn-outline-secondary" @@click="cancelConfirming">取消</button>
+                                </div>
+                            </li>
+                        </ul>
+                        <p v-if="roster.members.length === 0" class="text-body-secondary mb-0">還沒有其他成員。</p>
+                    </template>
+
+                    <p v-if="error" class="text-danger mt-2 mb-0" role="alert">{{ error }}</p>
+                    <p class="small text-body-secondary mt-2 mb-0" role="status">{{ status }}</p>
+                </div>
+                <div class="modal-footer">
+                    <div v-if="confirming === 'leave'" class="novel-members__confirm novel-members__confirm--footer">
+                        <p class="mb-2">{{ roster.isPrivate ? '退出後看不到裡面的內容，' : '' }}要有作者的邀請連結才能再加入。之前的留言會保留。</p>
+                        <button type="button" class="btn btn-danger" ref="confirm" @@click="leaveNovelAsync">確定退出</button>
+                        <button type="button" class="btn btn-outline-secondary" @@click="cancelConfirming">取消</button>
+                    </div>
+                    <template v-else>
+                        <button v-if="roster && !roster.isAuthor" type="button" class="btn btn-outline-danger" data-confirm-key="leave" @@click="startConfirming('leave')">
+                            <i class="fas fa-right-from-bracket me-1" aria-hidden="true"></i>{{ roster.isPrivate ? '退出私人房間' : '退出成員名單' }}
+                        </button>
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">關閉</button>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </template>
+</div>
+
+<script src="~/js/components/novel-members-dialog.js" type="module" asp-append-version="true"></script>

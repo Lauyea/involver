@@ -18,6 +18,10 @@
         {
             <button type="button" @@click="showNewCommentModal()" class="btn btn-primary comment-toolbar__new"><i class="fas fa-pen me-2" aria-hidden="true"></i>新增評論</button>
         }
+        else if (Model.ReadOnlyNotice != null)
+        {
+            <p class="text-body-secondary mb-0"><i class="fas fa-user-lock me-1" aria-hidden="true"></i>@Model.ReadOnlyNotice</p>
+        }
 
         <div v-if="ownerId" class="form-check comment-toolbar__filter">
             <input class="form-check-input" type="checkbox" v-model="authorOnly" id="@(Model.InstanceId)-author-only">
@@ -462,7 +466,7 @@
                             </button>
                             <span class="text-body-secondary small">採用 {{ adoptedAnkaCount }} 則</span>
                         </div>
-                        <p v-if="currentCommentForMessages && !canInteractWith(currentCommentForMessages)" class="text-body-secondary mb-0">這則評論目前不能回覆。</p>
+                        <p v-if="currentCommentForMessages && !canReplyTo(currentCommentForMessages)" class="text-body-secondary mb-0">@(Model.ReadOnlyNotice ?? "這則評論目前不能回覆。")</p>
                         <form v-else data-js-submit @@submit.prevent="createNewMessageAsync">
                             <div class="mb-3">
                                 <label for="@(Model.InstanceId)-message-content" class="form-label">新增留言</label>

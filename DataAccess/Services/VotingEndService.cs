@@ -246,6 +246,17 @@ namespace DataAccess.Services
                 return;
             }
 
+            // 私人房間只通知還是成員的投票者（Issue #396）
+            var audience = await PrivateNovelAudience.LoadAsync(context, [voting.NovelID], cancellationToken);
+            var recipients = votes
+                .Where(v => audience.Includes(voting.NovelID, v.OwnerID))
+                .DistinctBy(v => v.OwnerID)
+                .ToList();
+            if (recipients.Count == 0)
+            {
+                return;
+            }
+
             var episodeNumber = await context.Episodes
                 .WherePublished(nowUtc)
                 .Where(e => e.NovelID == voting.NovelID && !e.IsDeleted && e.EpisodeID <= voting.EpisodeID)
@@ -262,7 +273,7 @@ namespace DataAccess.Services
             var createdLocal = ToLocal(nowUtc);
 
             // 每人只投一張票；保險起見同一個人只通知一次
-            foreach (var vote in votes.DistinctBy(v => v.OwnerID))
+            foreach (var vote in recipients)
             {
                 var outcome = !leaderIds.Contains(vote.OptionId)
                     ? "成了另一種可能"

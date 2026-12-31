@@ -230,6 +230,24 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task EndIfDueAsync_InPrivateNovel_NotifiesOnlyVotersWhoAreStillMembers()
+        {
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: [(ReaderId, 0), (Reader2Id, 1)]);
+            await using (var setup = _database.CreateContext())
+            {
+                (await setup.Novels.SingleAsync()).Visibility = NovelVisibility.MembersOnly;
+                setup.NovelMembers.Add(new NovelMember { NovelId = 1, ProfileId = ReaderId, JoinedAt = Now });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var ended = await CreateService(context).EndIfDueAsync(VotingId, Now);
+
+            Assert.That(ended, Is.True);
+            Assert.That(await context.Notifications.Select(n => n.ProfileID).ToListAsync(), Is.EqualTo(new[] { ReaderId }));
+        }
+
+        [Test]
         public async Task EndIfDueAsync_WhenNovelBlocked_EndsWithoutNotifying()
         {
             await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: [(ReaderId, 0)]);

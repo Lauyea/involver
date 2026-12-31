@@ -25,7 +25,7 @@
             <header class="content-head novel-hero__head">
                 <a class="content-head__eyebrow" asp-page="./Index"><i class="fas fa-book" aria-hidden="true"></i>小說</a>
                 <h1 class="content-head__title">@Model.Novel.Title</h1>
-                @if (Model.Novel.PrimeRead || Model.Novel.End || Model.Novel.Block)
+                @if (Model.Novel.PrimeRead || Model.Novel.End || Model.Novel.Block || Model.IsPrivate || Model.Novel.CommentPolicy == NovelCommentPolicy.MembersOnly)
                 {
                     <div class="content-head__flags">
                         @if (Model.Novel.PrimeRead)
@@ -36,9 +36,17 @@
                         {
                             <span class="work-flag work-flag--success"><i class="fas fa-flag-checkered" aria-hidden="true"></i>完結</span>
                         }
+                        @if (Model.IsPrivate)
+                        {
+                            <span class="work-flag" title="只有作者、成員與網站管理者看得到"><i class="fas fa-user-lock" aria-hidden="true"></i>私人房間</span>
+                        }
+                        else if (Model.Novel.CommentPolicy == NovelCommentPolicy.MembersOnly)
+                        {
+                            <span class="work-flag" title="所有人都能閱讀與投票，只有成員能評論"><i class="fas fa-user-group" aria-hidden="true"></i>成員發言</span>
+                        }
                         @if (Model.Novel.Block)
                         {
-                            <span class="work-flag work-flag--error" title="封鎖的創作會在列表上隱藏，但可以分享連結用作私人房間。如要解封請提出申請"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
+                            <span class="work-flag work-flag--error" title="被管理者封鎖，只有作者與管理者看得到"><i class="fas fa-lock" aria-hidden="true"></i>已封鎖</span>
                         }
                     </div>
                 }
@@ -106,7 +114,7 @@
                         </a>
                     }
                     @* 不公開的作品不能追蹤，已經追蹤的人仍然可以取消 *@
-                    @if (Model.UserId != null && (Model.Followed || !Model.StatusNotice.IsHidden))
+                    @if (Model.UserId != null && (Model.Followed || Model.Access.CanInteract))
                     {
                         <button type="button" onclick="FollowNovel(this, @Model.Novel.NovelID)" class="btn @(Model.Followed ? "btn-secondary" : "btn-primary") novel-hero__button">@(Model.Followed ? "取消追蹤" : "追蹤創作")</button>
                     }
@@ -116,7 +124,7 @@
                     }
                     @* 贊助者頁本身有最近／本月／全部的切換，這裡只放一個入口 *@
                     <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/Involvers" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-users me-1" aria-hidden="true"></i>贊助者</a>
-                    @if (!Model.StatusNotice.IsHidden && (Model.UserId == null || Model.UserId != Model.Novel.ProfileID))
+                    @if (Model.Access.CanInteract && (Model.UserId == null || Model.UserId != Model.Novel.ProfileID))
                     {
                         <a class="btn btn-outline-primary novel-hero__button" asp-page="/Involvings/InvolveNovel" asp-route-id="@Model.Novel.NovelID"><i class="fas fa-coins me-1" aria-hidden="true"></i>Involve</a>
                     }
@@ -165,7 +173,7 @@
                 </section>
             }
 
-            @if (!Model.StatusNotice.IsHidden)
+            @if (!Model.StatusNotice.IsHidden && !Model.IsPrivate)
             {
                 <div class="novel-hero__list-actions">
                     @await Component.InvokeAsync("ContentListActions", new { contentType = DataAccess.Models.Recommendation.RecommendationContentType.Novel, contentId = Model.Novel.NovelID, title = Model.Novel.Title })
@@ -219,7 +227,7 @@
 
         <section class="content-sheet" aria-labelledby="novel-comments-title">
             <h2 id="novel-comments-title" class="content-section-title">評論</h2>
-            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Novels, fromID = Model.Novel.NovelID, isReadOnly = Model.StatusNotice.IsHidden })
+            @await Component.InvokeAsync("CommentSection", new { from = Parameters.Novels, fromID = Model.Novel.NovelID, isReadOnly = !Model.Access.CanComment, readOnlyNotice = Model.StatusNotice.IsHidden ? null : "只有成員能發言。" })
         </section>
     </div>
     <div class="col-lg-3">
@@ -230,7 +238,12 @@
     </div>
 </div>
 
-@if (!Model.StatusNotice.IsHidden)
+@if (Model.CanViewMembers)
+{
+    <partial name="_NovelMembersDialogPartial" model="Model.Novel" />
+}
+
+@if (!Model.StatusNotice.IsHidden && !Model.IsPrivate)
 {
     <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Novel, Model.Novel.NovelID.ToString())" />
 }

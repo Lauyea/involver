@@ -200,6 +200,7 @@ services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<ISeriesService, SeriesService>();
 services.AddScoped<ISideStoryService, SideStoryService>();
 services.AddScoped<ICoreReaderService, CoreReaderService>();
+services.AddScoped<INovelMemberService, NovelMemberService>();
 services.AddScoped<IAnkaService, AnkaService>();
 services.AddScoped<IVotingSummaryService, VotingSummaryService>();
 services.AddScoped<ICharacterRecruitmentService, CharacterRecruitmentService>();

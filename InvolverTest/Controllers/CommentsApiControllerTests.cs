@@ -763,6 +763,8 @@ namespace InvolverTest.Controllers
         [TestCase("deleted", false)]
         [TestCase("episode-deleted", false)]
         [TestCase("scheduled", false)]
+        [TestCase("private", false)]
+        [TestCase("private-member", true)]
         [TestCase("open", true)]
         public async Task CommentEndpoints_ByReaderAndContentState_WorkOnlyWhenPublic(string state, bool works)
         {
@@ -787,6 +789,51 @@ namespace InvolverTest.Controllers
             await using var check = _database.CreateContext();
             Assert.That(await check.Comments.CountAsync(), Is.EqualTo(works ? 2 : 1));
             Assert.That(await check.Agrees.CountAsync(), Is.EqualTo(works ? 1 : 0));
+        }
+
+        [TestCase("open", 1)]
+        [TestCase("private-member", 0)]
+        public async Task CommentAndAgree_InPrivateNovel_DoNotCompleteMissions(string state, int expected)
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await SetStateAsync(state);
+            await using var context = _database.CreateContext();
+            var missionService = Substitute.For<IMissionService>();
+            var controller = CreateController(context, ReaderId, missionService: missionService);
+
+            await controller.CreateCommentAsync(new CreateCommentDto { Content = "<p>新的</p>", From = "episodes", FromID = EpisodeId }, CancellationToken.None);
+            await controller.ToggleAgreeAsync(commentId, CancellationToken.None);
+
+            await missionService.Received(expected).CompleteAsync(ReaderId, MissionType.LeaveComment, Arg.Any<CancellationToken>());
+            await missionService.Received(expected).CompleteAsync(AuthorId, MissionType.BeAgreed, Arg.Any<CancellationToken>());
+        }
+
+        [TestCase("members-comment", false)]
+        [TestCase("members-comment-member", true)]
+        public async Task CommentEndpoints_WhenOnlyMembersCanComment_NonMembersCanStillAgree(string state, bool isMember)
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await SetStateAsync(state);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+
+            var list = (OkObjectResult)await controller.GetCommentsAsync("episodes", EpisodeId);
+            var create = await controller.CreateCommentAsync(new CreateCommentDto { Content = "<p>新的</p>", From = "episodes", FromID = EpisodeId }, CancellationToken.None);
+            var agree = await controller.ToggleAgreeAsync(commentId, CancellationToken.None);
+            var update = await controller.UpdateCommentAsync(commentId, new UpdateCommentDto { Content = "<p>改過了</p>" }, CancellationToken.None);
+
+            var listed = ((IEnumerable<CommentDto>)list.Value!).Single();
+            Assert.Multiple(() =>
+            {
+                Assert.That(listed.CanInteract, Is.True);
+                Assert.That(listed.CanReply, Is.EqualTo(isMember));
+                Assert.That(listed.CanEdit, Is.EqualTo(isMember));
+                Assert.That(create, Is.InstanceOf(isMember ? typeof(CreatedAtActionResult) : typeof(NotFoundObjectResult)));
+                Assert.That(agree, Is.InstanceOf<OkObjectResult>());
+                Assert.That(update, Is.InstanceOf(isMember ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+            });
         }
 
         [Test]
@@ -850,6 +897,13 @@ namespace InvolverTest.Controllers
             episode.Novel.IsDeleted = state == "deleted";
             episode.IsDeleted = state == "episode-deleted";
             episode.PublishAt = state == "scheduled" ? DateTime.UtcNow.AddDays(1) : null;
+            episode.Novel.Visibility = state.StartsWith("private") ? NovelVisibility.MembersOnly : NovelVisibility.Public;
+            episode.Novel.CommentPolicy = state.StartsWith("members-comment") ? NovelCommentPolicy.MembersOnly : NovelCommentPolicy.Everyone;
+            if (state.EndsWith("-member"))
+            {
+                setup.NovelMembers.Add(new NovelMember { NovelId = episode.NovelID, ProfileId = ReaderId, JoinedAt = DateTime.UtcNow });
+            }
+
             await setup.SaveChangesAsync();
         }
 

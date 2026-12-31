@@ -383,7 +383,15 @@ const createCommentSectionApp = (el) => createApp({
             this.scrollToHash(focusId, shouldOpenMessages);
         },
         /**
-         * 能不能回覆與贊同這則評論：所在的作品公開，評論也沒有被封鎖。伺服器另外檢查
+         * 能不能回覆這則評論：所在的作品能發言，評論也沒有被封鎖。伺服器另外檢查
+         * @param {Object} comment - 評論
+         * @returns {boolean} 可以回覆時為 true
+         */
+        canReplyTo(comment) {
+            return comment.canReply && !comment.isBlocked;
+        },
+        /**
+         * 能不能贊同這則評論：所在的作品能互動，評論也沒有被封鎖。伺服器另外檢查
          * @param {Object} comment - 評論
          * @returns {boolean} 可以互動時為 true
          */

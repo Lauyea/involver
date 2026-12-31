@@ -580,7 +580,7 @@ public class CharacterRecruitmentService(
 
         var episode = await context.Episodes
             .Where(e => e.EpisodeID == episodeId && !e.IsDeleted && e.Novel!.SeriesId != null && !e.Novel.Series!.IsDeleted)
-            .Select(e => new { e.Title, e.PublishAt, SeriesId = e.Novel!.SeriesId!.Value, AuthorId = e.Novel.ProfileID, e.Novel.Block })
+            .Select(e => new { e.Title, e.PublishAt, SeriesId = e.Novel!.SeriesId!.Value, AuthorId = e.Novel.ProfileID, IsHidden = e.Novel.Block || e.Novel.Visibility != NovelVisibility.Public })
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
         if (episode == null)
@@ -626,8 +626,8 @@ public class CharacterRecruitmentService(
             await SaveMarksAsync(added.Select(s => s.CharacterSubmissionId));
         }
 
-        // 被封鎖的小說只有作者與管理者看得到，不通知原創者
-        if (episode.PublishAt > nowUtc || episode.Block)
+        // 被封鎖的小說與私人房間，原創者不一定看得到，不通知
+        if (episode.PublishAt > nowUtc || episode.IsHidden)
         {
             return;
         }

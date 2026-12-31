@@ -13,7 +13,7 @@
 // 連線字串：環境變數 INVOLVER_DEV_CONNECTION，預設為本機 .\SQLEXPRESS 的 Involver 資料庫。
 // 這支工具會新增與刪除資料，只能連本機資料庫；連到其他主機會直接停止。
 // 所有種子帳號的 ProfileID 都以 00000000-de00- 開頭，作品標題都以「[DEV]」開頭。
-// 另外建立一批「看不到的內容」（被封鎖、已刪除、還沒發布），標題與內文都有 VIS- 開頭的代碼，給 Tools/AuthzProbe 檢查有沒有從哪個入口露出來。
+// 另外建立一批「看不到的內容」（被封鎖、已刪除、還沒發布、私人房間），標題與內文都有 VIS- 開頭的代碼，給 Tools/AuthzProbe 檢查有沒有從哪個入口露出來。
 // 角色需要的 AspNetRoles 不存在時會自動建立（名稱與 Involver/Authorization/*/*Operations.cs 相同）。
 
 using System.Text;
@@ -303,7 +303,7 @@ async Task SeedAsync()
     Console.WriteLine($"已建立 {accounts.Length} 個測試帳號、5 部小說、2 篇文章、1 則意見回饋、1 個系列、4 份清單，以及 AuthzProbe 用的看不到的內容。");
 }
 
-// 被封鎖、已刪除、還沒發布的內容各一份，底下有讀者的評論、回覆、投票、追蹤、清單等資料：
+// 被封鎖、已刪除、還沒發布的內容與私人房間各一份，底下有讀者的評論、回覆、投票、追蹤、清單等資料：
 // 作品看不到時，這些資料的入口（個人頁、清單、系列）也不能露出它。瀏覽數設得很高，條件漏掉時會排在列表最前面
 void AddHiddenContent(ApplicationDbContext context, Tag? category, Series series)
 {
@@ -364,7 +364,7 @@ void AddHiddenContent(ApplicationDbContext context, Tag? category, Series series
         return episode;
     }
 
-    Novel AddNovel(string code, bool isBlocked, bool isDeleted)
+    Novel AddNovel(string code, bool isBlocked, bool isDeleted, bool isPrivate = false)
     {
         var novel = new Novel
         {
@@ -374,6 +374,7 @@ void AddHiddenContent(ApplicationDbContext context, Tag? category, Series series
             CreateTime = now,
             UpdateTime = now,
             Block = isBlocked,
+            Visibility = isPrivate ? NovelVisibility.MembersOnly : NovelVisibility.Public,
             IsDeleted = isDeleted,
             TotalViews = highViews,
             DailyView = highViews,
@@ -420,6 +421,25 @@ void AddHiddenContent(ApplicationDbContext context, Tag? category, Series series
 
     AddNovel("VIS-NOVEL-BLOCKED", isBlocked: true, isDeleted: false);
     AddNovel("VIS-NOVEL-DELETED", isBlocked: false, isDeleted: true);
+
+    // 私人房間（Issue #396）：讀者是成員，其他會員不是
+    var privateNovel = AddNovel("VIS-NOVEL-PRIVATE", isBlocked: false, isDeleted: false, isPrivate: true);
+    context.NovelMembers.Add(new NovelMember { Novel = privateNovel, ProfileId = reader, JoinedAt = DateTime.UtcNow });
+
+    // 所有人都能看、只有成員能發言的小說：讀者是成員，新會員可以投票但不能評論
+    var membersComment = new Novel
+    {
+        Title = $"{TitlePrefix}只有成員能發言的小說",
+        Introduction = "【測試資料】所有人都能閱讀與投票，只有成員能評論。",
+        ProfileID = author,
+        CreateTime = now.AddDays(-14),
+        UpdateTime = now.AddDays(-14),
+        CommentPolicy = NovelCommentPolicy.MembersOnly,
+        Tags = category is null ? [] : [category],
+    };
+    context.NovelMembers.Add(new NovelMember { Novel = membersComment, ProfileId = reader, JoinedAt = DateTime.UtcNow });
+    var membersEpisode = new Episode { Title = "第 1 章", Content = "<p>【測試資料】公開的跑團過程。</p>", OwnerID = author, Novel = membersComment, UpdateTime = now.AddDays(-14), NotifiedAt = DateTime.UtcNow };
+    context.Comments.Add(new Comment { Content = "<p>【測試評論】成員的行動。</p>", ProfileID = reader, Episode = membersEpisode, UpdateTime = now });
 
     // 公開小說裡看不到的章節與被封鎖的評論；小說本身是公開的，所以不帶代碼
     var open = new Novel

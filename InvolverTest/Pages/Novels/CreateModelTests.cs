@@ -52,6 +52,7 @@ namespace InvolverTest.Pages.Novels
         private ITagService _tagService = null!;
         private ICategoryService _categoryService = null!;
         private ISeriesService _seriesService = null!;
+        private INovelMemberService _memberService = null!;
         private ServiceProvider _services = null!;
 
         [SetUp]
@@ -94,6 +95,9 @@ namespace InvolverTest.Pages.Novels
                 .ResolveAsync(Arg.Any<RecommendationContentType>(), Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<SeriesFieldsInput>(), Arg.Any<CancellationToken>())
                 .Returns(new SeriesAssignmentResult());
 
+            _memberService = Substitute.For<INovelMemberService>();
+            _memberService.HasPrivateSlotAsync(AuthorId, Arg.Any<CancellationToken>()).Returns(true);
+
             // TryUpdateModelAsync 需要 MVC 的模型繫結與驗證服務
             var services = new ServiceCollection();
             services.AddLogging();
@@ -106,6 +110,37 @@ namespace InvolverTest.Pages.Novels
         {
             _services.Dispose();
             _database.Dispose();
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithPrivateRoom_SavesVisibilityAndOpensMemberList()
+        {
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null, visibility: NovelVisibility.MembersOnly);
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            var redirect = result as RedirectToPageResult;
+            Assert.That((redirect?.PageName, redirect?.Fragment), Is.EqualTo(("./Details", "members")));
+            var novel = context.Novels.Single();
+            Assert.That(novel.Visibility, Is.EqualTo(NovelVisibility.MembersOnly));
+            Assert.That(novel.Block, Is.False);
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public async Task OnPostAsync_WithPrivateRoomThatIsNotAllowed_ShowsErrorAndSavesNothing(bool hasSlot, bool primeRead)
+        {
+            _memberService.HasPrivateSlotAsync(AuthorId, Arg.Any<CancellationToken>()).Returns(hasSlot);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, profileIdInForm: null, visibility: NovelVisibility.MembersOnly);
+            page.Novel.PrimeRead = primeRead;
+
+            var result = await page.OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(page.ErrorMessage, Is.Not.Empty);
+            Assert.That(context.Novels.Any(), Is.False);
         }
 
         [Test]
@@ -269,12 +304,15 @@ namespace InvolverTest.Pages.Novels
         /// <param name="title">表單送出的小說名稱</param>
         /// <param name="role">登入者的角色；null 為一般作者</param>
         /// <returns>頁面</returns>
-        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm, string title = "新小說", string? role = null)
+        private CreateModel CreatePage(ApplicationDbContext context, string? profileIdInForm, string title = "新小說", string? role = null, NovelVisibility visibility = NovelVisibility.Public)
         {
             var form = new Dictionary<string, StringValues>
             {
                 ["Novel.Title"] = title,
                 ["Novel.Introduction"] = Introduction,
+                ["Novel.Visibility"] = visibility.ToString(),
+                // 舊版的私人房間欄位；封鎖只能由管理者設定
+                ["Novel.Block"] = "true",
             };
             if (profileIdInForm != null)
             {
@@ -302,11 +340,11 @@ namespace InvolverTest.Pages.Novels
                 ValueProviderFactories = [new FormValueProviderFactory()],
             };
 
-            return new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService)
+            return new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService, _memberService)
             {
                 PageContext = pageContext,
                 // 模擬 [BindProperty] 綁定的結果
-                Novel = new Novel { Title = title, Introduction = Introduction, ProfileID = profileIdInForm! },
+                Novel = new Novel { Title = title, Introduction = Introduction, ProfileID = profileIdInForm!, Visibility = visibility },
             };
         }
     }

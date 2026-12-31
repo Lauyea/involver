@@ -99,7 +99,7 @@ public class SitemapService(ApplicationDbContext context, IMemoryCache cache) : 
         // 系列頁只列出有公開作品的系列，空的系列頁對搜尋引擎沒有內容
         var series = await context.Series
             .Where(s => !s.IsDeleted)
-            .Where(s => s.Novels!.Any(n => !n.IsDeleted && !n.Block) || s.Articles!.Any(a => !a.IsDeleted && !a.Block))
+            .Where(s => s.Novels!.Any(n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public) || s.Articles!.Any(a => !a.IsDeleted && !a.Block))
             .OrderBy(s => s.SeriesId)
             .Select(s => new { s.SeriesId, s.UpdateTime })
             .AsNoTracking()

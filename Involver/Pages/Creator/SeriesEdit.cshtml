@@ -57,6 +57,10 @@
                                         <span class="badge text-bg-secondary me-1">第 @work.ChainPosition @group.Unit</span>
                                     }
                                     <a asp-page="@work.Page" asp-route-id="@work.Id">@work.Title</a>
+                                    @if (work.IsPrivate)
+                                    {
+                                        <span class="badge text-bg-secondary ms-1">私人房間</span>
+                                    }
                                     @if (work.Blocked)
                                     {
                                         <span class="badge text-bg-warning ms-1">已封鎖</span>

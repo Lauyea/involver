@@ -51,8 +51,23 @@ namespace DataAccess.Models.NovelModel
         [Display(Name = "總觀看數")]
         public int TotalViews { get; set; }
 
+        /// <summary>
+        /// 管理者的違規封鎖；作者自己設的私人房間用 <see cref="Visibility"/>，兩者互不影響
+        /// </summary>
         [Display(Name = "封鎖")]
         public bool Block { get; set; }
+
+        /// <summary>
+        /// 誰能看（Issue #396）。條件由 <see cref="Services.ContentVisibility"/> 統一判斷
+        /// </summary>
+        [Display(Name = "誰能看")]
+        public NovelVisibility Visibility { get; set; } = NovelVisibility.Public;
+
+        /// <summary>
+        /// 誰能發言：評論、回覆與安價（Issue #396）。只有成員能看時，一定也只有成員能發言
+        /// </summary>
+        [Display(Name = "誰能發言")]
+        public NovelCommentPolicy CommentPolicy { get; set; } = NovelCommentPolicy.Everyone;
 
         public int DailyView { get; set; }
 
@@ -147,6 +162,11 @@ namespace DataAccess.Models.NovelModel
         /// Collection navigation to Follows
         /// </summary>
         public ICollection<Follow>? Follows { get; set; }
+
+        /// <summary>
+        /// 成員（Issue #396）；不含作者
+        /// </summary>
+        public ICollection<NovelMember>? Members { get; set; }
 
         /// <summary>
         /// Collection navigation to Tags（透過 NovelTaggings 關聯表）

@@ -33,6 +33,7 @@ namespace InvolverTest.Services
         private const int NovelId = 1;
         private const int DeletedNovelId = 2;
         private const int BlockedNovelId = 3;
+        private const int PrivateNovelId = 4;
         private const int ArticleId = 11;
         private const int AnnouncementId = 12;
         private const int FeedbackId = 13;
@@ -50,10 +51,14 @@ namespace InvolverTest.Services
             AddNovel(context, NovelId);
             AddNovel(context, DeletedNovelId, isDeleted: true);
             AddNovel(context, BlockedNovelId, block: true);
+            AddNovel(context, PrivateNovelId);
+            context.NovelMembers.Add(new NovelMember { NovelId = PrivateNovelId, ProfileId = OwnerId, JoinedAt = DateTime.UtcNow });
             AddArticle(context, ArticleId, ArticleType.General);
             AddArticle(context, AnnouncementId, ArticleType.Announcement);
             AddArticle(context, FeedbackId, ArticleType.Feedback);
             context.SaveChanges();
+            // 成員也不能把私人房間加入清單，否則公開的清單會露出作品標題
+            context.Novels.Where(n => n.NovelID == PrivateNovelId).ExecuteUpdate(s => s.SetProperty(n => n.Visibility, NovelVisibility.MembersOnly));
         }
 
         [TearDown]
@@ -220,6 +225,7 @@ namespace InvolverTest.Services
         [TestCase(RecommendationContentType.Article, FeedbackId)]
         [TestCase(RecommendationContentType.Novel, DeletedNovelId)]
         [TestCase(RecommendationContentType.Novel, BlockedNovelId)]
+        [TestCase(RecommendationContentType.Novel, PrivateNovelId)]
         [TestCase(RecommendationContentType.Novel, 999)]
         public async Task AddItemAsync_WithUnavailableWork_ReturnsNotFound(RecommendationContentType type, int workId)
         {
@@ -234,6 +240,7 @@ namespace InvolverTest.Services
         [TestCase(RecommendationContentType.Article, AnnouncementId)]
         [TestCase(RecommendationContentType.Article, FeedbackId)]
         [TestCase(RecommendationContentType.Novel, DeletedNovelId)]
+        [TestCase(RecommendationContentType.Novel, PrivateNovelId)]
         public async Task LikeAsync_WithUnavailableWork_ReturnsNotFound(RecommendationContentType type, int workId)
         {
             using var context = _database.CreateContext();

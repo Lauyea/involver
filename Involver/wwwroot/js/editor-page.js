@@ -4,7 +4,7 @@
  * - 進階設定（[data-advanced-settings]）收合時，標題下方顯示目前的設定摘要。
  *   會列入摘要的欄位加上 data-summary：
  *   - 勾選框：勾選時顯示 data-summary 的文字
- *   - 下拉選單：有值時顯示「data-summary：選項文字」；選項有 data-summary-text 時改用它
+ *   - 下拉選單：有值時顯示「data-summary：選項文字」；選項有 data-summary-text 時改用它，設成空字串代表預設值，不列入摘要
  * - 章節的發布方式：送出按鈕有 data-now-text、data-scheduled-text 時，依選擇的發布方式切換按鈕文字
  */
 
@@ -23,7 +23,7 @@ const getFieldSummary = (field) => {
   if (field instanceof HTMLSelectElement && field.value) {
     const option = field.selectedOptions[0];
     const text = option?.dataset.summaryText ?? option?.textContent.trim() ?? '';
-    return `${field.dataset.summary}：${text}`;
+    return text ? `${field.dataset.summary}：${text}` : '';
   }
 
   return '';

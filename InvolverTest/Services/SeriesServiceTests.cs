@@ -226,11 +226,12 @@ namespace InvolverTest.Services
             Assert.That(info.Sequel, Is.Null);
         }
 
-        [Test]
-        public async Task GetWorkInfoAsync_WhenNextWorkIsBlocked_SkipsIt()
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task GetWorkInfoAsync_WhenNextWorkIsHidden_SkipsIt(bool isBlocked, bool isPrivate)
         {
             await SeedNovelsAsync(AuthorId, (1, null), (2, 1), (3, 2));
-            await MarkNovelAsync(2, blocked: true);
+            await MarkNovelAsync(2, blocked: isBlocked, isPrivate: isPrivate);
             using var context = _database.CreateContext();
 
             var info = await new SeriesService(context).GetWorkInfoAsync(RecommendationContentType.Novel, 1);
@@ -427,12 +428,13 @@ namespace InvolverTest.Services
         /// <summary>
         /// 把小說標記為刪除或封鎖
         /// </summary>
-        private async Task MarkNovelAsync(int id, bool deleted = false, bool blocked = false)
+        private async Task MarkNovelAsync(int id, bool deleted = false, bool blocked = false, bool isPrivate = false)
         {
             using var context = _database.CreateContext();
             var novel = await context.Novels.SingleAsync(n => n.NovelID == id);
             novel.IsDeleted = deleted;
             novel.Block = blocked;
+            novel.Visibility = isPrivate ? NovelVisibility.MembersOnly : NovelVisibility.Public;
             await context.SaveChangesAsync();
         }
 

@@ -76,6 +76,26 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task RunAsync_InPrivateNovel_NotifiesOnlyMembers()
+        {
+            await AddFollowsAsync();
+            await AddAsync(context =>
+            {
+                context.Novels.Single().Visibility = NovelVisibility.MembersOnly;
+                context.NovelMembers.Add(new NovelMember { NovelId = 1, ProfileId = BothFollowerId, JoinedAt = Now });
+                context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5)));
+            });
+
+            await using (var context = _database.CreateContext())
+            {
+                await CreateNotifier(context).RunAsync(Now);
+            }
+
+            await using var query = _database.CreateContext();
+            Assert.That(await query.Notifications.Select(n => n.ProfileID).ToListAsync(), Is.EqualTo(new[] { BothFollowerId }));
+        }
+
+        [Test]
         public async Task RunAsync_WhenRunTwice_NotifiesOnlyOnce()
         {
             await AddFollowsAsync();

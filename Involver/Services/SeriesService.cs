@@ -275,7 +275,7 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
             return null;
         }
 
-        bool Shown(WorkNode node) => !node.IsDeleted && (includeBlocked || !node.Blocked);
+        bool Shown(WorkNode node) => includeBlocked ? !node.IsDeleted : node.IsVisible;
 
         var novels = await LoadNodesAsync(RecommendationContentType.Novel, [series.ProfileId], cancellationToken);
         var articles = await LoadNodesAsync(RecommendationContentType.Article, [series.ProfileId], cancellationToken);
@@ -303,9 +303,9 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
                 s.Title,
                 s.Description,
                 s.UpdateTime,
-                NovelCount = s.Novels!.Count(n => !n.IsDeleted && !n.Block),
+                NovelCount = s.Novels!.Count(n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public),
                 ArticleCount = s.Articles!.Count(a => !a.IsDeleted && !a.Block && a.Type == ArticleType.General),
-                NovelViews = s.Novels!.Where(n => !n.IsDeleted && !n.Block).Sum(n => (int?)n.TotalViews) ?? 0,
+                NovelViews = s.Novels!.Where(n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public).Sum(n => (int?)n.TotalViews) ?? 0,
                 ArticleViews = s.Articles!.Where(a => !a.IsDeleted && !a.Block && a.Type == ArticleType.General).Sum(a => (int?)a.TotalViews) ?? 0,
                 LastNovel = s.Novels!.Where(n => !n.IsDeleted).Max(n => (DateTime?)n.UpdateTime),
                 LastArticle = s.Articles!.Where(a => !a.IsDeleted).Max(a => (DateTime?)a.UpdateTime),
@@ -503,7 +503,8 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         DateTime CreateTime,
         int TotalViews,
         NovelSeriesRole Role = NovelSeriesRole.MainLine,
-        SideStoryStatus Status = SideStoryStatus.InProgress)
+        SideStoryStatus Status = SideStoryStatus.InProgress,
+        bool IsPrivate = false)
     {
         /// <summary>
         /// 前作關係
@@ -511,9 +512,9 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         public SequelLink Link => new(Id, PrequelId);
 
         /// <summary>
-        /// 讀者看得到（未刪除、未封鎖）
+        /// 讀者看得到（未刪除、未封鎖、不是私人房間）
         /// </summary>
-        public bool IsVisible => !IsDeleted && !Blocked;
+        public bool IsVisible => !IsDeleted && !Blocked && !IsPrivate;
     }
 
     /// <summary>
@@ -539,7 +540,8 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
                     n.CreateTime,
                     n.TotalViews,
                     n.SeriesRole,
-                    n.SideStoryStatus.WithEnd(n.End)))
+                    n.SideStoryStatus.WithEnd(n.End),
+                    n.Visibility == NovelVisibility.MembersOnly))
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
         }
@@ -601,6 +603,7 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
                 TotalViews = n.TotalViews,
                 ChainPosition = positions.TryGetValue(n.Id, out var p) ? p.Position : 0,
                 Blocked = n.Blocked,
+                IsPrivate = n.IsPrivate,
                 Role = n.Role,
                 Status = n.Status,
             })

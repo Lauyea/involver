@@ -29,7 +29,8 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ITagService tagService,
 ICategoryService categoryService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService,
+INovelMemberService memberService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 名稱去掉前後空白後的最少字數，和 <see cref="Novel.Title"/> 的 StringLength 一致
@@ -105,13 +106,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     };
 
     /// <summary>
-    /// 進階設定（系列與續作、付費限定、私人房間）有設定值時預設展開，避免作者以為沒有設定
+    /// 進階設定（系列與續作、付費限定、可見度與成員）有設定值時預設展開，避免作者以為沒有設定
     /// </summary>
     public bool ShowAdvancedSettings =>
         SeriesInput.SeriesId != null
         || SeriesInput.PrequelId != null
         || Novel?.PrimeRead == true
-        || Novel?.Block == true;
+        || AccessFields.Visibility != NovelVisibility.Public
+        || AccessFields.CommentPolicy != NovelCommentPolicy.Everyone;
+
+    /// <summary>
+    /// 誰能看、誰能發言（Issue #396）
+    /// </summary>
+    public NovelAccessFieldsViewModel AccessFields => new(Novel?.Visibility ?? NovelVisibility.Public, Novel?.CommentPolicy ?? NovelCommentPolicy.Everyone);
 
     // Use for upload file
     //[BindProperty]
@@ -151,6 +158,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             ModelState.AddModelError(
                 $"{nameof(Novel)}.{nameof(Novel.Title)}",
                 $"標題至少要有 {MinTitleLength} 個字元（不算前後空白）。");
+            return Page();
+        }
+
+        if (Novel.Visibility == NovelVisibility.MembersOnly && Novel.PrimeRead)
+        {
+            ErrorMessage = NovelAccessMessages.PrivatePrimeRead;
             return Page();
         }
 
@@ -222,7 +235,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         if (await TryUpdateModelAsync<Novel>(
             emptyNovel,
             "Novel",   // Prefix for form value.
-            n => n.Title, n => n.Introduction, n => n.PrimeRead, n => n.Block, n => n.ImageUrl))
+            n => n.Title, n => n.Introduction, n => n.PrimeRead, n => n.Visibility, n => n.CommentPolicy, n => n.ImageUrl))
         {
             //if (memoryStream.Length != 0)
             //{
@@ -237,8 +250,19 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             emptyNovel.Series = seriesResult.NewSeries;
             emptyNovel.PrequelNovelId = seriesResult.PrequelId;
 
-            Context.Novels.Add(emptyNovel);
-            await Context.SaveChangesAsync(cancellationToken);
+            // 上限的檢查會鎖住作者的資料列，和存檔放在同一個交易，連點時不會超過
+            await using (var transaction = await Context.Database.BeginTransactionAsync(cancellationToken))
+            {
+                if (emptyNovel.Visibility == NovelVisibility.MembersOnly && !await memberService.HasPrivateSlotAsync(userId, cancellationToken))
+                {
+                    ErrorMessage = NovelAccessMessages.TooManyPrivateNovels;
+                    return Page();
+                }
+
+                Context.Novels.Add(emptyNovel);
+                await Context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
 
             await tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), cancellationToken);
 
@@ -252,7 +276,10 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
             }
 
-            return RedirectToPage("./Index");
+            // 私人房間不在作品列表裡，直接到作品頁打開成員名單，讓作者邀請成員
+            return emptyNovel.Visibility == NovelVisibility.MembersOnly
+                ? RedirectToPage("./Details", pageHandler: null, routeValues: new { id = emptyNovel.NovelID }, fragment: "members")
+                : RedirectToPage("./Index");
         }
 
         return Page();
@@ -274,7 +301,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 名稱要先去掉標籤、空白與標點才能比對，SQL 做不到，所以撈出名稱在記憶體比對；只在建立小說時執行一次
         var existingNovels = await Context.Novels
             .Where(n => !n.IsDeleted)
-            .Select(n => new { n.Title, IsVisible = canViewAll || !n.Block || n.ProfileID == userId })
+            .Select(n => new { n.Title, IsVisible = canViewAll || n.ProfileID == userId || (!n.Block && (n.Visibility == NovelVisibility.Public || n.Members!.Any(m => m.ProfileId == userId))) })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 

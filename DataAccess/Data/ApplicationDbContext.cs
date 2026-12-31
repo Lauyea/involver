@@ -160,6 +160,16 @@ namespace DataAccess.Data
         public DbSet<CoreReader> CoreReaders { get; set; }
 
         /// <summary>
+        /// 作品的成員（Issue #396）
+        /// </summary>
+        public DbSet<NovelMember> NovelMembers { get; set; }
+
+        /// <summary>
+        /// 作品的邀請連結（Issue #396）
+        /// </summary>
+        public DbSet<NovelInvite> NovelInvites { get; set; }
+
+        /// <summary>
         /// 支線的角色募集（Issue #340）
         /// </summary>
         public DbSet<CharacterRecruitment> CharacterRecruitments { get; set; }
@@ -777,6 +787,31 @@ namespace DataAccess.Data
                     .WithMany()
                     .HasForeignKey(e => e.ProfileId)
                     .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<NovelMember>(m =>
+            {
+                // 每部作品每位會員只有一列；唯一索引也擋下連點加入。可見性的條件從作品找成員，加入的作品用 ProfileId 查
+                m.HasIndex(e => new { e.NovelId, e.ProfileId }).IsUnique();
+                m.HasIndex(e => e.ProfileId);
+                m.HasOne(e => e.Novel)
+                    .WithMany(n => n.Members)
+                    .HasForeignKey(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                m.HasOne(e => e.Profile)
+                    .WithMany()
+                    .HasForeignKey(e => e.ProfileId)
+                    .OnDelete(DeleteBehavior.NoAction);
+            });
+
+            modelBuilder.Entity<NovelInvite>(i =>
+            {
+                i.HasKey(e => e.NovelId);
+                i.HasIndex(e => e.Token).IsUnique();
+                i.HasOne(e => e.Novel)
+                    .WithOne()
+                    .HasForeignKey<NovelInvite>(e => e.NovelId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<CharacterRecruitment>(r =>

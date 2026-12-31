@@ -94,7 +94,7 @@ public class FollowsApiController(
             return Unauthorized();
         }
 
-        if (!await context.Novels.WhereInteractable().AnyAsync(n => n.NovelID == id, cancellationToken))
+        if (!await context.Novels.WhereInteractable(userId).AnyAsync(n => n.NovelID == id, cancellationToken))
         {
             return NotFound();
         }

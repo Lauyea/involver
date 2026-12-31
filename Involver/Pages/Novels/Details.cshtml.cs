@@ -38,7 +38,8 @@ IAchievementService achievementService,
 ISeriesService seriesService,
 ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
-IRelatedContentService relatedContentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+IRelatedContentService relatedContentService,
+INovelMemberService memberService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
 
@@ -46,6 +47,26 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
     /// 小說不公開的原因；只有作者與管理者會看到
     /// </summary>
     public ContentStatusNotice StatusNotice { get; private set; }
+
+    /// <summary>
+    /// 登入者對這部作品能不能互動、能不能發言（Issue #396）
+    /// </summary>
+    public NovelAccess Access { get; private set; }
+
+    /// <summary>
+    /// 作者的「更多」選單裡「邀請成員」按鈕的 id，由 novel-members-dialog.js 打開成員名單
+    /// </summary>
+    private const string InviteMenuButtonId = "novel-members-menu-button";
+
+    /// <summary>
+    /// 登入者看得到成員名單（Issue #396）：作者或成員
+    /// </summary>
+    public bool CanViewMembers { get; private set; }
+
+    /// <summary>
+    /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
+    /// </summary>
+    public bool IsPrivate => Novel.Visibility == NovelVisibility.MembersOnly;
 
     /// <summary>
     /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
@@ -164,9 +185,10 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
 
         Writer = Novel.Profile;
         StatusNotice = new ContentStatusNotice(Novel.IsDeleted, Novel.Block);
+        Access = await Context.Novels.GetAccessAsync(Novel, UserId, cancellationToken);
 
-        // 不公開的作品只有作者與管理者看得到：不輸出作品內容，也不讓搜尋引擎收錄
-        PageMeta = StatusNotice.IsHidden
+        // 不公開的作品與私人房間：不輸出作品內容，也不讓搜尋引擎收錄
+        PageMeta = StatusNotice.IsHidden || IsPrivate
             ? new PageMeta { Robots = PageMetaBuilder.PrivateRobots }
             : new PageMeta
             {
@@ -231,7 +253,7 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
         SideStory = await sideStoryService.GetNoticeAsync(Novel.NovelID, cancellationToken);
         // 募集頁只開放給公開的作品，不公開時不放連結
-        RecruitmentOpen = SideStory == null || StatusNotice.IsHidden ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
+        RecruitmentOpen = SideStory == null || StatusNotice.IsHidden || IsPrivate ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
         await BuildToolbarAsync(cancellationToken);
 
         // 「打開過的創作」成就依觀看紀錄計算，改由回報觀看的 API 檢查
@@ -384,6 +406,15 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Novel.NovelID })));
         }
 
+        // 沒有用到成員的公開作品不顯示成員按鈕，作者從選單邀請第一位成員
+        var memberCount = await memberService.GetMemberCountAsync(Novel.NovelID, UserId, cancellationToken);
+        CanViewMembers = memberCount != null;
+        var showMembersButton = memberCount > 0 || (CanViewMembers && (IsPrivate || Novel.CommentPolicy == NovelCommentPolicy.MembersOnly));
+        if (CanViewMembers && !showMembersButton)
+        {
+            menu.Add(new ContentMenuItem { Label = "邀請成員", Icon = "fa-user-plus", ButtonId = InviteMenuButtonId });
+        }
+
         if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
         {
             menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Novel.NovelID }), Novel.NovelID, Novel.Block));
@@ -396,8 +427,10 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
 
         Toolbar = new ContentToolbarViewModel
         {
+            MemberCount = showMembersButton ? memberCount : null,
             CommentCount = await Context.Comments.CountAsync(c => c.NovelID == Novel.NovelID, cancellationToken),
-            ShareType = "Novel",
+            // 私人房間的連結別人打不開，要邀請成員用成員頁的邀請連結
+            ShareType = IsPrivate ? null : "Novel",
             ShareId = Novel.NovelID,
             ShareUrl = Url.Page("./Details", new { id = Novel.NovelID }),
             MenuItems = menu,

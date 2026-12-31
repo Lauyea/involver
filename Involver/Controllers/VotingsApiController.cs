@@ -118,9 +118,11 @@ public class VotingsApiController(
         // 票價設為 0 的投票是免費投票：所有人都可以投，不扣 In 幣、不計收益
         bool isFreeVote = voteValue == 0;
 
-        // 只能投公開的章節；排定中、尚未發布的章節連作者也不能投票（Issue #270），所以不帶會員 ID
+        // 只能投公開的章節，私人房間只有作者與成員可以（Issue #396）；排定中、尚未發布的章節連作者也不能投票（Issue #270）
+        var nowUtc = DateTime.UtcNow;
         var episode = await context.Episodes
-            .WhereInteractable(profileId: null, DateTime.UtcNow)
+            .WhereInteractable(userId, nowUtc)
+            .WherePublished(nowUtc)
             .FirstOrDefaultAsync(e => e.EpisodeID == voting.EpisodeID, cancellationToken);
         if (episode == null)
         {
@@ -194,8 +196,8 @@ public class VotingsApiController(
         // Mission check：任務旗標與獎勵由任務服務原子更新，不經過 voter 的追蹤實體
         var missionMessage = string.Empty;
         string missionUrl = null;
-        // 免費投票不算每週任務：否則作者可以在自己的章節開免費投票，每週零成本領 In 幣
-        if (!isFreeVote && await missionService.CompleteAsync(userId, MissionType.Vote, CancellationToken.None))
+        // 免費投票不算每週任務：否則作者可以在自己的章節開免費投票，每週零成本領 In 幣。私人房間裡的投票也不算（Issue #396）
+        if (!isFreeVote && novel.Visibility == NovelVisibility.Public && await missionService.CompleteAsync(userId, MissionType.Vote, CancellationToken.None))
         {
             missionMessage = MissionMessages.Completed(MissionType.Vote);
             // 前端用這個網址在通知裡附上「查看任務」

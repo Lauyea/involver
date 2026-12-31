@@ -633,6 +633,47 @@ namespace InvolverTest.Controllers
             Options = [new CreateOptionViewModel { Content = "往北走" }, new CreateOptionViewModel { Content = "往南走" }],
         };
 
+        [Test]
+        public async Task CastVote_ByAuthorOnScheduledEpisode_ReturnsNotFound()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Episodes.ExecuteUpdateAsync(s => s.SetProperty(e => e.PublishAt, DateTime.UtcNow.AddDays(1)));
+            }
+
+            await using var context = _database.CreateContext();
+
+            var cast = await CreateController(context, AuthorId)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId });
+
+            Assert.That(cast, Is.InstanceOf<NotFoundObjectResult>());
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        public async Task ReaderVotingEndpoints_InPrivateNovel_WorkOnlyForMembers(bool isMember, bool works)
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, NovelVisibility.MembersOnly));
+                if (isMember)
+                {
+                    var novelId = await setup.Novels.Select(n => n.NovelID).SingleAsync();
+                    setup.NovelMembers.Add(new NovelMember { NovelId = novelId, ProfileId = ReaderId, JoinedAt = DateTime.UtcNow });
+                    await setup.SaveChangesAsync();
+                }
+            }
+
+            await using var context = _database.CreateContext();
+
+            var list = await CreateController(context, ReaderId).GetByEpisodeIdAsync(EpisodeId);
+            var cast = await CreateController(context, ReaderId)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId });
+
+            Assert.That(list.Result, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundResult)));
+            Assert.That(cast, Is.InstanceOf(works ? typeof(OkObjectResult) : typeof(NotFoundObjectResult)));
+        }
+
         [TestCase("open", true)]
         [TestCase("blocked", false)]
         [TestCase("deleted", false)]

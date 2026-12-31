@@ -1,7 +1,7 @@
 ﻿@model Involver.Models.ViewModels.Lists.ContentToolbarViewModel
 
 @*
-    內容頁（創作、章節、討論、公告、回報）標題下方的圖示按鈕：前往評論、複製分享連結、「更多」選單。
+    內容頁（創作、章節、討論、公告、回報）標題下方的圖示按鈕：前往評論、成員名單、複製分享連結、「更多」選單。
     編輯、刪除、封鎖等管理動作收進「更多」選單（Material Design 3 的 overflow menu），標題旁不再排一整列小按鈕。
     分享按鈕由 site.js 的 .btn-copy-link 處理：複製 data-share-url，並顯示「已複製連結」提示。
 *@
@@ -46,6 +46,13 @@
                 <span class="icon-btn__count" aria-hidden="true">@commentCount</span>
             }
         </a>
+    }
+    @if (Model.MemberCount is { } memberCount)
+    {
+        <button type="button" class="icon-btn" data-novel-members-open aria-haspopup="dialog" aria-label="成員名單（@memberCount 位）" title="成員名單">
+            <i class="fas fa-user-group" aria-hidden="true"></i>
+            <span class="icon-btn__count" aria-hidden="true" data-novel-members-count>@memberCount</span>
+        </button>
     }
     @if (Model.ShareType != null)
     {

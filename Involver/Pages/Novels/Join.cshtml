@@ -1,0 +1,60 @@
+@page "{token}"
+@model Involver.Pages.Novels.JoinModel
+@using DataAccess.Common
+@using Involver.Services
+@{
+    ViewData["Title"] = "加入作品";
+    var invitation = Model.Invitation;
+    var isPrivate = invitation.Visibility == NovelVisibility.MembersOnly;
+}
+
+@section Styles {
+    <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+}
+
+<div class="row justify-content-center">
+    <div class="col-lg-7">
+        <article class="content-sheet">
+            <header class="content-head">
+                <p class="content-head__eyebrow mb-0"><i class="fas fa-user-group" aria-hidden="true"></i>邀請你成為成員</p>
+                <h1 class="content-head__title">@invitation.Title</h1>
+                <p class="content-head__meta">
+                    <span>作者：<a asp-area="Identity" asp-page="/Profile/Index" asp-route-id="@invitation.AuthorId">@invitation.AuthorName</a></span>
+                </p>
+            </header>
+
+            @if (invitation.State == InviteState.AlreadyIn)
+            {
+                <p>你已經可以進入這部作品。</p>
+                <a class="btn btn-primary" asp-page="./Details" asp-route-id="@invitation.NovelId">前往作品</a>
+            }
+            else if (invitation.State == InviteState.Full)
+            {
+                <div class="alert alert-info mb-0" role="status">
+                    <i class="fas fa-circle-info me-1" aria-hidden="true"></i>成員已滿（最多 @Parameters.MaxNovelMembers 位），目前不能加入。有空位時可以用同一個連結加入，請先和作者聯絡。
+                </div>
+            }
+            else
+            {
+                <ul>
+                    @if (isPrivate)
+                    {
+                        <li>這是私人房間：只有作者、成員與網站管理者看得到裡面的內容。</li>
+                        <li>作者之後可以把作品改成公開，到時候你的留言也會公開，你會收到通知。加入前請先向作者確認。</li>
+                    }
+                    else
+                    {
+                        <li>這部作品是公開的，你的留言所有人都看得到。</li>
+                    }
+                    <li>加入後會自動追蹤作品，有新章節時會通知你。</li>
+                    <li>作者和其他成員會在成員名單上看到你。</li>
+                    <li>你可以隨時從作品頁的成員名單退出，之前的留言會保留。</li>
+                    <li>看到違規內容時，請到<a asp-page="/Feedbacks/Index">回報與意見</a>檢舉。</li>
+                </ul>
+                <form method="post">
+                    <button type="submit" class="btn btn-primary"><i class="fas fa-user-plus me-1" aria-hidden="true"></i>加入</button>
+                </form>
+            }
+        </article>
+    </div>
+</div>

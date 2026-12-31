@@ -16,6 +16,11 @@ public class ContentToolbarViewModel
     public int? CommentCount { get; init; }
 
     /// <summary>
+    /// 成員數；null 時不顯示成員按鈕（Issue #396）。按鈕由 novel-members-dialog.js 處理，頁面要放 _NovelMembersDialogPartial
+    /// </summary>
+    public int? MemberCount { get; init; }
+
+    /// <summary>
     /// 分享連結的內容類型（site.js 的 copyShareLinkAndTrackAsync 用來記錄分享），例如 "Article"；null 時不顯示分享按鈕
     /// </summary>
     public string ShareType { get; init; }

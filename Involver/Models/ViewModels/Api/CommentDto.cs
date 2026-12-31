@@ -31,9 +31,14 @@ namespace Involver.Models.ViewModels.Api
         public bool CanBlock { get; set; }
 
         /// <summary>
-        /// 所在的作品能不能互動（回覆、贊同）；評論本身被封鎖時也不能，前端另外看 <see cref="IsBlocked"/>
+        /// 所在的作品能不能互動（贊同）；評論本身被封鎖時也不能，前端另外看 <see cref="IsBlocked"/>
         /// </summary>
         public bool CanInteract { get; set; }
+
+        /// <summary>
+        /// 目前的使用者能不能在所在的作品發言（回覆、安價）：只有成員能發言的作品，非成員可以贊同但不能回覆（Issue #396）
+        /// </summary>
+        public bool CanReply { get; set; }
         public bool IsBlocked { get; set; }
 
         /// <summary>

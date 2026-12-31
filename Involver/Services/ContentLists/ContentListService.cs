@@ -36,17 +36,17 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
     private static readonly string TooManyListsMessage = $"自訂清單最多 {Parameters.ContentListMaxPerMember} 個，請先刪除不需要的清單";
 
     /// <summary>
-    /// 清單項目的作品還能閱讀：未刪除、未封鎖，文章只限一般文章
+    /// 清單項目的作品還能閱讀：未刪除、未封鎖、不是私人房間，文章只限一般文章
     /// </summary>
     private static readonly Expression<Func<ContentListItem, bool>> IsAvailableItem = i =>
-        (i.NovelId != null && !i.Novel!.IsDeleted && !i.Novel.Block)
+        (i.NovelId != null && !i.Novel!.IsDeleted && !i.Novel.Block && i.Novel.Visibility == NovelVisibility.Public)
         || (i.ArticleId != null && !i.Article!.IsDeleted && !i.Article.Block && i.Article.Type == ArticleType.General);
 
     /// <summary>
-    /// 喜歡的作品還能閱讀：未刪除、未封鎖，文章只限一般文章
+    /// 喜歡的作品還能閱讀：未刪除、未封鎖、不是私人房間，文章只限一般文章
     /// </summary>
     private static readonly Expression<Func<ContentLike, bool>> IsAvailableLike = l =>
-        (l.NovelId != null && !l.Novel!.IsDeleted && !l.Novel.Block)
+        (l.NovelId != null && !l.Novel!.IsDeleted && !l.Novel.Block && l.Novel.Visibility == NovelVisibility.Public)
         || (l.ArticleId != null && !l.Article!.IsDeleted && !l.Article.Block && l.Article.Type == ArticleType.General);
 
     /// <inheritdoc />
@@ -595,7 +595,7 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
                 i.NovelId != null ? i.Novel!.ProfileID : i.Article!.ProfileID,
                 i.NovelId != null ? i.Novel!.Profile!.UserName : i.Article!.Profile!.UserName,
                 i.NovelId != null ? i.Novel!.TotalViews : i.Article!.TotalViews,
-                (i.NovelId != null && !i.Novel!.IsDeleted && !i.Novel.Block)
+                (i.NovelId != null && !i.Novel!.IsDeleted && !i.Novel.Block && i.Novel.Visibility == NovelVisibility.Public)
                     || (i.ArticleId != null && !i.Article!.IsDeleted && !i.Article.Block && i.Article.Type == ArticleType.General)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
@@ -632,7 +632,7 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
                 l.NovelId != null ? l.Novel!.ProfileID : l.Article!.ProfileID,
                 l.NovelId != null ? l.Novel!.Profile!.UserName : l.Article!.Profile!.UserName,
                 l.NovelId != null ? l.Novel!.TotalViews : l.Article!.TotalViews,
-                (l.NovelId != null && !l.Novel!.IsDeleted && !l.Novel.Block)
+                (l.NovelId != null && !l.Novel!.IsDeleted && !l.Novel.Block && l.Novel.Visibility == NovelVisibility.Public)
                     || (l.ArticleId != null && !l.Article!.IsDeleted && !l.Article.Block && l.Article.Type == ArticleType.General)))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
@@ -756,7 +756,7 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
     }
 
     /// <summary>
-    /// 作品能不能加入清單或按喜歡：存在、未刪除、未封鎖；公告與意見回饋不行
+    /// 作品能不能加入清單或按喜歡：所有人都看得到的作品；私人房間、公告與意見回饋不行
     /// </summary>
     /// <param name="type">作品類型</param>
     /// <param name="workId">作品 ID</param>
@@ -765,7 +765,7 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
     private Task<bool> IsWorkAvailableAsync(RecommendationContentType type, int workId, CancellationToken cancellationToken) => type switch
     {
         RecommendationContentType.Novel => context.Novels
-            .WhereInteractable()
+            .WhereReadable(ContentViewer.Anonymous)
             .AnyAsync(n => n.NovelID == workId, cancellationToken),
         RecommendationContentType.Article => context.Articles
             .WhereInteractable()

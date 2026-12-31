@@ -81,6 +81,10 @@
                         </div>
                         <div id="prime-read-help" class="form-text">只有付費會員才能閱讀最新章節。付費會員尚未開放，目前所有人都能閱讀。</div>
                     </div>
+                    @if (Model.AccessFields != null)
+                    {
+                        <partial name="_NovelAccessFieldsPartial" model="Model.AccessFields" />
+                    }
                 </div>
             </div>
         </section>

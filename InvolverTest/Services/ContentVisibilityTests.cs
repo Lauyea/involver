@@ -27,6 +27,7 @@ namespace InvolverTest.Services
     {
         private const string AuthorId = "author";
         private const string MemberId = "member";
+        private const string InsiderId = "insider";
 
         private const string Open = "公開";
         private const string Blocked = "封鎖";
@@ -35,6 +36,9 @@ namespace InvolverTest.Services
         private const string EpisodeDeleted = "章節刪除";
         private const string BlockedAndDeleted = "封鎖又刪除";
         private const string BlockedAndScheduled = "封鎖又排定";
+        private const string Private = "私人";
+        private const string PrivateAndBlocked = "私人又封鎖";
+        private const string MembersComment = "成員發言";
 
         private static readonly DateTime NowUtc = new(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
 
@@ -42,6 +46,7 @@ namespace InvolverTest.Services
         {
             ["訪客"] = ContentViewer.Anonymous,
             ["會員"] = new ContentViewer(MemberId),
+            ["成員"] = new ContentViewer(InsiderId),
             ["作者"] = new ContentViewer(AuthorId),
             ["管理者"] = new ContentViewer("manager", CanModerateNovels: true, CanModerateArticles: true),
             ["管理員"] = new ContentViewer("admin", CanModerateNovels: true, CanEditNovels: true, CanModerateArticles: true),
@@ -55,7 +60,7 @@ namespace InvolverTest.Services
             _database = new SqliteTestDatabase();
             using var context = _database.CreateContext();
             var seqNo = 1;
-            foreach (var id in new[] { AuthorId, MemberId })
+            foreach (var id in new[] { AuthorId, MemberId, InsiderId })
             {
                 context.Users.Add(new InvolverUser { Id = id, UserName = id });
                 context.Profiles.Add(new Profile { ProfileID = id, UserName = id, SeqNo = seqNo++ });
@@ -70,6 +75,9 @@ namespace InvolverTest.Services
             AddNovel(context, Scheduled, publishAt: NowUtc.AddDays(1));
             AddNovel(context, BlockedAndScheduled, block: true, publishAt: NowUtc.AddDays(1));
             AddNovel(context, EpisodeDeleted, isEpisodeDeleted: true);
+            AddNovel(context, Private, visibility: NovelVisibility.MembersOnly);
+            AddNovel(context, PrivateAndBlocked, block: true, visibility: NovelVisibility.MembersOnly);
+            AddNovel(context, MembersComment, commentPolicy: NovelCommentPolicy.MembersOnly);
 
             AddArticle(context, Open);
             AddArticle(context, Blocked, block: true);
@@ -103,11 +111,12 @@ namespace InvolverTest.Services
             Assert.That(comments, Is.EquivalentTo(expected));
         }
 
-        [TestCase("訪客", Open, Scheduled, EpisodeDeleted)]
-        [TestCase("會員", Open, Scheduled, EpisodeDeleted)]
-        [TestCase("作者", Open, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled)]
-        [TestCase("管理者", Open, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Deleted, BlockedAndDeleted)]
-        [TestCase("管理員", Open, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Deleted, BlockedAndDeleted)]
+        [TestCase("訪客", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("會員", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("成員", Open, MembersComment, Scheduled, EpisodeDeleted, Private)]
+        [TestCase("作者", Open, MembersComment, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Private, PrivateAndBlocked)]
+        [TestCase("管理者", Open, MembersComment, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Deleted, BlockedAndDeleted, Private, PrivateAndBlocked)]
+        [TestCase("管理員", Open, MembersComment, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Deleted, BlockedAndDeleted, Private, PrivateAndBlocked)]
         public async Task WhereReadable_Novels_FollowsRules(string viewer, params string[] expected)
         {
             await using var context = _database.CreateContext();
@@ -129,11 +138,12 @@ namespace InvolverTest.Services
             Assert.That(comments, Is.EquivalentTo(expected));
         }
 
-        [TestCase("訪客", Open)]
-        [TestCase("會員", Open)]
-        [TestCase("作者", Open, Scheduled, Blocked, BlockedAndScheduled)]
-        [TestCase("管理者", Open, Blocked, Deleted, BlockedAndDeleted, EpisodeDeleted)]
-        [TestCase("管理員", Open, Blocked, Deleted, BlockedAndDeleted, EpisodeDeleted, Scheduled, BlockedAndScheduled)]
+        [TestCase("訪客", Open, MembersComment)]
+        [TestCase("會員", Open, MembersComment)]
+        [TestCase("成員", Open, MembersComment, Private)]
+        [TestCase("作者", Open, MembersComment, Scheduled, Blocked, BlockedAndScheduled, Private, PrivateAndBlocked)]
+        [TestCase("管理者", Open, MembersComment, Blocked, Deleted, BlockedAndDeleted, EpisodeDeleted, Private, PrivateAndBlocked)]
+        [TestCase("管理員", Open, MembersComment, Blocked, Deleted, BlockedAndDeleted, EpisodeDeleted, Scheduled, BlockedAndScheduled, Private, PrivateAndBlocked)]
         public async Task WhereReadable_EpisodesAndEverythingUnderThem_FollowsRules(string viewer, params string[] expected)
         {
             await using var context = _database.CreateContext();
@@ -173,7 +183,48 @@ namespace InvolverTest.Services
 
         [TestCase(null, Open)]
         [TestCase(MemberId, Open)]
-        [TestCase(AuthorId, Open, Scheduled)]
+        [TestCase(InsiderId, Open, Private, MembersComment)]
+        [TestCase(AuthorId, Open, Scheduled, Private, MembersComment)]
+        public async Task WhereCommentable_NovelsEpisodesAndComments_RequiresMembershipWhenRestricted(string? profileId, params string[] expected)
+        {
+            await using var context = _database.CreateContext();
+
+            var episodes = await context.Episodes.WhereCommentable(profileId, NowUtc).Select(e => e.Novel!.Title).ToListAsync();
+            var comments = await context.Comments
+                .WhereCommentable(profileId, NowUtc)
+                .Where(c => c.EpisodeID != null)
+                .Select(c => c.Episode!.Novel!.Title)
+                .ToListAsync();
+            var novels = await context.Novels.WhereCommentable(profileId).Select(n => n.Title).ToListAsync();
+
+            Assert.That(episodes, Is.EquivalentTo(expected));
+            Assert.That(comments, Is.EquivalentTo(expected));
+            // 小說本身不看章節的狀態
+            Assert.That(novels, Is.EquivalentTo(expected.Union([Scheduled, EpisodeDeleted])));
+        }
+
+        [TestCase(Open, null, true, true)]
+        [TestCase(Blocked, AuthorId, false, false)]
+        [TestCase(Private, MemberId, false, false)]
+        [TestCase(Private, InsiderId, true, true)]
+        [TestCase(Private, AuthorId, true, true)]
+        [TestCase(MembersComment, null, true, false)]
+        [TestCase(MembersComment, MemberId, true, false)]
+        [TestCase(MembersComment, InsiderId, true, true)]
+        public async Task GetAccessAsync_ByStateAndViewer_MatchesRules(string title, string? profileId, bool canInteract, bool canComment)
+        {
+            await using var context = _database.CreateContext();
+            var novel = await context.Novels.SingleAsync(n => n.Title == title);
+
+            var access = await context.Novels.GetAccessAsync(novel, profileId);
+
+            Assert.That(access, Is.EqualTo(new NovelAccess(canInteract, canComment)));
+        }
+
+        [TestCase(null, Open, MembersComment)]
+        [TestCase(MemberId, Open, MembersComment)]
+        [TestCase(InsiderId, Open, MembersComment, Private)]
+        [TestCase(AuthorId, Open, MembersComment, Private, Scheduled)]
         public async Task WhereInteractable_EpisodesAndComments_OnlyOpenOrOwnScheduled(string? profileId, params string[] expected)
         {
             await using var context = _database.CreateContext();
@@ -197,8 +248,8 @@ namespace InvolverTest.Services
             var novels = await context.Novels.WhereHasPublishedEpisode(NowUtc).Select(n => n.Title).ToListAsync();
             var listed = await context.Novels.WhereReadable(ContentViewer.Anonymous).WhereHasPublishedEpisode(NowUtc).Select(n => n.Title).ToListAsync();
 
-            Assert.That(novels, Is.EquivalentTo(new[] { Open, Blocked, Deleted, BlockedAndDeleted }));
-            Assert.That(listed, Is.EquivalentTo(new[] { Open }));
+            Assert.That(novels, Is.EquivalentTo(new[] { Open, Blocked, Deleted, BlockedAndDeleted, Private, PrivateAndBlocked, MembersComment }));
+            Assert.That(listed, Is.EquivalentTo(new[] { Open, MembersComment }));
         }
 
         [Test]
@@ -206,10 +257,10 @@ namespace InvolverTest.Services
         {
             await using var context = _database.CreateContext();
 
-            var novels = await context.Novels.WhereInteractable().Select(n => n.Title).ToListAsync();
+            var novels = await context.Novels.WhereInteractable(MemberId).Select(n => n.Title).ToListAsync();
             var articles = await context.Articles.WhereInteractable().Select(a => a.Title).ToListAsync();
 
-            Assert.That(novels, Is.EquivalentTo(new[] { Open, Scheduled, EpisodeDeleted }));
+            Assert.That(novels, Is.EquivalentTo(new[] { Open, Scheduled, EpisodeDeleted, MembersComment }));
             Assert.That(articles, Is.EquivalentTo(new[] { Open }));
         }
 
@@ -279,9 +330,16 @@ namespace InvolverTest.Services
         /// <param name="isDeleted">小說是否刪除</param>
         /// <param name="isEpisodeDeleted">章節是否刪除</param>
         /// <param name="publishAt">章節的發布時間</param>
-        private static void AddNovel(ApplicationDbContext context, string title, bool block = false, bool isDeleted = false, bool isEpisodeDeleted = false, DateTime? publishAt = null)
+        /// <param name="visibility">誰能看；有限制成員時 InsiderId 是成員</param>
+        /// <param name="commentPolicy">誰能發言</param>
+        private static void AddNovel(ApplicationDbContext context, string title, bool block = false, bool isDeleted = false, bool isEpisodeDeleted = false, DateTime? publishAt = null, NovelVisibility visibility = NovelVisibility.Public, NovelCommentPolicy commentPolicy = NovelCommentPolicy.Everyone)
         {
-            var novel = new Novel { Title = title, Introduction = "介紹", ProfileID = AuthorId, Block = block, IsDeleted = isDeleted };
+            var novel = new Novel { Title = title, Introduction = "介紹", ProfileID = AuthorId, Block = block, IsDeleted = isDeleted, Visibility = visibility, CommentPolicy = commentPolicy };
+            if (visibility == NovelVisibility.MembersOnly || commentPolicy == NovelCommentPolicy.MembersOnly)
+            {
+                context.NovelMembers.Add(new NovelMember { Novel = novel, ProfileId = InsiderId, JoinedAt = NowUtc });
+            }
+
             var episode = new Episode { Title = title, Content = "內容", OwnerID = AuthorId, Novel = novel, IsDeleted = isEpisodeDeleted, PublishAt = publishAt };
             var comment = NewComment(c => c.Episode = episode);
             var message = new Message { Content = "回覆", ProfileID = MemberId, Comment = comment };

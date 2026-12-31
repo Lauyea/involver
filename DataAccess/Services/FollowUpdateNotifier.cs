@@ -105,6 +105,7 @@ namespace DataAccess.Services
                 timeZone,
                 cancellationToken);
 
+            var audience = await PrivateNovelAudience.LoadAsync(context, novelIds, cancellationToken);
             var createdLocal = ToLocal(nowUtc);
             var freshIds = fresh.Select(x => x.Episode.EpisodeID).ToHashSet();
             var characters = await LoadScheduledCharactersAsync(freshIds, cancellationToken);
@@ -123,10 +124,13 @@ namespace DataAccess.Services
                 var novelTitle = NotificationBuilder.Encode(episode.NovelTitle);
                 var sent = new HashSet<string> { episode.AuthorId };
 
+                // 私人房間只通知成員：追蹤作者的人與離開的成員看不到（Issue #396）
+                bool CanReceive(string profileId) => audience.Includes(episode.NovelID, profileId);
+
                 // 投票者優先：收到的是「依投票結果寫成」，不是一般的新章節通知
                 if (bases.TryGetValue(episode.EpisodeID, out var basis))
                 {
-                    foreach (var voterId in basis.VoterIds.Where(sent.Add))
+                    foreach (var voterId in basis.VoterIds.Where(CanReceive).Where(sent.Add))
                     {
                         context.Notifications.Add(NotificationBuilder.Create(
                             voterId, NotificationType.NewEpisode, $"依你參與的投票結果，寫成了《{novelTitle}》的下一集", episode.Title, url, episode.AuthorId, createdLocal));
@@ -136,7 +140,7 @@ namespace DataAccess.Services
 
                 var followers = novelFollowers.GetValueOrDefault(episode.NovelID, [])
                     .Concat(authorFollowers.GetValueOrDefault(episode.AuthorId, []));
-                foreach (var followerId in followers.Where(sent.Add))
+                foreach (var followerId in followers.Where(CanReceive).Where(sent.Add))
                 {
                     context.Notifications.Add(NotificationBuilder.Create(
                         followerId, NotificationType.NewEpisode, $"發布了《{novelTitle}》的新章節", episode.Title, url, episode.AuthorId, createdLocal));
@@ -144,7 +148,7 @@ namespace DataAccess.Services
                 }
 
                 // 原創角色出場是另一件事，追蹤者同時是原創者時兩則都收。文字和網站端的 NotificationSetter.ForCharacterAppearedAsync 相同
-                foreach (var character in characters[episode.EpisodeID].Where(c => c.CreatorId != episode.AuthorId))
+                foreach (var character in characters[episode.EpisodeID].Where(c => c.CreatorId != episode.AuthorId && CanReceive(c.CreatorId)))
                 {
                     context.Notifications.Add(NotificationBuilder.Create(
                         character.CreatorId,
