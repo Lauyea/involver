@@ -237,6 +237,33 @@ namespace InvolverTest.Services
             Assert.That(await GetTransactionsAsync(), Has.Length.EqualTo(1));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Unlock_WhenRewardedBeforeRevocation_DoesNotAwardAgain(bool isBackfill)
+        {
+            var achievement = AddAchievement(AchievementMetric.CommentsPosted);
+            AddComments(1);
+
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+                await context.Set<ProfileAchievement>().ExecuteDeleteAsync();
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var service = CreateService(context);
+                var toasts = isBackfill
+                    ? await service.BackfillAsync(UserId, null, withReward: true)
+                    : await service.EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+                Assert.That(toasts.Single().Award, Is.Zero);
+            }
+
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { achievement.AchievementID }));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + Parameters.BronzeBadgeAward));
+            Assert.That(await GetTransactionsAsync(), Has.Length.EqualTo(1));
+        }
+
         [Test]
         public async Task EvaluateAsync_WhenAchievementInactive_DoesNotUnlock()
         {
