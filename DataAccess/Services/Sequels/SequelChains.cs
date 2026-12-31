@@ -118,14 +118,38 @@ namespace DataAccess.Services.Sequels
         }
 
         /// <summary>
-        /// 作品目前的續作（直接接在它後面的作品，不論是否看得到）
+        /// 作品本身與接在它後面的所有作品，也就是設成它的前作會形成迴圈的作品。
+        /// 要檢查很多候選前作時用這個，只走訪一次；只檢查一部時用 <see cref="WouldCreateCycle"/>
         /// </summary>
         /// <param name="links">作品與前作</param>
         /// <param name="id">作品 ID</param>
-        /// <returns>續作 ID；沒有時為 null</returns>
-        public static int? SequelOf(IEnumerable<SequelLink> links, int id) =>
-            links.Where(l => l.PrequelId == id && l.Id != id)
-                .Select(l => (int?)l.Id)
-                .Min();
+        /// <returns>作品 ID</returns>
+        public static HashSet<int> SelfAndSequels(IEnumerable<SequelLink> links, int id)
+        {
+            var sequels = links
+                .Where(l => l.PrequelId != null)
+                .ToLookup(l => l.PrequelId!.Value, l => l.Id);
+            var result = new HashSet<int> { id };
+            var pending = new Queue<int>(result);
+            while (pending.TryDequeue(out var current))
+            {
+                foreach (var sequel in sequels[current].Where(result.Add))
+                {
+                    pending.Enqueue(sequel);
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// 每部作品目前的續作（直接接在它後面的作品，不論是否看得到）；有重複的續作時取 ID 最小的
+        /// </summary>
+        /// <param name="links">作品與前作</param>
+        /// <returns>作品 ID → 續作 ID；沒有續作的作品不列出</returns>
+        public static Dictionary<int, int> SequelsByPrequel(IEnumerable<SequelLink> links) =>
+            links.Where(l => l.PrequelId != null && l.PrequelId != l.Id)
+                .GroupBy(l => l.PrequelId!.Value, l => l.Id)
+                .ToDictionary(g => g.Key, g => g.Min());
     }
 }

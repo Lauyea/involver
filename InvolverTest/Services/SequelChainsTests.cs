@@ -93,12 +93,27 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public void SequelOf_WithSequel_ReturnsIt()
+        public void SequelsByPrequel_WithSequel_MapsPrequelToSequel()
         {
             var links = new[] { new SequelLink(1, null), new SequelLink(2, 1) };
 
-            Assert.That(SequelChains.SequelOf(links, 1), Is.EqualTo(2));
-            Assert.That(SequelChains.SequelOf(links, 2), Is.Null);
+            var sequels = SequelChains.SequelsByPrequel(links);
+
+            Assert.That(sequels, Is.EqualTo(new Dictionary<int, int> { [1] = 2 }));
+        }
+
+        [Test]
+        public void SelfAndSequels_WithBranchesAndLoop_MatchesWouldCreateCycle()
+        {
+            // 1 → 2 → 3、1 → 4，另有 5 ⇄ 6 的迴圈與獨立的 7
+            var links = new List<SequelLink> { new(1, null), new(2, 1), new(3, 2), new(4, 1), new(5, 6), new(6, 5), new(7, null) };
+
+            foreach (var id in links.Select(l => l.Id))
+            {
+                var expected = links.Select(l => l.Id).Where(prequelId => SequelChains.WouldCreateCycle(links, id, prequelId));
+
+                Assert.That(SequelChains.SelfAndSequels(links, id), Is.EquivalentTo(expected), $"作品 {id}");
+            }
         }
     }
 }

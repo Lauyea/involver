@@ -133,6 +133,26 @@ namespace InvolverTest.Services
             Assert.That(result, Is.Empty);
         }
 
+        [Test]
+        public void Related_WhenAuthorHasManyWorks_ComparesLimitedWorksAndKeepsPopularOnes()
+        {
+            const int firstId = 1000;
+            const int count = RecommendationCorpus.MaxRelatedCandidatesPerAuthor * 2;
+            var popular = ContentKey.Novel(firstId + count - 1);
+            var many = Enumerable.Range(firstId, count)
+                .Select(id => new ContentItem(ContentKey.Novel(id), "很多作品", AuthorE, AuthorE, [FantasyCategory, MagicTag], Now.AddDays(-30), Now.AddDays(-30)));
+            var input = BuildInput(many, [new Interaction("fan1", popular, InteractionKind.View, Now)]);
+            var corpus = new RecommendationCorpus(input, new RecommendationSettings());
+
+            var candidates = corpus.RelatedCandidatesOf(MagicTag);
+            var result = Keys(_scorer.Related(corpus, Source));
+
+            Assert.That(candidates.Count(k => corpus.Contents[k].AuthorId == AuthorE), Is.EqualTo(RecommendationCorpus.MaxRelatedCandidatesPerAuthor));
+            Assert.That(candidates, Does.Contain(SameTags), "其他作者的作品不受影響");
+            Assert.That(result, Does.Contain(popular));
+            Assert.That(result, Does.Contain(SameTags));
+        }
+
         /// <summary>
         /// 只取結果的內容識別
         /// </summary>
@@ -141,7 +161,7 @@ namespace InvolverTest.Services
         /// <summary>
         /// 測試資料：來源作品、相同標籤、共同觀看、同系列、續作、沒有標籤、新帳號灌的共同觀看與文章
         /// </summary>
-        private static RecommendationInput BuildInput()
+        private static RecommendationInput BuildInput(IEnumerable<ContentItem>? moreContents = null, IEnumerable<Interaction>? moreInteractions = null)
         {
             var contents = new List<ContentItem>
             {
@@ -182,6 +202,8 @@ namespace InvolverTest.Services
                 new("newbie2", NewbieCoViewed, InteractionKind.View, Now.AddHours(-1)),
             };
 
+            contents.AddRange(moreContents ?? []);
+            interactions.AddRange(moreInteractions ?? []);
             return new RecommendationInput
             {
                 Now = Now,
