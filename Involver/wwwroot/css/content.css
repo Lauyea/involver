@@ -985,6 +985,50 @@ nav.list-pager {
     font-variant-numeric: tabular-nums;
 }
 
+/* 作品頁的成員名單（Issue #396） */
+.novel-roster {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.novel-roster__person {
+    align-items: center;
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    display: flex;
+    gap: 12px;
+    padding: 8px;
+    text-decoration: none;
+}
+
+    .novel-roster__person:hover {
+        background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+        color: var(--md-on-surface);
+    }
+
+    .novel-roster__person:focus-visible {
+        outline: 2px solid var(--md-primary);
+        outline-offset: -2px;
+    }
+
+.novel-roster__avatar {
+    border-radius: 50%;
+    flex: 0 0 auto;
+    height: 40px;
+    object-fit: cover;
+    width: 40px;
+}
+
+.novel-roster__name {
+    font-weight: 500;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
 /* site.css 的 .dropdown-menu 限高 280 px；這個選單最多 6 項，不要出現捲軸 */
 .content-menu {
     max-height: none;

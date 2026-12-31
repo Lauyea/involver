@@ -180,6 +180,40 @@ namespace InvolverTest.Services
             Assert.That(await context.Follows.AnyAsync(), Is.EqualTo(keepsFollow));
         }
 
+        [TestCase(AuthorId, true)]
+        [TestCase(ReaderId, true)]
+        [TestCase(OtherId, false)]
+        [TestCase(null, false)]
+        public async Task GetRosterAsync_ByViewer_ShowsOnlyToAuthorAndMembers(string? viewerId, bool isShown)
+        {
+            var token = await CreateInviteAsync();
+            await RunAsync(s => s.JoinAsync(token, ReaderId));
+
+            var roster = await RunAsync(s => s.GetRosterAsync(NovelId, viewerId));
+
+            Assert.That(roster != null, Is.EqualTo(isShown));
+            if (isShown)
+            {
+                Assert.That(roster!.Author.ProfileId, Is.EqualTo(AuthorId));
+                Assert.That(roster.Members.Select(m => m.ProfileId), Is.EqualTo(new[] { ReaderId }));
+                Assert.That(roster.IsAuthor, Is.EqualTo(viewerId == AuthorId));
+                Assert.That(roster.LeaveLabel, Is.EqualTo("退出私人房間"));
+            }
+        }
+
+        [TestCase(NovelVisibility.Public, NovelCommentPolicy.Everyone, false)]
+        [TestCase(NovelVisibility.Public, NovelCommentPolicy.MembersOnly, true)]
+        [TestCase(NovelVisibility.MembersOnly, NovelCommentPolicy.Everyone, true)]
+        public async Task GetRosterAsync_ByAuthorWithoutMembers_ShowsOnlyWhenNovelUsesMembers(NovelVisibility visibility, NovelCommentPolicy commentPolicy, bool isShown)
+        {
+            await using (var context = _database.CreateContext())
+            {
+                await context.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, visibility).SetProperty(n => n.CommentPolicy, commentPolicy));
+            }
+
+            Assert.That(await RunAsync(s => s.GetRosterAsync(NovelId, AuthorId)) != null, Is.EqualTo(isShown));
+        }
+
         [Test]
         public async Task HasPrivateSlotAsync_CountsOnlyActivePrivateNovels()
         {

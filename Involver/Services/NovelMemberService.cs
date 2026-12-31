@@ -55,13 +55,13 @@ public interface INovelMemberService
     Task<bool> LeaveAsync(int novelId, string profileId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 會員是不是作品的成員
+    /// 作品頁的成員名單。只有作者與成員看得到，其他人（包含管理者）不顯示
     /// </summary>
     /// <param name="novelId">小說 ID</param>
-    /// <param name="profileId">會員；未登入時為 null</param>
+    /// <param name="viewerId">目前的使用者；未登入時為 null</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>是成員時為 true；作者不在名單裡，為 false</returns>
-    Task<bool> IsMemberAsync(int novelId, string profileId, CancellationToken cancellationToken = default);
+    /// <returns>成員名單；不是作者也不是成員，或作者的公開作品沒有用到成員時為 null</returns>
+    Task<NovelRoster> GetRosterAsync(int novelId, string viewerId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 作者還能不能再有一個進行中的私人房間（只有成員能看、沒有完結也沒有刪除的作品）。
@@ -200,10 +200,43 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
     }
 
     /// <inheritdoc />
-    public Task<bool> IsMemberAsync(int novelId, string profileId, CancellationToken cancellationToken = default)
-        => string.IsNullOrEmpty(profileId)
-            ? Task.FromResult(false)
-            : context.NovelMembers.AnyAsync(m => m.NovelId == novelId && m.ProfileId == profileId, cancellationToken);
+    public async Task<NovelRoster> GetRosterAsync(int novelId, string viewerId, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrEmpty(viewerId))
+        {
+            return null;
+        }
+
+        var novel = await context.Novels
+            .Where(n => n.NovelID == novelId && !n.IsDeleted)
+            .Where(n => n.ProfileID == viewerId || n.Members!.Any(m => m.ProfileId == viewerId))
+            .Select(n => new
+            {
+                n.Title,
+                n.Visibility,
+                n.CommentPolicy,
+                Author = new NovelRosterPerson(n.ProfileID, n.Profile!.UserName, n.Profile.ImageUrl),
+            })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (novel == null)
+        {
+            return null;
+        }
+
+        var members = await context.NovelMembers
+            .Where(m => m.NovelId == novelId)
+            .OrderBy(m => m.NovelMemberId)
+            .Select(m => new NovelRosterPerson(m.ProfileId, m.Profile!.UserName, m.Profile.ImageUrl))
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        // 一般的公開作品沒有成員，作者的作品頁不必多一個按鈕；要邀請成員從選單進成員頁
+        var usesMembers = novel.Visibility == NovelVisibility.MembersOnly || novel.CommentPolicy == NovelCommentPolicy.MembersOnly;
+        return members.Count == 0 && !usesMembers
+            ? null
+            : new NovelRoster(novelId, novel.Title, novel.Visibility == NovelVisibility.MembersOnly, viewerId, novel.Author, members);
+    }
 
     /// <inheritdoc />
     public async Task<bool> HasPrivateSlotAsync(string ownerId, CancellationToken cancellationToken = default)
@@ -268,7 +301,8 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
                 .AsNoTracking()
                 .SingleAsync(cancellationToken);
             (novelId, authorId, title) = (invite.NovelId, invite.ProfileID, invite.Title);
-            if (authorId == profileId || await IsMemberAsync(novelId, profileId, cancellationToken))
+            if (authorId == profileId
+                || await context.NovelMembers.AnyAsync(m => m.NovelId == novelId && m.ProfileId == profileId, cancellationToken))
             {
                 return new JoinResult(novelId);
             }

@@ -238,6 +238,11 @@
     </div>
 </div>
 
+@if (Model.Roster != null)
+{
+    <partial name="_NovelRosterPartial" model="Model.Roster" />
+}
+
 @if (!Model.StatusNotice.IsHidden && !Model.IsPrivate)
 {
     <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Novel, Model.Novel.NovelID.ToString())" />

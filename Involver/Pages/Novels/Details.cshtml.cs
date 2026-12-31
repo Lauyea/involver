@@ -54,6 +54,16 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
     public NovelAccess Access { get; private set; }
 
     /// <summary>
+    /// 成員名單對話框的 id
+    /// </summary>
+    public const string RosterDialogId = "novel-roster-modal";
+
+    /// <summary>
+    /// 成員名單（Issue #396）；不是作者也不是成員時為 null
+    /// </summary>
+    public NovelRoster Roster { get; private set; }
+
+    /// <summary>
     /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
     /// </summary>
     public bool IsPrivate => Novel.Visibility == NovelVisibility.MembersOnly;
@@ -398,17 +408,7 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
 
         if (!StatusNotice.IsDeleted && UserId != null && UserId == Novel.ProfileID)
         {
-            menu.Add(new ContentMenuItem { Label = "成員", Icon = "fa-user-group", Url = Url.Page("/Creator/NovelMembers", new { novelId = Novel.NovelID }) });
-        }
-        else if (await memberService.IsMemberAsync(Novel.NovelID, UserId, cancellationToken))
-        {
-            menu.Add(new ContentMenuItem
-            {
-                Label = "退出成員",
-                Icon = "fa-right-from-bracket",
-                PostUrl = Url.Page("./Details", "Leave", new { id = Novel.NovelID }),
-                Danger = true,
-            });
+            menu.Add(new ContentMenuItem { Label = "管理成員", Icon = "fa-user-group", Url = Url.Page("/Creator/NovelMembers", new { novelId = Novel.NovelID }) });
         }
 
         if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
@@ -421,8 +421,11 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
             menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Novel.NovelID })));
         }
 
+        Roster = await memberService.GetRosterAsync(Novel.NovelID, UserId, cancellationToken);
         Toolbar = new ContentToolbarViewModel
         {
+            MemberCount = Roster?.Members.Count,
+            MemberDialogId = RosterDialogId,
             CommentCount = await Context.Comments.CountAsync(c => c.NovelID == Novel.NovelID, cancellationToken),
             // 私人房間的連結別人打不開，要邀請成員用成員頁的邀請連結
             ShareType = IsPrivate ? null : "Novel",
