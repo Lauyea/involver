@@ -923,8 +923,8 @@ const createCommentSectionApp = (el) => createApp({
                     notifyAnkaChanged();
                 }
 
-                // Use the new total pages from the API response
-                await this.getCommentsAsync(data.newTotalPages || 1);
+                // 載入新評論所在的頁，由伺服器依目前的排序計算。依讚數排序時伺服器算不出來，新評論沒有讚，排在最後一頁
+                await this.getCommentsAsync(data.newTotalPages || 1, data.comment.commentID);
 
                 // After the DOM updates, scroll to and highlight the new comment
                 this.$nextTick(() => {
