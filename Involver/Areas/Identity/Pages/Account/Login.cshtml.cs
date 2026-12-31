@@ -21,6 +21,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 
+using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
+
 namespace Involver.Areas.Identity.Pages.Account;
 
 [AllowBannedMember("帳號安全：登入、密碼、Email 與兩步驟驗證，申訴時也要能收到信")]
@@ -130,7 +132,12 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             }
             if (result.IsNotAllowed)
             {
-                // RequireConfirmedAccount：還沒驗證 Email 的帳號不能登入
+                // RequireConfirmedAccount：還沒驗證 Email 的帳號不能登入。Identity 在檢查密碼之前就回傳 IsNotAllowed，
+                // 所以要自己檢查，密碼正確才說明還沒驗證
+                result = await CheckUnconfirmedAccountAsync(Input.Username, Input.Password, cancellationToken);
+            }
+            if (result.IsNotAllowed)
+            {
                 ModelState.AddModelError(string.Empty, "這個帳號還沒有完成 Email 驗證。請點驗證信中的按鈕，或重新寄送驗證信。");
                 ShowResendConfirmation = true;
                 ExternalLogins = (await signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
@@ -179,6 +186,41 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
     private string GetLoginFailedMessage()
     {
         return $"用戶名或密碼不正確。{signInManager.Options.Lockout.ToRuleDescription()}";
+    }
+
+    /// <summary>
+    /// 檢查還沒驗證 Email 的帳號密碼是否正確，失敗次數與鎖定的規則和一般登入相同
+    /// </summary>
+    /// <param name="userName">輸入的用戶名</param>
+    /// <param name="password">輸入的密碼</param>
+    /// <param name="cancellationToken">取消權杖。只在開始前檢查，<see cref="UserManager{TUser}"/> 的方法不接受參數</param>
+    /// <returns>密碼正確時為 <see cref="SignInResult.NotAllowed"/>；錯誤或鎖定中時為一般的登入失敗</returns>
+    private async Task<SignInResult> CheckUnconfirmedAccountAsync(string userName, string password, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var userManager = signInManager.UserManager;
+        var user = await userManager.FindByNameAsync(userName);
+        if (user == null)
+        {
+            return SignInResult.Failed;
+        }
+
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            return SignInResult.LockedOut;
+        }
+
+        if (await userManager.CheckPasswordAsync(user, password))
+        {
+            await userManager.ResetAccessFailedCountAsync(user);
+            return SignInResult.NotAllowed;
+        }
+
+        await userManager.AccessFailedAsync(user);
+        return await userManager.IsLockedOutAsync(user)
+            ? SignInResult.LockedOut
+            : SignInResult.Failed;
     }
 
     /// <summary>

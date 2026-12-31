@@ -55,6 +55,8 @@ namespace Involver.Areas.Identity.Pages.Account
             _configuration = configuration;
         }
 
+        private const string ExternalLoginFailedMessage = "外部登入沒有完成，請再試一次。";
+
         [BindProperty]
         public InputModel Input { get; set; }
 
@@ -91,13 +93,15 @@ namespace Involver.Areas.Identity.Pages.Account
             returnUrl = returnUrl ?? Url.Content("~/");
             if (remoteError != null)
             {
-                ErrorMessage = $"Error from external provider: {remoteError}";
+                // remoteError 來自網址，內容不顯示也不寫進 log
+                _logger.LogInformation("The external login provider returned an error.");
+                ErrorMessage = ExternalLoginFailedMessage;
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
             var info = await _signInManager.GetExternalLoginInfoAsync();
             if (info == null)
             {
-                ErrorMessage = "Error loading external login information.";
+                ErrorMessage = ExternalLoginFailedMessage;
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
@@ -116,6 +120,12 @@ namespace Involver.Areas.Identity.Pages.Account
             if (result.IsLockedOut)
             {
                 return RedirectToPage("./Lockout");
+            }
+            if (result.IsNotAllowed)
+            {
+                // 已經用這個外部登入註冊過，只差 Email 驗證，不用再填一次註冊表單
+                ErrorMessage = "這個帳號還沒有完成 Email 驗證。請點驗證信中的按鈕，或重新寄送驗證信。";
+                return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
             else
             {
@@ -146,7 +156,7 @@ namespace Involver.Areas.Identity.Pages.Account
             var info = await _signInManager.GetExternalLoginInfoAsync();
             if (info == null)
             {
-                ErrorMessage = "Error loading external login information during confirmation.";
+                ErrorMessage = ExternalLoginFailedMessage;
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
@@ -190,12 +200,30 @@ namespace Involver.Areas.Identity.Pages.Account
                         // 還沒驗證 Email 不能登入（以前這裡會先登入，帳號卻沒有 Profile）
                         // 帳號已經建立，使用者中途離開也要把驗證信寄完，所以不跟著 request 取消
                         var emailSent = await _accountEmails.SendEmailConfirmationAsync(user, CancellationToken.None);
-                        return RedirectToPage("./RegisterConfirmation", new { email = Input.Email, sendFailed = !emailSent });
+                        return RedirectToPage("./RegisterConfirmation", new { sendFailed = !emailSent });
                     }
                 }
-                foreach (var error in result.Errors)
+
+                var otherErrors = result.Errors.Where(e => e.Code != nameof(IdentityErrorDescriber.DuplicateEmail)).ToList();
+                var isEmailTaken = otherErrors.Count < result.Errors.Count();
+                if (isEmailTaken && emailVerifiedByProvider)
                 {
-                    ModelState.AddModelError(string.Empty, error.Description);
+                    // 外部登入服務已經確認 Email 是本人的，可以直接說明
+                    ModelState.AddModelError("Input.Email", "這個 Email 已經有帳號。請先用原本的方式登入，再到帳號管理的「外部登入」連結；忘記密碼時可以先重設密碼。");
+                }
+                else if (isEmailTaken && otherErrors.Count == 0)
+                {
+                    // Email 已經有帳號：顯示和註冊成功相同的頁面，只在信裡告訴信箱的主人
+                    var owner = await _userManager.FindByEmailAsync(Input.Email);
+                    var noticeSent = owner == null || await _accountEmails.SendAlreadyRegisteredAsync(owner, CancellationToken.None);
+                    return RedirectToPage("./RegisterConfirmation", new { sendFailed = !noticeSent });
+                }
+                else
+                {
+                    foreach (var error in otherErrors)
+                    {
+                        ModelState.AddModelError(string.Empty, error.Description);
+                    }
                 }
             }
 

@@ -23,10 +23,12 @@ namespace Involver.Areas.Identity.Pages.Account
     public class ResetPasswordModel : PageModel
     {
         private readonly UserManager<InvolverUser> _userManager;
+        private readonly ApplicationDbContext _context;
 
-        public ResetPasswordModel(UserManager<InvolverUser> userManager)
+        public ResetPasswordModel(UserManager<InvolverUser> userManager, ApplicationDbContext context)
         {
             _userManager = userManager;
+            _context = context;
         }
 
         [BindProperty]
@@ -69,7 +71,12 @@ namespace Involver.Areas.Identity.Pages.Account
             }
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        /// <summary>
+        /// 重設密碼，並解除帳號連結的外部登入：能收到信的人重新取得帳號，之前加入的登入方式都要重新連結
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>完成頁；連結無效或密碼不符合規則時留在原頁</returns>
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             if (!ModelState.IsValid)
             {
@@ -79,13 +86,22 @@ namespace Involver.Areas.Identity.Pages.Account
             var user = await _userManager.FindByEmailAsync(Input.Email);
             if (user == null)
             {
-                // Don't reveal that the user does not exist
-                return RedirectToPage("./ResetPasswordConfirmation");
+                // 找不到帳號時，和連結無效顯示相同的錯誤
+                ModelState.AddModelError(string.Empty, _userManager.ErrorDescriber.InvalidToken().Description);
+                return Page();
             }
 
+            // UserManager 與 _context 是同一個 DbContext，密碼與外部登入在同一個交易內更新
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             var result = await _userManager.ResetPasswordAsync(user, Input.Code, Input.Password);
             if (result.Succeeded)
             {
+                result = await RemoveExternalLoginsAsync(user, cancellationToken);
+            }
+
+            if (result.Succeeded)
+            {
+                await transaction.CommitAsync(cancellationToken);
                 return RedirectToPage("./ResetPasswordConfirmation");
             }
 
@@ -94,6 +110,27 @@ namespace Involver.Areas.Identity.Pages.Account
                 ModelState.AddModelError(string.Empty, error.Description);
             }
             return Page();
+        }
+
+        /// <summary>
+        /// 解除帳號連結的所有外部登入
+        /// </summary>
+        /// <param name="user">帳號</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>全部解除時為成功；任何一個失敗時為那個錯誤</returns>
+        private async Task<IdentityResult> RemoveExternalLoginsAsync(InvolverUser user, CancellationToken cancellationToken)
+        {
+            foreach (var login in await _userManager.GetLoginsAsync(user))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var result = await _userManager.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey);
+                if (!result.Succeeded)
+                {
+                    return result;
+                }
+            }
+
+            return IdentityResult.Success;
         }
     }
 }

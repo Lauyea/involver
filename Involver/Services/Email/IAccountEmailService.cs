@@ -16,12 +16,29 @@ public interface IAccountEmailService
     Task<bool> SendEmailConfirmationAsync(InvolverUser user, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 有人用已經註冊過的 Email 註冊時，寄信告訴信箱的主人帳號已經存在。
+    /// 註冊頁不說明 Email 已經有帳號，只有信箱的主人知道。
+    /// </summary>
+    /// <param name="user">這個 Email 原本的帳號</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>寄出成功時為 <c>true</c></returns>
+    Task<bool> SendAlreadyRegisteredAsync(InvolverUser user, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 寄出重設密碼信。
     /// </summary>
     /// <param name="user">要重設密碼的帳號</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>寄出成功時為 <c>true</c></returns>
     Task<bool> SendPasswordResetAsync(InvolverUser user, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 寄出設定密碼信，給只用外部登入、還沒有密碼的帳號。
+    /// </summary>
+    /// <param name="user">要設定密碼的帳號</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>寄出成功時為 <c>true</c></returns>
+    Task<bool> SendPasswordSetupAsync(InvolverUser user, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 寄出變更 Email 的確認信到新的地址。

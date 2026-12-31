@@ -7,7 +7,7 @@
 
 <partial name="_StatusMessage" model="Model.StatusMessage" />
 
-<form id="email-form" method="post" class="account-form needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="ChangeEmail">
+<div class="account-form">
     <div asp-validation-summary="All" class="text-danger"></div>
 
     <section class="account-section" aria-labelledby="current-email-heading">
@@ -25,21 +25,39 @@
         </div>
         @if (!Model.IsEmailConfirmed)
         {
-            <button id="email-verification" type="submit" asp-page-handler="SendVerificationEmail" class="btn btn-outline-primary mt-3">重新寄送驗證信</button>
+            @* 和變更 Email 分開：重寄驗證信不用填密碼 *@
+            <form id="email-verification-form" asp-page-handler="SendVerificationEmail" method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="ChangeEmail">
+                <button id="email-verification" type="submit" class="btn btn-outline-primary mt-3">重新寄送驗證信</button>
+            </form>
         }
     </section>
 
     <section class="account-section" aria-labelledby="new-email-heading">
         <h2 id="new-email-heading" class="account-section__title">變更 Email</h2>
-        <div class="mb-3">
-            <label asp-for="Input.NewEmail" class="form-label"></label>
-            <input asp-for="Input.NewEmail" class="form-control" autocomplete="email" aria-describedby="new-email-help" />
-            <div id="new-email-help" class="form-text">我們會寄確認信到新的信箱，點信裡的連結後才會變更。</div>
-            <span asp-validation-for="Input.NewEmail" class="text-danger"></span>
-        </div>
-        <button id="change-email-button" type="submit" asp-page-handler="ChangeEmail" class="btn btn-primary">變更 Email</button>
+        @if (Model.HasPassword)
+        {
+            <form id="email-form" asp-page-handler="ChangeEmail" method="post" class="needs-recaptcha" data-sitekey="@Configuration["reCAPTCHA_SiteKey"]" data-action="ChangeEmail">
+                <div class="mb-3">
+                    <label asp-for="Input.NewEmail" class="form-label"></label>
+                    <input asp-for="Input.NewEmail" class="form-control" autocomplete="email" aria-describedby="new-email-help" />
+                    <div id="new-email-help" class="form-text">我們會寄確認信到新的信箱，點信裡的連結後才會變更。</div>
+                    <span asp-validation-for="Input.NewEmail" class="text-danger"></span>
+                </div>
+                <div class="mb-3">
+                    <label asp-for="Input.Password" class="form-label"></label>
+                    <input asp-for="Input.Password" class="form-control" autocomplete="current-password" />
+                    <span asp-validation-for="Input.Password" class="text-danger"></span>
+                </div>
+                <button id="change-email-button" type="submit" class="btn btn-primary">變更 Email</button>
+            </form>
+        }
+        else
+        {
+            <p>變更 Email 要輸入目前的密碼。你目前只用外部帳號登入，請先設定密碼。</p>
+            <a asp-page="./SetPassword" class="btn btn-primary">設定密碼</a>
+        }
     </section>
-</form>
+</div>
 
 @section Scripts {
     <script src="https://www.google.com/recaptcha/api.js?render=@Configuration["reCAPTCHA_SiteKey"]" async defer></script>

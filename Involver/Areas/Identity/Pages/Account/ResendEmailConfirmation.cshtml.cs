@@ -76,11 +76,10 @@ public class ResendEmailConfirmationModel(
         }
 
         var user = await userManager.FindByEmailAsync(Input.Email.Trim());
-        if (user != null && !user.EmailConfirmed
-            && !await accountEmails.SendEmailConfirmationAsync(user, cancellationToken))
+        if (user != null && !user.EmailConfirmed)
         {
-            ModelState.AddModelError(string.Empty, "驗證信寄送失敗，請稍後再試一次。");
-            return Page();
+            // 寄送失敗時 EmailSender 會寫 log，頁面仍然顯示相同的結果
+            await accountEmails.SendEmailConfirmationAsync(user, cancellationToken);
         }
 
         IsSubmitted = true;

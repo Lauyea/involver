@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Text.Encodings.Web;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -8,6 +9,7 @@ using DataAccess.Data;
 using Involver.Areas.Identity;
 using Involver.Areas.Identity.Pages.Account.Manage;
 using Involver.Services;
+using Involver.Services.Email;
 
 using InvolverTest.Infrastructure;
 
@@ -22,7 +24,7 @@ using NUnit.Framework;
 namespace InvolverTest.Areas.Identity
 {
     /// <summary>
-    /// 變更密碼與刪除帳號頁檢查目前的密碼：和登入頁共用失敗次數與鎖定
+    /// 帳號管理頁面檢查目前的密碼：和登入頁共用失敗次數與鎖定
     /// </summary>
     [TestFixture]
     public class CurrentPasswordCheckTests
@@ -35,6 +37,7 @@ namespace InvolverTest.Areas.Identity
         private SqliteTestDatabase _database = null!;
         private IdentityTestBrowser _browser = null!;
         private IUserAccountService _userAccounts = null!;
+        private IAccountEmailService _accountEmails = null!;
 
         /// <summary>
         /// 需要輸入目前密碼的頁面
@@ -46,6 +49,15 @@ namespace InvolverTest.Areas.Identity
 
             /// <summary>刪除帳號</summary>
             DeletePersonalData,
+
+            /// <summary>重設驗證器</summary>
+            ResetAuthenticator,
+
+            /// <summary>查看驗證器的金鑰</summary>
+            EnableAuthenticator,
+
+            /// <summary>變更 Email</summary>
+            Email,
         }
 
         [SetUp]
@@ -53,6 +65,7 @@ namespace InvolverTest.Areas.Identity
         {
             _database = new SqliteTestDatabase();
             _userAccounts = Substitute.For<IUserAccountService>();
+            _accountEmails = Substitute.For<IAccountEmailService>();
             // 數字和 Program.cs 不同，才看得出說明是從設定讀的
             _browser = new IdentityTestBrowser(_database, options =>
             {
@@ -109,7 +122,9 @@ namespace InvolverTest.Areas.Identity
             Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
             Assert.That(_browser.IsSignedIn, Is.False);
             Assert.That((await GetUserAsync()).PasswordHash, Is.EqualTo(passwordHash));
+            Assert.That(await GetAuthenticatorKeyAsync(), Is.Null);
             await _userAccounts.DidNotReceive().AnonymizeAsync(Arg.Any<InvolverUser>(), Arg.Any<CancellationToken>());
+            await _accountEmails.DidNotReceive().SendEmailChangeConfirmationAsync(Arg.Any<InvolverUser>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
         }
 
         [Test]
@@ -140,6 +155,28 @@ namespace InvolverTest.Areas.Identity
             Assert.That(_browser.IsSignedIn, Is.False);
         }
 
+        [Test]
+        public async Task OnPostAsync_WithCorrectPassword_ResetsAuthenticator()
+        {
+            await SubmitAsync(PasswordPage.ResetAuthenticator, _password);
+
+            Assert.That(await GetAuthenticatorKeyAsync(), Is.Not.Null);
+            Assert.That(_browser.SecurityStamp, Is.EqualTo((await GetUserAsync()).SecurityStamp));
+        }
+
+        [Test]
+        public async Task OnPostChangeEmailAsync_WithCorrectPassword_SendsConfirmation()
+        {
+            await SubmitAsync(PasswordPage.Email, _password);
+
+            await _accountEmails.Received(1).SendEmailChangeConfirmationAsync(Arg.Is<InvolverUser>(u => u.Id == UserId), NewEmail, Arg.Any<CancellationToken>());
+        }
+
+        /// <summary>
+        /// 變更後的 Email
+        /// </summary>
+        private const string NewEmail = "new@example.test";
+
         /// <summary>
         /// 變更後的密碼
         /// </summary>
@@ -162,6 +199,27 @@ namespace InvolverTest.Areas.Identity
                 model = changePassword;
                 result = await changePassword.OnPostAsync();
             }
+            else if (page == PasswordPage.ResetAuthenticator)
+            {
+                var resetAuthenticator = r.Attach(new ResetAuthenticatorModel(r.UserManager, r.SignInManager, NullLogger<ResetAuthenticatorModel>.Instance));
+                resetAuthenticator.Input = new ResetAuthenticatorModel.InputModel { Password = password };
+                model = resetAuthenticator;
+                result = await resetAuthenticator.OnPostAsync();
+            }
+            else if (page == PasswordPage.EnableAuthenticator)
+            {
+                var enableAuthenticator = r.Attach(new EnableAuthenticatorModel(r.UserManager, r.SignInManager, NullLogger<EnableAuthenticatorModel>.Instance, UrlEncoder.Default));
+                enableAuthenticator.Input = new EnableAuthenticatorModel.InputModel { Password = password };
+                model = enableAuthenticator;
+                result = await enableAuthenticator.OnPostShowKeyAsync();
+            }
+            else if (page == PasswordPage.Email)
+            {
+                var email = r.Attach(new EmailModel(r.UserManager, r.SignInManager, _accountEmails, NullLogger<EmailModel>.Instance));
+                email.Input = new EmailModel.InputModel { NewEmail = NewEmail, Password = password };
+                model = email;
+                result = await email.OnPostChangeEmailAsync();
+            }
             else
             {
                 var deleteAccount = r.Attach(new DeletePersonalDataModel(r.UserManager, r.SignInManager, NullLogger<DeletePersonalDataModel>.Instance, _userAccounts));
@@ -179,5 +237,11 @@ namespace InvolverTest.Areas.Identity
         /// </summary>
         /// <returns>帳號</returns>
         private Task<InvolverUser> GetUserAsync() => _browser.SendAsync(r => r.FindUserAsync(UserId));
+
+        /// <summary>
+        /// 讀出驗證器的金鑰
+        /// </summary>
+        /// <returns>金鑰；還沒有產生時為 null</returns>
+        private Task<string?> GetAuthenticatorKeyAsync() => _browser.SendAsync(async r => await r.UserManager.GetAuthenticatorKeyAsync(await r.FindUserAsync(UserId)));
     }
 }

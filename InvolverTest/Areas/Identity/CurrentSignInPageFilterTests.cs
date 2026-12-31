@@ -95,7 +95,7 @@ namespace InvolverTest.Areas.Identity
         [Test]
         public async Task EnableAuthenticator_WhenKeyIsCreated_KeepsCurrentBrowserSignedIn()
         {
-            await _browser.SendAsync(r => r.Attach(new EnableAuthenticatorModel(r.UserManager, r.SignInManager, NullLogger<EnableAuthenticatorModel>.Instance, UrlEncoder.Default)).OnGetAsync());
+            await ShowAuthenticatorKeyAsync();
 
             await AssertOnlyCurrentBrowserIsSignedInAsync();
         }
@@ -103,12 +103,13 @@ namespace InvolverTest.Areas.Identity
         [Test]
         public async Task EnableAuthenticator_WhenTwoFactorIsEnabled_KeepsCurrentBrowserSignedIn()
         {
+            var confirmationToken = await ShowAuthenticatorKeyAsync();
             await _browser.SendAsync(async r =>
             {
                 // 驗證碼由手機的 App 產生，這裡換成一定通過的檢查
                 r.UserManager.RegisterTokenProvider(r.UserManager.Options.Tokens.AuthenticatorTokenProvider, new AcceptAllTokenProvider());
                 var page = r.Attach(new EnableAuthenticatorModel(r.UserManager, r.SignInManager, NullLogger<EnableAuthenticatorModel>.Instance, UrlEncoder.Default));
-                page.Input = new EnableAuthenticatorModel.InputModel { Code = "123456" };
+                page.Input = new EnableAuthenticatorModel.InputModel { Code = "123456", ConfirmationToken = confirmationToken };
                 return await page.OnPostAsync();
             });
 
@@ -155,6 +156,18 @@ namespace InvolverTest.Areas.Identity
             Assert.That(await _browser.SendAsync(async r => (await r.FindUserAsync(UserId)).Email), Is.EqualTo("new@example.test"));
             Assert.That(anonymous.IsSignedIn, Is.False);
         }
+
+        /// <summary>
+        /// 在設定驗證器的頁面輸入密碼，顯示金鑰
+        /// </summary>
+        /// <returns>已經輸入過密碼的證明</returns>
+        private Task<string> ShowAuthenticatorKeyAsync() => _browser.SendAsync(async r =>
+        {
+            var page = r.Attach(new EnableAuthenticatorModel(r.UserManager, r.SignInManager, NullLogger<EnableAuthenticatorModel>.Instance, UrlEncoder.Default));
+            page.Input = new EnableAuthenticatorModel.InputModel { Password = _password };
+            await page.OnPostShowKeyAsync();
+            return page.Input.ConfirmationToken;
+        });
 
         /// <summary>
         /// 開啟變更 Email 的確認連結

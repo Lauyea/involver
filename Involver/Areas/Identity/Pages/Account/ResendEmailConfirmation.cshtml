@@ -12,7 +12,7 @@
         @if (Model.IsSubmitted)
         {
             <div class="alert alert-success" role="status">
-                如果 <strong>@Model.Input.Email</strong> 已經註冊而且還沒驗證，就會收到新的驗證信。幾分鐘內沒收到的話，請看看垃圾信件匣。
+                如果 <strong>@Model.Input.Email</strong> 已經註冊而且還沒驗證，就會收到新的驗證信。幾分鐘內沒收到的話，請看看垃圾信件匣，或再申請一次。
             </div>
             <a asp-page="./Login" class="btn btn-primary">回到登入</a>
         }
