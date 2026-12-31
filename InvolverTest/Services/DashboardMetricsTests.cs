@@ -66,7 +66,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId, Reader2Id]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -86,7 +86,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: []);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -101,7 +101,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId], revoked: true);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -116,7 +116,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(3), voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -131,7 +131,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -149,7 +149,7 @@ namespace InvolverTest.Services
                 // 期限是台灣時間 20:00（UTC 12:00），沒人打開章節頁，所以 End 還是 false
                 AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId], deadLine: WeekStart.AddDays(2).AddHours(20));
                 // 下一集在 UTC 13:00 發布；若把期限誤當成 UTC 20:00 就不會算
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2).AddHours(13));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2).AddHours(13), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -168,7 +168,7 @@ namespace InvolverTest.Services
                 // 最後一票（達到上限）在第 1 天，但第 3 天才有人打開頁面寫入 EndedAt
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(3), voterIds: [ReaderId],
                     votedAt: WeekStart.AddDays(1), limit: LimitType.Number);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -195,14 +195,14 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task GetCompletedLoopsAsync_WhenPreviousEpisodeBelongsToAnotherNovel_DoesNotCount()
+        public async Task GetCompletedLoopsAsync_WhenEpisodeIsNotMarked_DoesNotCount()
         {
             using (var context = _database.CreateContext())
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId]);
-                // 作品二的第一集，章節 ID 比較大，但前面沒有同作品的章節
-                AddEpisode(context, 2, novelId: 2, publishAt: WeekStart.AddDays(2));
+                // 上一集的投票已經結束，但作者選了「不是依投票寫成」
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
                 await context.SaveChangesAsync();
             }
 
@@ -230,14 +230,14 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task GetCompletedLoopsAsync_WhenPreviousEpisodeHasTwoVotings_CountsNextEpisodeOnce()
+        public async Task GetCompletedLoopsAsync_WhenPreviousEpisodeHasTwoVotings_UsesMarkedVoting()
         {
             using (var context = _database.CreateContext())
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId]);
                 AddVoting(context, 2, episodeId: 1, endedAt: WeekStart.AddDays(1).AddHours(1), voterIds: [Reader2Id]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -245,7 +245,7 @@ namespace InvolverTest.Services
             var loops = await DashboardMetrics.GetCompletedLoopsAsync(query, WeekStart, End, TimeZoneInfo.Utc);
 
             Assert.That(loops, Has.Count.EqualTo(1));
-            Assert.That(loops[0].VotingId, Is.EqualTo(2), "取最晚結束的那場");
+            Assert.That(loops[0].VotingId, Is.EqualTo(1), "用作者標記的那場，不是最晚結束的");
         }
 
         [Test]
@@ -255,8 +255,8 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-10));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(-9), voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(-1));
-                AddEpisode(context, 3, novelId: 1, publishAt: WeekStart.AddDays(2), deleted: true);
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(-1), basedOnVotingId: 1);
+                AddEpisode(context, 3, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1, deleted: true);
                 await context.SaveChangesAsync();
             }
 
@@ -301,6 +301,26 @@ namespace InvolverTest.Services
 
             Assert.That(ratio, Is.EqualTo(new MetricRatio(0, 0)));
             Assert.That(ratio.Percent, Is.Null, "分母為 0 時沒有比例");
+        }
+
+        [Test]
+        public async Task CountReadToVoteAsync_WhenVotingCreatedAfterReading_CountsOnlyLaterReaders()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-1));
+                // 章節發布後才加上投票；先讀完的讀者後來也回來投了票
+                AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId, Reader2Id], createdAt: WeekStart.AddDays(2));
+                AddRead(context, ReaderId, 1, reachedEndAt: WeekStart.AddDays(1));
+                AddRead(context, Reader2Id, 1, reachedEndAt: WeekStart.AddDays(3));
+                AddRead(context, OtherAuthorId, 1, reachedEndAt: WeekStart.AddDays(3));
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var ratio = await DashboardMetrics.CountReadToVoteAsync(query, WeekStart, End, TimeZoneInfo.Utc);
+
+            Assert.That(ratio, Is.EqualTo(new MetricRatio(1, 2)));
         }
 
         [Test]
@@ -353,7 +373,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: cohortStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: cohortStart.AddDays(1), voterIds: [ReaderId, Reader2Id, AuthorId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: nextPublishedAt);
+                AddEpisode(context, 2, novelId: 1, publishAt: nextPublishedAt, basedOnVotingId: 1);
                 AddRead(context, ReaderId, 2, firstReadAt: nextPublishedAt.AddDays(6));
                 // 超過 7 天才回來讀，不算回訪
                 AddRead(context, Reader2Id, 2, firstReadAt: nextPublishedAt.AddDays(8));
@@ -453,7 +473,7 @@ namespace InvolverTest.Services
             {
                 AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-3));
                 AddVoting(context, 1, episodeId: 1, endedAt: WeekStart.AddDays(1), voterIds: [ReaderId]);
-                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2));
+                AddEpisode(context, 2, novelId: 1, publishAt: WeekStart.AddDays(2), basedOnVotingId: 1);
                 await context.SaveChangesAsync();
             }
 
@@ -569,6 +589,7 @@ namespace InvolverTest.Services
         /// </summary>
         /// <param name="deadLine">限時投票的期限（伺服器時間）；有期限時，結束時間以期限為準</param>
         /// <param name="limit">投票的結束條件</param>
+        /// <param name="createdAt">建立投票的時間（伺服器時間）；沒有指定時早於所有章節</param>
         private void AddVoting(
             ApplicationDbContext context,
             int id,
@@ -578,7 +599,8 @@ namespace InvolverTest.Services
             bool revoked = false,
             DateTime? votedAt = null,
             DateTime? deadLine = null,
-            LimitType limit = LimitType.Time)
+            LimitType limit = LimitType.Time,
+            DateTime? createdAt = null)
         {
             var option = new NormalOption { NormalOptionID = ++_optionId, Content = "選項", VotingID = id };
             context.Votings.Add(new Voting
@@ -586,6 +608,7 @@ namespace InvolverTest.Services
                 VotingID = id,
                 Title = "下一步",
                 EpisodeID = episodeId,
+                CreateTime = createdAt ?? new DateTime(2026, 1, 1),
                 Policy = PolicyType.Equality,
                 Limit = limit,
                 DeadLine = deadLine,

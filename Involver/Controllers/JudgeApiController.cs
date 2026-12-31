@@ -22,6 +22,13 @@ public class JudgeApiController : ControllerBase
     public const long MaxProbabilityRequestBytes = (DiceExpression.MaxInputLength * 6 * 2) + 1_024;
 
     /// <summary>
+    /// 結果表的請求內容大小上限（位元組）：標題與最多的選項都寫到長度上限，每個字以 6 個位元組計算，
+    /// 每個選項另外留 64 個位元組給欄位名稱與權重，再留一些空間給其他欄位
+    /// </summary>
+    public const long MaxTableRequestBytes =
+        (JudgeCalculator.MaxOptions * ((JudgeCalculator.MaxLabelLength * 6) + 64)) + (JudgeCalculator.MaxLabelLength * 6) + 1_024;
+
+    /// <summary>
     /// 計算判定的機率分布、成功率與對抗勝率
     /// </summary>
     /// <param name="request">算式、門檻與對手</param>
@@ -39,10 +46,11 @@ public class JudgeApiController : ControllerBase
     /// 依權重產生結果表與可以貼到留言的文字
     /// </summary>
     /// <param name="request">面數、選項與權重</param>
-    /// <returns>結果表；輸入不合法時回 400 與說明</returns>
+    /// <returns>結果表；輸入不合法時回 400 與說明，請求內容超過大小上限時回 413</returns>
     [AllowBannedMember("唯讀，只是用 POST 帶內容")]
     [HttpPost("tables")]
     [AllowAnonymous]
+    [RequestSizeLimit(MaxTableRequestBytes)]
     public IActionResult CreateTable([FromBody] OutcomeTableRequest request)
     {
         return Calculate(() => JudgeCalculator.BuildOutcomeTable(request));

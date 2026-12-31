@@ -80,6 +80,45 @@ public class JudgeCalculatorTests
         Assert.That(distribution.Values, Is.EqualTo(new[] { 1, 3, 4 }));
     }
 
+    [TestCase("2D6-1D4+1D8+3", 1d)]
+    [TestCase("1D8+2D6-1D4", 0.5d)]
+    public void GetDistribution_WithMixedDice_MatchesEnumeratingEveryRoll(string expression, double multiplier)
+    {
+        // 逐一列出 2D6、1D4、1D8 的每一種擲法，和卷積的結果比對
+        var constant = expression.EndsWith("+3", StringComparison.Ordinal) ? 3 : 0;
+        var expected = (from a in Enumerable.Range(1, 6)
+                        from b in Enumerable.Range(1, 6)
+                        from c in Enumerable.Range(1, 4)
+                        from d in Enumerable.Range(1, 8)
+                        select (int)Math.Floor((a + b - c + d + constant) * multiplier))
+            .GroupBy(v => v)
+            .OrderBy(g => g.Key)
+            .Select(g => (Value: g.Key, Probability: g.Count() / (6d * 6 * 4 * 8)))
+            .ToList();
+
+        var distribution = DiceExpression.Parse(multiplier == 1d ? expression : $"{expression}×{multiplier}").GetDistribution();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(distribution.Values, Is.EqualTo(expected.Select(e => e.Value)));
+            Assert.That(distribution.Probabilities, Is.EqualTo(expected.Select(e => e.Probability)).Within(Tolerance));
+        });
+    }
+
+    [TestCase("100D1000")]
+    [TestCase("100D1000×1.5")]
+    public void GetDistribution_WithLargestExpression_AllocatesInProportionToItsLength(string expression)
+    {
+        var parsed = DiceExpression.Parse(expression);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+
+        var distribution = parsed.GetDistribution();
+
+        // 每個數值配置固定的量（緩衝區、結果與累積機率），不隨骰數的平方成長
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.That(allocated, Is.LessThan(distribution.Values.Count * 100L));
+    }
+
     [Test]
     public void CalculateProbability_WhenTwoD50AtLeastNinety_IsFarBelowOneD100()
     {

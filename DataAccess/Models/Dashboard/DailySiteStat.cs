@@ -128,7 +128,7 @@ namespace DataAccess.Models.Dashboard
 
         /// <summary>
         /// 飛輪（Issue #294）北極星：截至當天的 7 天內完成的互動循環數。
-        /// 已結束、至少有一票的投票之後，同作品發布了下一集，算一次；計算方式見 <see cref="Services.DashboardMetrics"/>
+        /// 投票結束而且至少有一票，之後發布了作者標記依這次投票寫成的章節，算一次；計算方式見 <see cref="Services.DashboardMetrics"/>
         /// </summary>
         public int WeeklyCompletedLoops { get; set; }
 

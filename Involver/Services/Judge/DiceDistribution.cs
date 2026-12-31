@@ -105,13 +105,14 @@ public sealed class DiceDistribution
     }
 
     /// <summary>
-    /// 由「數值→機率」建立，用在套用倍率之後數值不連續的情況
+    /// 由已經排序的數值與機率建立，用在套用倍率之後數值不連續的情況
     /// </summary>
-    /// <param name="pairs">數值由小到大的機率表</param>
+    /// <param name="values">數值，由小到大、不重複</param>
+    /// <param name="probabilities">每個數值的機率，和 <paramref name="values"/> 對應</param>
     /// <returns>機率分布</returns>
-    public static DiceDistribution FromPairs(SortedDictionary<int, double> pairs)
+    public static DiceDistribution FromSorted(int[] values, double[] probabilities)
     {
-        return new DiceDistribution([.. pairs.Keys], [.. pairs.Values]);
+        return new DiceDistribution(values, probabilities);
     }
 
     /// <summary>

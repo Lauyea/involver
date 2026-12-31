@@ -19,6 +19,7 @@ namespace Involver.Areas.Admin.Pages.Users;
 /// <param name="context">資料庫內容</param>
 /// <param name="userManager">帳號管理</param>
 /// <param name="roleManager">角色管理</param>
+/// <param name="signInManager">登入管理，用來更新操作者自己的登入狀態</param>
 /// <param name="authorizationService">授權服務</param>
 /// <param name="auditService">管理者操作紀錄</param>
 /// <param name="voteRevocation">撤銷、恢復用戶的投票</param>
@@ -27,10 +28,16 @@ public class DetailsModel(
     ApplicationDbContext context,
     UserManager<InvolverUser> userManager,
     RoleManager<IdentityRole> roleManager,
+    SignInManager<InvolverUser> signInManager,
     IAuthorizationService authorizationService,
     IAdminAuditService auditService,
     IVoteRevocationService voteRevocation) : AdminPageModel
 {
+    /// <summary>
+    /// 表單沒有帶要變成哪個狀態時的說明
+    /// </summary>
+    private const string MissingTargetMessage = "錯誤：沒有指定要變更的狀態，請重新整理頁面後再試一次。";
+
     /// <summary>
     /// 封鎖時是否同時撤銷這個帳號的投票
     /// </summary>
@@ -101,12 +108,20 @@ public class DetailsModel(
 
     /// <summary>
     /// 封鎖或解除封鎖。封鎖時可以同時撤銷投票；解除封鎖時恢復被撤銷的票（撤銷的理由就是封鎖）。
-    /// 不能封鎖自己，也不能直接封鎖有管理角色的用戶
+    /// 不能封鎖自己，也不能直接封鎖有管理角色的用戶。
+    /// 要變成哪個狀態由表單指定，已經是那個狀態時（例如別的管理者先處理了）不做任何變更
     /// </summary>
+    /// <param name="banned">true 是封鎖，false 是解除封鎖</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回到本頁</returns>
-    public async Task<IActionResult> OnPostToggleBanAsync(CancellationToken cancellationToken)
+    public async Task<IActionResult> OnPostSetBannedAsync(bool? banned, CancellationToken cancellationToken)
     {
+        if (banned is not { } target)
+        {
+            StatusMessage = MissingTargetMessage;
+            return RedirectToPage(new { Id });
+        }
+
         var profile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == Id, cancellationToken);
         if (profile == null)
         {
@@ -120,7 +135,7 @@ public class DetailsModel(
         }
 
         // 被封鎖的帳號不能使用後台。管理角色要先由用戶管理員移除，才不會有人用封鎖把其他管理者擋在外面
-        if (!profile.Banned && await HasAdminRoleAsync(profile.ProfileID, cancellationToken))
+        if (target && await HasAdminRoleAsync(profile.ProfileID, cancellationToken))
         {
             StatusMessage = "錯誤：這位用戶有管理角色，請先移除角色再封鎖。";
             return RedirectToPage(new { Id });
@@ -129,22 +144,33 @@ public class DetailsModel(
         // 封鎖、撤銷或恢復投票與稽核紀錄一起成功或失敗
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
-        profile.Banned = !profile.Banned;
+        // 條件式更新：同時送出時只有一個請求會變更，另一個當作已經處理過
+        var changed = await context.Profiles
+            .Where(p => p.ProfileID == profile.ProfileID && p.Banned != target)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, target), cancellationToken);
+        if (changed == 0)
+        {
+            StatusMessage = target
+                ? $"{profile.UserName} 已經是封鎖狀態，沒有變更。"
+                : $"{profile.UserName} 沒有被封鎖，沒有變更。";
+            return RedirectToPage(new { Id });
+        }
+
         await auditService.AddAsync(
-            profile.Banned ? AdminAuditAction.UserBanned : AdminAuditAction.UserUnbanned,
+            target ? AdminAuditAction.UserBanned : AdminAuditAction.UserUnbanned,
             "User", profile.ProfileID,
-            before: $"{profile.UserName}：{(profile.Banned ? "正常" : "封鎖")}",
-            after: profile.Banned ? "封鎖" : "正常",
+            before: $"{profile.UserName}：{(target ? "正常" : "封鎖")}",
+            after: target ? "封鎖" : "正常",
             cancellationToken: cancellationToken);
 
-        var voteMessage = profile.Banned
+        var voteMessage = target
             ? (RevokeVotes ? await RevokeVotesAsync(profile.ProfileID, profile.UserName, cancellationToken) : string.Empty)
             : await RestoreVotesAsync(profile.ProfileID, profile.UserName, cancellationToken);
 
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        StatusMessage = (profile.Banned ? $"已封鎖 {profile.UserName}。" : $"已解除封鎖 {profile.UserName}。") + voteMessage;
+        StatusMessage = (target ? $"已封鎖 {profile.UserName}。" : $"已解除封鎖 {profile.UserName}。") + voteMessage;
         return RedirectToPage(new { Id });
     }
 
@@ -225,28 +251,48 @@ public class DetailsModel(
     }
 
     /// <summary>
-    /// 設定或取消特約作家
+    /// 設定或取消特約作家。要變成哪個狀態由表單指定，已經是那個狀態時不做任何變更
     /// </summary>
+    /// <param name="professional">true 是設為特約作家，false 是取消</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回到本頁</returns>
-    public async Task<IActionResult> OnPostToggleProfessionalAsync(CancellationToken cancellationToken)
+    public async Task<IActionResult> OnPostSetProfessionalAsync(bool? professional, CancellationToken cancellationToken)
     {
+        if (professional is not { } target)
+        {
+            StatusMessage = MissingTargetMessage;
+            return RedirectToPage(new { Id });
+        }
+
         var profile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == Id, cancellationToken);
         if (profile == null)
         {
             return NotFound();
         }
 
-        profile.Professional = !profile.Professional;
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        var changed = await context.Profiles
+            .Where(p => p.ProfileID == profile.ProfileID && p.Professional != target)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.Professional, target), cancellationToken);
+        if (changed == 0)
+        {
+            StatusMessage = target
+                ? $"{profile.UserName} 已經是特約作家，沒有變更。"
+                : $"{profile.UserName} 不是特約作家，沒有變更。";
+            return RedirectToPage(new { Id });
+        }
+
         await auditService.AddAsync(
-            profile.Professional ? AdminAuditAction.ProfessionalGranted : AdminAuditAction.ProfessionalRevoked,
+            target ? AdminAuditAction.ProfessionalGranted : AdminAuditAction.ProfessionalRevoked,
             "User", profile.ProfileID,
-            before: $"{profile.UserName}：{(profile.Professional ? "一般作者" : "特約作家")}",
-            after: profile.Professional ? "特約作家" : "一般作者",
+            before: $"{profile.UserName}：{(target ? "一般作者" : "特約作家")}",
+            after: target ? "特約作家" : "一般作者",
             cancellationToken: cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        StatusMessage = profile.Professional ? $"已將 {profile.UserName} 設為特約作家。" : $"已取消 {profile.UserName} 的特約作家。";
+        StatusMessage = target ? $"已將 {profile.UserName} 設為特約作家。" : $"已取消 {profile.UserName} 的特約作家。";
         return RedirectToPage(new { Id });
     }
 
@@ -262,7 +308,7 @@ public class DetailsModel(
             return Forbid();
         }
 
-        StatusMessage = await RoleAssignment.AddAsync(context, userManager, roleManager, auditService, Id, Role, cancellationToken);
+        StatusMessage = await RoleAssignment.AddAsync(context, userManager, roleManager, signInManager, auditService, User, Id, Role, cancellationToken);
         return RedirectToPage(new { Id });
     }
 
@@ -278,7 +324,7 @@ public class DetailsModel(
             return Forbid();
         }
 
-        StatusMessage = await RoleAssignment.RemoveAsync(context, userManager, auditService, User, Id, Role, cancellationToken);
+        StatusMessage = await RoleAssignment.RemoveAsync(context, userManager, signInManager, auditService, User, Id, Role, cancellationToken);
         return RedirectToPage(new { Id });
     }
 
@@ -341,7 +387,9 @@ public static class RoleAssignment
         ApplicationDbContext context,
         UserManager<InvolverUser> userManager,
         RoleManager<IdentityRole> roleManager,
+        SignInManager<InvolverUser> signInManager,
         IAdminAuditService auditService,
+        System.Security.Claims.ClaimsPrincipal currentUser,
         string userId,
         string role,
         CancellationToken cancellationToken)
@@ -379,10 +427,9 @@ public static class RoleAssignment
         var userName = await GetUserNameAsync(context, userId, cancellationToken);
         await auditService.AddAsync(AdminAuditAction.RoleAdded, "User", userId, before: userName, after: role, cancellationToken: cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
+        await InvalidateSignInAsync(userManager, signInManager, currentUser, user, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        // 讓對方的登入 cookie 在下次驗證時更新角色
-        await userManager.UpdateSecurityStampAsync(user);
         return $"已任命 {userName} 為 {role}。";
     }
 
@@ -393,6 +440,7 @@ public static class RoleAssignment
     public static async Task<string> RemoveAsync(
         ApplicationDbContext context,
         UserManager<InvolverUser> userManager,
+        SignInManager<InvolverUser> signInManager,
         IAdminAuditService auditService,
         System.Security.Claims.ClaimsPrincipal currentUser,
         string userId,
@@ -421,10 +469,42 @@ public static class RoleAssignment
         var userName = await GetUserNameAsync(context, userId, cancellationToken);
         await auditService.AddAsync(AdminAuditAction.RoleRemoved, "User", userId, before: $"{userName}：{role}", after: "已移除", cancellationToken: cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
+        await InvalidateSignInAsync(userManager, signInManager, currentUser, user, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        await userManager.UpdateSecurityStampAsync(user);
         return $"已移除 {userName} 的 {role}。";
+    }
+
+    /// <summary>
+    /// 角色變更後，讓這個帳號現有的登入狀態失效。要在同一個交易裡執行，角色變更與登入失效才會一起成功或失敗。
+    /// 後台的每個請求都會檢查（Program.cs 套用的
+    /// <see cref="Involver.Areas.Identity.CurrentSignInPageFilter"/>），其他頁面等 Identity 定期檢查。
+    /// 變更自己的角色時，接著用新的角色更新登入狀態，才不會在下一頁被登出
+    /// </summary>
+    /// <param name="userManager">帳號管理</param>
+    /// <param name="signInManager">登入管理</param>
+    /// <param name="currentUser">操作的人</param>
+    /// <param name="user">角色有變更的帳號</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private static async Task InvalidateSignInAsync(
+        UserManager<InvolverUser> userManager,
+        SignInManager<InvolverUser> signInManager,
+        System.Security.Claims.ClaimsPrincipal currentUser,
+        InvolverUser user,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await userManager.UpdateSecurityStampAsync(user);
+        if (!result.Succeeded)
+        {
+            // 丟出例外讓交易復原：角色已經變更、舊的登入卻還有效的狀態不能留下來
+            throw new InvalidOperationException($"無法更新登入識別：{string.Join("、", result.Errors.Select(e => e.Code))}");
+        }
+
+        if (user.Id == userManager.GetUserId(currentUser))
+        {
+            await signInManager.RefreshSignInAsync(user);
+        }
     }
 
     private static async Task<string> GetUserNameAsync(ApplicationDbContext context, string userId, CancellationToken cancellationToken)

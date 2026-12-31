@@ -71,6 +71,17 @@ namespace InvolverTest.Services
             });
         }
 
+        [TestCase(KpiPeriod.Month, "9999-11-01", "9999-12-01")]
+        [TestCase(KpiPeriod.Month, "9999-12-01", "9999-12-31")]
+        [TestCase(KpiPeriod.Quarter, "9999-07-01", "9999-10-01")]
+        [TestCase(KpiPeriod.Quarter, "9999-10-01", "9999-12-31")]
+        [TestCase(KpiPeriod.Year, "9998-01-01", "9999-01-01")]
+        [TestCase(KpiPeriod.Year, "9999-01-01", "9999-12-31")]
+        public void GetEnd_NearLastSupportedDate_DoesNotExceedIt(KpiPeriod period, string start, string expected)
+        {
+            Assert.That(KpiTargetPeriods.GetEnd(period, DateOnly.Parse(start)), Is.EqualTo(DateOnly.Parse(expected)));
+        }
+
         [Test]
         public void SelectCurrent_WithOverlappingTargets_PrefersShortestCurrentPeriod()
         {

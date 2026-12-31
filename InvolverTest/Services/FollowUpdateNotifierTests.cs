@@ -121,7 +121,7 @@ namespace InvolverTest.Services
             await AddFollowsAsync();
             // 投過上一集投票的人，有一位也追蹤了作品
             await AddVotingAsync(episodeId: 1, endedAt: Now.AddDays(-2), voterIds: [VoterId, NovelFollowerId]);
-            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5))));
+            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5), basedOnVotingId: 1)));
 
             await using var context = _database.CreateContext();
             await CreateNotifier(context).RunAsync(Now);
@@ -132,6 +132,22 @@ namespace InvolverTest.Services
             Assert.That(notifications.Single(n => n.ProfileID == VoterId).Title, Is.EqualTo(voterTitle));
             Assert.That(notifications.Single(n => n.ProfileID == NovelFollowerId).Title, Is.EqualTo(voterTitle));
             Assert.That(notifications.Single(n => n.ProfileID == AuthorFollowerId).Title, Is.EqualTo("發布了《作品》的新章節"));
+        }
+
+        [Test]
+        public async Task RunAsync_WhenEpisodeIsNotBasedOnVoting_SendsOnlyFollowerNotifications()
+        {
+            await AddFollowsAsync();
+            // 上一集有已經結束的投票，但作者選了「不是依投票寫成」
+            await AddVotingAsync(episodeId: 1, endedAt: Now.AddDays(-2), voterIds: [VoterId, NovelFollowerId]);
+            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5))));
+
+            await using var context = _database.CreateContext();
+            await CreateNotifier(context).RunAsync(Now);
+
+            var notifications = await context.Notifications.AsNoTracking().ToListAsync();
+            Assert.That(notifications.Select(n => n.ProfileID), Is.EquivalentTo(new[] { NovelFollowerId, AuthorFollowerId, BothFollowerId }));
+            Assert.That(notifications.Select(n => n.Title), Is.All.EqualTo("發布了《作品》的新章節"));
         }
 
         [Test]
@@ -158,7 +174,7 @@ namespace InvolverTest.Services
         {
             await AddAsync(context => context.Follows.Add(new Follow { FollowerID = AuthorId, NovelID = 1, UpdateTime = Now }));
             await AddVotingAsync(episodeId: 1, endedAt: Now.AddDays(-2), voterIds: [AuthorId]);
-            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5))));
+            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5), basedOnVotingId: 1)));
 
             await using var context = _database.CreateContext();
             await CreateNotifier(context).RunAsync(Now);

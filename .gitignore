@@ -352,3 +352,6 @@ settings.json
 
 # skill-creator 的測試結果（本機）
 .agents/skills-workspace/
+
+# 本機容器的連線字串（範本是 docker.env.example）
+Involver/docker.env

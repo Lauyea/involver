@@ -40,6 +40,8 @@ namespace InvolverTest.Areas.Admin.Users
         private SqliteTestDatabase _database = null!;
         private ServiceProvider _provider = null!;
         private IAuthorizationService _authorizationService = null!;
+        private IAdminAuditService _auditService = null!;
+        private IVoteRevocationService _voteRevocation = null!;
 
         [SetUp]
         public void SetUp()
@@ -64,6 +66,12 @@ namespace InvolverTest.Areas.Admin.Users
             services.AddAuthorization(AdminPolicies.Configure);
             _provider = services.BuildServiceProvider();
             _authorizationService = _provider.GetRequiredService<IAuthorizationService>();
+
+            _auditService = Substitute.For<IAdminAuditService>();
+            _voteRevocation = Substitute.For<IVoteRevocationService>();
+            _voteRevocation.RestoreAsync(Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+                .Returns(new VoteRevocationResult(0, 0, 0));
+            _voteRevocation.ClearReceivedCalls();
         }
 
         [TearDown]
@@ -105,7 +113,7 @@ namespace InvolverTest.Areas.Admin.Users
         [TestCase("NovelManagers", false, false)]
         [TestCase("ProfileAdministrators", false, false)]
         [TestCase("NovelManagers", true, false)]
-        public async Task OnPostToggleBanAsync_ByTargetRole_RefusesToBanOnlyAdmins(string? targetRole, bool isBanned, bool expected)
+        public async Task OnPostSetBannedAsync_ByTargetRole_RefusesToBanOnlyAdmins(string? targetRole, bool isBanned, bool expected)
         {
             using (var setup = _database.CreateContext())
             {
@@ -121,13 +129,74 @@ namespace InvolverTest.Areas.Admin.Users
             using var context = _database.CreateContext();
             var page = CreatePage(context, "ProfileManagers");
 
-            var result = await page.OnPostToggleBanAsync(CancellationToken.None);
+            var result = await page.OnPostSetBannedAsync(!isBanned, CancellationToken.None);
 
             // 已經被封鎖的管理者仍然可以解除
             Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
             using var check = _database.CreateContext();
             Assert.That((await check.Profiles.SingleAsync()).Banned, Is.EqualTo(expected));
             Assert.That(page.StatusMessage!.StartsWith("錯誤", StringComparison.Ordinal), Is.EqualTo(!expected && !isBanned));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task OnPostSetBannedAsync_WhenAlreadyInTargetState_ChangesNothing(bool banned)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Profiles.ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, banned));
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, "ProfileManagers");
+            page.RevokeVotes = true;
+
+            await page.OnPostSetBannedAsync(banned, CancellationToken.None);
+
+            using var check = _database.CreateContext();
+            Assert.That((await check.Profiles.SingleAsync()).Banned, Is.EqualTo(banned));
+            Assert.That(page.StatusMessage, Does.Contain("沒有變更"));
+            Assert.That(_auditService.ReceivedCalls(), Is.Empty);
+            Assert.That(_voteRevocation.ReceivedCalls(), Is.Empty);
+        }
+
+        [Test]
+        public async Task OnPostSetBannedAsync_WithoutTargetState_KeepsUserBanned()
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Profiles.ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, true));
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, "ProfileManagers");
+
+            await page.OnPostSetBannedAsync(null, CancellationToken.None);
+
+            using var check = _database.CreateContext();
+            Assert.That((await check.Profiles.SingleAsync()).Banned, Is.True);
+            Assert.That(page.StatusMessage, Does.StartWith("錯誤"));
+        }
+
+        [TestCase(false, true, 1)]
+        [TestCase(true, true, 0)]
+        [TestCase(true, false, 1)]
+        [TestCase(false, false, 0)]
+        public async Task OnPostSetProfessionalAsync_WithTargetState_ChangesOnlyWhenDifferent(bool current, bool target, int auditCount)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Profiles.ExecuteUpdateAsync(s => s.SetProperty(p => p.Professional, current));
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context, "ProfileManagers");
+
+            await page.OnPostSetProfessionalAsync(target, CancellationToken.None);
+
+            using var check = _database.CreateContext();
+            Assert.That((await check.Profiles.SingleAsync()).Professional, Is.EqualTo(target));
+            Assert.That(_auditService.ReceivedCalls().Count(), Is.EqualTo(auditCount));
         }
 
         /// <summary>
@@ -159,17 +228,17 @@ namespace InvolverTest.Areas.Admin.Users
             var roleManager = Substitute.For<RoleManager<IdentityRole>>(
                 Substitute.For<IRoleStore<IdentityRole>>(), null, null, null, null);
 
-            var voteRevocation = Substitute.For<IVoteRevocationService>();
-            voteRevocation.RestoreAsync(Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
-                .Returns(new VoteRevocationResult(0, 0, 0));
+            var signInManager = Substitute.For<SignInManager<InvolverUser>>(
+                userManager, Substitute.For<IHttpContextAccessor>(), Substitute.For<IUserClaimsPrincipalFactory<InvolverUser>>(), null, null, null, null);
 
             return new DetailsModel(
                 context,
                 userManager,
                 roleManager,
+                signInManager,
                 _authorizationService,
-                Substitute.For<IAdminAuditService>(),
-                voteRevocation)
+                _auditService,
+                _voteRevocation)
             {
                 Id = TargetId,
                 PageContext = new PageContext

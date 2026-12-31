@@ -35,7 +35,8 @@ namespace DataAccess.Services
         ];
 
         /// <summary>
-        /// 期間內參與投票的不重複讀者（實體、虛擬 In 幣都算）
+        /// 期間內參與投票的不重複讀者。從投票紀錄計算，免費投票也算（不扣 In 幣，不會出現在流水帳）；
+        /// 撤銷的票不算，和飛輪指標相同
         /// </summary>
         /// <param name="context">資料庫內容</param>
         /// <param name="utcStart">起始時間（含，UTC）</param>
@@ -44,12 +45,12 @@ namespace DataAccess.Services
         /// <returns>人數</returns>
         public static Task<int> CountVotersAsync(ApplicationDbContext context, DateTime utcStart, DateTime utcEnd, CancellationToken cancellationToken = default)
         {
-            return context.CoinTransactions
-                .Where(t => t.TransactionType == CoinTransactionType.Vote
-                    && t.Amount < 0
-                    && t.CreatedAt >= utcStart
-                    && t.CreatedAt < utcEnd)
-                .Select(t => t.ProfileId)
+            return context.Votes
+                .Where(v => v.OwnerID != null
+                    && v.RevokedAt == null
+                    && v.CreatedAt >= utcStart
+                    && v.CreatedAt < utcEnd)
+                .Select(v => v.OwnerID)
                 .Distinct()
                 .CountAsync(cancellationToken);
         }

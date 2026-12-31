@@ -17,6 +17,7 @@ namespace Involver.Areas.Admin.Pages.People;
 /// <param name="context">資料庫內容</param>
 /// <param name="userManager">帳號管理</param>
 /// <param name="roleManager">角色管理</param>
+/// <param name="signInManager">登入管理，用來更新操作者自己的登入狀態</param>
 /// <param name="authorizationService">授權服務</param>
 /// <param name="auditService">管理者操作紀錄</param>
 [Authorize(Policy = AdminPolicies.Users)]
@@ -24,6 +25,7 @@ public class IndexModel(
     ApplicationDbContext context,
     UserManager<InvolverUser> userManager,
     RoleManager<IdentityRole> roleManager,
+    SignInManager<InvolverUser> signInManager,
     IAuthorizationService authorizationService,
     IAdminAuditService auditService) : AdminPageModel
 {
@@ -89,7 +91,7 @@ public class IndexModel(
 
         StatusMessage = userId == null
             ? $"錯誤：找不到用戶「{keyword}」。"
-            : await RoleAssignment.AddAsync(context, userManager, roleManager, auditService, userId, role, cancellationToken);
+            : await RoleAssignment.AddAsync(context, userManager, roleManager, signInManager, auditService, User, userId, role, cancellationToken);
         return RedirectToPage();
     }
 
@@ -107,7 +109,7 @@ public class IndexModel(
             return Forbid();
         }
 
-        StatusMessage = await RoleAssignment.RemoveAsync(context, userManager, auditService, User, userId, role, cancellationToken);
+        StatusMessage = await RoleAssignment.RemoveAsync(context, userManager, signInManager, auditService, User, userId, role, cancellationToken);
         return RedirectToPage();
     }
 }

@@ -39,7 +39,7 @@ public class IndexModel(
         [Display(Name = "期間")]
         public KpiPeriod Period { get; set; } = KpiPeriod.Quarter;
 
-        /// <summary>期間內的任一天，會換算成期間的第一天</summary>
+        /// <summary>期間內的任一天，會換算成期間的第一天。範圍見 <see cref="KpiTargetPeriods.GetAllowedDates"/></summary>
         [Display(Name = "期間（任一天）")]
         public DateOnly Date { get; set; } = DateOnly.FromDateTime(DateTime.Now);
 
@@ -91,6 +91,12 @@ public class IndexModel(
     /// <returns>回到本頁</returns>
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken cancellationToken)
     {
+        var (minDate, maxDate) = KpiTargetPeriods.GetAllowedDates(Today);
+        if (Input.Date < minDate || Input.Date > maxDate)
+        {
+            ModelState.AddModelError($"{nameof(Input)}.{nameof(TargetInput.Date)}", $"日期要在 {minDate:yyyy/MM/dd} 到 {maxDate:yyyy/MM/dd} 之間。");
+        }
+
         if (!ModelState.IsValid)
         {
             await LoadAsync(cancellationToken);

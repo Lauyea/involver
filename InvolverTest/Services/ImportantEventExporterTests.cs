@@ -29,7 +29,7 @@ namespace InvolverTest.Services
             {
                 Assert.That(markdown, Does.Contain("# Involver 重要事件"));
                 Assert.That(markdown, Does.Contain("- 篩選：狀態：未處理"));
-                Assert.That(markdown, Does.Contain("## 1. [錯誤] 資料庫：Execution Timeout Expired."));
+                Assert.That(markdown, Does.Contain("## 1. [錯誤] 資料庫：`Execution Timeout Expired.`"));
                 Assert.That(markdown, Does.Contain("- 次數：14（第一次 2026-11-30 20:30:00 UTC，最後 2026-12-01 01:30:00 UTC）"));
                 Assert.That(markdown, Does.Contain("- 例外類型：`Microsoft.Data.SqlClient.SqlException`"));
                 Assert.That(markdown, Does.Contain("- Request 路徑：`/Novels/Details/3`"));
@@ -60,6 +60,35 @@ namespace InvolverTest.Services
             Assert.That(markdown, Does.Contain("~~~~~text" + Environment.NewLine + "before"));
         }
 
+        [TestCase("/a\nb", "`/a\\u000Ab`")]
+        [TestCase("/a\r\n\r\nb", "`/a\\u000D\\u000A\\u000D\\u000Ab`")]
+        [TestCase("/a\u2028b", "`/a\\u2028b`")]
+        [TestCase("/a\U000E0041b", "`/a\\uE0041b`")]
+        [TestCase("/😀", "`/😀`")]
+        [TestCase("/a`b", "`` /a`b ``")]
+        [TestCase("/a``b`", "``` /a``b` ```")]
+        [TestCase("/小說/詳細", "`/小說/詳細`")]
+        public void ToMarkdown_RequestPathWithSpecialCharacters_StaysInOneInlineCode(string path, string expected)
+        {
+            var importantEvent = Event();
+            importantEvent.RequestPath = path;
+
+            var markdown = ImportantEventExporter.ToMarkdown([importantEvent], Info(totalCount: 1));
+
+            Assert.That(markdown, Does.Contain($"- Request 路徑：{expected}{Environment.NewLine}"));
+        }
+
+        [Test]
+        public void ToMarkdown_MessageFirstLineWithMarkdown_StaysInTitleAsInlineCode()
+        {
+            var importantEvent = Event();
+            importantEvent.Message = "GET /a`b\r## c";
+
+            var markdown = ImportantEventExporter.ToMarkdown([importantEvent], Info(totalCount: 1));
+
+            Assert.That(markdown, Does.Contain($"資料庫：`` GET /a`b\\u000D## c ``{Environment.NewLine}"));
+        }
+
         [Test]
         public void ToMarkdown_MoreEventsThanExported_SaysHowManyMatched()
         {
@@ -76,7 +105,7 @@ namespace InvolverTest.Services
 
             var markdown = ImportantEventExporter.ToMarkdown([importantEvent], Info(totalCount: 1));
 
-            Assert.That(markdown, Does.Contain($"資料庫：{new string('x', 120)}…"));
+            Assert.That(markdown, Does.Contain($"資料庫：`{new string('x', 120)}…`"));
         }
 
         [Test]

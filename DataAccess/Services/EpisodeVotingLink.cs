@@ -7,8 +7,8 @@ namespace DataAccess.Services
     /// <summary>
     /// 章節依哪次投票的結果寫成（<see cref="Models.NovelModel.Episode.BasedOnVotingID"/>，Issue #301 拆出的作者標記）。
     /// 作者可以選的投票、新增章節時的預設值（同作品上一集的投票），以及伺服器端的驗證都放在這裡。
-    /// 「上一集」的規則（同作品、ID 較小、發布時間不晚於這一集、未刪除，取 ID 最大）由 <see cref="FindPreviousEpisodeId"/> 提供，
-    /// 飛輪指標與新章節通知的推斷（<see cref="VotingBasis"/>）也呼叫同一個方法
+    /// 「上一集」的規則（同作品、ID 較小、發布時間不晚於這一集、未刪除，取 ID 最大）由 <see cref="FindPreviousEpisodeId"/> 提供。
+    /// 飛輪指標與新章節通知（<see cref="VotingBasis"/>）只看作者選的結果，不另外推斷
     /// </summary>
     public static class EpisodeVotingLink
     {
