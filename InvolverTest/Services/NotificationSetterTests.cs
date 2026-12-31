@@ -180,6 +180,38 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task PrivateNovelNotices_WithFormerMembers_ReachOnlyAuthorAndMembers()
+        {
+            // reader3 是成員；reader 與 reader2 留過言、追蹤過，但已經離開
+            var deadline = DateTime.Now.AddDays(1);
+            await using (var context = _database.CreateContext())
+            {
+                context.Novels.Single().Visibility = NovelVisibility.MembersOnly;
+                context.NovelMembers.Add(new NovelMember { NovelId = 1, ProfileId = Reader3Id, JoinedAt = DateTime.UtcNow });
+                AddFollow(context, Reader2Id);
+                AddFollow(context, Reader3Id);
+                context.Messages.AddRange(
+                    new Message { MessageID = 1, CommentID = 13, ProfileID = Reader2Id, Content = "先留言" },
+                    new Message { MessageID = 2, CommentID = 13, ProfileID = Reader3Id, Content = "成員的留言" });
+                var message = new Message { MessageID = 3, CommentID = 13, ProfileID = AuthorId, Content = "作者的留言" };
+                context.Messages.Add(message);
+                AddAnkaComment(context, 20, "<p>第一回合</p>", deadline);
+                await context.SaveChangesAsync();
+                var setter = new NotificationSetter(context);
+
+                await setter.ForReplyAsync(message);
+                await setter.ForAnkaOpenedAsync(20);
+                await setter.ForCommentAgreedAsync(await context.Comments.SingleAsync(c => c.CommentID == 13), Reader3Id, []);
+                await setter.ForReplyAgreedAsync(await context.Messages.SingleAsync(m => m.MessageID == 1), Reader3Id, []);
+            }
+
+            await using var verify = _database.CreateContext();
+            var notifications = await verify.Notifications.ToListAsync();
+            Assert.That(notifications.Select(n => n.ProfileID), Is.All.EqualTo(Reader3Id));
+            Assert.That(notifications.Select(n => n.Type), Is.EquivalentTo(new[] { NotificationType.Reply, NotificationType.AnkaOpened }));
+        }
+
+        [Test]
         public async Task ForReplyAgreedAsync_OnNovelComment_LinksToNovelPage()
         {
             // 舊版固定連到 /Episodes/Details，評論在小說頁時會 404

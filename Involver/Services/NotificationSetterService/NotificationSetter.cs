@@ -102,7 +102,12 @@ namespace Involver.Services.NotificationSetterService
                 .Union(ankaSubmitterIds)
                 .Union(voterIds)
                 .Where(id => id != round.AuthorId);
-            var recipientIds = await recipients.ToListAsync(cancellationToken);
+
+            // 私人房間只通知成員：追蹤與參加過的紀錄裡可能有已經離開的人（Issue #396）
+            var audience = await PrivateNovelAudience.LoadAsync(context, [round.NovelId], cancellationToken);
+            var recipientIds = (await recipients.ToListAsync(cancellationToken))
+                .Where(id => audience.Includes(round.NovelId, id))
+                .ToList();
 
             // 錨點前面的網址相同就是同一章；含有「#」，不會把章節 1 和 12 當成同一章
             var episodeUrlPrefix = $"{round.Target.DetailsUrl}#";
@@ -154,9 +159,12 @@ namespace Involver.Services.NotificationSetterService
         /// <inheritdoc />
         public async Task ForReplyAsync(Message message, CancellationToken cancellationToken = default)
         {
-            // 通知會寫出作品標題與回覆內容，收件人打不開的作品（例如還沒發布的章節）不通知
+            // 通知會寫出作品標題與回覆內容，收件人打不開的作品（例如還沒發布的章節）不通知。
+            // 用回覆的人判斷作品能不能互動，私人房間的收件人另外在下面篩選
+            var nowUtc = DateTime.UtcNow;
             var comment = await context.Comments
-                .WhereReadable(ContentViewer.Anonymous, DateTime.UtcNow)
+                .WhereInteractable(message.ProfileID, nowUtc)
+                .Where(c => c.EpisodeID == null || c.Episode.PublishAt == null || c.Episode.PublishAt <= nowUtc)
                 .Where(c => c.CommentID == message.CommentID)
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken);
@@ -173,13 +181,14 @@ namespace Involver.Services.NotificationSetterService
                 return;
             }
 
+            var canReceive = await GetRecipientFilterAsync(comment.CommentID, cancellationToken);
             var actorId = message.ProfileID;
             var url = target.RepliesUrl(comment.CommentID);
             var excerpt = ToExcerpt(message.Content);
             var workTitle = $"{target.KindLabel}《{Encode(target.Title)}》";
 
             // 評論者：有人在你的評論底下留言
-            if (comment.ProfileID != actorId)
+            if (comment.ProfileID != actorId && canReceive(comment.ProfileID))
             {
                 context.Notifications.Add(Create(
                     comment.ProfileID,
@@ -201,7 +210,7 @@ namespace Involver.Services.NotificationSetterService
                 .Distinct()
                 .ToListAsync(cancellationToken);
 
-            foreach (var participantId in participantIds)
+            foreach (var participantId in participantIds.Where(canReceive))
             {
                 context.Notifications.Add(Create(
                     participantId,
@@ -220,7 +229,7 @@ namespace Involver.Services.NotificationSetterService
         {
             var target = await CommentTargets.ResolveAsync(context, comment, cancellationToken);
 
-            if (target != null)
+            if (target != null && (await GetRecipientFilterAsync(comment.CommentID, cancellationToken))(comment.ProfileID))
             {
                 await AddAgreedOnceAsync(Create(
                     comment.ProfileID,
@@ -246,7 +255,7 @@ namespace Involver.Services.NotificationSetterService
 
             var target = await CommentTargets.ResolveAsync(context, message.CommentID, cancellationToken);
 
-            if (target != null)
+            if (target != null && (await GetRecipientFilterAsync(message.CommentID, cancellationToken))(message.ProfileID))
             {
                 await AddAgreedOnceAsync(Create(
                     message.ProfileID,
@@ -520,6 +529,27 @@ namespace Involver.Services.NotificationSetterService
                 c.Block || c.Episode.IsDeleted || c.Episode.Novel.IsDeleted || c.Episode.Novel.Block))
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
+
+        /// <summary>
+        /// 評論所在的作品是私人房間時，只有作者與成員能收到通知（Issue #396）
+        /// </summary>
+        /// <param name="commentId">評論 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>會員能不能收到這個作品的通知；文章與公開的小說一律可以</returns>
+        private async Task<Func<string, bool>> GetRecipientFilterAsync(int commentId, CancellationToken cancellationToken)
+        {
+            var novelId = await context.Comments
+                .Where(c => c.CommentID == commentId)
+                .Select(c => c.NovelID ?? (int?)c.Episode.NovelID)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (novelId is not { } id)
+            {
+                return _ => true;
+            }
+
+            var audience = await PrivateNovelAudience.LoadAsync(context, [id], cancellationToken);
+            return profileId => audience.Includes(id, profileId);
+        }
 
         /// <summary>
         /// 按讚通知：同一個對象還有未讀的同種通知時不再新增，避免連續被讚時洗版
