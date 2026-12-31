@@ -27,6 +27,11 @@ public enum ContentListCommandStatus
     /// 輸入不正確，或這種清單不能做這個操作（例如刪除稍後觀看）
     /// </summary>
     Invalid,
+
+    /// <summary>
+    /// 清單的數量已達上限
+    /// </summary>
+    LimitReached,
 }
 
 /// <summary>
@@ -64,6 +69,13 @@ public sealed record ContentListCommandResult(
     /// </summary>
     /// <returns>結果</returns>
     public static ContentListCommandResult NotFound() => new(ContentListCommandStatus.NotFound, "找不到這個清單或作品");
+
+    /// <summary>
+    /// 清單的數量已達上限
+    /// </summary>
+    /// <param name="error">給使用者看的錯誤訊息</param>
+    /// <returns>結果</returns>
+    public static ContentListCommandResult LimitReached(string error) => new(ContentListCommandStatus.LimitReached, error);
 
     /// <summary>
     /// 不是擁有者

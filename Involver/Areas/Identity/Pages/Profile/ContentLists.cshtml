@@ -32,10 +32,20 @@
 }
 else
 {
-    <div class="content-list-grid">
+    <div class="content-list-grid mb-4">
         @foreach (var list in Model.Lists)
         {
             <partial name="_ContentListTilePartial" model="list" />
         }
     </div>
+
+    <partial name="_PaginationPartial" model="Model.Pagination" />
+}
+
+@section Styles {
+    @if (Model.Lists.TotalPages > 1)
+    {
+        @* 分頁（.list-pager）在 content.css *@
+        <link rel="stylesheet" href="~/css/content.css" asp-append-version="true" />
+    }
 }

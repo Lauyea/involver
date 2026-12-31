@@ -310,6 +310,7 @@ public class ContentListsApiController(
         ContentListCommandStatus.Succeeded => NoContent(),
         ContentListCommandStatus.NotFound => NotFound(),
         ContentListCommandStatus.Forbidden => Forbid(),
+        ContentListCommandStatus.LimitReached => Conflict(new { error = result.Error }),
         _ => BadRequest(new { error = result.Error }),
     };
 }

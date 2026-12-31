@@ -420,7 +420,7 @@ namespace InvolverTest.Services
             using var check = _database.CreateContext();
             var checkService = new ContentListService(check);
             var page = await checkService.GetListPageAsync(listId, OwnerId);
-            var publicLists = await checkService.GetPublicListsAsync(OwnerId);
+            var publicLists = await checkService.GetPublicListsAsync(OwnerId, pageIndex: 1);
             var overview = await checkService.GetOverviewAsync(OwnerId);
             var itemCount = await check.ContentListItems.CountAsync();
             Assert.Multiple(() =>
@@ -538,9 +538,72 @@ namespace InvolverTest.Services
             using var context = _database.CreateContext();
             await new ContentListService(context).GetOrCreateWatchLaterIdAsync(OwnerId);
 
-            var lists = await new ContentListService(context).GetPublicListsAsync(OwnerId);
+            var lists = await new ContentListService(context).GetPublicListsAsync(OwnerId, pageIndex: 1);
 
             Assert.That(lists.Select(l => l.Title), Is.EqualTo(new[] { "公開" }));
+        }
+
+        [Test]
+        public async Task GetPublicListsAsync_WithMoreThanOnePage_ReturnsRequestedPage()
+        {
+            await AddListsAsync(ContentListService.PublicListPageSize + 1, ContentListVisibility.Public);
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+
+            var first = await service.GetPublicListsAsync(OwnerId, pageIndex: 1);
+            var last = await service.GetPublicListsAsync(OwnerId, pageIndex: 99);
+
+            Assert.That(first, Has.Count.EqualTo(ContentListService.PublicListPageSize));
+            Assert.That(last, Has.Count.EqualTo(1));
+            Assert.That((last.PageIndex, last.TotalPages), Is.EqualTo((2, 2)));
+            Assert.That(first.Select(l => l.Id), Does.Not.Contain(last[0].Id));
+        }
+
+        [Test]
+        public async Task CreateAsync_WhenAtLimit_ReturnsLimitReached()
+        {
+            await AddListsAsync(Parameters.ContentListMaxPerMember - 1);
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+            await service.GetOrCreateWatchLaterIdAsync(OwnerId);
+
+            var last = await service.CreateAsync(OwnerId, new ContentListInput { Title = "最後一個" });
+            var over = await service.CreateAsync(OwnerId, new ContentListInput { Title = "多的" });
+            var other = await service.CreateAsync(OtherId, new ContentListInput { Title = "別人的" });
+
+            Assert.That(last.Succeeded, Is.True, "稍後觀看不算");
+            Assert.That(over.Status, Is.EqualTo(ContentListCommandStatus.LimitReached));
+            Assert.That(over.Error, Does.Contain(Parameters.ContentListMaxPerMember.ToString()));
+            Assert.That(other.Succeeded, Is.True);
+        }
+
+        [Test]
+        public async Task CreateAsync_WithManyRecentlyDeleted_ReturnsLimitReached()
+        {
+            await AddListsAsync(Parameters.ContentListMaxWithDeleted, isDeleted: true);
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+
+            var over = await service.CreateAsync(OwnerId, new ContentListInput { Title = "清單" });
+            await context.ContentLists.ExecuteUpdateAsync(s => s.SetProperty(l => l.UpdateTime, DateTime.Now.AddDays(-Parameters.ContentListRestoreDays - 1)));
+            var later = await service.CreateAsync(OwnerId, new ContentListInput { Title = "清單" });
+
+            Assert.That(over.Status, Is.EqualTo(ContentListCommandStatus.LimitReached));
+            Assert.That(later.Succeeded, Is.True, "超過復原期限的不算");
+        }
+
+        [Test]
+        public async Task RestoreAsync_WhenAtLimit_ReturnsLimitReached()
+        {
+            var listId = await CreateListAsync(OwnerId, new ContentListInput { Title = "刪除的" });
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+            await service.DeleteAsync(OwnerId, listId);
+            await AddListsAsync(Parameters.ContentListMaxPerMember);
+
+            var result = await service.RestoreAsync(OwnerId, listId);
+
+            Assert.That(result.Status, Is.EqualTo(ContentListCommandStatus.LimitReached));
         }
 
         [Test]
@@ -576,6 +639,23 @@ namespace InvolverTest.Services
             var result = await new ContentListService(context).CreateAsync(ownerId, input);
             Assert.That(result.Succeeded, Is.True, result.Error);
             return result.Id!.Value;
+        }
+
+        /// <summary>
+        /// 直接在資料庫建立擁有者的多個自訂清單
+        /// </summary>
+        private async Task AddListsAsync(int count, ContentListVisibility visibility = ContentListVisibility.Private, bool isDeleted = false)
+        {
+            using var context = _database.CreateContext();
+            for (var i = 0; i < count; i++)
+            {
+                var list = NewList(OwnerId, ContentListKind.Custom);
+                list.Visibility = visibility;
+                list.IsDeleted = isDeleted;
+                context.ContentLists.Add(list);
+            }
+
+            await context.SaveChangesAsync();
         }
 
         /// <summary>

@@ -8,12 +8,14 @@ using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 using DataAccess.Services;
 
+using Involver.Common;
+
 using Microsoft.EntityFrameworkCore;
 
 namespace Involver.Services.ContentLists;
 
 /// <summary>
-/// 清單與喜歡（Issue #286）。清單與喜歡的數量都不設上限
+/// 清單與喜歡（Issue #286）。每位會員的自訂清單最多 <see cref="Parameters.ContentListMaxPerMember"/> 個；清單裡的作品與喜歡的數量不設上限
 /// </summary>
 /// <param name="context">資料庫內容</param>
 public class ContentListService(ApplicationDbContext context) : IContentListService
@@ -22,6 +24,16 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
     /// 稍後觀看的名稱（系統填入，不能修改）
     /// </summary>
     public const string WatchLaterTitle = "稍後觀看";
+
+    /// <summary>
+    /// 個人頁的「清單」分頁一頁幾個清單
+    /// </summary>
+    public const int PublicListPageSize = Parameters.ArticlePageSize;
+
+    /// <summary>
+    /// 自訂清單到達上限時的訊息
+    /// </summary>
+    private static readonly string TooManyListsMessage = $"自訂清單最多 {Parameters.ContentListMaxPerMember} 個，請先刪除不需要的清單";
 
     /// <summary>
     /// 清單項目的作品還能閱讀：未刪除、未封鎖，文章只限一般文章
@@ -111,6 +123,11 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
         }
 
         var now = DateTime.Now;
+        if (await CheckLimitAsync(ownerId, now, cancellationToken) is { } limitError)
+        {
+            return ContentListCommandResult.LimitReached(limitError);
+        }
+
         var list = new ContentList
         {
             ProfileId = ownerId,
@@ -210,6 +227,12 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
         if (list.UpdateTime < cutoff)
         {
             return ContentListCommandResult.NotFound();
+        }
+
+        // 復原不會增加清單與已刪除清單的總數，只檢查使用中的數量
+        if (await CountCustomAsync(ownerId, cancellationToken) >= Parameters.ContentListMaxPerMember)
+        {
+            return ContentListCommandResult.LimitReached(TooManyListsMessage);
         }
 
         list.IsDeleted = false;
@@ -622,13 +645,49 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
     }
 
     /// <inheritdoc />
-    public Task<List<ContentListSummary>> GetPublicListsAsync(string profileId, CancellationToken cancellationToken = default) =>
-        Summaries(context.ContentLists
+    public Task<PaginatedList<ContentListSummary>> GetPublicListsAsync(string profileId, int pageIndex, CancellationToken cancellationToken = default) =>
+        PaginatedList<ContentListSummary>.CreateAsync(
+            Summaries(context.ContentLists
                 .Where(l => l.ProfileId == profileId
                     && !l.IsDeleted
                     && l.Kind == ContentListKind.Custom
-                    && l.Visibility == ContentListVisibility.Public))
-            .ToListAsync(cancellationToken);
+                    && l.Visibility == ContentListVisibility.Public)),
+            pageIndex,
+            PublicListPageSize,
+            cancellationToken);
+
+    /// <summary>
+    /// 會員使用中的自訂清單數
+    /// </summary>
+    /// <param name="ownerId">會員</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>數量</returns>
+    private Task<int> CountCustomAsync(string ownerId, CancellationToken cancellationToken) =>
+        context.ContentLists
+            .CountAsync(l => l.ProfileId == ownerId && l.Kind == ContentListKind.Custom && !l.IsDeleted, cancellationToken);
+
+    /// <summary>
+    /// 還能不能新增自訂清單
+    /// </summary>
+    /// <param name="ownerId">會員</param>
+    /// <param name="now">現在時間</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>給使用者看的錯誤訊息；可以新增時為 null</returns>
+    private async Task<string> CheckLimitAsync(string ownerId, DateTime now, CancellationToken cancellationToken)
+    {
+        var active = await CountCustomAsync(ownerId, cancellationToken);
+        if (active >= Parameters.ContentListMaxPerMember)
+        {
+            return TooManyListsMessage;
+        }
+
+        var cutoff = RestoreCutoff(now);
+        var deleted = await context.ContentLists
+            .CountAsync(l => l.ProfileId == ownerId && l.Kind == ContentListKind.Custom && l.IsDeleted && l.UpdateTime >= cutoff, cancellationToken);
+        return active + deleted >= Parameters.ContentListMaxWithDeleted
+            ? $"最近 {Parameters.ContentListRestoreDays} 天刪除的清單太多，請過幾天再新增"
+            : null;
+    }
 
     /// <summary>
     /// 復原期限的起點：在這個時間之後刪除的清單還能復原
