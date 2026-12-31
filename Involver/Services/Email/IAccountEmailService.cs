@@ -33,6 +33,14 @@ public interface IAccountEmailService
     Task<bool> SendPasswordResetAsync(InvolverUser user, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// 寄出設定密碼信，給只用外部登入、還沒有密碼的帳號。
+    /// </summary>
+    /// <param name="user">要設定密碼的帳號</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>寄出成功時為 <c>true</c></returns>
+    Task<bool> SendPasswordSetupAsync(InvolverUser user, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// 寄出變更 Email 的確認信到新的地址。
     /// </summary>
     /// <param name="user">要變更 Email 的帳號</param>

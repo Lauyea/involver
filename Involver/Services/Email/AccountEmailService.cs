@@ -30,6 +30,11 @@ public class AccountEmailService(
     /// </summary>
     public const string ActionEmailView = "~/Views/Emails/ActionEmail.cshtml";
 
+    /// <summary>
+    /// 設定密碼信裡驗證碼的用途名稱，和重設密碼的驗證碼不能互相代替。
+    /// </summary>
+    public const string PasswordSetupPurpose = "SetPassword";
+
     // Identity 的 DataProtectorTokenProvider 預設有效期限是 1 天，Program.cs 沒有另外設定
     private const string LinkLifetimeNote = "這個連結在 24 小時內有效，過期後請重新申請。";
 
@@ -88,6 +93,23 @@ public class AccountEmailService(
             notes: [LinkLifetimeNote, "如果你沒有申請重設密碼，請忽略這封信，你的密碼不會改變。"]);
 
         return await SendAsync(user.Email, "重設你的 Involver 密碼", model, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SendPasswordSetupAsync(InvolverUser user, CancellationToken cancellationToken = default)
+    {
+        var code = Encode(await userManager.GenerateUserTokenAsync(user, TokenOptions.DefaultProvider, PasswordSetupPurpose));
+        var url = BuildUrl("/Account/Manage/SetPassword", new { area = "Identity", code });
+
+        var model = CreateModel(
+            preheader: "點一下按鈕，替你的 Involver 帳號設定密碼。",
+            title: "設定你的密碼",
+            paragraphs: ["我們收到替 Involver 帳號設定密碼的申請。請在已經登入 Involver 的瀏覽器點下面的按鈕，設定密碼。"],
+            buttonText: "設定密碼",
+            actionUrl: url,
+            notes: [LinkLifetimeNote, "如果你沒有申請設定密碼，請忽略這封信，你的帳號不會改變。"]);
+
+        return await SendAsync(user.Email, "設定你的 Involver 密碼", model, cancellationToken);
     }
 
     /// <inheritdoc />
