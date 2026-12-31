@@ -445,7 +445,8 @@
                                     </div>
                                     <div v-else>
                                         <div class="mb-3">
-                                            <textarea v-model="message.editableContent" class="form-control" rows="3"></textarea>
+                                            <textarea v-model="message.editableContent" class="form-control" rows="3" maxlength="@Parameters.MessageLength" aria-label="編輯留言" :aria-describedby="'@(Model.InstanceId)-message-length-' + message.messageID"></textarea>
+                                            <p :id="'@(Model.InstanceId)-message-length-' + message.messageID" class="form-text text-end mb-0">{{ message.editableContent.length }} / @Parameters.MessageLength 字</p>
                                         </div>
                                         <div class="mb-3">
                                             <button type="button" class="btn btn-primary btn-sm" @@click="updateMessageAsync(message)">儲存</button> &nbsp;
@@ -465,7 +466,8 @@
                         <form v-else data-js-submit @@submit.prevent="createNewMessageAsync">
                             <div class="mb-3">
                                 <label for="@(Model.InstanceId)-message-content" class="form-label">新增留言</label>
-                                <textarea v-model="newMessageContent" id="@(Model.InstanceId)-message-content" class="form-control" rows="3"></textarea>
+                                <textarea v-model="newMessageContent" id="@(Model.InstanceId)-message-content" class="form-control" rows="3" maxlength="@Parameters.MessageLength" aria-describedby="@(Model.InstanceId)-message-content-length"></textarea>
+                                <p id="@(Model.InstanceId)-message-content-length" class="form-text text-end mb-0">{{ newMessageContent.length }} / @Parameters.MessageLength 字</p>
                             </div>
                             @* 讀者提出安價（Issue #403）：開放期間、不是作者時顯示，每人一則 *@
                             <div v-if="currentAnka && currentAnka.isOpen && !currentAnka.canManage" class="mb-3">
