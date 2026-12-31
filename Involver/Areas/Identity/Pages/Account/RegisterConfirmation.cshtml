@@ -9,7 +9,7 @@
     <div class="feed-empty">
         <div class="feed-empty__icon"><i class="fas fa-triangle-exclamation" aria-hidden="true"></i></div>
         <h1 class="feed-empty__title">驗證信寄送失敗</h1>
-        <p class="feed-empty__text">帳號已經建立，但驗證信沒有寄出去。請稍後使用「重寄驗證信」，完成驗證之後才能登入。</p>
+        <p class="feed-empty__text">資料已經收到，但驗證信沒有寄出去。請稍後使用「重寄驗證信」，完成驗證之後才能登入。</p>
         <div class="d-flex flex-wrap justify-content-center gap-2">
             <a asp-page="./ResendEmailConfirmation" class="btn btn-primary btn-lg px-4">重寄驗證信</a>
         </div>
@@ -21,15 +21,7 @@ else
         <div class="feed-empty__icon"><i class="fas fa-envelope-open-text" aria-hidden="true"></i></div>
         <h1 class="feed-empty__title">請到信箱完成驗證</h1>
         <p class="feed-empty__text">
-            @if (!string.IsNullOrEmpty(Model.Email))
-            {
-                <text>我們已經寄出驗證信到 <strong>@Model.Email</strong>。</text>
-            }
-            else
-            {
-                <text>我們已經寄出驗證信。</text>
-            }
-            請點信中的按鈕完成驗證，驗證之後才能登入。幾分鐘內沒收到的話，請看看垃圾信件匣。
+            我們已經寄信到你填的信箱。請照信中的說明完成，新帳號要驗證 Email 之後才能登入。幾分鐘內沒收到的話，請看看垃圾信件匣。
         </p>
         <div class="d-flex flex-wrap justify-content-center gap-2">
             <a asp-page="./Login" class="btn btn-primary btn-lg px-4">登入</a>

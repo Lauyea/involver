@@ -40,7 +40,6 @@ public class AccountEmailService(
         var url = BuildUrl("/Account/ConfirmEmail", new { area = "Identity", userId = user.Id, code });
 
         var model = CreateModel(
-            user,
             preheader: "點一下按鈕，完成 Involver 帳號的 Email 驗證。",
             title: "驗證你的電子郵件",
             paragraphs: ["感謝你註冊 Involver！請點下面的按鈕完成 Email 驗證，驗證之後就能登入，開始閱讀與創作。"],
@@ -58,10 +57,13 @@ public class AccountEmailService(
         var url = BuildUrl("/Account/ResetPassword", new { area = "Identity", code });
 
         var model = CreateModel(
-            user,
             preheader: "點一下按鈕，設定新的 Involver 密碼。",
             title: "重設你的密碼",
-            paragraphs: ["我們收到重設 Involver 密碼的申請。請點下面的按鈕設定新的密碼。"],
+            paragraphs:
+            [
+                // 登入要用用戶名，忘記的人只能從這封信知道；這封信只寄給已經驗證過的 Email
+                $"我們收到重設 Involver 密碼的申請，帳號的用戶名是「{user.UserName}」。請點下面的按鈕設定新的密碼。",
+            ],
             buttonText: "重設密碼",
             actionUrl: url,
             ignoreNote: "如果你沒有申請重設密碼，請忽略這封信，你的密碼不會改變。");
@@ -76,10 +78,9 @@ public class AccountEmailService(
         var url = BuildUrl("/Account/ConfirmEmailChange", new { area = "Identity", userId = user.Id, email = newEmail, code });
 
         var model = CreateModel(
-            user,
             preheader: "點一下按鈕，確認 Involver 帳號的新 Email。",
             title: "確認你的新電子郵件",
-            paragraphs: [$"你申請把 Involver 帳號的 Email 改成 {newEmail}。請點下面的按鈕完成變更。"],
+            paragraphs: ["你申請把 Involver 帳號的 Email 改成這個信箱。請點下面的按鈕完成變更。"],
             buttonText: "確認變更",
             actionUrl: url,
             ignoreNote: "如果你沒有申請變更 Email，請忽略這封信，帳號的 Email 不會改變。");
@@ -115,7 +116,6 @@ public class AccountEmailService(
     /// <summary>
     /// 建立信件內容，加上共用的稱呼、有效期限與頁尾。
     /// </summary>
-    /// <param name="user">收件的帳號</param>
     /// <param name="preheader">收件匣預覽文字</param>
     /// <param name="title">標題</param>
     /// <param name="paragraphs">說明段落</param>
@@ -123,7 +123,7 @@ public class AccountEmailService(
     /// <param name="actionUrl">按鈕網址</param>
     /// <param name="ignoreNote">「不是本人操作可以忽略」的說明</param>
     /// <returns>信件內容</returns>
-    private ActionEmailViewModel CreateModel(InvolverUser user, string preheader, string title, IReadOnlyList<string> paragraphs, string buttonText, string actionUrl, string ignoreNote)
+    private ActionEmailViewModel CreateModel(string preheader, string title, IReadOnlyList<string> paragraphs, string buttonText, string actionUrl, string ignoreNote)
     {
         var request = httpContextAccessor.HttpContext!.Request;
 
@@ -131,7 +131,8 @@ public class AccountEmailService(
         {
             Preheader = preheader,
             Title = title,
-            Greeting = $"{user.UserName} 你好：",
+            // 不放用戶名：信可能寄給沒有申請的人，內容不能由申請的人決定
+            Greeting = "你好：",
             Paragraphs = paragraphs,
             ButtonText = buttonText,
             ActionUrl = actionUrl,

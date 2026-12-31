@@ -138,7 +138,7 @@ namespace Involver.Areas.Identity.Pages.Account
 
                     if (_userManager.Options.SignIn.RequireConfirmedAccount)
                     {
-                        return RedirectToPage("RegisterConfirmation", new { email = Input.Email, sendFailed = !emailSent });
+                        return RedirectToPage("RegisterConfirmation", new { sendFailed = !emailSent });
                     }
                     else
                     {

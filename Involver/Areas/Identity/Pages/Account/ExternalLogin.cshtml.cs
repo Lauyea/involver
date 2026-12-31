@@ -55,6 +55,8 @@ namespace Involver.Areas.Identity.Pages.Account
             _configuration = configuration;
         }
 
+        private const string ExternalLoginFailedMessage = "外部登入沒有完成，請再試一次。";
+
         [BindProperty]
         public InputModel Input { get; set; }
 
@@ -91,13 +93,15 @@ namespace Involver.Areas.Identity.Pages.Account
             returnUrl = returnUrl ?? Url.Content("~/");
             if (remoteError != null)
             {
-                ErrorMessage = $"Error from external provider: {remoteError}";
+                // remoteError 來自網址，內容不顯示也不寫進 log
+                _logger.LogInformation("The external login provider returned an error.");
+                ErrorMessage = ExternalLoginFailedMessage;
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
             var info = await _signInManager.GetExternalLoginInfoAsync();
             if (info == null)
             {
-                ErrorMessage = "Error loading external login information.";
+                ErrorMessage = ExternalLoginFailedMessage;
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
@@ -146,7 +150,7 @@ namespace Involver.Areas.Identity.Pages.Account
             var info = await _signInManager.GetExternalLoginInfoAsync();
             if (info == null)
             {
-                ErrorMessage = "Error loading external login information during confirmation.";
+                ErrorMessage = ExternalLoginFailedMessage;
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
@@ -190,7 +194,7 @@ namespace Involver.Areas.Identity.Pages.Account
                         // 還沒驗證 Email 不能登入（以前這裡會先登入，帳號卻沒有 Profile）
                         // 帳號已經建立，使用者中途離開也要把驗證信寄完，所以不跟著 request 取消
                         var emailSent = await _accountEmails.SendEmailConfirmationAsync(user, CancellationToken.None);
-                        return RedirectToPage("./RegisterConfirmation", new { email = Input.Email, sendFailed = !emailSent });
+                        return RedirectToPage("./RegisterConfirmation", new { sendFailed = !emailSent });
                     }
                 }
                 foreach (var error in result.Errors)
