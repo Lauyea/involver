@@ -33,7 +33,7 @@ namespace DataAccess.Services.Abuse
     public sealed record RegistrationCluster(DateTime From, DateTime To, IReadOnlyList<SuspectAccount> Accounts);
 
     /// <summary>
-    /// 新帳號用虛擬 In 幣集中投給同一個選項
+    /// 新帳號集中投給同一個選項。付費的票與免費的票分開判斷：付費的票看 In 幣占比，免費的票（票價 0）看票數占比
     /// </summary>
     /// <param name="VotingId">投票 ID</param>
     /// <param name="VotingTitle">投票標題</param>
@@ -41,8 +41,11 @@ namespace DataAccess.Services.Abuse
     /// <param name="EpisodeId">章節 ID</param>
     /// <param name="NovelTitle">作品標題</param>
     /// <param name="Accounts">投票的新帳號</param>
-    /// <param name="NewAccountCoins">這些新帳號投入的虛擬 In 幣</param>
+    /// <param name="IsFree">是否為免費的票</param>
+    /// <param name="NewAccountCoins">這些新帳號投入的虛擬 In 幣；免費的票是 0</param>
     /// <param name="OptionCoins">選項目前的 In 幣</param>
+    /// <param name="NewAccountVotes">這些新帳號的票數（只算同一類的票）</param>
+    /// <param name="OptionVotes">選項目前的有效票數（付費與免費都算）</param>
     public sealed record VoteConcentration(
         int VotingId,
         string VotingTitle,
@@ -50,24 +53,52 @@ namespace DataAccess.Services.Abuse
         int EpisodeId,
         string NovelTitle,
         IReadOnlyList<SuspectAccount> Accounts,
+        bool IsFree,
         decimal NewAccountCoins,
-        decimal OptionCoins)
+        decimal OptionCoins,
+        int NewAccountVotes,
+        int OptionVotes)
     {
         /// <summary>
-        /// 新帳號的虛擬 In 幣占選項 In 幣的比例
+        /// 新帳號占選項的比例：免費的票算票數，付費的票算 In 幣
         /// </summary>
-        public double Share => OptionCoins <= 0 ? 1 : (double)(NewAccountCoins / OptionCoins);
+        public double Share => IsFree
+            ? AbuseAnomalyDetector.ShareOf(NewAccountVotes, OptionVotes)
+            : AbuseAnomalyDetector.ShareOf(NewAccountCoins, OptionCoins);
     }
+
+    /// <summary>
+    /// 選項目前的總數，用來計算新帳號的占比
+    /// </summary>
+    /// <param name="Coins">In 幣</param>
+    /// <param name="Votes">有效票數（付費與免費都算）</param>
+    public sealed record OptionTotals(decimal Coins, int Votes);
+
+    /// <summary>
+    /// 新帳號集中投票的選項（還沒有載入投票與帳號的資料）
+    /// </summary>
+    /// <param name="OptionId">選項 ID</param>
+    /// <param name="IsFree">是否為免費的票</param>
+    /// <param name="ProfileIds">投票的新帳號</param>
+    /// <param name="Votes">這些新帳號的票數</param>
+    /// <param name="Coins">這些新帳號投入的虛擬 In 幣</param>
+    public sealed record ConcentratedOption(int OptionId, bool IsFree, IReadOnlyList<string> ProfileIds, int Votes, decimal Coins);
 
     /// <summary>
     /// 一張用來判斷集中投票的票
     /// </summary>
     /// <param name="OptionId">選項 ID</param>
     /// <param name="ProfileId">投票者</param>
-    /// <param name="Value">票價</param>
-    /// <param name="IsVirtual">是否用虛擬 In 幣</param>
+    /// <param name="Value">票價；0 是免費的票</param>
+    /// <param name="IsVirtual">是否用虛擬 In 幣（免費的票沒有幣別，是 false）</param>
     /// <param name="IsNewAccount">投票時是否為新帳號</param>
-    public sealed record VoteSample(int OptionId, string ProfileId, decimal Value, bool IsVirtual, bool IsNewAccount);
+    public sealed record VoteSample(int OptionId, string ProfileId, decimal Value, bool IsVirtual, bool IsNewAccount)
+    {
+        /// <summary>
+        /// 是否為免費的票
+        /// </summary>
+        public bool IsFree => Value == 0;
+    }
 
     /// <summary>
     /// 帳號異常名單
@@ -186,36 +217,49 @@ namespace DataAccess.Services.Abuse
         }
 
         /// <summary>
-        /// 找出新帳號用虛擬 In 幣集中投票的選項：新帳號數與占比都達到門檻
+        /// 找出新帳號用虛擬 In 幣或免費的票集中投票的選項：新帳號數與占比都達到門檻。
+        /// 兩類的票分開判斷，占比的算法見 <see cref="VoteConcentration.Share"/>；用實體 In 幣投的票不算
         /// </summary>
         /// <param name="votes">觀察期間的有效票</param>
-        /// <param name="optionCoins">選項目前的 In 幣</param>
+        /// <param name="optionTotals">選項目前的 In 幣與票數</param>
         /// <param name="minAccounts">至少幾個新帳號</param>
-        /// <param name="minShare">新帳號的虛擬 In 幣至少占選項 In 幣的比例</param>
-        /// <returns>選項 ID、新帳號與新帳號的 In 幣</returns>
-        public static List<(int OptionId, List<string> ProfileIds, decimal Coins)> FindConcentratedOptions(
+        /// <param name="minShare">新帳號至少占選項的比例</param>
+        /// <returns>選項，依新帳號數排序</returns>
+        public static List<ConcentratedOption> FindConcentratedOptions(
             IEnumerable<VoteSample> votes,
-            IReadOnlyDictionary<int, decimal> optionCoins,
+            IReadOnlyDictionary<int, OptionTotals> optionTotals,
             int minAccounts,
             double minShare)
         {
             return votes
-                .Where(v => v.IsVirtual && v.IsNewAccount && v.Value > 0)
-                .GroupBy(v => v.OptionId)
-                .Select(g => (
-                    OptionId: g.Key,
-                    ProfileIds: g.Select(v => v.ProfileId).Distinct(StringComparer.Ordinal).ToList(),
-                    Coins: g.Sum(v => v.Value)))
+                .Where(v => v.IsNewAccount && (v.IsFree || v.IsVirtual))
+                .GroupBy(v => (v.OptionId, v.IsFree))
+                .Select(g => new ConcentratedOption(
+                    g.Key.OptionId,
+                    g.Key.IsFree,
+                    g.Select(v => v.ProfileId).Distinct(StringComparer.Ordinal).ToList(),
+                    g.Count(),
+                    g.Sum(v => v.Value)))
                 .Where(o => o.ProfileIds.Count >= minAccounts)
                 .Where(o =>
                 {
-                    var total = optionCoins.TryGetValue(o.OptionId, out var coins) ? coins : 0;
-                    return total <= 0 || (double)(o.Coins / total) >= minShare;
+                    var totals = optionTotals.GetValueOrDefault(o.OptionId);
+                    var share = o.IsFree ? ShareOf(o.Votes, totals?.Votes ?? 0) : ShareOf(o.Coins, totals?.Coins ?? 0);
+                    return share >= minShare;
                 })
                 .OrderByDescending(o => o.ProfileIds.Count)
                 .ThenBy(o => o.OptionId)
+                .ThenBy(o => o.IsFree)
                 .ToList();
         }
+
+        /// <summary>
+        /// 占總數的比例；總數是 0 時視為全部
+        /// </summary>
+        /// <param name="part">部分</param>
+        /// <param name="total">總數</param>
+        /// <returns>比例（0～1）</returns>
+        internal static double ShareOf(decimal part, decimal total) => total <= 0 ? 1 : (double)(part / total);
 
         /// <summary>
         /// 找出觀察時間內自己解鎖的成就獎勵達到筆數的帳號
@@ -273,7 +317,7 @@ namespace DataAccess.Services.Abuse
         }
 
         /// <summary>
-        /// 找出最近新帳號用虛擬 In 幣集中投票的選項
+        /// 找出最近新帳號用虛擬 In 幣或免費的票集中投票的選項
         /// </summary>
         /// <param name="settings">門檻</param>
         /// <param name="utcNow">目前的 UTC 時間</param>
@@ -324,6 +368,7 @@ namespace DataAccess.Services.Abuse
                     o.NormalOptionID,
                     o.Content,
                     o.TotalCoins,
+                    Votes = o.Votes!.Count(v => v.RevokedAt == null),
                     o.VotingID,
                     VotingTitle = o.Voting!.Title,
                     o.Voting.EpisodeID,
@@ -334,7 +379,7 @@ namespace DataAccess.Services.Abuse
 
             var concentrated = FindConcentratedOptions(
                 samples,
-                options.ToDictionary(o => o.Key, o => o.Value.TotalCoins),
+                options.ToDictionary(o => o.Key, o => new OptionTotals(o.Value.TotalCoins, o.Value.Votes)),
                 settings.AbuseVoteMinAccounts,
                 settings.AbuseVoteMinShare);
             if (concentrated.Count == 0)
@@ -355,8 +400,11 @@ namespace DataAccess.Services.Abuse
                         option.EpisodeID,
                         option.NovelTitle,
                         c.ProfileIds.Where(accounts.ContainsKey).Select(id => accounts[id]).ToList(),
+                        c.IsFree,
                         c.Coins,
-                        option.TotalCoins);
+                        option.TotalCoins,
+                        c.Votes,
+                        option.Votes);
                 })
                 .ToList();
         }

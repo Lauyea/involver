@@ -81,14 +81,42 @@ namespace InvolverTest.Services
                 new(2, "n2", 10, IsVirtual: true, IsNewAccount: true),
                 new(2, "n3", 10, IsVirtual: true, IsNewAccount: true),
             };
-            var optionCoins = new Dictionary<int, decimal> { [1] = 50, [2] = 300 };
+            var totals = new Dictionary<int, OptionTotals> { [1] = new(50, 5), [2] = new(300, 30) };
 
-            var result = AbuseAnomalyDetector.FindConcentratedOptions(votes, optionCoins, minAccounts: 3, minShare: 0.5);
+            var result = AbuseAnomalyDetector.FindConcentratedOptions(votes, totals, minAccounts: 3, minShare: 0.5);
 
             Assert.That(result, Has.Count.EqualTo(1));
             Assert.That(result[0].OptionId, Is.EqualTo(1));
             Assert.That(result[0].ProfileIds, Is.EqualTo(new[] { "n1", "n2", "n3" }));
             Assert.That(result[0].Coins, Is.EqualTo(30));
+            Assert.That(result[0].IsFree, Is.False);
+        }
+
+        [Test]
+        public void FindConcentratedOptions_WithFreeVotes_UsesShareOfVotes()
+        {
+            var votes = new List<VoteSample>
+            {
+                new(1, "n1", 0, IsVirtual: false, IsNewAccount: true),
+                new(1, "n2", 0, IsVirtual: false, IsNewAccount: true),
+                new(1, "n3", 0, IsVirtual: false, IsNewAccount: true),
+                new(1, "old", 0, IsVirtual: false, IsNewAccount: false),
+                // 選項 2：新帳號夠多，但只占一小部分的票
+                new(2, "n1", 0, IsVirtual: false, IsNewAccount: true),
+                new(2, "n2", 0, IsVirtual: false, IsNewAccount: true),
+                new(2, "n3", 0, IsVirtual: false, IsNewAccount: true),
+                // 選項 3：新帳號不夠多
+                new(3, "n1", 0, IsVirtual: false, IsNewAccount: true),
+            };
+            var totals = new Dictionary<int, OptionTotals> { [1] = new(0, 4), [2] = new(0, 30), [3] = new(0, 1) };
+
+            var result = AbuseAnomalyDetector.FindConcentratedOptions(votes, totals, minAccounts: 3, minShare: 0.5);
+
+            Assert.That(result, Has.Count.EqualTo(1));
+            Assert.That(result[0].OptionId, Is.EqualTo(1));
+            Assert.That(result[0].IsFree, Is.True);
+            Assert.That(result[0].ProfileIds, Is.EqualTo(new[] { "n1", "n2", "n3" }));
+            Assert.That(result[0].Votes, Is.EqualTo(3));
         }
 
         [Test]
@@ -122,8 +150,9 @@ namespace InvolverTest.Services
             Assert.That(report.OpenSuspectCount, Is.EqualTo(1));
         }
 
-        [Test]
-        public async Task DetectAsync_FindsNewAccountsVotingTogether()
+        [TestCase(10, CoinType.Virtual, 1.0)]
+        [TestCase(0, null, 0.75)]
+        public async Task DetectAsync_FindsNewAccountsVotingTogether(int value, CoinType? coinType, double expectedShare)
         {
             using var database = new SqliteTestDatabase();
             var utcNow = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
@@ -134,14 +163,17 @@ namespace InvolverTest.Services
                 context.Novels.Add(new Novel { NovelID = 1, Title = "作品", Introduction = "介紹", ProfileID = "author" });
                 context.Episodes.Add(new Episode { EpisodeID = 1, Title = "第一章", Content = "內容", NovelID = 1, OwnerID = "author" });
                 context.Votings.Add(new Voting { VotingID = 1, Title = "結局", EpisodeID = 1, OwnerID = "author", Policy = PolicyType.Liberty, Limit = LimitType.Time });
-                context.NormalOptions.Add(new NormalOption { NormalOptionID = 1, Content = "選項一", VotingID = 1, TotalCoins = 30 });
+                context.NormalOptions.Add(new NormalOption { NormalOptionID = 1, Content = "選項一", VotingID = 1, TotalCoins = 3 * value });
+                // 有效票數：觀察期間以前的票也算，撤銷的不算
+                context.Votes.Add(new Vote { OwnerID = "author", NormalOptionID = 1, Value = 0, CreatedAt = utcNow.AddDays(-30) });
+                context.Votes.Add(new Vote { OwnerID = "author", NormalOptionID = 1, Value = 0, CreatedAt = utcNow.AddDays(-30), RevokedAt = utcNow });
                 for (int i = 0; i < 3; i++)
                 {
                     var id = $"new{i}";
                     // 本機時間與 UTC 相同（localNow = utcNow），註冊一小時後投票
                     context.Users.Add(new InvolverUser { Id = id, UserName = id });
                     context.Profiles.Add(new Profile { ProfileID = id, UserName = id, SeqNo = 10 + i, EnrollmentDate = utcNow.AddHours(-2) });
-                    context.Votes.Add(new Vote { OwnerID = id, NormalOptionID = 1, Value = 10, CoinType = CoinType.Virtual, CreatedAt = utcNow.AddHours(-1) });
+                    context.Votes.Add(new Vote { OwnerID = id, NormalOptionID = 1, Value = value, CoinType = coinType, CreatedAt = utcNow.AddHours(-1) });
                 }
 
                 await context.SaveChangesAsync();
@@ -156,7 +188,8 @@ namespace InvolverTest.Services
             Assert.That(item.VotingTitle, Is.EqualTo("結局"));
             Assert.That(item.OptionContent, Is.EqualTo("選項一"));
             Assert.That(item.Accounts, Has.Count.EqualTo(3));
-            Assert.That(item.Share, Is.EqualTo(1).Within(1e-9));
+            Assert.That(item.IsFree, Is.EqualTo(value == 0));
+            Assert.That(item.Share, Is.EqualTo(expectedShare).Within(1e-9));
         }
 
         [Test]
