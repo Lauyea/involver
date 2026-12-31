@@ -63,6 +63,7 @@ public class AccountEmailService(
             [
                 // 登入要用用戶名，忘記的人只能從這封信知道；這封信只寄給已經驗證過的 Email
                 $"我們收到重設 Involver 密碼的申請，帳號的用戶名是「{user.UserName}」。請點下面的按鈕設定新的密碼。",
+                "重設之後，帳號連結的外部登入會解除，可以登入後到帳號管理重新連結。",
             ],
             buttonText: "重設密碼",
             actionUrl: url,
