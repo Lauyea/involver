@@ -335,13 +335,13 @@
                         </ul>
                         <div class="dice-syntax-alert__actions">
                             <button type="button" class="btn btn-primary" @@click="dismissDiceSyntaxIssues">回去修改</button>
-                            <button type="button" class="btn btn-outline-secondary" @@click="createCommentFromModalAsync(true)">照樣送出</button>
+                            <button type="button" class="btn btn-outline-secondary" @@click="createCommentFromModalAsync(true)" :disabled="isCreatingComment">照樣送出</button>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">關閉</button>
-                    <button type="button" class="btn btn-primary" @@click="createCommentFromModalAsync()">送出</button>
+                    <button type="button" class="btn btn-primary" @@click="createCommentFromModalAsync()" :disabled="isCreatingComment">{{ isCreatingComment ? '送出中…' : '送出' }}</button>
                 </div>
             </div>
         </div>
@@ -478,7 +478,7 @@
                                 </p>
                             </div>
                             <div class="mb-3">
-                                <button type="submit" class="btn btn-primary">送出</button>
+                                <button type="submit" class="btn btn-primary" :disabled="isCreatingMessage">{{ isCreatingMessage ? '送出中…' : '送出' }}</button>
                             </div>
                         </form>
                     </div>
