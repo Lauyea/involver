@@ -134,11 +134,18 @@ public class AchievementService(
             .Where(a => values[a.Metric] >= Math.Max(a.Threshold, 1))
             .OrderBy(a => metrics.IndexOf(a.Metric))
             .ThenBy(a => a.Threshold)
-            .ThenBy(a => a.SortOrder);
+            .ThenBy(a => a.SortOrder)
+            .ToList();
+        var rewardedIds = withReward ? await GetRewardedIdsAsync(profileId, eligible, cancellationToken) : [];
 
         foreach (var achievement in eligible)
         {
-            var toast = await UnlockAsync(profileId, achievement, withReward, byAdmin, cancellationToken);
+            var toast = await UnlockAsync(
+                profileId,
+                achievement,
+                withReward && !rewardedIds.Contains(achievement.AchievementID),
+                byAdmin,
+                cancellationToken);
             if (toast is not null)
             {
                 unlocked.Add((achievement, toast));
@@ -146,6 +153,32 @@ public class AchievementService(
         }
 
         return unlocked;
+    }
+
+    /// <summary>
+    /// 找出已經領過獎勵的成就。撤回成就時不收回虛擬 In 幣，之後再解鎖同一個成就就不重複發放；以流水帳為準，因為撤回會刪除取得紀錄
+    /// </summary>
+    /// <param name="profileId">使用者 ID</param>
+    /// <param name="achievements">準備解鎖的成就</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>領過獎勵的成就 ID</returns>
+    private async Task<HashSet<int>> GetRewardedIdsAsync(string profileId, List<Achievement> achievements, CancellationToken cancellationToken)
+    {
+        if (achievements.Count == 0)
+        {
+            return [];
+        }
+
+        var referenceIds = achievements.Select(a => a.AchievementID.ToString()).ToList();
+        var rewarded = await context.CoinTransactions
+            .Where(t => t.ProfileId == profileId
+                && t.ReferenceType == CoinReferenceType.Achievement
+                && t.Amount > 0
+                && referenceIds.Contains(t.ReferenceId!))
+            .Select(t => t.ReferenceId!)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+        return [.. rewarded.Select(int.Parse)];
     }
 
     /// <summary>

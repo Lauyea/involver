@@ -61,6 +61,14 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         await Context.Entry(Profile).ReloadAsync();
     }
 
+    /// <summary>
+    /// 是不是這位創作者的每月贊助者。舊資料把創作者的每月贊助記在 <see cref="Follow.NovelMonthlyInvolver"/>，
+    /// 也要算，否則會重複扣款，也無法取消
+    /// </summary>
+    /// <param name="follow">對創作者的追蹤紀錄</param>
+    /// <returns>是每月贊助者時為 true</returns>
+    private static bool IsMonthlyInvolver(Follow follow) => follow.ProfileMonthlyInvolver || follow.NovelMonthlyInvolver;
+
     public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken = default)
     {
         ProfileID = id;
@@ -159,7 +167,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
-        return Page();
+        // 成功後轉址，重新整理頁面才不會再送出一次表單、再扣一次款
+        return RedirectToPage(new { id = ProfileID });
     }
 
     /// <summary>
@@ -208,7 +217,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             Follow newFollow = new Follow
             {
                 FollowerID = UserID,
-                NovelMonthlyInvolver = true,
+                ProfileMonthlyInvolver = true,
                 UpdateTime = DateTime.Now,
                 ProfileID = ProfileID
             };
@@ -216,13 +225,13 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
         else
         {
-            if (existingFollow.NovelMonthlyInvolver)
+            if (IsMonthlyInvolver(existingFollow))
             {
                 // 交易沒有提交，剛才的扣款會一併還原
                 StatusMessage = "已經Involve過了，如要繼續Involve，可以使用直接Involve的功能";
                 return Page();
             }
-            existingFollow.NovelMonthlyInvolver = true;
+            existingFollow.ProfileMonthlyInvolver = true;
             existingFollow.UpdateTime = DateTime.Now;
         }
 
@@ -275,7 +284,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
-        return Page();
+        // 成功後轉址，重新整理頁面才不會再送出一次表單、再扣一次款
+        return RedirectToPage(new { id = ProfileID });
     }
 
     [AllowBannedMember("只會減少影響")]
@@ -300,11 +310,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
         else
         {
-            if (!follow.NovelMonthlyInvolver)
+            if (!IsMonthlyInvolver(follow))
             {
                 StatusMessage = "Error: 您沒有每月Involve這部創作";
                 return Page();
             }
+            follow.ProfileMonthlyInvolver = false;
             follow.NovelMonthlyInvolver = false;
         }
         await Context.SaveChangesAsync(cancellationToken);

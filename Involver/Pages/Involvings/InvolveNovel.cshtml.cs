@@ -186,7 +186,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
-        return Page();
+        // 成功後轉址，重新整理頁面才不會再送出一次表單、再扣一次款
+        return RedirectToPage(new { id = NovelID });
     }
 
     /// <summary>
@@ -307,7 +308,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
-        return Page();
+        // 成功後轉址，重新整理頁面才不會再送出一次表單、再扣一次款
+        return RedirectToPage(new { id = NovelID });
     }
 
     /// <summary>

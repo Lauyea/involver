@@ -92,6 +92,7 @@
                             <form method="post" asp-page-handler="MarkPaid" asp-route-pendingOnly="@Model.PendingOnly" class="d-flex gap-1"
                                   data-confirm="確定已撥款 @w.WithdrawableAmount.ToString("N0") 元給 @s.UserName？">
                                 <input type="hidden" name="profileId" value="@s.ProfileId" />
+                                <input type="hidden" name="expectedAmount" value="@w.WithdrawableAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
                                 <label class="visually-hidden" for="note-@s.ProfileId">備註</label>
                                 <input id="note-@s.ProfileId" name="note" class="form-control form-control-sm" placeholder="轉帳編號（選填）" maxlength="200" />
                                 <button type="submit" class="btn btn-sm btn-primary text-nowrap">標記已撥款</button>

@@ -77,6 +77,9 @@ services.Configure<CookiePolicyOptions>(options =>
     options.ConsentCookie.SameSite = SameSiteMode.Lax;
 });
 
+// 轉址後的結果訊息（例如贊助成功）存在 TempData cookie。預設不是必要 cookie，會員沒按同意時不會保存，扣款後就看不到結果
+services.Configure<CookieTempDataProviderOptions>(options => options.Cookie.IsEssential = true);
+
 // Add services to the container.
 services.AddHttpClient();
 services.AddHttpClient<IRecaptchaVerifier, RecaptchaVerifier>(client => client.Timeout = TimeSpan.FromSeconds(5));
