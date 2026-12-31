@@ -6,6 +6,7 @@ using System.Net;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Models.ArticleModel;
 using DataAccess.Services;
 
 using Involver.Extensions;
@@ -60,11 +61,9 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             AchievementMetric.ProfileIntroduction => await context.Profiles
                 .AnyAsync(p => p.ProfileID == profileId && p.Introduction != null && p.Introduction.Trim() != string.Empty, cancellationToken) ? 1 : 0,
             AchievementMetric.NovelsOpened => await CountNovelsOpenedAsync(profileId, cancellationToken),
-            AchievementMetric.ArticlesRead => await context.Views
-                .Where(v => v.UserId == profileId && v.ArticleId != null && v.Article!.Type == ArticleType.General)
-                .Select(v => v.ArticleId)
-                .Distinct()
-                .CountAsync(cancellationToken),
+            // 用會員的瀏覽紀錄（每篇一筆，一直保留），不用 Views：它是統計用的，每日排程只留 30 天，也沒有會員的索引
+            AchievementMetric.ArticlesRead => await context.Set<ArticleViewer>()
+                .CountAsync(v => v.ProfileID == profileId && v.Article!.Type == ArticleType.General, cancellationToken),
             AchievementMetric.EpisodesReadToEnd => await context.EpisodeReads
                 .CountAsync(r => r.ProfileId == profileId && r.ReachedEnd, cancellationToken),
             AchievementMetric.CompletedNovelsRead => await CountCompletedNovelsReadAsync(profileId, cancellationToken),

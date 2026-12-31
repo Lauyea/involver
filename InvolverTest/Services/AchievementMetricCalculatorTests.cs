@@ -2,9 +2,11 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 
@@ -133,6 +135,32 @@ namespace InvolverTest.Services
 
             Assert.That(await GetValueAsync(AchievementMetric.VotesCast), Is.EqualTo(3));
             Assert.That(await GetValueAsync(AchievementMetric.CoinsSpentOnVotes), Is.EqualTo(35));
+        }
+
+        [Test]
+        public async Task GetValueAsync_ArticlesRead_CountsArticlesReadLongAgo()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var types = new[] { ArticleType.General, ArticleType.General, ArticleType.Announcement };
+                for (var i = 0; i < types.Length; i++)
+                {
+                    context.Articles.Add(new Article { ArticleID = i + 1, Title = "文章", Content = "內容", ProfileID = OtherId, Type = types[i] });
+                    context.Set<ArticleViewer>().Add(new ArticleViewer
+                    {
+                        SeqNo = i + 1,
+                        ProfileID = UserId,
+                        ArticleID = i + 1,
+                        ViewDate = DefaultNow.DateTime.AddDays(-400 * i),
+                    });
+                }
+
+                // 別人看過的不算
+                context.Set<ArticleViewer>().Add(new ArticleViewer { SeqNo = 4, ProfileID = OtherId, ArticleID = 1, ViewDate = DefaultNow.DateTime });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.ArticlesRead), Is.EqualTo(2));
         }
 
         /// <summary>
