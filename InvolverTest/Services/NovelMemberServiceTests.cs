@@ -192,26 +192,14 @@ namespace InvolverTest.Services
             var roster = await RunAsync(s => s.GetRosterAsync(NovelId, viewerId));
 
             Assert.That(roster != null, Is.EqualTo(isShown));
+            Assert.That(await RunAsync(s => s.GetMemberCountAsync(NovelId, viewerId)), Is.EqualTo(isShown ? 1 : (int?)null));
             if (isShown)
             {
                 Assert.That(roster!.Author.ProfileId, Is.EqualTo(AuthorId));
                 Assert.That(roster.Members.Select(m => m.ProfileId), Is.EqualTo(new[] { ReaderId }));
-                Assert.That(roster.IsAuthor, Is.EqualTo(viewerId == AuthorId));
-                Assert.That(roster.LeaveLabel, Is.EqualTo("退出私人房間"));
+                // 邀請代碼只給作者
+                Assert.That(roster.InviteToken, Is.EqualTo(viewerId == AuthorId ? token : null));
             }
-        }
-
-        [TestCase(NovelVisibility.Public, NovelCommentPolicy.Everyone, false)]
-        [TestCase(NovelVisibility.Public, NovelCommentPolicy.MembersOnly, true)]
-        [TestCase(NovelVisibility.MembersOnly, NovelCommentPolicy.Everyone, true)]
-        public async Task GetRosterAsync_ByAuthorWithoutMembers_ShowsOnlyWhenNovelUsesMembers(NovelVisibility visibility, NovelCommentPolicy commentPolicy, bool isShown)
-        {
-            await using (var context = _database.CreateContext())
-            {
-                await context.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, visibility).SetProperty(n => n.CommentPolicy, commentPolicy));
-            }
-
-            Assert.That(await RunAsync(s => s.GetRosterAsync(NovelId, AuthorId)) != null, Is.EqualTo(isShown));
         }
 
         [Test]
@@ -252,10 +240,10 @@ namespace InvolverTest.Services
             var token = await CreateInviteAsync();
             await RunAsync(s => s.JoinAsync(token, ReaderId));
 
-            Assert.That(await RunAsync(s => s.GetPageAsync(OtherId, NovelId)), Is.Null);
+            Assert.That(await RunAsync(s => s.GetRosterAsync(NovelId, OtherId)), Is.Null);
             Assert.That(await RunAsync(s => s.ResetInviteAsync(OtherId, NovelId)), Is.False);
             Assert.That(await RunAsync(s => s.RemoveAsync(OtherId, NovelId, ReaderId)), Is.False);
-            var page = await RunAsync(s => s.GetPageAsync(AuthorId, NovelId));
+            var page = await RunAsync(s => s.GetRosterAsync(NovelId, AuthorId));
             Assert.That(page.InviteToken, Is.EqualTo(token));
             Assert.That(page.Members.Select(m => m.ProfileId), Is.EqualTo(new[] { ReaderId }));
         }
@@ -278,7 +266,7 @@ namespace InvolverTest.Services
         private async Task<string> CreateInviteAsync()
         {
             Assert.That(await RunAsync(s => s.ResetInviteAsync(AuthorId, NovelId)), Is.True);
-            return (await RunAsync(s => s.GetPageAsync(AuthorId, NovelId))).InviteToken;
+            return (await RunAsync(s => s.GetRosterAsync(NovelId, AuthorId))).InviteToken;
         }
 
         /// <summary>

@@ -18,15 +18,6 @@ namespace Involver.Services;
 public interface INovelMemberService
 {
     /// <summary>
-    /// 作者的成員管理頁
-    /// </summary>
-    /// <param name="ownerId">作者</param>
-    /// <param name="novelId">小說 ID</param>
-    /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>成員與邀請連結；不是自己的小說時為 null</returns>
-    Task<NovelMemberPageData> GetPageAsync(string ownerId, int novelId, CancellationToken cancellationToken = default);
-
-    /// <summary>
     /// 產生新的邀請連結；原本有的話，舊連結失效
     /// </summary>
     /// <param name="ownerId">作者</param>
@@ -55,12 +46,21 @@ public interface INovelMemberService
     Task<bool> LeaveAsync(int novelId, string profileId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 作品頁的成員名單。只有作者與成員看得到，其他人（包含管理者）不顯示
+    /// 作品的成員數，給作品頁的成員按鈕使用
     /// </summary>
     /// <param name="novelId">小說 ID</param>
     /// <param name="viewerId">目前的使用者；未登入時為 null</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>成員名單；不是作者也不是成員，或作者的公開作品沒有用到成員時為 null</returns>
+    /// <returns>成員數，不含作者；目前的使用者不是作者也不是成員時為 null</returns>
+    Task<int?> GetMemberCountAsync(int novelId, string viewerId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 作品的成員名單。只有作者與成員看得到，其他人（包含管理者）不行；邀請代碼只給作者
+    /// </summary>
+    /// <param name="novelId">小說 ID</param>
+    /// <param name="viewerId">目前的使用者；未登入時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>成員名單；不是作者也不是成員時為 null</returns>
     Task<NovelRoster> GetRosterAsync(int novelId, string viewerId, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -98,32 +98,6 @@ public interface INovelMemberService
 /// <param name="notificationSetter">通知</param>
 public class NovelMemberService(ApplicationDbContext context, INotificationSetter notificationSetter) : INovelMemberService
 {
-    /// <inheritdoc />
-    public async Task<NovelMemberPageData> GetPageAsync(string ownerId, int novelId, CancellationToken cancellationToken = default)
-    {
-        var novel = await OwnedNovels(ownerId, novelId)
-            .Select(n => new { n.Title, n.Visibility, n.CommentPolicy })
-            .AsNoTracking()
-            .FirstOrDefaultAsync(cancellationToken);
-        if (novel == null)
-        {
-            return null;
-        }
-
-        var members = await context.NovelMembers
-            .Where(m => m.NovelId == novelId)
-            .OrderBy(m => m.NovelMemberId)
-            .Select(m => new NovelMemberItem(m.ProfileId, m.Profile!.UserName, m.JoinedAt))
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-        var token = await context.NovelInvites
-            .Where(i => i.NovelId == novelId)
-            .Select(i => i.Token)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        return new NovelMemberPageData(novelId, novel.Title, novel.Visibility, novel.CommentPolicy, token, members);
-    }
-
     /// <inheritdoc />
     public async Task<bool> ResetInviteAsync(string ownerId, int novelId, CancellationToken cancellationToken = default)
     {
@@ -200,6 +174,16 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
     }
 
     /// <inheritdoc />
+    public async Task<int?> GetMemberCountAsync(int novelId, string viewerId, CancellationToken cancellationToken = default)
+    {
+        return string.IsNullOrEmpty(viewerId)
+            ? null
+            : await JoinedNovels(novelId, viewerId)
+                .Select(n => (int?)n.Members!.Count())
+                .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<NovelRoster> GetRosterAsync(int novelId, string viewerId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrEmpty(viewerId))
@@ -207,12 +191,9 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
             return null;
         }
 
-        var novel = await context.Novels
-            .Where(n => n.NovelID == novelId && !n.IsDeleted)
-            .Where(n => n.ProfileID == viewerId || n.Members!.Any(m => m.ProfileId == viewerId))
+        var novel = await JoinedNovels(novelId, viewerId)
             .Select(n => new
             {
-                n.Title,
                 n.Visibility,
                 n.CommentPolicy,
                 Author = new NovelRosterPerson(n.ProfileID, n.Profile!.UserName, n.Profile.ImageUrl),
@@ -230,12 +211,14 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
             .Select(m => new NovelRosterPerson(m.ProfileId, m.Profile!.UserName, m.Profile.ImageUrl))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
-
-        // 一般的公開作品沒有成員，作者的作品頁不必多一個按鈕；要邀請成員從選單進成員頁
-        var usesMembers = novel.Visibility == NovelVisibility.MembersOnly || novel.CommentPolicy == NovelCommentPolicy.MembersOnly;
-        return members.Count == 0 && !usesMembers
+        var token = novel.Author.ProfileId != viewerId
             ? null
-            : new NovelRoster(novelId, novel.Title, novel.Visibility == NovelVisibility.MembersOnly, viewerId, novel.Author, members);
+            : await context.NovelInvites
+                .Where(i => i.NovelId == novelId)
+                .Select(i => i.Token)
+                .FirstOrDefaultAsync(cancellationToken);
+
+        return new NovelRoster(novelId, novel.Visibility, novel.CommentPolicy, token, novel.Author, members);
     }
 
     /// <inheritdoc />
@@ -350,6 +333,17 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
             .ExecuteDeleteAsync(cancellationToken);
         return true;
     }
+
+    /// <summary>
+    /// 會員是作者或成員、沒有刪除的小說
+    /// </summary>
+    /// <param name="novelId">小說 ID</param>
+    /// <param name="profileId">會員</param>
+    /// <returns>小說查詢</returns>
+    private IQueryable<Novel> JoinedNovels(int novelId, string profileId)
+        => context.Novels.Where(n => n.NovelID == novelId
+            && !n.IsDeleted
+            && (n.ProfileID == profileId || n.Members!.Any(m => m.ProfileId == profileId)));
 
     /// <summary>
     /// 作者自己沒有刪除的小說

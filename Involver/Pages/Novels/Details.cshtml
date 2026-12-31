@@ -238,9 +238,9 @@
     </div>
 </div>
 
-@if (Model.Roster != null)
+@if (Model.CanViewMembers)
 {
-    <partial name="_NovelRosterPartial" model="Model.Roster" />
+    <partial name="_NovelMembersDialogPartial" model="Model.Novel" />
 }
 
 @if (!Model.StatusNotice.IsHidden && !Model.IsPrivate)

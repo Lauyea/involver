@@ -276,9 +276,9 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
             }
 
-            // 私人房間不在作品列表裡，直接到成員頁邀請成員
+            // 私人房間不在作品列表裡，直接到作品頁打開成員名單，讓作者邀請成員
             return emptyNovel.Visibility == NovelVisibility.MembersOnly
-                ? RedirectToPage("/Creator/NovelMembers", new { novelId = emptyNovel.NovelID })
+                ? RedirectToPage("./Details", pageHandler: null, routeValues: new { id = emptyNovel.NovelID }, fragment: "members")
                 : RedirectToPage("./Index");
         }
 

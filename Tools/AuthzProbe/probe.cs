@@ -570,6 +570,9 @@ static class ExpectationTable
         ["DELETE /api/v1/lists/{id:int}/watched-items"] = new(Caller.Owner, ResourceKind.WatchLaterList, null, "只有稍後觀看能移除已觀看，自訂清單連擁有者都是 400"),
         ["POST /api/v1/series/{seriesId:int}/character-card/exports"] = new(Caller.Owner, ResourceKind.Series, _ => new { fields = Array.Empty<object>(), format = "md" }, CardReason),
         ["POST /api/v1/series/{seriesId:int}/character-card/imports"] = new(Caller.Owner, ResourceKind.Series, _ => new { text = Marker }, CardReason),
+        ["DELETE /api/v1/novels/{novelId:int}/members/{profileId}"] = new(Caller.Owner, ResourceKind.Novel, null, "只有作者能移除成員，其他人 404"),
+        ["POST /api/v1/novels/{novelId:int}/invite"] = new(Caller.Owner, ResourceKind.Novel, null, "只有作者能產生邀請連結，其他人 404"),
+        ["DELETE /api/v1/novels/{novelId:int}/members/me"] = Open("退出作品，只動自己的成員身分"),
         ["POST /api/v1/recruitments/{novelId:int}/card-imports"] = new(Caller.Invited, ResourceKind.RecruitmentNovel, _ => new { text = Marker }, "只有系列的核心讀者能投稿角色"),
 
         // id 在內容裡，不在路由裡，但一樣有擁有者
@@ -1454,7 +1457,7 @@ static class VisibilityTable
         new("/Involvings/InvolveNovel", HiddenKind.Novel, "/Involvings/InvolveNovel?id={0}"),
         new("/Creator/Work", HiddenKind.Novel, "/Creator/Work?id={0}"),
         new("/Creator/Recruitment", HiddenKind.Novel, "/Creator/Recruitment?novelId={0}"),
-        new("/Creator/NovelMembers", HiddenKind.Novel, "/Creator/NovelMembers?novelId={0}"),
+        new("/api/v1/novels/{novelId:int}/members", HiddenKind.Novel, "/api/v1/novels/{0}/members"),
         new("/api/v1/comments", HiddenKind.Novel, "/api/v1/comments?from=Novels&fromID={0}&page=1", IsDetail: true),
         new("/api/Views/Daily", HiddenKind.Novel, "/api/Views/Daily?type=novel&id={0}"),
         new("/api/Views/GetNovelViews/{id}", HiddenKind.Novel, "/api/Views/GetNovelViews/{0}"),
@@ -1524,6 +1527,7 @@ static class VisibilityTable
         "DELETE /api/v1/novels/{id:int}/like",
         "DELETE /api/v1/follows/authors/{id}",
         "DELETE /api/v1/follows/novels/{id:int}",
+        "DELETE /api/v1/novels/{novelId:int}/members/me",
         "DELETE /api/v1/lists/{id:int}",
         "DELETE /api/v1/lists/{id:int}/items/{itemId:int}",
         "DELETE /api/v1/lists/{id:int}/watched-items",

@@ -113,14 +113,15 @@ namespace InvolverTest.Pages.Novels
         }
 
         [Test]
-        public async Task OnPostAsync_WithPrivateRoom_SavesVisibilityAndOpensMembersPage()
+        public async Task OnPostAsync_WithPrivateRoom_SavesVisibilityAndOpensMemberList()
         {
             using var context = _database.CreateContext();
             var page = CreatePage(context, profileIdInForm: null, visibility: NovelVisibility.MembersOnly);
 
             var result = await page.OnPostAsync(CancellationToken.None);
 
-            Assert.That((result as RedirectToPageResult)?.PageName, Is.EqualTo("/Creator/NovelMembers"));
+            var redirect = result as RedirectToPageResult;
+            Assert.That((redirect?.PageName, redirect?.Fragment), Is.EqualTo(("./Details", "members")));
             var novel = context.Novels.Single();
             Assert.That(novel.Visibility, Is.EqualTo(NovelVisibility.MembersOnly));
             Assert.That(novel.Block, Is.False);

@@ -54,14 +54,14 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
     public NovelAccess Access { get; private set; }
 
     /// <summary>
-    /// 成員名單對話框的 id
+    /// 作者的「更多」選單裡「邀請成員」按鈕的 id，由 novel-members-dialog.js 打開成員名單
     /// </summary>
-    public const string RosterDialogId = "novel-roster-modal";
+    private const string InviteMenuButtonId = "novel-members-menu-button";
 
     /// <summary>
-    /// 成員名單（Issue #396）；不是作者也不是成員時為 null
+    /// 登入者看得到成員名單（Issue #396）：作者或成員
     /// </summary>
-    public NovelRoster Roster { get; private set; }
+    public bool CanViewMembers { get; private set; }
 
     /// <summary>
     /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
@@ -406,9 +406,13 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Novel.NovelID })));
         }
 
-        if (!StatusNotice.IsDeleted && UserId != null && UserId == Novel.ProfileID)
+        // 沒有用到成員的公開作品不顯示成員按鈕，作者從選單邀請第一位成員
+        var memberCount = await memberService.GetMemberCountAsync(Novel.NovelID, UserId, cancellationToken);
+        CanViewMembers = memberCount != null;
+        var showMembersButton = memberCount > 0 || (CanViewMembers && (IsPrivate || Novel.CommentPolicy == NovelCommentPolicy.MembersOnly));
+        if (CanViewMembers && !showMembersButton)
         {
-            menu.Add(new ContentMenuItem { Label = "管理成員", Icon = "fa-user-group", Url = Url.Page("/Creator/NovelMembers", new { novelId = Novel.NovelID }) });
+            menu.Add(new ContentMenuItem { Label = "邀請成員", Icon = "fa-user-plus", ButtonId = InviteMenuButtonId });
         }
 
         if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
@@ -421,11 +425,9 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
             menu.Add(ContentMenuItem.Delete(Url.Page("./Delete", new { id = Novel.NovelID })));
         }
 
-        Roster = await memberService.GetRosterAsync(Novel.NovelID, UserId, cancellationToken);
         Toolbar = new ContentToolbarViewModel
         {
-            MemberCount = Roster?.Members.Count,
-            MemberDialogId = RosterDialogId,
+            MemberCount = showMembersButton ? memberCount : null,
             CommentCount = await Context.Comments.CountAsync(c => c.NovelID == Novel.NovelID, cancellationToken),
             // 私人房間的連結別人打不開，要邀請成員用成員頁的邀請連結
             ShareType = IsPrivate ? null : "Novel",
@@ -487,29 +489,6 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
         await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
-    }
-
-    /// <summary>
-    /// 成員退出作品（Issue #396）
-    /// </summary>
-    /// <param name="id">小說 ID</param>
-    /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>回到作品頁；退出後看不到作品時回到追蹤的作品</returns>
-    [AllowBannedMember("只會減少影響")]
-    public async Task<IActionResult> OnPostLeaveAsync(int id, CancellationToken cancellationToken)
-    {
-        var userId = UserManager.GetUserId(User);
-        if (userId == null)
-        {
-            return Challenge();
-        }
-
-        await memberService.LeaveAsync(id, userId, cancellationToken);
-
-        var canRead = await Context.Novels
-            .WhereReadable(User.ToContentViewer(userId))
-            .AnyAsync(n => n.NovelID == id, cancellationToken);
-        return canRead ? RedirectToPage(new { id }) : RedirectToPage("/Profile/Follow", new { area = "Identity", id = userId });
     }
 
     public IActionResult OnGetEpisodes(int novelId, int pageIndex)

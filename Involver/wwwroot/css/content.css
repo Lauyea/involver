@@ -985,8 +985,14 @@ nav.list-pager {
     font-variant-numeric: tabular-nums;
 }
 
-/* 作品頁的成員名單（Issue #396） */
-.novel-roster {
+/* 作品頁的成員名單對話框（Issue #396，_NovelMembersDialogPartial） */
+.novel-members__invite {
+    border-bottom: 1px solid var(--md-outline-variant);
+    margin-bottom: 8px;
+    padding-bottom: 16px;
+}
+
+.novel-members__list {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -995,27 +1001,35 @@ nav.list-pager {
     padding: 0;
 }
 
-.novel-roster__person {
+.novel-members__item {
+    align-items: center;
+    display: flex;
+    gap: 8px;
+}
+
+.novel-members__person {
     align-items: center;
     border-radius: 12px;
     color: var(--md-on-surface);
     display: flex;
+    flex: 1 1 auto;
     gap: 12px;
+    min-width: 0;
     padding: 8px;
     text-decoration: none;
 }
 
-    .novel-roster__person:hover {
+    .novel-members__person:hover {
         background-color: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
         color: var(--md-on-surface);
     }
 
-    .novel-roster__person:focus-visible {
+    .novel-members__person:focus-visible {
         outline: 2px solid var(--md-primary);
         outline-offset: -2px;
     }
 
-.novel-roster__avatar {
+.novel-members__avatar {
     border-radius: 50%;
     flex: 0 0 auto;
     height: 40px;
@@ -1023,10 +1037,34 @@ nav.list-pager {
     width: 40px;
 }
 
-.novel-roster__name {
+.novel-members__name {
     font-weight: 500;
     min-width: 0;
     overflow-wrap: anywhere;
+}
+
+.novel-members .btn:not(.btn-close) {
+    min-height: 40px;
+}
+
+.novel-members__action {
+    flex: 0 0 auto;
+}
+
+.novel-members__confirm {
+    background-color: var(--md-surface-container);
+    border: 1px solid var(--md-outline-variant);
+    border-radius: 12px;
+    color: var(--md-on-surface);
+    padding: 12px;
+}
+
+    .novel-members__confirm .btn + .btn {
+        margin-left: 8px;
+    }
+
+.novel-members__confirm--footer {
+    flex: 1 1 100%;
 }
 
 /* site.css 的 .dropdown-menu 限高 280 px；這個選單最多 6 項，不要出現捲軸 */

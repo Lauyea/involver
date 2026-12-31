@@ -33,11 +33,11 @@
         </div>
         @if (Model.NovelId is { } novelId)
         {
-            <a class="btn btn-outline-primary" asp-page="/Creator/NovelMembers" asp-route-novelId="@novelId"><i class="fas fa-user-group me-1" aria-hidden="true"></i>管理成員與邀請連結</a>
+            <a class="btn btn-outline-primary" asp-page="/Novels/Details" asp-route-id="@novelId" asp-fragment="members"><i class="fas fa-user-group me-1" aria-hidden="true"></i>管理成員與邀請連結</a>
         }
         else
         {
-            <p class="form-text mb-0">建立後，可以從作品頁的選單產生邀請連結。</p>
+            <p class="form-text mb-0">建立後，在作品頁的成員名單產生邀請連結。</p>
         }
     </div>
 </fieldset>

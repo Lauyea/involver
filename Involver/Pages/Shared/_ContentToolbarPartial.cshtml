@@ -49,9 +49,9 @@
     }
     @if (Model.MemberCount is { } memberCount)
     {
-        <button type="button" class="icon-btn" data-bs-toggle="modal" data-bs-target="#@Model.MemberDialogId" aria-haspopup="dialog" aria-label="成員名單（@memberCount 位）" title="成員名單">
+        <button type="button" class="icon-btn" data-novel-members-open aria-haspopup="dialog" aria-label="成員名單（@memberCount 位）" title="成員名單">
             <i class="fas fa-user-group" aria-hidden="true"></i>
-            <span class="icon-btn__count" aria-hidden="true">@memberCount</span>
+            <span class="icon-btn__count" aria-hidden="true" data-novel-members-count>@memberCount</span>
         </button>
     }
     @if (Model.ShareType != null)

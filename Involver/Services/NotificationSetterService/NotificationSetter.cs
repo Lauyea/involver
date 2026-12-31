@@ -353,7 +353,7 @@ namespace Involver.Services.NotificationSetterService
         /// <inheritdoc />
         public async Task ForNovelMemberJoinedAsync(string authorId, string memberId, int novelId, string novelTitle, CancellationToken cancellationToken = default)
         {
-            var url = $"/Creator/NovelMembers?novelId={novelId}";
+            var url = $"/Novels/Details/{novelId}#members";
 
             // 退出再加入時連結仍然有效；同一位成員還有未讀的加入通知就不再新增，避免洗版
             var isNotified = await context.Notifications
