@@ -57,6 +57,24 @@ namespace InvolverTest.Areas.Identity
 
             /// <summary>送出變更 Email</summary>
             Email,
+
+            /// <summary>打開關閉兩步驟驗證</summary>
+            Disable2fa,
+
+            /// <summary>送出關閉兩步驟驗證</summary>
+            Disable2faPost,
+
+            /// <summary>打開重新產生復原碼</summary>
+            GenerateRecoveryCodes,
+
+            /// <summary>送出重新產生復原碼</summary>
+            GenerateRecoveryCodesPost,
+
+            /// <summary>送出連結外部登入</summary>
+            LinkLogin,
+
+            /// <summary>送出移除外部登入</summary>
+            RemoveLogin,
         }
 
         [SetUp]
@@ -69,7 +87,7 @@ namespace InvolverTest.Areas.Identity
             {
                 await _browser.SendAsync(async r =>
                 {
-                    var user = new InvolverUser { Id = id, UserName = name, Email = $"{name}@example.test", EmailConfirmed = true };
+                    var user = new InvolverUser { Id = id, UserName = name, Email = $"{name}@example.test", EmailConfirmed = true, TwoFactorEnabled = true };
                     await r.UserManager.CreateAsync(user);
                     await r.UserManager.AddLoginAsync(user, new UserLoginInfo("Google", $"google-{name}", "Google"));
                     return await r.UserManager.AddLoginAsync(user, new UserLoginInfo("Facebook", $"facebook-{name}", "Facebook"));
@@ -96,12 +114,21 @@ namespace InvolverTest.Areas.Identity
                 var resetAuthenticator = r.Attach(new ResetAuthenticatorModel(r.UserManager, r.SignInManager, NullLogger<ResetAuthenticatorModel>.Instance));
                 var email = r.Attach(new EmailModel(r.UserManager, r.SignInManager, _accountEmails, NullLogger<EmailModel>.Instance));
                 email.Input = new EmailModel.InputModel { NewEmail = "new@example.test" };
+                var disable2fa = r.Attach(new Disable2faModel(r.UserManager, r.SignInManager, NullLogger<Disable2faModel>.Instance));
+                var recoveryCodes = r.Attach(new GenerateRecoveryCodesModel(r.UserManager, r.SignInManager, NullLogger<GenerateRecoveryCodesModel>.Instance));
+                var externalLogins = r.Attach(new ExternalLoginsModel(r.UserManager, r.SignInManager, NullLogger<ExternalLoginsModel>.Instance));
                 return page switch
                 {
                     ProtectedPage.EnableAuthenticator => enableAuthenticator.OnGetAsync(),
                     ProtectedPage.EnableAuthenticatorShowKey => enableAuthenticator.OnPostShowKeyAsync(),
                     ProtectedPage.ResetAuthenticator => resetAuthenticator.OnGetAsync(),
                     ProtectedPage.ResetAuthenticatorPost => resetAuthenticator.OnPostAsync(),
+                    ProtectedPage.Disable2fa => disable2fa.OnGetAsync(),
+                    ProtectedPage.Disable2faPost => disable2fa.OnPostAsync(),
+                    ProtectedPage.GenerateRecoveryCodes => recoveryCodes.OnGetAsync(),
+                    ProtectedPage.GenerateRecoveryCodesPost => recoveryCodes.OnPostAsync(),
+                    ProtectedPage.LinkLogin => externalLogins.OnPostLinkLoginAsync("Google"),
+                    ProtectedPage.RemoveLogin => externalLogins.OnPostRemoveLoginAsync("Google", "google-member"),
                     _ => email.OnPostChangeEmailAsync(),
                 };
             });
