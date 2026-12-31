@@ -129,6 +129,17 @@ namespace DataAccess.Common
         /// </summary>
         public const int ContentListRestoreDays = 30;
 
+        /// <summary>
+        /// 每位會員最多有幾個自訂清單（公開與私人合計，不含稍後觀看與已刪除的）
+        /// </summary>
+        public const int ContentListMaxPerMember = 100;
+
+        /// <summary>
+        /// 每位會員的自訂清單加上還能復原的已刪除清單，最多幾個。只刪除再新增也會累積，所以另外限制；
+        /// 是 <see cref="ContentListMaxPerMember"/> 的兩倍，清單全滿的人也能在復原期限內全部換過一輪
+        /// </summary>
+        public const int ContentListMaxWithDeleted = ContentListMaxPerMember * 2;
+
         public const int ArticleLength = 65536;
 
         /// <summary>

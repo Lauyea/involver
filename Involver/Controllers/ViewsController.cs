@@ -21,6 +21,11 @@ namespace Involver.Controllers
     [ApiController]
     public class ViewsController : ControllerBase
     {
+        /// <summary>
+        /// 批次查詢一次最多幾個作品 ID。列表頁一頁是 <see cref="Parameters.ArticlePageSize"/> 部，留四倍的餘裕
+        /// </summary>
+        public const int MaxBatchIds = Parameters.ArticlePageSize * 4;
+
         private readonly ApplicationDbContext _context;
 
         public ViewsController(ApplicationDbContext context)
@@ -83,15 +88,15 @@ namespace Involver.Controllers
         /// <summary>
         /// 多篇文章過去 30 天的每日觀看數
         /// </summary>
-        /// <param name="ids">作品 ID</param>
+        /// <param name="ids">作品 ID，最多 <see cref="MaxBatchIds"/> 個</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>作品 ID → 每日觀看數；看不到的作品不列出</returns>
+        /// <returns>作品 ID → 每日觀看數；看不到的作品不列出。沒有 ID 或超過上限時 400</returns>
         [AllowBannedMember("唯讀，只是用 POST 帶內容")]
         [HttpPost("GetBatchArticleViews")]
         [IgnoreAntiforgeryToken] // 唯讀查詢，只是用 POST 帶 ID 陣列；列表頁的訪客不一定有 token
         public async Task<IActionResult> GetBatchArticleViewsAsync([FromBody] int[] ids, CancellationToken cancellationToken = default)
         {
-            if (ids == null || ids.Length == 0)
+            if (ids == null || ids.Length == 0 || ids.Length > MaxBatchIds)
             {
                 return BadRequest();
             }
@@ -116,15 +121,15 @@ namespace Involver.Controllers
         /// <summary>
         /// 多部小說過去 30 天的每日觀看數
         /// </summary>
-        /// <param name="ids">作品 ID</param>
+        /// <param name="ids">作品 ID，最多 <see cref="MaxBatchIds"/> 個</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>作品 ID → 每日觀看數；看不到的作品不列出</returns>
+        /// <returns>作品 ID → 每日觀看數；看不到的作品不列出。沒有 ID 或超過上限時 400</returns>
         [AllowBannedMember("唯讀，只是用 POST 帶內容")]
         [HttpPost("GetBatchNovelViews")]
         [IgnoreAntiforgeryToken] // 唯讀查詢，只是用 POST 帶 ID 陣列；列表頁的訪客不一定有 token
         public async Task<IActionResult> GetBatchNovelViewsAsync([FromBody] int[] ids, CancellationToken cancellationToken = default)
         {
-            if (ids == null || ids.Length == 0)
+            if (ids == null || ids.Length == 0 || ids.Length > MaxBatchIds)
             {
                 return BadRequest();
             }

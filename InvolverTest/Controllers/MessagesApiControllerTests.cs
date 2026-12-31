@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
 using System.Threading;
@@ -28,18 +29,20 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using NUnit.Framework;
 
 namespace InvolverTest.Controllers
 {
     /// <summary>
-    /// MessagesApiController 新增與編輯回覆的長度上限
+    /// MessagesApiController 新增、編輯與刪除回覆：長度上限、作品與評論的狀態、安價截止，以及通知失敗時的回應
     /// </summary>
     [TestFixture]
     public class MessagesApiControllerTests
     {
         private const string UserId = "reader";
+        private const string AnkaReaderId = "anka-reader";
         private const int CommentId = 1;
         private const string OriginalContent = "原本的回覆";
 
@@ -271,14 +274,177 @@ namespace InvolverTest.Controllers
             Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo(OriginalContent));
         }
 
+        [Test]
+        public async Task CreateMessage_AnkaWhileOpen_SavesOnePerReader()
+        {
+            await OpenAnkaAsync();
+            var results = new List<ActionResult?>();
+
+            foreach (var content in new[] { "往北走", "往南走" })
+            {
+                await using var context = _database.CreateContext();
+                results.Add((await CreateController(context, AnkaReaderId).CreateMessageAsync(new() { CommentId = CommentId, Content = content, IsAnka = true })).Result);
+            }
+
+            Assert.That(results[0], Is.InstanceOf<CreatedAtRouteResult>());
+            Assert.That(results[1], Is.InstanceOf<ConflictObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo("往北走"));
+        }
+
+        [Test]
+        public async Task CreateMessage_AnkaWhenClosedMeanwhile_ReturnsBadRequestAndSavesNothing()
+        {
+            await OpenAnkaAsync();
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(CloseAnka);
+
+            var result = await CreateController(context, AnkaReaderId).CreateMessageAsync(new() { CommentId = CommentId, Content = "往北走", IsAnka = true });
+
+            Assert.That(GetError(result.Result), Is.EqualTo("安價已截止。"));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Messages.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task CreateMessage_AnkaWhenCommentDeletedMeanwhile_ReturnsNotFound()
+        {
+            await OpenAnkaAsync();
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other => other.Comments.ExecuteDelete());
+
+            var result = await CreateController(context, AnkaReaderId).CreateMessageAsync(new() { CommentId = CommentId, Content = "往北走", IsAnka = true });
+
+            Assert.That(result.Result, Is.InstanceOf<NotFoundObjectResult>());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task CreateMessage_AnkaWhenSanitizedContentOverLimit_ExplainsLimit(bool hasSubmitted)
+        {
+            await OpenAnkaAsync();
+            if (hasSubmitted)
+            {
+                await AddMessageAsync(isAnka: true);
+            }
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AnkaReaderId).CreateMessageAsync(
+                new() { CommentId = CommentId, Content = new string('&', Parameters.MessageLength), IsAnka = true });
+
+            Assert.That(GetError(result.Result), Does.StartWith($"留言最多 {Parameters.MessageLength} 個字"));
+        }
+
+        [Test]
+        public async Task UpdateMessage_AnkaWhileOpen_SavesContent()
+        {
+            await OpenAnkaAsync();
+            var messageId = await AddMessageAsync(isAnka: true);
+            await using var context = _database.CreateContext();
+
+            await CreateController(context, AnkaReaderId).UpdateMessageAsync(messageId, new() { Content = "往南走" });
+
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo("往南走"));
+        }
+
+        [Test]
+        public async Task UpdateMessage_AnkaWhenClosedMeanwhile_ReturnsBadRequestAndKeepsContent()
+        {
+            await OpenAnkaAsync();
+            var messageId = await AddMessageAsync(isAnka: true);
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(CloseAnka);
+
+            var result = await CreateController(context, AnkaReaderId).UpdateMessageAsync(messageId, new() { Content = "往南走" });
+
+            Assert.That(result.Result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo(OriginalContent));
+        }
+
+        [Test]
+        public async Task UpdateAndDeleteMessage_AnkaWhenCommentDeletedMeanwhile_ReturnNotFound([Values] bool isDelete)
+        {
+            await OpenAnkaAsync();
+            var messageId = await AddMessageAsync(isAnka: true);
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(other => other.Comments.ExecuteDelete());
+            var controller = CreateController(context, AnkaReaderId);
+
+            var result = isDelete
+                ? await controller.DeleteMessageAsync(messageId)
+                : (await controller.UpdateMessageAsync(messageId, new() { Content = "往南走" })).Result;
+
+            Assert.That(result, Is.InstanceOf<NotFoundResult>());
+        }
+
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        public async Task DeleteMessage_WhenAnkaClosedMeanwhile_KeepsOnlyAnka(bool isAnka, bool isDeleted)
+        {
+            await OpenAnkaAsync();
+            var messageId = await AddMessageAsync(isAnka);
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(CloseAnka);
+
+            var result = await CreateController(context, AnkaReaderId).DeleteMessageAsync(messageId);
+
+            Assert.That(result, Is.InstanceOf(isDeleted ? typeof(NoContentResult) : typeof(BadRequestObjectResult)));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Messages.AnyAsync(), Is.EqualTo(!isDeleted));
+        }
+
+        [Test]
+        public async Task CreateMessage_WhenNotificationFails_StillReturnsCreatedMessage()
+        {
+            await using var context = _database.CreateContext();
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            notificationSetter.ForReplyAsync(Arg.Any<Message>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("通知失敗"));
+
+            var result = await CreateController(context, notificationSetter: notificationSetter).CreateMessageAsync(new() { CommentId = CommentId, Content = "新的回覆" });
+
+            Assert.That(result.Result, Is.InstanceOf<CreatedAtRouteResult>());
+            await using var check = _database.CreateContext();
+            Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo("新的回覆"));
+        }
+
+        /// <summary>
+        /// 在評論上開放安價，並新增一位可以提出安價的讀者
+        /// </summary>
+        private async Task OpenAnkaAsync()
+        {
+            await using var setup = _database.CreateContext();
+            setup.Users.Add(new InvolverUser { Id = AnkaReaderId, UserName = AnkaReaderId, Email = "anka-reader@example.test" });
+            setup.Profiles.Add(new Profile { ProfileID = AnkaReaderId, UserName = AnkaReaderId, SeqNo = 2 });
+            (await setup.Comments.SingleAsync()).AnkaDeadline = DateTime.Now.AddDays(1);
+            await setup.SaveChangesAsync();
+        }
+
+        /// <summary>
+        /// 截止安價
+        /// </summary>
+        /// <param name="context">資料庫</param>
+        private static void CloseAnka(ApplicationDbContext context)
+        {
+            context.Comments.Single().AnkaDeadline = DateTime.Now.AddSeconds(-1);
+        }
+
+        /// <summary>
+        /// 讀出回應裡給使用者看的說明
+        /// </summary>
+        /// <param name="result">API 回應</param>
+        /// <returns><c>error</c> 的內容；沒有時為 null</returns>
+        private static string? GetError(ActionResult? result)
+        {
+            var value = (result as ObjectResult)?.Value;
+            return value?.GetType().GetProperty("error")?.GetValue(value) as string;
+        }
+
         /// <summary>
         /// 新增一則回覆
         /// </summary>
+        /// <param name="isAnka">是不是安價；安價的回覆者是 <see cref="AnkaReaderId"/></param>
         /// <returns>回覆 ID</returns>
-        private async Task<int> AddMessageAsync()
+        private async Task<int> AddMessageAsync(bool isAnka = false)
         {
             await using var setup = _database.CreateContext();
-            var message = new Message { CommentID = CommentId, ProfileID = UserId, Content = OriginalContent, UpdateTime = DateTime.Now };
+            var message = new Message { CommentID = CommentId, ProfileID = isAnka ? AnkaReaderId : UserId, Content = OriginalContent, UpdateTime = DateTime.Now, IsAnka = isAnka };
             setup.Messages.Add(message);
             await setup.SaveChangesAsync();
             return message.MessageID;
@@ -288,8 +454,10 @@ namespace InvolverTest.Controllers
         /// 建立已登入、所有權限檢查都通過的 controller
         /// </summary>
         /// <param name="context">資料庫</param>
+        /// <param name="userId">登入的使用者</param>
+        /// <param name="notificationSetter">要控制通知時傳入；預設是什麼都不做的替身</param>
         /// <returns>controller</returns>
-        private static MessagesApiController CreateController(ApplicationDbContext context)
+        private static MessagesApiController CreateController(ApplicationDbContext context, string userId = UserId, INotificationSetter? notificationSetter = null)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -307,17 +475,18 @@ namespace InvolverTest.Controllers
                 .AuthorizeAsync(Arg.Any<ClaimsPrincipal>(), Arg.Any<object?>(), Arg.Any<IEnumerable<IAuthorizationRequirement>>())
                 .Returns(AuthorizationResult.Success());
 
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, UserId)], "Test");
+            var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, userId)], "Test");
 
             return new MessagesApiController(
                 context,
                 authorizationService,
                 userManager,
-                Substitute.For<INotificationSetter>(),
+                notificationSetter ?? Substitute.For<INotificationSetter>(),
                 Substitute.For<IAchievementService>(),
                 Substitute.For<IMissionService>(),
                 Substitute.For<ICoreReaderService>(),
-                new AnkaService(context, TimeProvider.System))
+                new AnkaService(context, TimeProvider.System),
+                NullLogger<MessagesApiController>.Instance)
             {
                 ControllerContext = new ControllerContext
                 {

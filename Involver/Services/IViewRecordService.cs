@@ -2,7 +2,7 @@ namespace Involver.Services;
 
 /// <summary>
 /// 記錄一次觀看（Issue #357 方向 F）。由頁面上的 JS 在讀者停留一段時間後回報，
-/// 不執行 JS 的爬蟲不會算進觀看數。文章與創作另外寫入觀看紀錄，一小時內同一位會員或同一個工作階段只算一次
+/// 不執行 JS 的爬蟲不會算進觀看數。一小時內同一位會員或同一個工作階段看同一個對象只算一次；文章與創作另外寫入觀看紀錄
 /// </summary>
 public interface IViewRecordService
 {

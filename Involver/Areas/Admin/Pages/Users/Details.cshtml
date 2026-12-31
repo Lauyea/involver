@@ -68,13 +68,15 @@
         <div class="dashboard__card p-3 mb-3">
             <h2 class="h6">帳號狀態</h2>
             <div class="d-flex flex-wrap gap-2">
-                <form method="post" asp-page-handler="ToggleProfessional" asp-route-id="@Model.Id">
+                <form method="post" asp-page-handler="SetProfessional" asp-route-id="@Model.Id">
+                    <input type="hidden" name="professional" value="@(Model.Profile.Professional ? "false" : "true")" />
                     <button type="submit" class="btn btn-sm @(Model.Profile.Professional ? "btn-outline-secondary" : "btn-outline-primary")">
                         @(Model.Profile.Professional ? "取消特約作家" : "設為特約作家")
                     </button>
                 </form>
-                <form method="post" asp-page-handler="ToggleBan" asp-route-id="@Model.Id"
+                <form method="post" asp-page-handler="SetBanned" asp-route-id="@Model.Id"
                       data-confirm="@(Model.Profile.Banned ? "確定要解除封鎖？" : "確定要封鎖這位用戶？")">
+                    <input type="hidden" name="banned" value="@(Model.Profile.Banned ? "false" : "true")" />
                     <button type="submit" class="btn btn-sm @(Model.Profile.Banned ? "btn-outline-success" : "btn-outline-danger")">
                         @(Model.Profile.Banned ? "解除封鎖" : "封鎖")
                     </button>

@@ -52,13 +52,14 @@ public interface IPayoutService
 
     /// <summary>
     /// 把創作者所有可提領的月份標記為已撥款，並寫入管理者操作紀錄。
-    /// 沒達提領條件、不是特約作家或帳號被封鎖時不標記，結果寫出原因
+    /// 沒達提領條件、不是特約作家、帳號被封鎖，或可提領金額和預期的不同時不標記，結果寫出原因
     /// </summary>
     /// <param name="profileId">創作者 ProfileID</param>
+    /// <param name="expectedAmount">管理員看到並轉帳的可提領金額；頁面開著期間有新的月份到期時會不同</param>
     /// <param name="note">備註（例如轉帳編號）</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>標記結果；沒有標記時為 0 個月並附上原因</returns>
-    Task<PayoutMarkResult> MarkPaidAsync(string profileId, string note, CancellationToken cancellationToken = default);
+    Task<PayoutMarkResult> MarkPaidAsync(string profileId, decimal expectedAmount, string note, CancellationToken cancellationToken = default);
 }
 
 /// <inheritdoc />
@@ -100,7 +101,7 @@ public class PayoutService(ApplicationDbContext context, IAdminAuditService audi
     }
 
     /// <inheritdoc />
-    public async Task<PayoutMarkResult> MarkPaidAsync(string profileId, string note, CancellationToken cancellationToken = default)
+    public async Task<PayoutMarkResult> MarkPaidAsync(string profileId, decimal expectedAmount, string note, CancellationToken cancellationToken = default)
     {
         // 備註欄位最長 200 字，不能只靠瀏覽器的 maxlength
         note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
@@ -119,6 +120,11 @@ public class PayoutService(ApplicationDbContext context, IAdminAuditService audi
                 ? $"還沒符合提領條件：{string.Join("、", status.MissingConditions)}。"
                 : "沒有可提領的月份。";
             return new PayoutMarkResult(0, 0, reason);
+        }
+
+        if (status.WithdrawableAmount != expectedAmount)
+        {
+            return new PayoutMarkResult(0, 0, $"可提領金額現在是 {status.WithdrawableAmount:#,0.##} 元，和畫面上的 {expectedAmount:#,0.##} 元不同，沒有標記。請確認實際轉帳的金額。");
         }
 
         var pending = status.WithdrawableMonths.ToList();

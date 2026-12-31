@@ -347,7 +347,7 @@ namespace DataAccess.Services.Recommendations
         public int AbuseClusterMinAccounts { get; set; } = 5;
 
         /// <summary>
-        /// 新帳號集中投票：至少幾個新帳號用虛擬 In 幣投給同一個選項才列出。
+        /// 新帳號集中投票：至少幾個新帳號用虛擬 In 幣（或免費的票）投給同一個選項才列出。
         /// 新帳號是投票時註冊未滿 <see cref="TrustMinAccountAgeDays"/> 天的帳號
         /// </summary>
         [Display(Name = "集中投票最少新帳號數", GroupName = "帳號異常警示")]
@@ -355,7 +355,7 @@ namespace DataAccess.Services.Recommendations
         public int AbuseVoteMinAccounts { get; set; } = 5;
 
         /// <summary>
-        /// 新帳號集中投票：這些新帳號的虛擬 In 幣至少占選項 In 幣的比例（0～1）
+        /// 新帳號集中投票：這些新帳號的虛擬 In 幣至少占選項 In 幣的比例，免費的票算票數（0～1）
         /// </summary>
         [Display(Name = "集中投票最低占比", GroupName = "帳號異常警示")]
         [Range(0, 1)]

@@ -27,14 +27,24 @@ namespace DataAccess.Services
         public const int BatchSize = 200;
 
         /// <summary>
-        /// 排程：結束所有已經過了期限，或已經達到票數、In 幣上限的投票
+        /// 排程一次替每位作者最多處理的投票數。一位作者同時有很多投票到期時，剩下的由之後的排程接著處理，不會排在其他作者前面
+        /// </summary>
+        public const int AuthorBatchSize = 20;
+
+        /// <summary>
+        /// 排程：結束已經過了期限，或已經達到票數、In 幣上限的投票，每位作者最多 <see cref="AuthorBatchSize"/> 場
         /// </summary>
         /// <param name="nowUtc">現在時間（UTC）</param>
         /// <param name="cancellationToken">取消權杖</param>
         /// <returns>這次結束的投票數</returns>
         public async Task<int> EndDueAsync(DateTime nowUtc, CancellationToken cancellationToken = default)
         {
-            var dueIds = await DueVotings(ToLocal(nowUtc))
+            var due = DueVotings(ToLocal(nowUtc));
+            var dueIds = await context.Profiles
+                .SelectMany(p => due
+                    .Where(v => v.Episode!.Novel!.ProfileID == p.ProfileID)
+                    .OrderBy(v => v.VotingID)
+                    .Take(AuthorBatchSize))
                 .OrderBy(v => v.VotingID)
                 .Select(v => v.VotingID)
                 .Take(BatchSize)

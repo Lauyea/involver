@@ -656,7 +656,7 @@ const createCommentSectionApp = (el) => createApp({
         async updateMessageBlockAsync(message) {
             const response = await fetch(`/api/v1/messages/${message.messageID}/block`, { method: 'POST', headers: getCsrfHeaders() });
             if (!response.ok) {
-                alert('您沒有權限執行此操作。');
+                alert(response.status === 429 ? await getErrorMessageAsync(response, '操作太頻繁，請稍後再試。') : '您沒有權限執行此操作。');
                 return;
             }
             const data = await response.json();
@@ -1029,7 +1029,7 @@ const createCommentSectionApp = (el) => createApp({
                     alert('請先登入或確認您有權限發言');
                     return;
                 }
-                if ([400, 403, 404, 409, 413].includes(response.status)) {
+                if ([400, 403, 404, 409, 413, 429].includes(response.status)) {
                     alert(await getErrorMessageAsync(response, '無法新增訊息'));
                     return;
                 }
@@ -1114,7 +1114,7 @@ const createCommentSectionApp = (el) => createApp({
                     this.currentCommentForMessages.messagesCount++;
                     return;
                 }
-                if (response.status === 400) {
+                if (response.status === 400 || response.status === 429) {
                     alert(await getErrorMessageAsync(response, '刪除失敗，請重試'));
                     this.messages.splice(messageIndex, 0, message);
                     this.currentCommentForMessages.messagesCount++;
@@ -1176,7 +1176,7 @@ const createCommentSectionApp = (el) => createApp({
                     message.content = originalContent; // Revert
                     return;
                 }
-                if (response.status === 400 || response.status === 413) {
+                if ([400, 413, 429].includes(response.status)) {
                     alert(await getErrorMessageAsync(response, '儲存失敗，請重試'));
                     message.content = originalContent;
                     return;
@@ -1239,9 +1239,9 @@ const createCommentSectionApp = (el) => createApp({
                     alert('請先登入才能刪除評論。');
                     throw new Error('Unauthorized');
                 }
-                if (response.status === 400) {
+                if (response.status === 400 || response.status === 429) {
                     alert(await getErrorMessageAsync(response, '無法刪除評論。'));
-                    throw new Error('Bad request');
+                    throw new Error(`Failed to delete comment: ${response.status}`);
                 }
                 if (!response.ok) throw new Error('Failed to delete comment');
                 if (comment.anka || comment.profileID === this.ownerId) {
@@ -1265,7 +1265,10 @@ const createCommentSectionApp = (el) => createApp({
                     alert('您沒有權限執行此操作。');
                     throw new Error('Unauthorized');
                 }
-                if (!response.ok) throw new Error('Failed to toggle block');
+                if (response.status === 429) {
+                    alert(await getErrorMessageAsync(response, '操作太頻繁，請稍後再試。'));
+                }
+                if (!response.ok) throw new Error(`Failed to toggle block: ${response.status}`);
                 const data = await response.json();
                 comment.isBlocked = data.isBlocked;
                 // 只有作者的評論會有安價與投票，封鎖後都不列出；安價與投票列表也會收到這個事件

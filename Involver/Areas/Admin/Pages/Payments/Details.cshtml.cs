@@ -106,6 +106,30 @@ public class DetailsModel(
     public string ReferenceId => Payment == null ? null : $"{PaymentProvider.ECPay}:{Payment.MerchantTradeNo}";
 
     /// <summary>
+    /// 這筆訂單不能補發的原因；可以補發時為 null
+    /// </summary>
+    public string CreditRefusal => FindCreditRefusal(Payment);
+
+    /// <summary>
+    /// 付款通知通過驗證時，網站回覆金流商的文字
+    /// </summary>
+    private const string VerifiedReturnString = "1|OK";
+
+    /// <summary>
+    /// 找出訂單不能補發 In 幣的原因：只有確實收到款項的訂單可以補發，扣回不受限制
+    /// </summary>
+    /// <param name="payment">訂單</param>
+    /// <returns>原因；可以補發時為 null</returns>
+    private static string FindCreditRefusal(Payment payment) => payment switch
+    {
+        { IsVoided: true } => "訂單已作廢",
+        { SimulatePaid: not 0 } => "這是模擬付款",
+        { RtnCode: not 1 } => "訂單沒有付款成功",
+        { ReturnString: not VerifiedReturnString } => "付款通知沒有通過驗證",
+        _ => null,
+    };
+
+    /// <summary>
     /// 載入訂單
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
@@ -201,9 +225,27 @@ public class DetailsModel(
 
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
 
-        // 補發時，這筆訂單累計入帳（儲值與先前的調整）不能超過訂單金額
+        // 只有確實收到款項的訂單可以補發，而且這筆訂單累計入帳（儲值與先前的調整）不能超過訂單金額
         if (Adjust.Amount > 0)
         {
+            // 用不改值的 UPDATE 鎖住付款用戶與訂單的資料列直到交易結束：儲值與沖正會更新付款用戶、作廢會更新訂單，
+            // 同時送出的操作要等這筆完成，下面讀到的狀態與累計才是最新的
+            await context.Profiles
+                .Where(p => p.ProfileID == payment.InvolverID)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.RealCoins, p => p.RealCoins), cancellationToken);
+            await context.Payments
+                .Where(p => p.PaymentID == Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsVoided, p => p.IsVoided), cancellationToken);
+            payment = await context.Payments
+                .AsNoTracking()
+                .SingleAsync(p => p.PaymentID == Id, cancellationToken);
+
+            if (FindCreditRefusal(payment) is { } refusal)
+            {
+                StatusMessage = $"錯誤：{refusal}，不能補發 In 幣，只能扣回。";
+                return RedirectToPage(new { Id });
+            }
+
             var credited = await context.CoinTransactions
                 .Where(t => t.ProfileId == payment.InvolverID
                     && t.CoinType == CoinType.Real

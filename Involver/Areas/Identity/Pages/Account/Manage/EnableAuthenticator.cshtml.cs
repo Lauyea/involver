@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 
 using Involver.Common;
@@ -28,6 +29,11 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
 
         private const string AuthenticatorUriFormat = "otpauth://totp/{0}:{1}?secret={2}&issuer={0}&digits=6";
 
+        /// <summary>
+        /// <see cref="InputModel.ConfirmationToken"/> 的用途名稱
+        /// </summary>
+        private const string ConfirmationTokenPurpose = "ShowAuthenticatorKey";
+
         public EnableAuthenticatorModel(
             UserManager<InvolverUser> userManager,
             SignInManager<InvolverUser> signInManager,
@@ -40,6 +46,9 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             _urlEncoder = urlEncoder;
         }
 
+        /// <summary>
+        /// 金鑰；輸入目前的密碼之前是 null，頁面只顯示輸入密碼的表單
+        /// </summary>
         public string SharedKey { get; set; }
 
         public string AuthenticatorUri { get; set; }
@@ -53,15 +62,38 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
         [BindProperty]
         public InputModel Input { get; set; }
 
+        /// <summary>
+        /// 輸入密碼與輸入驗證碼兩個步驟的表單，每個步驟只送出自己的欄位
+        /// </summary>
         public class InputModel
         {
-            [Required]
+            /// <summary>
+            /// 目前的密碼（第一步）
+            /// </summary>
+            [DataType(DataType.Password)]
+            [StringLength(Parameters.CurrentPasswordMaxLength, ErrorMessage = "{0} 最多 {1} 個字元")]
+            [Display(Name = "目前的密碼")]
+            public string Password { get; set; }
+
+            /// <summary>
+            /// 已經輸入過密碼的證明（第二步）。綁定帳號與 security stamp，驗證碼輸入錯誤時不用再輸入密碼
+            /// </summary>
+            public string ConfirmationToken { get; set; }
+
+            /// <summary>
+            /// 驗證器 App 的驗證碼（第二步）
+            /// </summary>
             [StringLength(7, ErrorMessage = "{0} 至少要有 {2} 到 {1} 個字元長度", MinimumLength = 6)]
             [DataType(DataType.Text)]
             [Display(Name = "Verification Code")]
             public string Code { get; set; }
         }
 
+        /// <summary>
+        /// 顯示輸入密碼的表單
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>頁面；沒有密碼時導到設定密碼頁，找不到使用者時為 404</returns>
         public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
@@ -70,17 +102,78 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
                 return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
             }
 
+            if (!await _userManager.HasPasswordAsync(user))
+            {
+                return RedirectToPage("./SetPassword");
+            }
+
+            return Page();
+        }
+
+        /// <summary>
+        /// 第一步：確認目前的密碼後顯示金鑰
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>頁面；密碼不正確時不顯示金鑰</returns>
+        public async Task<IActionResult> OnPostShowKeyAsync(CancellationToken cancellationToken = default)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            if (user == null)
+            {
+                return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
+            }
+
+            if (!await _userManager.HasPasswordAsync(user))
+            {
+                return RedirectToPage("./SetPassword");
+            }
+
+            if (string.IsNullOrEmpty(Input?.Password))
+            {
+                ModelState.AddModelError("Input.Password", "請輸入目前的密碼。");
+            }
+
+            if (!ModelState.IsValid)
+            {
+                return Page();
+            }
+
+            var failedResult = await this.CheckCurrentPasswordAsync(_signInManager, user, Input.Password, _logger, cancellationToken);
+            if (failedResult != null)
+            {
+                return failedResult;
+            }
+
             await LoadSharedKeyAndQrCodeUriAsync(user, cancellationToken);
 
             return Page();
         }
 
+        /// <summary>
+        /// 第二步：驗證碼正確時開啟兩步驟驗證
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>復原碼或兩步驟驗證頁；沒有輸入過密碼時回到第一步</returns>
         public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null)
             {
                 return NotFound($"Unable to load user with ID '{_userManager.GetUserId(User)}'.");
+            }
+
+            if (string.IsNullOrEmpty(Input?.ConfirmationToken)
+                || !await _userManager.VerifyUserTokenAsync(user, TokenOptions.DefaultProvider, ConfirmationTokenPurpose, Input.ConfirmationToken))
+            {
+                // 沒有證明，或帳號在這段時間變更過：回到第一步，不顯示金鑰
+                ModelState.Clear();
+                ModelState.AddModelError(string.Empty, "請重新輸入目前的密碼。");
+                return Page();
+            }
+
+            if (string.IsNullOrWhiteSpace(Input.Code))
+            {
+                ModelState.AddModelError("Input.Code", "請輸入驗證碼。");
             }
 
             if (!ModelState.IsValid)
@@ -137,6 +230,14 @@ namespace Involver.Areas.Identity.Pages.Account.Manage
             }
 
             SharedKey = FormatKey(unformattedKey);
+
+            // 產生金鑰會更新 security stamp，所以證明要在讀完金鑰之後才產生；ModelState 的舊值要先移除，頁面才會用新的
+            ModelState.Remove("Input.ConfirmationToken");
+            Input = new InputModel
+            {
+                Code = Input?.Code,
+                ConfirmationToken = await _userManager.GenerateUserTokenAsync(user, TokenOptions.DefaultProvider, ConfirmationTokenPurpose),
+            };
 
             var email = await _userManager.GetEmailAsync(user);
             AuthenticatorUri = GenerateQrCodeUri(email, unformattedKey);

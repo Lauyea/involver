@@ -21,7 +21,9 @@ public interface ITagService
 
     /// <summary>
     /// 把表單送出的標籤字串轉成要設定到作品上的標籤。
-    /// 找不到的標籤會新增並加入 DbContext（一般作者新增的是待審標籤），由呼叫端和作品一起 SaveChanges。
+    /// 找不到的標籤會新增並加入 DbContext，由呼叫端和作品一起 SaveChanges。
+    /// 一般作者新增的是待審標籤，而且有每日上限，所以在這裡就先存檔（連同 DbContext 其他還沒存的變更），呼叫前不要先修改作品；
+    /// 之後表單沒有送出成功時標籤會留著，重新送出就直接使用。
     /// </summary>
     /// <param name="tagString">Tagify 的值（JSON），或以逗號分隔的標籤</param>
     /// <param name="target">作品類型</param>
@@ -39,7 +41,7 @@ public interface ITagService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 待審標籤被足夠多位不同作者使用時自動轉正。在作品 SaveChanges 之後呼叫。
+    /// 待審標籤被足夠多位不同作者用在公開的作品時自動轉正。在作品 SaveChanges 之後呼叫。
     /// </summary>
     /// <param name="tagIds">剛設定到作品上的標籤 ID</param>
     /// <param name="cancellationToken">取消權杖</param>

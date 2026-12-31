@@ -94,7 +94,7 @@ namespace Involver.Services.NotificationSetterService
         Task ForVotesRevokedAsync(string ownerId, string votingTitle, int count, bool restored, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 作者把讀者設為系列的核心讀者時，通知讀者（Issue #340）
+        /// 作者把讀者設為系列的核心讀者時，通知讀者（Issue #340）。同一個系列還沒讀的核心讀者通知只保留一則，內容是最新的狀態
         /// </summary>
         /// <param name="readerId">成為核心讀者的讀者</param>
         /// <param name="authorId">系列的作者</param>
@@ -105,7 +105,7 @@ namespace Involver.Services.NotificationSetterService
 
         /// <summary>
         /// 作者撤銷讀者的核心讀者身分時，用溫和的說法通知讀者，並說明已送出的投稿與提案仍會照常處理（Issue #340）。
-        /// 不顯示是誰調整的，避免讀者覺得被點名
+        /// 不顯示是誰調整的，避免讀者覺得被點名。和 <see cref="ForCoreReaderAddedAsync"/> 一樣，同一個系列還沒讀的只保留一則
         /// </summary>
         /// <param name="readerId">被撤銷的讀者</param>
         /// <param name="seriesId">系列 ID</param>
@@ -164,7 +164,7 @@ namespace Involver.Services.NotificationSetterService
         Task ForCharacterReviewedAsync(string readerId, string authorId, int novelId, string novelTitle, string characterName, bool adopted, string note, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 採用的角色在章節出場時，通知投稿人（Issue #340）
+        /// 採用的角色在章節出場時，通知投稿人（Issue #340）。同一個角色在同一章只通知一次
         /// </summary>
         /// <param name="readerId">投稿人</param>
         /// <param name="authorId">作者</param>
@@ -175,14 +175,15 @@ namespace Involver.Services.NotificationSetterService
         Task ForCharacterAppearedAsync(string readerId, string authorId, int episodeId, string episodeTitle, string characterName, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 影響回流（Issue #340）：主線章節引用支線的結果時，通知選了被選中選項的讀者與 Involve 過支線的讀者
+        /// 影響回流（Issue #340）：主線章節引用支線的結果時，通知選了被選中選項的讀者與 Involve 過支線的讀者。
+        /// 同一章還沒讀的引用通知，每位讀者只保留一則，內容是最新引用的結果
         /// </summary>
         /// <param name="notices">每位讀者一則：投過的選項，或只有 Involve 過</param>
         /// <param name="authorId">作者</param>
         /// <param name="episodeId">引用結果的主線章節 ID</param>
         /// <param name="episodeTitle">主線章節標題</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>這次新通知的讀者人數（不含作者，也不含已經收過同一則的讀者）</returns>
+        /// <returns>這次通知的讀者人數，包含更新了還沒讀的通知的讀者（不含作者，也不含已經收過同一則的讀者）</returns>
         Task<int> ForResultCitedAsync(IReadOnlyCollection<Involver.Services.CitationNotice> notices, string authorId, int episodeId, string episodeTitle, CancellationToken cancellationToken = default);
     }
 }

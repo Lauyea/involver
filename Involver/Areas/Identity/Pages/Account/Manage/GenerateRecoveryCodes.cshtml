@@ -20,7 +20,13 @@
     </p>
 </div>
 <div>
-    <form method="post" class="mb-3">
+    <form method="post" class="account-form mb-3">
+        <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+        <div class="mb-3">
+            <label asp-for="Input.Password" class="form-label"></label>
+            <input asp-for="Input.Password" class="form-control" autocomplete="current-password" />
+            <span asp-validation-for="Input.Password" class="text-danger"></span>
+        </div>
         <button class="btn btn-danger" type="submit">Generate Recovery Codes</button>
     </form>
 </div>

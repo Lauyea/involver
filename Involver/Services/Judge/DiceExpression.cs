@@ -227,9 +227,16 @@ public sealed partial class DiceExpression
     /// <returns>機率分布</returns>
     public DiceDistribution GetDistribution()
     {
-        // 先算加減項目的總和分布（連續整數），每顆骰子用前綴和做一次卷積
+        // 先算加減項目的總和分布（連續整數），每顆骰子用前綴和做一次卷積。
+        // 每次卷積的工作量和目前的長度成正比，總工作量約是骰數的平方乘以面數；
+        // 緩衝區依最後的長度只配置一次，配置的記憶體和最後的長度成正比，不會隨骰數的平方成長
         var offset = 0;
-        double[] probabilities = [1d];
+        var finalLength = 1 + Terms.Where(t => t.IsDice).Sum(t => t.Count * (t.Sides - 1));
+        var probabilities = new double[finalLength];
+        var next = new double[finalLength];
+        var prefix = new double[finalLength + 1];
+        var length = 1;
+        probabilities[0] = 1d;
 
         foreach (var term in Terms)
         {
@@ -242,7 +249,10 @@ public sealed partial class DiceExpression
             // 加一顆骰子是 1..S，減一顆骰子是 -S..-1；均勻分布左右對稱，卷積相同，只差最小值
             for (var i = 0; i < term.Count; i++)
             {
-                probabilities = ConvolveUniform(probabilities, term.Sides);
+                var nextLength = length + term.Sides - 1;
+                ConvolveUniform(probabilities.AsSpan(0, length), term.Sides, prefix, next.AsSpan(0, nextLength));
+                (probabilities, next) = (next, probabilities);
+                length = nextLength;
                 offset += term.Sign > 0 ? 1 : -term.Sides;
             }
         }
@@ -252,14 +262,24 @@ public sealed partial class DiceExpression
             return DiceDistribution.FromContiguous(offset, probabilities);
         }
 
-        var scaled = new SortedDictionary<int, double>();
+        // 倍率大於 0，套用後的數值仍然由小到大，相同的數值一定相鄰，依序合併就好
+        var values = new List<int>(finalLength);
+        var scaled = new List<double>(finalLength);
         for (var i = 0; i < probabilities.Length; i++)
         {
             var value = ApplyMultiplier(offset + i, Multiplier);
-            scaled[value] = scaled.GetValueOrDefault(value) + probabilities[i];
+            if (values.Count > 0 && values[^1] == value)
+            {
+                scaled[^1] += probabilities[i];
+            }
+            else
+            {
+                values.Add(value);
+                scaled.Add(probabilities[i]);
+            }
         }
 
-        return DiceDistribution.FromPairs(scaled);
+        return DiceDistribution.FromSorted([.. values], [.. scaled]);
     }
 
     /// <summary>
@@ -362,10 +382,13 @@ public sealed partial class DiceExpression
     /// <summary>
     /// 和 1..sides 的均勻分布做卷積，用前綴和讓每一格只要 O(1)
     /// </summary>
-    private static double[] ConvolveUniform(double[] source, int sides)
+    /// <param name="source">原本的機率</param>
+    /// <param name="sides">骰子的面數</param>
+    /// <param name="prefix">前綴和的緩衝區，長度至少是 <paramref name="source"/> 加 1</param>
+    /// <param name="result">卷積的結果，長度是 <paramref name="source"/> 加 <paramref name="sides"/> 減 1</param>
+    private static void ConvolveUniform(ReadOnlySpan<double> source, int sides, Span<double> prefix, Span<double> result)
     {
-        var result = new double[source.Length + sides - 1];
-        var prefix = new double[source.Length + 1];
+        prefix[0] = 0d;
         for (var i = 0; i < source.Length; i++)
         {
             prefix[i + 1] = prefix[i] + source[i];
@@ -377,8 +400,6 @@ public sealed partial class DiceExpression
             var to = Math.Min(source.Length - 1, k);
             result[k] = (prefix[to + 1] - prefix[from]) / sides;
         }
-
-        return result;
     }
 
     /// <summary>

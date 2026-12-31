@@ -6,6 +6,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
 
@@ -99,6 +100,69 @@ namespace InvolverTest.Services
             context.Episodes.Add(episode);
             context.SaveChanges();
             return episode;
+        }
+
+        /// <summary>
+        /// 在一部作品新增一場投票，並替使用者投一票
+        /// </summary>
+        private void AddVote(ApplicationDbContext context, string authorId, decimal value)
+        {
+            var episode = AddEpisode(context, AddNovel(context, ownerId: authorId));
+            context.Votes.Add(new Vote
+            {
+                OwnerID = UserId,
+                Value = value,
+                NormalOption = new NormalOption
+                {
+                    Content = "選項",
+                    Voting = new Voting { Title = "投票", EpisodeID = episode.EpisodeID, OwnerID = authorId },
+                },
+            });
+            context.SaveChanges();
+        }
+
+        [Test]
+        public async Task GetValueAsync_VoteMetrics_IgnoreVotesOnOwnWorks()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddVote(context, OtherId, 0);
+                AddVote(context, OtherId, 30);
+                AddVote(context, UserId, 0);
+                AddVote(context, UserId, 50);
+                // 已經沒有選項的舊票照算
+                context.Votes.Add(new Vote { OwnerID = UserId, Value = 5 });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.VotesCast), Is.EqualTo(3));
+            Assert.That(await GetValueAsync(AchievementMetric.CoinsSpentOnVotes), Is.EqualTo(35));
+        }
+
+        [Test]
+        public async Task GetValueAsync_ArticlesRead_CountsArticlesReadLongAgo()
+        {
+            using (var context = _database.CreateContext())
+            {
+                var types = new[] { ArticleType.General, ArticleType.General, ArticleType.Announcement };
+                for (var i = 0; i < types.Length; i++)
+                {
+                    context.Articles.Add(new Article { ArticleID = i + 1, Title = "文章", Content = "內容", ProfileID = OtherId, Type = types[i] });
+                    context.Set<ArticleViewer>().Add(new ArticleViewer
+                    {
+                        SeqNo = i + 1,
+                        ProfileID = UserId,
+                        ArticleID = i + 1,
+                        ViewDate = DefaultNow.DateTime.AddDays(-400 * i),
+                    });
+                }
+
+                // 別人看過的不算
+                context.Set<ArticleViewer>().Add(new ArticleViewer { SeqNo = 4, ProfileID = OtherId, ArticleID = 1, ViewDate = DefaultNow.DateTime });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.ArticlesRead), Is.EqualTo(2));
         }
 
         /// <summary>

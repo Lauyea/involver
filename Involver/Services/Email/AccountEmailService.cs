@@ -30,6 +30,11 @@ public class AccountEmailService(
     /// </summary>
     public const string ActionEmailView = "~/Views/Emails/ActionEmail.cshtml";
 
+    /// <summary>
+    /// 設定密碼信裡驗證碼的用途名稱，和重設密碼的驗證碼不能互相代替。
+    /// </summary>
+    public const string PasswordSetupPurpose = "SetPassword";
+
     // Identity 的 DataProtectorTokenProvider 預設有效期限是 1 天，Program.cs 沒有另外設定
     private const string LinkLifetimeNote = "這個連結在 24 小時內有效，過期後請重新申請。";
 
@@ -40,15 +45,32 @@ public class AccountEmailService(
         var url = BuildUrl("/Account/ConfirmEmail", new { area = "Identity", userId = user.Id, code });
 
         var model = CreateModel(
-            user,
             preheader: "點一下按鈕，完成 Involver 帳號的 Email 驗證。",
             title: "驗證你的電子郵件",
             paragraphs: ["感謝你註冊 Involver！請點下面的按鈕完成 Email 驗證，驗證之後就能登入，開始閱讀與創作。"],
             buttonText: "驗證電子郵件",
             actionUrl: url,
-            ignoreNote: "如果你沒有註冊 Involver，請忽略這封信，這個帳號不會被啟用。");
+            notes: [LinkLifetimeNote, "如果你沒有註冊 Involver，請忽略這封信，這個帳號不會被啟用。"]);
 
         return await SendAsync(user.Email, "驗證你的 Involver 電子郵件", model, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SendAlreadyRegisteredAsync(InvolverUser user, CancellationToken cancellationToken = default)
+    {
+        var model = CreateModel(
+            preheader: "這個 Email 已經有 Involver 帳號，不用重新註冊。",
+            title: "你已經有 Involver 帳號",
+            paragraphs:
+            [
+                "有人用這個 Email 註冊 Involver，但這個 Email 已經有帳號，所以沒有建立新的帳號。",
+                "如果是你，請直接登入。忘記密碼，或帳號還沒有完成 Email 驗證時，登入頁有「忘記密碼？」與「沒收到驗證信？」可以使用。",
+            ],
+            buttonText: "前往登入",
+            actionUrl: BuildUrl("/Account/Login", new { area = "Identity" }),
+            notes: ["如果不是你，請忽略這封信，你的帳號沒有任何改變。"]);
+
+        return await SendAsync(user.Email, "你已經有 Involver 帳號", model, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -58,15 +80,36 @@ public class AccountEmailService(
         var url = BuildUrl("/Account/ResetPassword", new { area = "Identity", code });
 
         var model = CreateModel(
-            user,
             preheader: "點一下按鈕，設定新的 Involver 密碼。",
             title: "重設你的密碼",
-            paragraphs: ["我們收到重設 Involver 密碼的申請。請點下面的按鈕設定新的密碼。"],
+            paragraphs:
+            [
+                // 登入要用用戶名，忘記的人只能從這封信知道；這封信只寄給已經驗證過的 Email
+                $"我們收到重設 Involver 密碼的申請，帳號的用戶名是「{user.UserName}」。請點下面的按鈕設定新的密碼。",
+                "重設之後，帳號連結的外部登入會解除，可以登入後到帳號管理重新連結。",
+            ],
             buttonText: "重設密碼",
             actionUrl: url,
-            ignoreNote: "如果你沒有申請重設密碼，請忽略這封信，你的密碼不會改變。");
+            notes: [LinkLifetimeNote, "如果你沒有申請重設密碼，請忽略這封信，你的密碼不會改變。"]);
 
         return await SendAsync(user.Email, "重設你的 Involver 密碼", model, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SendPasswordSetupAsync(InvolverUser user, CancellationToken cancellationToken = default)
+    {
+        var code = Encode(await userManager.GenerateUserTokenAsync(user, TokenOptions.DefaultProvider, PasswordSetupPurpose));
+        var url = BuildUrl("/Account/Manage/SetPassword", new { area = "Identity", code });
+
+        var model = CreateModel(
+            preheader: "點一下按鈕，替你的 Involver 帳號設定密碼。",
+            title: "設定你的密碼",
+            paragraphs: ["我們收到替 Involver 帳號設定密碼的申請。請在已經登入 Involver 的瀏覽器點下面的按鈕，設定密碼。"],
+            buttonText: "設定密碼",
+            actionUrl: url,
+            notes: [LinkLifetimeNote, "如果你沒有申請設定密碼，請忽略這封信，你的帳號不會改變。"]);
+
+        return await SendAsync(user.Email, "設定你的 Involver 密碼", model, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -76,13 +119,12 @@ public class AccountEmailService(
         var url = BuildUrl("/Account/ConfirmEmailChange", new { area = "Identity", userId = user.Id, email = newEmail, code });
 
         var model = CreateModel(
-            user,
             preheader: "點一下按鈕，確認 Involver 帳號的新 Email。",
             title: "確認你的新電子郵件",
-            paragraphs: [$"你申請把 Involver 帳號的 Email 改成 {newEmail}。請點下面的按鈕完成變更。"],
+            paragraphs: ["你申請把 Involver 帳號的 Email 改成這個信箱。請點下面的按鈕完成變更。"],
             buttonText: "確認變更",
             actionUrl: url,
-            ignoreNote: "如果你沒有申請變更 Email，請忽略這封信，帳號的 Email 不會改變。");
+            notes: [LinkLifetimeNote, "如果你沒有申請變更 Email，請忽略這封信，帳號的 Email 不會改變。"]);
 
         return await SendAsync(newEmail, "確認你的 Involver 新電子郵件", model, cancellationToken);
     }
@@ -113,17 +155,16 @@ public class AccountEmailService(
     }
 
     /// <summary>
-    /// 建立信件內容，加上共用的稱呼、有效期限與頁尾。
+    /// 建立信件內容，加上共用的稱呼與頁尾。
     /// </summary>
-    /// <param name="user">收件的帳號</param>
     /// <param name="preheader">收件匣預覽文字</param>
     /// <param name="title">標題</param>
     /// <param name="paragraphs">說明段落</param>
     /// <param name="buttonText">按鈕文字</param>
     /// <param name="actionUrl">按鈕網址</param>
-    /// <param name="ignoreNote">「不是本人操作可以忽略」的說明</param>
+    /// <param name="notes">補充說明：連結的有效期限、「不是本人操作可以忽略」</param>
     /// <returns>信件內容</returns>
-    private ActionEmailViewModel CreateModel(InvolverUser user, string preheader, string title, IReadOnlyList<string> paragraphs, string buttonText, string actionUrl, string ignoreNote)
+    private ActionEmailViewModel CreateModel(string preheader, string title, IReadOnlyList<string> paragraphs, string buttonText, string actionUrl, IReadOnlyList<string> notes)
     {
         var request = httpContextAccessor.HttpContext!.Request;
 
@@ -131,11 +172,12 @@ public class AccountEmailService(
         {
             Preheader = preheader,
             Title = title,
-            Greeting = $"{user.UserName} 你好：",
+            // 不放用戶名：信可能寄給沒有申請的人，內容不能由申請的人決定
+            Greeting = "你好：",
             Paragraphs = paragraphs,
             ButtonText = buttonText,
             ActionUrl = actionUrl,
-            Notes = [LinkLifetimeNote, ignoreNote],
+            Notes = notes,
             SiteUrl = $"{request.Scheme}://{request.Host}/",
             SupportEmail = options.Value.SenderAddress,
         };

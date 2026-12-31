@@ -18,7 +18,7 @@ namespace DataAccess.Services
     /// Issue #295：新章節與新文章的站內通知。立即發布與排定發布的章節都由排程掃描發出（排定的章節到了時間就出現，沒有 request 經過）。
     /// <list type="bullet">
     /// <item>找出已發布、<c>NotifiedAt</c> 是 null 的章節與文章，處理完就寫入 <c>NotifiedAt</c>，沒有收件人也一樣</item>
-    /// <item>新章節的收件人：追蹤作品的會員、追蹤作者的會員、上一集（依 <see cref="VotingBasis"/>）的投票者；新文章的收件人：追蹤作者的會員。同一個人只收一則，作者自己不收</item>
+    /// <item>新章節的收件人：追蹤作品的會員、追蹤作者的會員、這一集依據的投票（<see cref="VotingBasis"/>）的投票者；新文章的收件人：追蹤作者的會員。同一個人只收一則，作者自己不收</item>
     /// <item>章節發布前就標記的出場角色，發布後另外通知原創者（發布後才標記的由網站立即通知）</item>
     /// <item>同一次掃到同一位作者的多篇文章時，每位收件人只收一則合併的通知</item>
     /// <item>發布超過 <see cref="NotifyWindow"/> 才掃到的，或已刪除、被封鎖的，只寫入 <c>NotifiedAt</c>、不發通知</item>
@@ -40,6 +40,11 @@ namespace DataAccess.Services
         public const int BatchSize = 200;
 
         /// <summary>
+        /// 每位作者一次最多處理的章節數與文章數（各自計算）。一位作者一次發布很多時，剩下的由之後的排程接著處理，不會排在其他作者前面
+        /// </summary>
+        public const int AuthorBatchSize = 20;
+
+        /// <summary>
         /// 處理還沒通知的新章節與新文章
         /// </summary>
         /// <param name="nowUtc">現在時間（UTC）</param>
@@ -58,8 +63,11 @@ namespace DataAccess.Services
         /// <returns>處理完的章節數與發出的通知數</returns>
         private async Task<(int Processed, int Notifications)> NotifyEpisodesAsync(DateTime nowUtc, CancellationToken cancellationToken)
         {
-            var pending = await context.Episodes
-                .Where(e => e.NotifiedAt == null && (e.PublishAt == null || e.PublishAt <= nowUtc))
+            var pending = await context.Profiles
+                .SelectMany(p => context.Episodes
+                    .Where(e => e.Novel!.ProfileID == p.ProfileID && e.NotifiedAt == null && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                    .OrderBy(e => e.EpisodeID)
+                    .Take(AuthorBatchSize))
                 .OrderBy(e => e.EpisodeID)
                 .Take(BatchSize)
                 .Select(e => new
@@ -184,8 +192,11 @@ namespace DataAccess.Services
         /// <returns>處理完的文章數與發出的通知數</returns>
         private async Task<(int Processed, int Notifications)> NotifyArticlesAsync(DateTime nowUtc, CancellationToken cancellationToken)
         {
-            var pending = await context.Articles
-                .Where(a => a.NotifiedAt == null)
+            var pending = await context.Profiles
+                .SelectMany(p => context.Articles
+                    .Where(a => a.ProfileID == p.ProfileID && a.NotifiedAt == null)
+                    .OrderBy(a => a.ArticleID)
+                    .Take(AuthorBatchSize))
                 .OrderBy(a => a.ArticleID)
                 .Take(BatchSize)
                 .Select(a => new

@@ -123,6 +123,10 @@
                   data-confirm="確定要調整這位用戶的實體 In 幣？">
                 <h2 class="h6">In 幣沖正</h2>
                 <p class="small text-body-secondary">以 AdminAdjust 調整付款用戶的實體 In 幣：正數補發、負數扣回（扣回後不能變成負數）。補發後這筆訂單累計入帳不能超過訂單金額。</p>
+                @if (Model.CreditRefusal is { } refusal)
+                {
+                    <div class="alert alert-warning small py-2">@refusal，不能補發，只能扣回。</div>
+                }
                 <div class="row g-2 mb-2">
                     <div class="col-5">
                         <label asp-for="Adjust.Amount" class="form-label small"></label>

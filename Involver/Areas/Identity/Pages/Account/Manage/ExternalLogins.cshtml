@@ -6,31 +6,41 @@
 }
 
 <partial name="_StatusMessage" for="StatusMessage" />
+<div asp-validation-summary="All" class="text-danger" role="alert"></div>
+
+@if (!Model.HasPassword)
+{
+    <section class="account-section">
+        <p>連結或移除外部登入要輸入目前的密碼。你目前只用外部帳號登入，請先設定密碼。</p>
+        <a asp-page="./SetPassword" class="btn btn-primary">設定密碼</a>
+    </section>
+}
 
 <section class="account-section" aria-labelledby="current-logins-heading">
     <h2 id="current-logins-heading" class="account-section__title">已連結的帳號</h2>
     @if (Model.CurrentLogins?.Count > 0)
     {
         <ul class="account-list">
-            @foreach (var login in Model.CurrentLogins)
+            @for (var i = 0; i < Model.CurrentLogins.Count; i++)
             {
+                var login = Model.CurrentLogins[i];
                 <li class="account-list__item">
                     <span class="account-list__label">@login.ProviderDisplayName</span>
-                    @if (Model.ShowRemoveButton)
+                    @if (Model.HasPassword)
                     {
                         <form asp-page-handler="RemoveLogin" method="post">
-                            <input asp-for="@login.LoginProvider" name="LoginProvider" type="hidden" />
-                            <input asp-for="@login.ProviderKey" name="ProviderKey" type="hidden" />
-                            <button type="submit" class="btn btn-outline-danger">移除 @login.ProviderDisplayName</button>
+                            <input name="loginProvider" type="hidden" value="@login.LoginProvider" />
+                            <input name="providerKey" type="hidden" value="@login.ProviderKey" />
+                            <label for="remove-password-@i" class="form-label">目前的密碼</label>
+                            <div class="d-flex flex-wrap gap-2">
+                                <input asp-for="Input.Password" id="remove-password-@i" class="form-control w-auto flex-grow-1" autocomplete="current-password" />
+                                <button type="submit" class="btn btn-outline-danger">移除 @login.ProviderDisplayName</button>
+                            </div>
                         </form>
                     }
                 </li>
             }
         </ul>
-        @if (!Model.ShowRemoveButton)
-        {
-            <p class="form-text mb-0">這是你唯一的登入方式，要先<a asp-page="./SetPassword">設定密碼</a>才能移除。</p>
-        }
     }
     else
     {
@@ -38,15 +48,26 @@
     }
 </section>
 
-@if (Model.OtherLogins?.Count > 0)
+@if (Model.HasPassword && Model.OtherLogins?.Count > 0)
 {
     <section class="account-section" aria-labelledby="add-login-heading">
         <h2 id="add-login-heading" class="account-section__title">連結其他帳號</h2>
-        <form id="link-login-form" asp-page-handler="LinkLogin" method="post" class="d-flex flex-wrap gap-2">
-            @foreach (var provider in Model.OtherLogins)
+        <ul class="account-list">
+            @for (var i = 0; i < Model.OtherLogins.Count; i++)
             {
-                <button type="submit" class="btn btn-outline-primary" name="provider" value="@provider.Name">連結 @provider.DisplayName</button>
+                var provider = Model.OtherLogins[i];
+                <li class="account-list__item">
+                    <span class="account-list__label">@provider.DisplayName</span>
+                    <form asp-page-handler="LinkLogin" method="post">
+                        <input name="provider" type="hidden" value="@provider.Name" />
+                        <label for="link-password-@i" class="form-label">目前的密碼</label>
+                        <div class="d-flex flex-wrap gap-2">
+                            <input asp-for="Input.Password" id="link-password-@i" class="form-control w-auto flex-grow-1" autocomplete="current-password" />
+                            <button type="submit" class="btn btn-outline-primary">連結 @provider.DisplayName</button>
+                        </div>
+                    </form>
+                </li>
             }
-        </form>
+        </ul>
     </section>
 }

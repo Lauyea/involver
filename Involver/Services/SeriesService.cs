@@ -44,12 +44,14 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
         var nodes = await LoadNodesAsync(type, [ownerId], cancellationToken);
         var links = nodes.Select(n => n.Link).ToList();
         var byId = nodes.ToDictionary(n => n.Id);
+        // 先整理好再逐部檢查，作品很多時計算量才不會是件數的平方
+        var sequels = SequelChains.SequelsByPrequel(links);
+        var selfAndSequels = workId is { } editingId ? SequelChains.SelfAndSequels(links, editingId) : [];
         // 目前的前作即使已刪除也要列出，否則編輯其他欄位時會把續作串切斷
         var currentPrequelId = workId is { } id && byId.TryGetValue(id, out var self) ? self.PrequelId : null;
         var prequels = nodes
-            .Where(n => (!n.IsDeleted || n.Id == currentPrequelId) && n.Id != workId)
-            .Where(n => IsSequelSlotFree(links, byId, n.Id, workId))
-            .Where(n => !SequelChains.WouldCreateCycle(links, workId, n.Id))
+            .Where(n => (!n.IsDeleted || n.Id == currentPrequelId) && !selfAndSequels.Contains(n.Id))
+            .Where(n => IsSequelSlotFree(sequels, byId, n.Id, workId))
             .OrderByDescending(n => n.CreateTime)
             .ThenByDescending(n => n.Id)
             .Select(n => new PrequelOption(n.Id, n.IsDeleted ? $"{n.Title}（已刪除）" : n.Title, n.SeriesId))
@@ -127,7 +129,8 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
                 return Fail("不能把自己設成前作");
             }
 
-            if (!IsSequelSlotFree(links, byId, prequelId, workId))
+            var sequels = SequelChains.SequelsByPrequel(links);
+            if (!IsSequelSlotFree(sequels, byId, prequelId, workId))
             {
                 return Fail($"《{prequel.Title}》已經有續作了");
             }
@@ -138,7 +141,7 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
             }
 
             // 前作目前的續作已刪除：讓出位置給新的續作（已刪除的作品不再接在前作後面）
-            if (SequelChains.SequelOf(links, prequelId) is { } deletedSequel && deletedSequel != workId)
+            if (sequels.TryGetValue(prequelId, out var deletedSequel) && deletedSequel != workId)
             {
                 await DetachAsync(type, deletedSequel, cancellationToken);
             }
@@ -647,10 +650,15 @@ public class SeriesService(ApplicationDbContext context) : ISeriesService
     /// 作品還能不能接續作：沒有續作、續作就是正在編輯的作品，或續作已經刪除而且後面沒有再接作品
     /// （已刪除的作品後面還有續作時，它負責把前後接起來，不能讓出位置）
     /// </summary>
-    private static bool IsSequelSlotFree(List<SequelLink> links, Dictionary<int, WorkNode> byId, int prequelId, int? workId) =>
-        SequelChains.SequelOf(links, prequelId) is not { } sequel
+    /// <param name="sequels">作品 ID → 續作 ID</param>
+    /// <param name="byId">作者的作品</param>
+    /// <param name="prequelId">要當前作的作品</param>
+    /// <param name="workId">正在編輯的作品；新作品為 null</param>
+    /// <returns>可以接時為 true</returns>
+    private static bool IsSequelSlotFree(Dictionary<int, int> sequels, Dictionary<int, WorkNode> byId, int prequelId, int? workId) =>
+        !sequels.TryGetValue(prequelId, out var sequel)
         || sequel == workId
-        || (byId.TryGetValue(sequel, out var node) && node.IsDeleted && SequelChains.SequelOf(links, sequel) == null);
+        || (byId.TryGetValue(sequel, out var node) && node.IsDeleted && !sequels.ContainsKey(sequel));
 
     /// <summary>
     /// 解除已刪除作品的前作關係，讓前作可以接新的續作（唯一索引不允許兩部續作）

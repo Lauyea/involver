@@ -97,6 +97,19 @@ public static class DashboardSeries
 public static class KpiTargetPeriods
 {
     /// <summary>
+    /// 設定目標時，日期最多可以離今天幾年（往前與往後相同）
+    /// </summary>
+    public const int MaxYearsFromToday = 10;
+
+    /// <summary>
+    /// 設定目標時可以選的日期範圍
+    /// </summary>
+    /// <param name="today">今天</param>
+    /// <returns>最早與最晚的日期（都包含）</returns>
+    public static (DateOnly Min, DateOnly Max) GetAllowedDates(DateOnly today) =>
+        (today.AddYears(-MaxYearsFromToday), today.AddYears(MaxYearsFromToday));
+
+    /// <summary>
     /// 包含指定日期的期間第一天
     /// </summary>
     /// <param name="period">期間種類</param>
@@ -111,18 +124,24 @@ public static class KpiTargetPeriods
     };
 
     /// <summary>
-    /// 期間結束的隔天（不含）
+    /// 期間結束的隔天（不含）。下一期超過 <see cref="DateOnly"/> 能表示的範圍時，回傳能表示的最後一天，
+    /// 資料庫裡已經有很遠的日期時，頁面仍然能列出並刪除
     /// </summary>
     /// <param name="period">期間種類</param>
     /// <param name="start">期間第一天</param>
     /// <returns>下一期的第一天</returns>
-    public static DateOnly GetEnd(KpiPeriod period, DateOnly start) => period switch
+    public static DateOnly GetEnd(KpiPeriod period, DateOnly start)
     {
-        KpiPeriod.Month => start.AddMonths(1),
-        KpiPeriod.Quarter => start.AddMonths(3),
-        KpiPeriod.Year => start.AddYears(1),
-        _ => throw new ArgumentOutOfRangeException(nameof(period), period, null),
-    };
+        var months = period switch
+        {
+            KpiPeriod.Month => 1,
+            KpiPeriod.Quarter => 3,
+            KpiPeriod.Year => 12,
+            _ => throw new ArgumentOutOfRangeException(nameof(period), period, null),
+        };
+
+        return start > DateOnly.MaxValue.AddMonths(-months) ? DateOnly.MaxValue : start.AddMonths(months);
+    }
 
     /// <summary>
     /// 期間名稱，例如「2026/11」、「2026 Q4」、「2026 年」

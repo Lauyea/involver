@@ -93,6 +93,33 @@ namespace InvolverTest.Pages
             Assert.That(lockedMessage, Is.EqualTo(wrongPasswordMessage));
         }
 
+        [Test]
+        public async Task OnPostAsync_WhenEmailIsUnconfirmed_ExplainsOnlyWithCorrectPassword()
+        {
+            await LoginAsync(UserName, "wrong", requireConfirmedAccount: true);
+            var (_, wrongPasswordMessage) = await LoginAsync(UserName, "wrong", requireConfirmedAccount: true);
+            var (_, unknownAccountMessage) = await LoginAsync("nobody", "wrong", requireConfirmedAccount: true);
+            var (_, correctPasswordMessage) = await LoginAsync(UserName, _password, requireConfirmedAccount: true);
+
+            Assert.That(wrongPasswordMessage, Is.EqualTo(unknownAccountMessage));
+            Assert.That(correctPasswordMessage, Does.Contain("還沒有完成 Email 驗證"));
+            Assert.That((await GetUserAsync()).AccessFailedCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task OnPostAsync_WhenEmailIsUnconfirmed_LocksAfterFailuresReachLimit()
+        {
+            for (var i = 0; i < MaxFailedAttempts; i++)
+            {
+                await LoginAsync(UserName, "wrong", requireConfirmedAccount: true);
+            }
+
+            var (_, message) = await LoginAsync(UserName, _password, requireConfirmedAccount: true);
+
+            Assert.That((await GetUserAsync()).LockoutEnd, Is.GreaterThan(DateTimeOffset.UtcNow));
+            Assert.That(message, Does.Contain($"{LockoutMinutes} 分鐘").And.Not.Contain("Email"));
+        }
+
         [TestCase(null, null)]
         [TestCase(LoginNotice.SignInExpired, "已經失效")]
         [TestCase(LoginNotice.LockedOut, "7 分鐘")]
@@ -133,8 +160,9 @@ namespace InvolverTest.Pages
         /// </summary>
         /// <param name="userName">用戶名</param>
         /// <param name="password">密碼</param>
+        /// <param name="requireConfirmedAccount">是否要驗證過 Email 才能登入；測試帳號沒有驗證</param>
         /// <returns>頁面的回應，以及顯示的錯誤訊息</returns>
-        private async Task<(IActionResult Result, string? Message)> LoginAsync(string userName, string password)
+        private async Task<(IActionResult Result, string? Message)> LoginAsync(string userName, string password, bool requireConfirmedAccount = false)
         {
             // 每次都用新的 DbContext，和每個請求一樣
             await using var context = _database.CreateContext();
@@ -142,11 +170,13 @@ namespace InvolverTest.Pages
             var schemes = Substitute.For<IAuthenticationSchemeProvider>();
             schemes.GetAllSchemesAsync().Returns([]);
             var userManager = CreateUserManager(context);
+            var options = CreateOptions();
+            options.Value.SignIn.RequireConfirmedAccount = requireConfirmedAccount;
             var signInManager = new SignInManager<InvolverUser>(
                 userManager,
                 new HttpContextAccessor { HttpContext = httpContext },
                 Substitute.For<IUserClaimsPrincipalFactory<InvolverUser>>(),
-                CreateOptions(),
+                options,
                 NullLogger<SignInManager<InvolverUser>>.Instance,
                 schemes,
                 new DefaultUserConfirmation<InvolverUser>());

@@ -126,6 +126,78 @@ namespace InvolverTest.Controllers
             Assert.That(vote.RevokedAt, Is.Null);
         }
 
+        /// <summary>
+        /// 前面的檢查通過後，投票在扣款時才結束、過期或達到上限：這一票不計入
+        /// </summary>
+        [TestCase("ended")]
+        [TestCase("expired")]
+        [TestCase("number-limit")]
+        [TestCase("coin-limit")]
+        public async Task CastVote_WhenVotingClosesBeforeCounting_RejectsVote(string change)
+        {
+            await using var context = _database.CreateContext();
+            await context.Votings.ExecuteUpdateAsync(s => s.SetProperty(v => v.Threshold, 10));
+            _coinService.TrySpendAsync(ReaderId, 10, Arg.Any<CoinTransactionInfo>(), true, Arg.Any<CancellationToken>()).Returns(async _ =>
+            {
+                await context.Votings.ExecuteUpdateAsync(s => s
+                    .SetProperty(v => v.End, change == "ended")
+                    .SetProperty(v => v.DeadLine, DateTime.Now.AddMinutes(change == "expired" ? -1 : 60))
+                    .SetProperty(v => v.Limit, change == "number-limit" ? LimitType.Number : change == "coin-limit" ? LimitType.Value : LimitType.Time)
+                    .SetProperty(v => v.NumberLimit, 5)
+                    .SetProperty(v => v.TotalNumber, 5)
+                    .SetProperty(v => v.CoinLimit, 50)
+                    .SetProperty(v => v.TotalCoins, 50));
+                return true;
+            });
+
+            var result = await CreateController(context, ReaderId)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 10, IsVirtual = true });
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("投票已經結束了。"));
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votes.CountAsync(), Is.Zero);
+            await _missionService.DidNotReceiveWithAnyArgs().CompleteAsync(default!, default, default);
+        }
+
+        [Test]
+        public async Task CastVote_WhenTimeVotingHasNoDeadline_StillCountsVote()
+        {
+            await using var context = _database.CreateContext();
+            await context.Votings.ExecuteUpdateAsync(s => s.SetProperty(v => v.DeadLine, (DateTime?)null));
+
+            var result = await CreateController(context, ReaderId)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = FreeVotingId, OptionId = FreeOptionId, Value = 0, IsVirtual = true });
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+        }
+
+        [Test]
+        public async Task CreateVoting_WhenPolicyIsUndefined_ReturnsBadRequest()
+        {
+            await using var context = _database.CreateContext();
+            var voting = NewVoting(commentId: null);
+            voting.Policy = (PolicyType)99;
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(voting);
+
+            Assert.That(result.Result, Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(await context.Votings.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CreateVoting_WhenTimeLimitHasNoDeadline_ReturnsBadRequest()
+        {
+            await using var context = _database.CreateContext();
+            var voting = NewVoting(commentId: null);
+            voting.Limit = LimitType.Time;
+            voting.DeadLine = null;
+
+            var result = await CreateController(context, AuthorId).CreateVotingAsync(voting);
+
+            Assert.That(result.Result, Is.InstanceOf<BadRequestObjectResult>());
+            Assert.That(await context.Votings.CountAsync(), Is.EqualTo(1));
+        }
+
         [Test]
         public async Task CastVote_WhenFreeVote_RecordsTimeWithoutCoinType()
         {

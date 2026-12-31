@@ -7,6 +7,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
+using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.StatisticalData;
 using DataAccess.Services.Abuse;
@@ -81,14 +82,42 @@ namespace InvolverTest.Services
                 new(2, "n2", 10, IsVirtual: true, IsNewAccount: true),
                 new(2, "n3", 10, IsVirtual: true, IsNewAccount: true),
             };
-            var optionCoins = new Dictionary<int, decimal> { [1] = 50, [2] = 300 };
+            var totals = new Dictionary<int, OptionTotals> { [1] = new(50, 5), [2] = new(300, 30) };
 
-            var result = AbuseAnomalyDetector.FindConcentratedOptions(votes, optionCoins, minAccounts: 3, minShare: 0.5);
+            var result = AbuseAnomalyDetector.FindConcentratedOptions(votes, totals, minAccounts: 3, minShare: 0.5);
 
             Assert.That(result, Has.Count.EqualTo(1));
             Assert.That(result[0].OptionId, Is.EqualTo(1));
             Assert.That(result[0].ProfileIds, Is.EqualTo(new[] { "n1", "n2", "n3" }));
             Assert.That(result[0].Coins, Is.EqualTo(30));
+            Assert.That(result[0].IsFree, Is.False);
+        }
+
+        [Test]
+        public void FindConcentratedOptions_WithFreeVotes_UsesShareOfVotes()
+        {
+            var votes = new List<VoteSample>
+            {
+                new(1, "n1", 0, IsVirtual: false, IsNewAccount: true),
+                new(1, "n2", 0, IsVirtual: false, IsNewAccount: true),
+                new(1, "n3", 0, IsVirtual: false, IsNewAccount: true),
+                new(1, "old", 0, IsVirtual: false, IsNewAccount: false),
+                // 選項 2：新帳號夠多，但只占一小部分的票
+                new(2, "n1", 0, IsVirtual: false, IsNewAccount: true),
+                new(2, "n2", 0, IsVirtual: false, IsNewAccount: true),
+                new(2, "n3", 0, IsVirtual: false, IsNewAccount: true),
+                // 選項 3：新帳號不夠多
+                new(3, "n1", 0, IsVirtual: false, IsNewAccount: true),
+            };
+            var totals = new Dictionary<int, OptionTotals> { [1] = new(0, 4), [2] = new(0, 30), [3] = new(0, 1) };
+
+            var result = AbuseAnomalyDetector.FindConcentratedOptions(votes, totals, minAccounts: 3, minShare: 0.5);
+
+            Assert.That(result, Has.Count.EqualTo(1));
+            Assert.That(result[0].OptionId, Is.EqualTo(1));
+            Assert.That(result[0].IsFree, Is.True);
+            Assert.That(result[0].ProfileIds, Is.EqualTo(new[] { "n1", "n2", "n3" }));
+            Assert.That(result[0].Votes, Is.EqualTo(3));
         }
 
         [Test]
@@ -122,8 +151,9 @@ namespace InvolverTest.Services
             Assert.That(report.OpenSuspectCount, Is.EqualTo(1));
         }
 
-        [Test]
-        public async Task DetectAsync_FindsNewAccountsVotingTogether()
+        [TestCase(10, CoinType.Virtual, 1.0)]
+        [TestCase(0, null, 0.75)]
+        public async Task DetectAsync_FindsNewAccountsVotingTogether(int value, CoinType? coinType, double expectedShare)
         {
             using var database = new SqliteTestDatabase();
             var utcNow = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
@@ -134,14 +164,17 @@ namespace InvolverTest.Services
                 context.Novels.Add(new Novel { NovelID = 1, Title = "作品", Introduction = "介紹", ProfileID = "author" });
                 context.Episodes.Add(new Episode { EpisodeID = 1, Title = "第一章", Content = "內容", NovelID = 1, OwnerID = "author" });
                 context.Votings.Add(new Voting { VotingID = 1, Title = "結局", EpisodeID = 1, OwnerID = "author", Policy = PolicyType.Liberty, Limit = LimitType.Time });
-                context.NormalOptions.Add(new NormalOption { NormalOptionID = 1, Content = "選項一", VotingID = 1, TotalCoins = 30 });
+                context.NormalOptions.Add(new NormalOption { NormalOptionID = 1, Content = "選項一", VotingID = 1, TotalCoins = 3 * value });
+                // 有效票數：觀察期間以前的票也算，撤銷的不算
+                context.Votes.Add(new Vote { OwnerID = "author", NormalOptionID = 1, Value = 0, CreatedAt = utcNow.AddDays(-30) });
+                context.Votes.Add(new Vote { OwnerID = "author", NormalOptionID = 1, Value = 0, CreatedAt = utcNow.AddDays(-30), RevokedAt = utcNow });
                 for (int i = 0; i < 3; i++)
                 {
                     var id = $"new{i}";
                     // 本機時間與 UTC 相同（localNow = utcNow），註冊一小時後投票
                     context.Users.Add(new InvolverUser { Id = id, UserName = id });
                     context.Profiles.Add(new Profile { ProfileID = id, UserName = id, SeqNo = 10 + i, EnrollmentDate = utcNow.AddHours(-2) });
-                    context.Votes.Add(new Vote { OwnerID = id, NormalOptionID = 1, Value = 10, CoinType = CoinType.Virtual, CreatedAt = utcNow.AddHours(-1) });
+                    context.Votes.Add(new Vote { OwnerID = id, NormalOptionID = 1, Value = value, CoinType = coinType, CreatedAt = utcNow.AddHours(-1) });
                 }
 
                 await context.SaveChangesAsync();
@@ -156,7 +189,58 @@ namespace InvolverTest.Services
             Assert.That(item.VotingTitle, Is.EqualTo("結局"));
             Assert.That(item.OptionContent, Is.EqualTo("選項一"));
             Assert.That(item.Accounts, Has.Count.EqualTo(3));
-            Assert.That(item.Share, Is.EqualTo(1).Within(1e-9));
+            Assert.That(item.IsFree, Is.EqualTo(value == 0));
+            Assert.That(item.Share, Is.EqualTo(expectedShare).Within(1e-9));
+        }
+
+        [Test]
+        public async Task DetectAsync_FindsWorksViewedMostlyBySingleViewSessions()
+        {
+            using var database = new SqliteTestDatabase();
+            var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+            const int sessions = AbuseAnomalyDetector.ViewMinSessions;
+            using (var context = database.CreateContext())
+            {
+                context.Users.Add(new InvolverUser { Id = "author", UserName = "author" });
+                context.Profiles.Add(new Profile { ProfileID = "author", UserName = "author", SeqNo = 1, EnrollmentDate = now.AddYears(-1) });
+                context.Novels.AddRange(
+                    NewNovel(1, "集中"),
+                    NewNovel(2, "同一批人也看別的作品"),
+                    NewNovel(3, "已封鎖", block: true),
+                    NewNovel(4, "人數不夠"),
+                    NewNovel(5, "觀察期間以前"));
+                context.Articles.Add(new Article { ArticleID = 1, Title = "文章", Content = "內容", ProfileID = "author" });
+                await context.SaveChangesAsync();
+
+                for (int i = 0; i < sessions; i++)
+                {
+                    context.Views.AddRange(
+                        new View { NovelId = 1, SessionId = $"a{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 2, SessionId = $"b{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 4, SessionId = $"b{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 3, SessionId = $"c{i}", CreateTime = now.AddHours(-1) },
+                        new View { NovelId = 5, SessionId = $"d{i}", CreateTime = now.AddDays(-8) },
+                        new View { ArticleId = 1, SessionId = $"e{i}", CreateTime = now.AddDays(-6) });
+                }
+
+                // 會員的觀看算進總數，不算工作階段
+                context.Views.Add(new View { NovelId = 1, UserId = "author", SessionId = "member", CreateTime = now.AddHours(-1) });
+                await context.SaveChangesAsync();
+            }
+
+            using var check = database.CreateContext();
+            var report = await new AbuseAnomalyDetector(check).DetectAsync(new RecommendationSettings(), now, now);
+
+            Assert.That(report.ViewConcentrations, Is.EqualTo(new[]
+            {
+                new ViewConcentration(ContentKey.Novel(1), "集中", sessions, sessions + 1),
+                new ViewConcentration(ContentKey.Article(1), "文章", sessions, sessions),
+            }));
+            Assert.That(report.IsEmpty, Is.False);
+            Assert.That(report.OpenSuspectCount, Is.Zero);
+
+            static Novel NewNovel(int id, string title, bool block = false) =>
+                new() { NovelID = id, Title = title, Introduction = "介紹", ProfileID = "author", Block = block };
         }
 
         [Test]

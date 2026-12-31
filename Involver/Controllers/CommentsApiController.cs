@@ -32,7 +32,8 @@ public class CommentsApiController(
     IMissionService missionService,
     ICoreReaderService coreReaderService,
     IAnkaService ankaService,
-    IVotingSummaryService votingSummaryService) : ControllerBase
+    IVotingSummaryService votingSummaryService,
+    ILogger<CommentsApiController> logger) : ControllerBase
 {
     /// <summary>
     /// 新增與編輯評論的請求大小上限。UTF-8 一個字元最多 3 個位元組，再加上其他欄位；
@@ -310,6 +311,7 @@ public class CommentsApiController(
     /// <param name="createDto">評論內容、所在的頁面、擲骰與開放安價的設定</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>新增的評論、評論的總頁數與解鎖的成就；內容太長時 400，作品不存在或不公開時 404</returns>
+    [MemberWriteGroup(MemberWriteGroup.Publish)]
     [HttpPost]
     [RequestSizeLimit(MaxRequestBytes)]
     public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto, CancellationToken cancellationToken)
@@ -436,30 +438,33 @@ public class CommentsApiController(
 
         await context.SaveChangesAsync(cancellationToken);
 
-        var commenterProfile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == user.Id, cancellationToken);
-
         // Mission check：任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
         // TODO: Add a way to notify user of mission completion
-        // 評論已經存檔，任務與通知不因使用者離開頁面而中斷
-        // 私人房間裡的評論不算任務（Issue #396）
-        if (await IsMissionEligibleAsync(comment.CommentID, CancellationToken.None))
+        // 評論已經存檔，任務、通知與成就不因使用者離開頁面而中斷，失敗也只記錄。私人房間裡的評論不算任務（Issue #396）
+        await context.TryFollowUpAsync(logger, "LeaveComment mission", comment.CommentID, async token =>
         {
-            await missionService.CompleteAsync(user.Id, MissionType.LeaveComment, CancellationToken.None);
-        }
+            if (await IsMissionEligibleAsync(comment.CommentID, token))
+            {
+                await missionService.CompleteAsync(user.Id, MissionType.LeaveComment, token);
+            }
+        }, CancellationToken.None);
 
         // 通知作品作者；網址由 NotificationSetter 依評論所在的頁面組出
-        await notificationSetter.ForCommentAsync(comment, CancellationToken.None);
+        await context.TryFollowUpAsync(logger, "Comment notification", comment.CommentID,
+            token => notificationSetter.ForCommentAsync(comment, token), CancellationToken.None);
 
         // 作者開了新的安價：馬上通知讀者，不等排程，否則即時場可能已經截止（Issue #425）
         if (comment.AnkaDeadline != null)
         {
-            await notificationSetter.ForAnkaOpenedAsync(comment.CommentID, CancellationToken.None);
+            await context.TryFollowUpAsync(logger, "Anka notification", comment.CommentID,
+                token => notificationSetter.ForAnkaOpenedAsync(comment.CommentID, token), CancellationToken.None);
         }
 
         // Achievement check and get achievement toasts
-        var toasts = await achievementService.EvaluateAsync(
+        List<Toast> toasts = [];
+        await context.TryFollowUpAsync(logger, "Comment achievements", comment.CommentID, async token => toasts = await achievementService.EvaluateAsync(
             user.Id,
-            hasDices ? [.. AchievementTriggers.CommentPosted, .. AchievementTriggers.DiceRolled] : AchievementTriggers.CommentPosted, cancellationToken);
+            hasDices ? [.. AchievementTriggers.CommentPosted, .. AchievementTriggers.DiceRolled] : AchievementTriggers.CommentPosted, token), CancellationToken.None);
 
         // Calculate the new total pages
         IQueryable<Comment> commentsQuery = context.Comments;
@@ -479,6 +484,7 @@ public class CommentsApiController(
         var newTotalPages = (int)Math.Ceiling(totalComments / (double)Parameters.CommetPageSize);
 
         // Map to DTO to return
+        var commenterProfile = await context.Profiles.FirstOrDefaultAsync(p => p.ProfileID == user.Id, cancellationToken);
         var newCommentDto = new CommentDto
         {
             CommentID = comment.CommentID,
@@ -604,22 +610,25 @@ public class CommentsApiController(
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "這則評論已被封鎖，不能刪除。" });
         }
 
+        // Agrees 對留言與回覆的 FK 是 NO ACTION（避免與 Profile 形成多重串聯刪除路徑），
+        // 要先刪掉這則留言及其回覆的按讚，否則有人按過讚的留言會刪除失敗
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // 安價的截止與抽選、新增投票都會先鎖同一則評論，鎖住之後才檢查能不能刪除
+        if (!await context.LockCommentAsync(id, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        await context.Entry(comment).ReloadAsync(cancellationToken);
+
         // 安價截止後，底下有安價的留言不能刪除（管理員也一樣），違規內容改用封鎖（Issue #403）
         if (await ankaService.IsCommentLockedAsync(comment, cancellationToken))
         {
             return BadRequest(new { error = "安價截止後不能刪除這則留言，違規內容請用封鎖。" });
         }
 
-        // Agrees 對留言與回覆的 FK 是 NO ACTION（避免與 Profile 形成多重串聯刪除路徑），
-        // 要先刪掉這則留言及其回覆的按讚，否則有人按過讚的留言會刪除失敗
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-
         // 有投票的評論不能刪除（管理員也一樣）：讀者可能花了 In 幣，違規內容改用封鎖（Issue #426）
-        if (!await context.LockCommentAsync(id, cancellationToken))
-        {
-            return NotFound();
-        }
-
         if (await context.Votings.AnyAsync(v => v.CommentID == id, cancellationToken))
         {
             return BadRequest(new { error = "有投票的評論不能刪除，違規內容請用封鎖。" });

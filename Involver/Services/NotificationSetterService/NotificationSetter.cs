@@ -124,18 +124,7 @@ namespace Involver.Services.NotificationSetterService
             {
                 var notification = Create(recipientId, type, title, ToExcerpt(round.Content), url, round.AuthorId);
 
-                if (unreadByReader.TryGetValue(recipientId, out var unread))
-                {
-                    unread.Type = notification.Type;
-                    unread.Title = notification.Title;
-                    unread.Excerpt = notification.Excerpt;
-                    unread.Url = notification.Url;
-                    unread.CreatedDate = notification.CreatedDate;
-                }
-                else
-                {
-                    context.Notifications.Add(notification);
-                }
+                AddOrUpdate(unreadByReader.GetValueOrDefault(recipientId), notification);
             }
 
             await context.SaveChangesAsync(cancellationToken);
@@ -322,13 +311,13 @@ namespace Involver.Services.NotificationSetterService
                 return;
             }
 
-            context.Notifications.Add(Create(
+            await AddOrUpdateUnreadAsync(Create(
                 readerId,
                 NotificationType.CoreReader,
                 $"把你設為《{Encode(seriesTitle)}》的核心讀者，你在系列裡的評論會顯示核心讀者標記。",
                 null,
                 $"/Series/{seriesId}",
-                authorId));
+                authorId), cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -340,13 +329,13 @@ namespace Involver.Services.NotificationSetterService
                 return;
             }
 
-            context.Notifications.Add(Create(
+            await AddOrUpdateUnreadAsync(Create(
                 readerId,
                 NotificationType.CoreReader,
                 $"《{Encode(seriesTitle)}》的核心讀者名單有了調整，謝謝你一路以來的參與。已經送出的投稿與提案，作者會照常處理。",
                 null,
                 $"/Series/{seriesId}",
-                null));
+                null), cancellationToken);
             await context.SaveChangesAsync(cancellationToken);
         }
 
@@ -455,11 +444,12 @@ namespace Involver.Services.NotificationSetterService
                 return;
             }
 
-            // 作者取消標記後再標記同一個角色時，已經收過同一則通知的投稿人不再通知
-            var title = $"你原創的角色〈{Encode(characterName)}〉在〈{Encode(episodeTitle)}〉出場了。";
+            // 同一個角色在同一章的出場只通知一次：作者取消標記後再標記時不再通知。章節標題可能改過，所以只比對角色與章節
+            var titlePrefix = $"你原創的角色〈{Encode(characterName)}〉在〈";
+            var title = $"{titlePrefix}{Encode(episodeTitle)}〉出場了。";
             var url = $"/Episodes/Details?id={episodeId}";
             var isNotified = await context.Notifications
-                .AnyAsync(n => n.ProfileID == readerId && n.Type == NotificationType.CharacterSubmission && n.Url == url && n.Title == title, cancellationToken);
+                .AnyAsync(n => n.ProfileID == readerId && n.Type == NotificationType.CharacterSubmission && n.Url == url && n.Title.StartsWith(titlePrefix), cancellationToken);
             if (isNotified)
             {
                 return;
@@ -484,29 +474,27 @@ namespace Involver.Services.NotificationSetterService
                 return 0;
             }
 
-            // 作者取消引用後再引用同一個結果時，已經收過同一則通知的讀者不再通知
+            // 作者取消引用後再引用同一個結果時，已經收過同一則通知的讀者不再通知；
+            // 內容不同時（引用了另一個結果，或標題改過），同一章還沒讀的通知更新成最新的內容，不另外新增
             var readerIds = pending.Select(p => p.ReaderId).ToList();
-            var received = (await context.Notifications
+            var existing = (await context.Notifications
                     .Where(n => n.Type == NotificationType.ResultCited && n.Url == url && readerIds.Contains(n.ProfileID))
-                    .Select(n => new { n.ProfileID, n.Title })
-                    .AsNoTracking()
                     .ToListAsync(cancellationToken))
-                .Select(n => (n.ProfileID, n.Title))
-                .ToHashSet();
+                .ToLookup(n => n.ProfileID);
 
-            var added = 0;
-            foreach (var (readerId, title) in pending.Where(p => !received.Contains(p)))
+            var notified = 0;
+            foreach (var (readerId, title) in pending.Where(p => !existing[p.ReaderId].Any(n => n.Title == p.Title)))
             {
-                context.Notifications.Add(Create(readerId, NotificationType.ResultCited, title, null, url, authorId));
-                added++;
+                AddOrUpdate(existing[readerId].Where(n => !n.IsRead).MaxBy(n => n.Id), Create(readerId, NotificationType.ResultCited, title, null, url, authorId));
+                notified++;
             }
 
-            if (added > 0)
+            if (notified > 0)
             {
                 await context.SaveChangesAsync(cancellationToken);
             }
 
-            return added;
+            return notified;
         }
 
         /// <summary>
@@ -627,6 +615,44 @@ namespace Involver.Services.NotificationSetterService
             {
                 context.Notifications.Add(notification);
             }
+        }
+
+        /// <summary>
+        /// 同一個收件人、同一種、連到同一頁的通知還沒讀時，更新成最新的內容，不另外新增；讀過之後才會再新增一則
+        /// </summary>
+        /// <param name="notification">最新的通知</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task AddOrUpdateUnreadAsync(Notification notification, CancellationToken cancellationToken)
+        {
+            var unread = await context.Notifications
+                .Where(n => n.ProfileID == notification.ProfileID
+                    && !n.IsRead
+                    && n.Type == notification.Type
+                    && n.Url == notification.Url)
+                .OrderByDescending(n => n.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            AddOrUpdate(unread, notification);
+        }
+
+        /// <summary>
+        /// 有還沒讀的同類通知時更新它，否則新增
+        /// </summary>
+        /// <param name="unread">還沒讀的同類通知（追蹤中）；沒有時為 null</param>
+        /// <param name="notification">最新的通知</param>
+        private void AddOrUpdate(Notification unread, Notification notification)
+        {
+            if (unread == null)
+            {
+                context.Notifications.Add(notification);
+                return;
+            }
+
+            unread.Type = notification.Type;
+            unread.Title = notification.Title;
+            unread.Excerpt = notification.Excerpt;
+            unread.Url = notification.Url;
+            unread.ActorID = notification.ActorID;
+            unread.CreatedDate = notification.CreatedDate;
         }
 
         /// <summary>

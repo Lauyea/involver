@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Diagnostics;
 namespace Involver.Common;
 
 /// <summary>
-/// 未登入流量的全域限流：每個 IP 每分鐘的請求數有上限，登入的使用者不限制。
+/// 未登入流量的全域限流：每個 IP 每分鐘的請求數有上限，登入的使用者不限制（寫入 API 另外由 <see cref="MemberWriteLimiter"/> 限制）。
 /// 在 Program.cs 設成 <c>RateLimiterOptions.GlobalLimiter</c>，要放在 <c>UseAuthentication</c> 之後才分得出是否登入；
 /// 靜態檔案由 <c>MapStaticAssets().ShortCircuit()</c> 在 <c>UseRouting</c> 就回應，不會算進來。
 /// </summary>

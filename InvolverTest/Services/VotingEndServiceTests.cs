@@ -66,6 +66,39 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task EndDueAsync_WhenOneAuthorHasManyDueVotings_AlsoEndsOtherAuthors()
+        {
+            const int otherVotingId = 1000;
+            await using (var seed = _database.CreateContext())
+            {
+                seed.Novels.Add(new Novel { NovelID = 2, Title = "另一部", Introduction = "介紹介紹", ProfileID = ReaderId, CreateTime = new DateTime(2026, 1, 1) });
+                seed.Episodes.Add(new Episode { EpisodeID = 3, Title = "第一集", Content = "內容", NovelID = 2, OwnerID = ReaderId, PublishAt = Now.AddDays(-10), UpdateTime = new DateTime(2026, 11, 1) });
+                seed.Votings.AddRange(Enumerable.Range(1, VotingEndService.AuthorBatchSize + 5).Select(id => NewDueVoting(id, 1, AuthorId)));
+                seed.Votings.Add(NewDueVoting(otherVotingId, 3, ReaderId));
+                await seed.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var first = await CreateService(context).EndDueAsync(Now);
+            var isOtherEnded = await context.Votings.Where(v => v.VotingID == otherVotingId).Select(v => v.End).SingleAsync();
+            var second = await CreateService(context).EndDueAsync(Now);
+
+            Assert.That(first, Is.EqualTo(VotingEndService.AuthorBatchSize + 1));
+            Assert.That(isOtherEnded, Is.True);
+            Assert.That(second, Is.EqualTo(5));
+
+            static Voting NewDueVoting(int id, int episodeId, string ownerId) => new()
+            {
+                VotingID = id,
+                Title = "投票",
+                EpisodeID = episodeId,
+                OwnerID = ownerId,
+                Limit = LimitType.Time,
+                DeadLine = new DateTime(2026, 12, 8, 9, 0, 0),
+            };
+        }
+
+        [Test]
         public async Task EndIfDueAsync_WhenDeadlineNotPassed_DoesNotEnd()
         {
             // 期限是台灣時間 10:01，也就是 UTC 02:01，還沒到

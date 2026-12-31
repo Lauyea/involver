@@ -105,6 +105,7 @@ public class ContentListsApiController(
     /// <param name="request">名稱、說明與公開設定</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>新的清單</returns>
+    [MemberWriteGroup(MemberWriteGroup.Publish)]
     [HttpPost]
     public async Task<IActionResult> CreateListAsync([FromBody] ListRequest request, CancellationToken cancellationToken)
     {
@@ -310,6 +311,7 @@ public class ContentListsApiController(
         ContentListCommandStatus.Succeeded => NoContent(),
         ContentListCommandStatus.NotFound => NotFound(),
         ContentListCommandStatus.Forbidden => Forbid(),
+        ContentListCommandStatus.LimitReached => Conflict(new { error = result.Error }),
         _ => BadRequest(new { error = result.Error }),
     };
 }

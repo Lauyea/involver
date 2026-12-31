@@ -1,7 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 
+using DataAccess.Common;
 using DataAccess.Data;
+using DataAccess.Models.ArticleModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Involver.Common;
 
@@ -27,6 +30,11 @@ public class RecommendationsApiController(
     /// 一次最多接受幾筆曝光
     /// </summary>
     public const int MaxImpressionsPerRequest = 60;
+
+    /// <summary>
+    /// 同一次 Feed 頁面載入最多記錄幾筆曝光（含沒有曝光就點擊的）。首頁各區塊的卡片加起來最多 40 張，留兩倍以上的餘裕
+    /// </summary>
+    public const int MaxImpressionsPerFeed = 100;
 
     /// <summary>
     /// 一張卡片
@@ -91,7 +99,7 @@ public class RecommendationsApiController(
     /// </summary>
     /// <param name="request">內容</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>204</returns>
+    /// <returns>204；作品不存在或讀者看不到時 404</returns>
     [AllowBannedMember("只影響自己")]
     [HttpPost("feedback")]
     public async Task<IActionResult> CreateFeedbackAsync([FromBody] ContentRequest request, CancellationToken cancellationToken)
@@ -108,6 +116,12 @@ public class RecommendationsApiController(
 
         if (!exists)
         {
+            // 推薦只會列出公開的作品
+            if (!await IsRecommendableAsync(type, request.ContentId, cancellationToken))
+            {
+                return NotFound();
+            }
+
             context.RecommendationFeedbacks.Add(new RecommendationFeedback
             {
                 ProfileId = userId,
@@ -158,12 +172,13 @@ public class RecommendationsApiController(
     }
 
     /// <summary>
-    /// 記錄卡片曝光。同一次頁面載入、同一張卡片只記一筆
+    /// 記錄卡片曝光。同一次頁面載入、同一張卡片只記一筆，總數到 <see cref="MaxImpressionsPerFeed"/> 後不再記錄
     /// </summary>
     /// <param name="request">曝光</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
     [AllowBannedMember("閱讀時自動送出的紀錄")]
+    [MemberWriteGroup(MemberWriteGroup.Feed)]
     [HttpPost("impressions")]
     public async Task<IActionResult> CreateImpressionsAsync([FromBody] ImpressionsRequest request, CancellationToken cancellationToken)
     {
@@ -176,7 +191,9 @@ public class RecommendationsApiController(
         var requestId = request.FeedRequestId!.Value;
         var existing = (await context.RecommendationImpressions
                 .Where(i => i.FeedRequestId == requestId)
+                .OrderBy(i => i.Id)
                 .Select(i => new { i.ContentType, i.ContentId, i.Section })
+                .Take(MaxImpressionsPerFeed)
                 .ToListAsync(cancellationToken))
             .Select(i => (i.ContentType, i.ContentId, i.Section))
             .ToHashSet();
@@ -184,6 +201,11 @@ public class RecommendationsApiController(
         var now = DateTime.UtcNow;
         foreach (var item in request.Items)
         {
+            if (existing.Count >= MaxImpressionsPerFeed)
+            {
+                break;
+            }
+
             var key = (item.ContentType!.Value, item.ContentId, item.Section!.Value);
             if (!existing.Add(key))
             {
@@ -214,6 +236,7 @@ public class RecommendationsApiController(
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
     [AllowBannedMember("閱讀時自動送出的紀錄")]
+    [MemberWriteGroup(MemberWriteGroup.Feed)]
     [HttpPost("clicks")]
     public async Task<IActionResult> CreateClickAsync([FromBody] ClickRequest request, CancellationToken cancellationToken)
     {
@@ -241,7 +264,10 @@ public class RecommendationsApiController(
         {
             var alreadyClicked = await context.RecommendationImpressions
                 .AnyAsync(i => i.FeedRequestId == requestId && i.ContentType == type && i.ContentId == request.ContentId && i.Section == section, cancellationToken);
-            if (!alreadyClicked)
+            var recorded = alreadyClicked
+                ? 0
+                : await context.RecommendationImpressions.CountAsync(i => i.FeedRequestId == requestId, cancellationToken);
+            if (!alreadyClicked && recorded < MaxImpressionsPerFeed)
             {
                 context.RecommendationImpressions.Add(new RecommendationImpression
                 {
@@ -261,6 +287,22 @@ public class RecommendationsApiController(
 
         return NoContent();
     }
+
+    /// <summary>
+    /// 會出現在推薦裡的作品：公開的小說與一般文章
+    /// </summary>
+    /// <param name="type">內容類型</param>
+    /// <param name="contentId">作品或文章 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>是否存在而且讀者看得到</returns>
+    private Task<bool> IsRecommendableAsync(RecommendationContentType type, int contentId, CancellationToken cancellationToken) =>
+        type == RecommendationContentType.Novel
+            ? context.Novels
+                .WhereReadable(ContentViewer.Anonymous)
+                .AnyAsync(n => n.NovelID == contentId, cancellationToken)
+            : context.Articles
+                .WhereReadable(ContentViewer.Anonymous)
+                .AnyAsync(a => a.ArticleID == contentId && a.Type == ArticleType.General, cancellationToken);
 
     /// <summary>
     /// 曝光與點擊可能同時送達，唯一索引擋下的重複資料直接忽略

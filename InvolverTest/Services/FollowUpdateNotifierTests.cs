@@ -141,7 +141,7 @@ namespace InvolverTest.Services
             await AddFollowsAsync();
             // 投過上一集投票的人，有一位也追蹤了作品
             await AddVotingAsync(episodeId: 1, endedAt: Now.AddDays(-2), voterIds: [VoterId, NovelFollowerId]);
-            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5))));
+            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5), basedOnVotingId: 1)));
 
             await using var context = _database.CreateContext();
             await CreateNotifier(context).RunAsync(Now);
@@ -152,6 +152,22 @@ namespace InvolverTest.Services
             Assert.That(notifications.Single(n => n.ProfileID == VoterId).Title, Is.EqualTo(voterTitle));
             Assert.That(notifications.Single(n => n.ProfileID == NovelFollowerId).Title, Is.EqualTo(voterTitle));
             Assert.That(notifications.Single(n => n.ProfileID == AuthorFollowerId).Title, Is.EqualTo("發布了《作品》的新章節"));
+        }
+
+        [Test]
+        public async Task RunAsync_WhenEpisodeIsNotBasedOnVoting_SendsOnlyFollowerNotifications()
+        {
+            await AddFollowsAsync();
+            // 上一集有已經結束的投票，但作者選了「不是依投票寫成」
+            await AddVotingAsync(episodeId: 1, endedAt: Now.AddDays(-2), voterIds: [VoterId, NovelFollowerId]);
+            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5))));
+
+            await using var context = _database.CreateContext();
+            await CreateNotifier(context).RunAsync(Now);
+
+            var notifications = await context.Notifications.AsNoTracking().ToListAsync();
+            Assert.That(notifications.Select(n => n.ProfileID), Is.EquivalentTo(new[] { NovelFollowerId, AuthorFollowerId, BothFollowerId }));
+            Assert.That(notifications.Select(n => n.Title), Is.All.EqualTo("發布了《作品》的新章節"));
         }
 
         [Test]
@@ -178,7 +194,7 @@ namespace InvolverTest.Services
         {
             await AddAsync(context => context.Follows.Add(new Follow { FollowerID = AuthorId, NovelID = 1, UpdateTime = Now }));
             await AddVotingAsync(episodeId: 1, endedAt: Now.AddDays(-2), voterIds: [AuthorId]);
-            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5))));
+            await AddAsync(context => context.Episodes.Add(NewEpisode(2, Now.AddMinutes(-5), basedOnVotingId: 1)));
 
             await using var context = _database.CreateContext();
             await CreateNotifier(context).RunAsync(Now);
@@ -345,6 +361,36 @@ namespace InvolverTest.Services
                 context.Votes.Add(new Vote { OwnerID = voterId, NormalOptionID = 1, Value = 1 });
             }
         });
+
+        [Test]
+        public async Task RunAsync_WhenOneAuthorHasManyWorks_AlsoProcessesOtherAuthors()
+        {
+            const int count = FollowUpdateNotifier.BatchSize + 10;
+            await AddAsync(context =>
+            {
+                context.Episodes.AddRange(Enumerable.Range(100, count).Select(id => NewEpisode(id, Now.AddMinutes(-5))));
+                context.Articles.AddRange(Enumerable.Range(100, count).Select(id => NewArticle(id, "文章")));
+
+                // 另一位作者的作品比較晚建立
+                context.Novels.Add(new Novel { NovelID = 2, Title = "另一部", Introduction = "介紹介紹", ProfileID = VoterId, CreateTime = new DateTime(2026, 1, 1) });
+                var episode = NewEpisode(1000, Now.AddMinutes(-1));
+                episode.NovelID = 2;
+                episode.OwnerID = VoterId;
+                context.Episodes.Add(episode);
+                var article = NewArticle(1000, "另一篇");
+                article.ProfileID = VoterId;
+                context.Articles.Add(article);
+            });
+
+            await using var context = _database.CreateContext();
+            var first = await CreateNotifier(context).RunAsync(Now);
+            var second = await CreateNotifier(context).RunAsync(Now.AddMinutes(10));
+
+            Assert.That((first.Episodes, first.Articles), Is.EqualTo((FollowUpdateNotifier.AuthorBatchSize + 1, FollowUpdateNotifier.AuthorBatchSize + 1)));
+            Assert.That((second.Episodes, second.Articles), Is.EqualTo((FollowUpdateNotifier.AuthorBatchSize, FollowUpdateNotifier.AuthorBatchSize)));
+            Assert.That((await context.Episodes.AsNoTracking().SingleAsync(e => e.EpisodeID == 1000)).NotifiedAt, Is.EqualTo(Now));
+            Assert.That((await context.Articles.AsNoTracking().SingleAsync(a => a.ArticleID == 1000)).NotifiedAt, Is.EqualTo(Now));
+        }
 
         /// <summary>
         /// 建立作者在作品 1 的章節

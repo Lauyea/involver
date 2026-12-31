@@ -77,6 +77,9 @@ services.Configure<CookiePolicyOptions>(options =>
     options.ConsentCookie.SameSite = SameSiteMode.Lax;
 });
 
+// 轉址後的結果訊息（例如贊助成功）存在 TempData cookie。預設不是必要 cookie，會員沒按同意時不會保存，扣款後就看不到結果
+services.Configure<CookieTempDataProviderOptions>(options => options.Cookie.IsEssential = true);
+
 // Add services to the container.
 services.AddHttpClient();
 services.AddHttpClient<IRecaptchaVerifier, RecaptchaVerifier>(client => client.Timeout = TimeSpan.FromSeconds(5));
@@ -136,6 +139,9 @@ services.AddMvc()
         options.Conventions.AuthorizeFolder("/Creator");
         // 帳號管理：每次都確認登入狀態仍然有效，頁面續期登入狀態時才不會延長已經失效的登入
         options.Conventions.AddAreaFolderApplicationModelConvention("Identity", "/Account/Manage",
+            model => model.Filters.Add(new TypeFilterAttribute<CurrentSignInPageFilter>()));
+        // 後台：每次都確認登入狀態仍然有效，角色變更後不能再用舊的登入狀態操作
+        options.Conventions.AddAreaFolderApplicationModelConvention("Admin", "/",
             model => model.Filters.Add(new TypeFilterAttribute<CurrentSignInPageFilter>()));
     });
 
@@ -227,10 +233,12 @@ services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = RateLimitRejection.OnRejectedAsync;
     // 未登入流量依 IP 限流，擋下不理會 robots.txt 的爬蟲；登入的使用者不限制
+    // 登入會員的寫入 API 依會員 ID 限流
     // 建立試閱另外有每 10 分鐘的上限；放在全域這一層，和頁面上的每日上限各自計數
     options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
         AnonymousRateLimiter.Create(
             builder.Configuration.GetValue(AnonymousRateLimiter.PermitPerMinuteConfigKey, AnonymousRateLimiter.DefaultPermitPerMinute)),
+        MemberWriteLimiter.Create(builder.Configuration.GetValue(MemberWriteLimiter.EnabledConfigKey, true)),
         RateLimitPolicies.CreateExtraLimiter(RateLimitPolicies.PreviewCreate, 10, TimeSpan.FromMinutes(10)));
     options.AddPolicy(RateLimitPolicies.PreviewAuth, httpContext =>
     {

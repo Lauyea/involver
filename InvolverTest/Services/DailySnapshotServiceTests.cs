@@ -60,6 +60,17 @@ namespace InvolverTest.Services
                 new Episode { EpisodeID = 1, Title = "第一章", Content = "內容", NovelID = 1, OwnerID = CreatorId, UpdateTime = DayStart.AddHours(8).AddMinutes(30) },
                 new Episode { EpisodeID = 2, Title = "刪掉的章節", Content = "內容", NovelID = 1, OwnerID = CreatorId, UpdateTime = DayStart.AddHours(9), IsDeleted = true });
             context.Votings.Add(new Voting { VotingID = 1, Title = "要去哪裡", EpisodeID = 1, OwnerID = CreatorId, Policy = PolicyType.Liberty, CreateTime = DayStart });
+            context.NormalOptions.Add(new NormalOption { NormalOptionID = 1, Content = "選項", VotingID = 1 });
+            context.Votes.AddRange(
+                new Vote { NormalOptionID = 1, OwnerID = ReaderId, Value = 30, CoinType = CoinType.Real, CreatedAt = DayStart.AddHours(10) },
+                new Vote { NormalOptionID = 1, OwnerID = Reader2Id, Value = 10, CoinType = CoinType.Virtual, CreatedAt = DayStart.AddDays(-3) },
+                // 免費投票不扣 In 幣，沒有流水帳；同一個人投兩次只算一位
+                new Vote { NormalOptionID = 1, OwnerID = OldUserId, Value = 0, CreatedAt = DayStart.AddDays(-1) },
+                new Vote { NormalOptionID = 1, OwnerID = OldUserId, Value = 0, CreatedAt = DayStart.AddHours(1) },
+                // 撤銷的票、7 天以前的票與沒有時間的舊票都不算
+                new Vote { NormalOptionID = 1, OwnerID = CreatorId, Value = 0, CreatedAt = DayStart.AddHours(1), RevokedAt = DayStart.AddHours(2) },
+                new Vote { NormalOptionID = 1, OwnerID = CreatorId, Value = 0, CreatedAt = DayStart.AddDays(-7) },
+                new Vote { NormalOptionID = 1, OwnerID = CreatorId, Value = 0 });
 
             context.Comments.AddRange(
                 new Comment { CommentID = 1, Content = "作品留言", NovelID = 1, ProfileID = ReaderId, UpdateTime = DayStart.AddHours(11) },
@@ -182,7 +193,7 @@ namespace InvolverTest.Services
                 Assert.That(site.RevenueShareAmount, Is.EqualTo(18m));
                 Assert.That(site.RealCoinsSpent, Is.EqualTo(50m), "當天的實體 In 幣投票與贊助");
                 Assert.That(site.VirtualCoinsIssued, Is.EqualTo(5m));
-                Assert.That(site.WeeklyVoters, Is.EqualTo(2), "7 天內投票的讀者，虛擬 In 幣也算");
+                Assert.That(site.WeeklyVoters, Is.EqualTo(3), "7 天內投票的讀者，虛擬 In 幣與免費投票都算");
                 Assert.That(site.MonthlyPayingSupporters, Is.EqualTo(1), "30 天內以實體 In 幣支持的讀者");
                 Assert.That(site.MonthlyActiveCreators, Is.EqualTo(1));
             });

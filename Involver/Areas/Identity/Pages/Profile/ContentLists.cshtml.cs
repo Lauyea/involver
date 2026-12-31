@@ -1,5 +1,7 @@
 using DataAccess.Data;
 
+using Involver.Common;
+using Involver.Models.ViewModels.Lists;
 using Involver.Services.ContentLists;
 
 using Microsoft.AspNetCore.Authorization;
@@ -28,9 +30,14 @@ public class ContentListsModel(
     public DataAccess.Models.Profile Profile { get; private set; }
 
     /// <summary>
-    /// 公開的清單，最近更新的在前
+    /// 這一頁公開的清單，最近更新的在前
     /// </summary>
-    public List<ContentListSummary> Lists { get; private set; } = [];
+    public PaginatedList<ContentListSummary> Lists { get; private set; }
+
+    /// <summary>
+    /// 分頁；只有一頁時不顯示
+    /// </summary>
+    public PaginationViewModel Pagination { get; private set; }
 
     /// <summary>
     /// 瀏覽者是否為本人（顯示「管理我的清單」）
@@ -41,9 +48,10 @@ public class ContentListsModel(
     /// 顯示公開清單
     /// </summary>
     /// <param name="id">ProfileID</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）；沒有指定時是第一頁</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>頁面；找不到會員時 404</returns>
-    public async Task<IActionResult> OnGetAsync(string id, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnGetAsync(string id, int? pageIndex, CancellationToken cancellationToken)
     {
         Profile = await context.Profiles
             .AsNoTracking()
@@ -54,7 +62,15 @@ public class ContentListsModel(
         }
 
         IsOwner = userManager.GetUserId(User) == id;
-        Lists = await contentListService.GetPublicListsAsync(id, cancellationToken);
+        Lists = await contentListService.GetPublicListsAsync(id, pageIndex ?? 1, cancellationToken);
+        Pagination = new PaginationViewModel
+        {
+            PageIndex = Lists.PageIndex,
+            TotalPages = Lists.TotalPages,
+            PageName = "/Profile/ContentLists",
+            Label = "清單分頁",
+            RouteValues = new Dictionary<string, string> { ["id"] = id },
+        };
         return Page();
     }
 }

@@ -160,7 +160,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         await BuildToolbarAsync(cancellationToken);
         ReadingMinutes = ReadingTimeHelper.GetMinutes(Article.Content);
 
-        // 「讀過的文章」成就依觀看紀錄計算，改由回報觀看的 API 檢查
+        // 「讀過的文章」指標依上面存的瀏覽紀錄計算，由回報觀看的 API 檢查
         return Page();
     }
 
