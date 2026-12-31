@@ -158,7 +158,7 @@ namespace InvolverTest.Services
             {
                 var service = CreateService(context);
 
-                var result = await service.MarkPaidAsync(CreatorId, "轉帳 123");
+                var result = await service.MarkPaidAsync(CreatorId, 1000m, "轉帳 123");
 
                 Assert.That(result, Is.EqualTo(new PayoutMarkResult(1, 1000m)));
             }
@@ -178,14 +178,32 @@ namespace InvolverTest.Services
             });
         }
 
+        [TestCase(700)]
+        [TestCase(1300)]
+        public async Task MarkPaidAsync_WhenAmountDiffersFromExpected_DoesNotWritePayout(int expectedAmount)
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            var result = await service.MarkPaidAsync(CreatorId, expectedAmount, null);
+
+            Assert.Multiple(async () =>
+            {
+                Assert.That(result.Months, Is.EqualTo(0));
+                Assert.That(result.Rejection, Does.Contain("1,000").And.Contain($"{expectedAmount:#,0}"));
+                Assert.That(await context.CreatorPayouts.CountAsync(p => p.ProfileId == CreatorId), Is.EqualTo(1), "只有原本九月的撥款");
+                await _auditService.DidNotReceiveWithAnyArgs().AddAsync(default, default!, default!, default, default, default);
+            });
+        }
+
         [Test]
         public async Task MarkPaidAsync_WhenAlreadyPaid_ReturnsZeroMonthsWithRejection()
         {
             using var context = _database.CreateContext();
             var service = CreateService(context);
-            await service.MarkPaidAsync(CreatorId, null);
+            await service.MarkPaidAsync(CreatorId, 1000m, null);
 
-            var second = await service.MarkPaidAsync(CreatorId, null);
+            var second = await service.MarkPaidAsync(CreatorId, 1000m, null);
 
             Assert.Multiple(async () =>
             {
@@ -201,7 +219,7 @@ namespace InvolverTest.Services
             using var context = _database.CreateContext();
             var service = CreateService(context);
 
-            var result = await service.MarkPaidAsync(OtherCreatorId, null);
+            var result = await service.MarkPaidAsync(OtherCreatorId, 25m, null);
 
             Assert.Multiple(async () =>
             {
@@ -221,7 +239,7 @@ namespace InvolverTest.Services
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.Professional, false));
             var service = CreateService(context);
 
-            var result = await service.MarkPaidAsync(CreatorId, null);
+            var result = await service.MarkPaidAsync(CreatorId, 1000m, null);
 
             Assert.Multiple(() =>
             {
@@ -239,7 +257,7 @@ namespace InvolverTest.Services
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.Banned, true));
             var service = CreateService(context);
 
-            var result = await service.MarkPaidAsync(CreatorId, null);
+            var result = await service.MarkPaidAsync(CreatorId, 1000m, null);
             var creator = (await service.GetSummariesAsync()).Single(s => s.ProfileId == CreatorId).Withdrawal;
 
             Assert.Multiple(async () =>

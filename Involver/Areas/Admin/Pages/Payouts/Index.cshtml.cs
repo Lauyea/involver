@@ -55,18 +55,25 @@ public class IndexModel(IPayoutService payoutService) : AdminPageModel
     }
 
     /// <summary>
-    /// 把創作者所有可提領的月份標記為已撥款；沒達提領條件時不標記
+    /// 把創作者所有可提領的月份標記為已撥款；沒達提領條件，或可提領金額和畫面上的不同時不標記
     /// </summary>
     /// <param name="profileId">創作者 ID</param>
+    /// <param name="expectedAmount">管理員在畫面上看到的可提領金額</param>
     /// <param name="note">備註（例如轉帳編號）</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回到列表</returns>
-    public async Task<IActionResult> OnPostMarkPaidAsync(string profileId, string note, CancellationToken cancellationToken)
+    public async Task<IActionResult> OnPostMarkPaidAsync(string profileId, decimal? expectedAmount, string note, CancellationToken cancellationToken)
     {
+        if (expectedAmount is not { } expected)
+        {
+            StatusMessage = "錯誤：沒有收到畫面上的可提領金額，請重新整理後再試一次。";
+            return RedirectToPage(new { PendingOnly });
+        }
+
         PayoutMarkResult result;
         try
         {
-            result = await payoutService.MarkPaidAsync(profileId, note, cancellationToken);
+            result = await payoutService.MarkPaidAsync(profileId, expected, note, cancellationToken);
         }
         catch (DbUpdateException)
         {
