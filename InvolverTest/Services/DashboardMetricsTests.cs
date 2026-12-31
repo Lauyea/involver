@@ -304,6 +304,26 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task CountReadToVoteAsync_WhenVotingCreatedAfterReading_CountsOnlyLaterReaders()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-1));
+                // 章節發布後才加上投票；先讀完的讀者後來也回來投了票
+                AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId, Reader2Id], createdAt: WeekStart.AddDays(2));
+                AddRead(context, ReaderId, 1, reachedEndAt: WeekStart.AddDays(1));
+                AddRead(context, Reader2Id, 1, reachedEndAt: WeekStart.AddDays(3));
+                AddRead(context, OtherAuthorId, 1, reachedEndAt: WeekStart.AddDays(3));
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var ratio = await DashboardMetrics.CountReadToVoteAsync(query, WeekStart, End, TimeZoneInfo.Utc);
+
+            Assert.That(ratio, Is.EqualTo(new MetricRatio(1, 2)));
+        }
+
+        [Test]
         public async Task CountReadToVoteAsync_WhenTimedVotingPassedDeadLineWithoutPageOpened_DoesNotCount()
         {
             using (var context = _database.CreateContext())
@@ -569,6 +589,7 @@ namespace InvolverTest.Services
         /// </summary>
         /// <param name="deadLine">限時投票的期限（伺服器時間）；有期限時，結束時間以期限為準</param>
         /// <param name="limit">投票的結束條件</param>
+        /// <param name="createdAt">建立投票的時間（伺服器時間）；沒有指定時早於所有章節</param>
         private void AddVoting(
             ApplicationDbContext context,
             int id,
@@ -578,7 +599,8 @@ namespace InvolverTest.Services
             bool revoked = false,
             DateTime? votedAt = null,
             DateTime? deadLine = null,
-            LimitType limit = LimitType.Time)
+            LimitType limit = LimitType.Time,
+            DateTime? createdAt = null)
         {
             var option = new NormalOption { NormalOptionID = ++_optionId, Content = "選項", VotingID = id };
             context.Votings.Add(new Voting
@@ -586,6 +608,7 @@ namespace InvolverTest.Services
                 VotingID = id,
                 Title = "下一步",
                 EpisodeID = episodeId,
+                CreateTime = createdAt ?? new DateTime(2026, 1, 1),
                 Policy = PolicyType.Equality,
                 Limit = limit,
                 DeadLine = deadLine,

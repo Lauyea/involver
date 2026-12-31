@@ -127,7 +127,7 @@ public class IndexModel(
 
         CoreMetrics =
         [
-            Card(KpiMetric.WeeklyVoters, "每週參與投票的讀者", weeklyVoters, lastWeek?.WeeklyVoters, "與上週相比", "fa-check-to-slot", targets, isCore: true, hint: "近 7 天投票的不重複讀者"),
+            Card(KpiMetric.WeeklyVoters, "每週參與投票的讀者", weeklyVoters, lastWeek?.WeeklyVoters, "與上週相比", "fa-check-to-slot", targets, isCore: true, hint: "近 7 天投票的不重複讀者，含免費投票"),
             Card(KpiMetric.MonthlyPayingSupporters, "每月付費支持的讀者", payingSupporters, lastMonth?.MonthlyPayingSupporters, "與上月相比", "fa-hand-holding-heart", targets, isCore: true, hint: "近 30 天以實體 In 幣投票或贊助"),
             Card(KpiMetric.MonthlyActiveCreators, "每月有更新的創作者", activeCreators, lastMonth?.MonthlyActiveCreators, "與上月相比", "fa-pen-nib", targets, isCore: true, hint: "近 30 天更新章節或發表文章"),
         ];
@@ -202,6 +202,14 @@ public class IndexModel(
         var newUsers = await profiles.CountAsync(p => p.EnrollmentDate >= periodFrom, cancellationToken);
         var previousNewUsers = await profiles.CountAsync(
             p => p.EnrollmentDate >= periodFrom.AddDays(-Days) && p.EnrollmentDate < periodFrom, cancellationToken);
+        // 新註冊的目標是整個月、季或年的累計，進度要從目標期間的第一天算起，不能用畫面選的天數
+        var newUsersInTargetPeriod = 0;
+        if (targets.TryGetValue(KpiMetric.NewUsers, out var newUsersTarget))
+        {
+            var targetFrom = newUsersTarget.PeriodStart.ToDateTime(TimeOnly.MinValue);
+            newUsersInTargetPeriod = await profiles.CountAsync(p => p.EnrollmentDate >= targetFrom, cancellationToken);
+        }
+
         var monthlyActive = await profiles.CountAsync(
             p => p.LastTimeLogin >= now.AddDays(-DashboardMetrics.MonthlyDays), cancellationToken);
         var prime = await profiles.CountAsync(p => p.Prime, cancellationToken);
@@ -220,7 +228,9 @@ public class IndexModel(
         Cards =
         [
             Card(KpiMetric.TotalUsers, "總用戶", totalUsers, periodStart?.TotalUsers, compare, "fa-users", targets, url: canUsers ? Url.Page("/Users/Index") : null),
-            Card(KpiMetric.NewUsers, $"{Days} 日新註冊", newUsers, previousNewUsers, $"與前 {Days} 天相比", "fa-user-plus", targets),
+            Card(KpiMetric.NewUsers, $"{Days} 日新註冊", newUsers, previousNewUsers, $"與前 {Days} 天相比", "fa-user-plus", targets,
+                hint: newUsersTarget == null ? null : $"{KpiTargetPeriods.GetLabel(newUsersTarget.Period, newUsersTarget.PeriodStart)} 到目前為止 {newUsersInTargetPeriod:N0} 人",
+                targetValue: newUsersInTargetPeriod),
             Card(KpiMetric.DailyActiveUsers, "DAU", dailyActive, previousDaily, compare, "fa-user-clock", targets,
                 hint: latest == null ? "今天到目前為止（依最後登入時間）" : $"{latest.Date:MM/dd} 登入的用戶",
                 labelTooltip: "每日活躍用戶（Daily Active Users）"),
@@ -337,6 +347,22 @@ public class IndexModel(
         };
     }
 
+    /// <summary>
+    /// 一般指標的卡片
+    /// </summary>
+    /// <param name="metric">指標，用來找目標</param>
+    /// <param name="label">名稱</param>
+    /// <param name="value">目前的值</param>
+    /// <param name="previous">上一期的值；沒有時為 null</param>
+    /// <param name="comparisonLabel">比較的說明</param>
+    /// <param name="icon">Font Awesome 圖示</param>
+    /// <param name="targets">目前適用的 KPI 目標</param>
+    /// <param name="isCore">是否為核心指標</param>
+    /// <param name="hint">說明文字</param>
+    /// <param name="url">點擊後前往的頁面</param>
+    /// <param name="labelTooltip">名稱的提示</param>
+    /// <param name="targetValue">計算目標進度用的值；和 <paramref name="value"/> 的期間不同時才需要</param>
+    /// <returns>卡片</returns>
     private static KpiCardViewModel Card(
         KpiMetric metric,
         string label,
@@ -348,7 +374,8 @@ public class IndexModel(
         bool isCore = false,
         string hint = null,
         string url = null,
-        string labelTooltip = null)
+        string labelTooltip = null,
+        decimal? targetValue = null)
     {
         return new KpiCardViewModel
         {
@@ -361,7 +388,7 @@ public class IndexModel(
             IsCore = isCore,
             Hint = hint,
             Url = url,
-            Target = KpiTargetPeriods.ToProgress(targets.GetValueOrDefault(metric), value),
+            Target = KpiTargetPeriods.ToProgress(targets.GetValueOrDefault(metric), targetValue ?? value),
         };
     }
 }

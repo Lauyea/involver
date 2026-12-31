@@ -100,7 +100,7 @@ namespace DataAccess.Services
 
     /// <summary>
     /// Issue #294：飛輪指標。核心圈是「章節＋投票 → 讀者閱讀 → 參與 → 作者依結果寫下一集 → 讀者回來看結果」。
-    /// 時間的單位：章節發布、投票結束、投票時間是 UTC；閱讀紀錄、作品建立時間與投票期限是伺服器時間，比較前用 <c>timeZone</c> 換算成 UTC。
+    /// 時間的單位：章節發布、投票結束、投票時間是 UTC；閱讀紀錄、作品與投票的建立時間、投票期限是伺服器時間，比較前用 <c>timeZone</c> 換算成 UTC。
     /// 投票的 <c>End</c>／<c>EndedAt</c> 在 #295 之前要等有人打開章節頁才會寫入，所以指標改用 <see cref="GetVotingEndsAsync"/> 算出的實際結束時間。
     /// 查詢只取需要的欄位，在記憶體比對，SQL Server 與測試用的 SQLite 結果一致。
     /// </summary>
@@ -153,7 +153,7 @@ namespace DataAccess.Services
 
         /// <summary>
         /// 閱讀到投票的比例。期間內讀到結尾、而且讀到時章節還有進行中投票的會員（每人每章算一次，作者本人不算）為分母，
-        /// 其中投了那一章任何一場投票的人為分子
+        /// 其中投了這些進行中投票任何一場的人為分子。讀完之後才建立的投票，讀者當時看不到，不算
         /// </summary>
         /// <param name="context">資料庫內容</param>
         /// <param name="localStart">讀到結尾時間的起點（含，伺服器時間）</param>
@@ -185,7 +185,7 @@ namespace DataAccess.Services
             var episodeIds = reads.Select(r => r.EpisodeId).Distinct().ToList();
             var votings = await context.Votings
                 .Where(v => episodeIds.Contains(v.EpisodeID))
-                .Select(v => new { v.VotingID, v.EpisodeID })
+                .Select(v => new { v.VotingID, v.EpisodeID, v.CreateTime })
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
             var votingIds = votings.Select(v => v.VotingID).ToList();
@@ -197,9 +197,12 @@ namespace DataAccess.Services
             foreach (var read in reads)
             {
                 var readAtUtc = ToUtc(read.ReachedEndAt, timeZone);
-                // 讀到時還開著的投票：結束時間晚於讀到結尾的時間（結束時間不明的舊投票視為早就結束）
+                // 讀到時開著的投票：在讀到結尾之前就建立（兩個都是伺服器時間），而且結束時間晚於讀到結尾的時間
+                // （結束時間不明的舊投票視為早就結束）
                 var open = votings
-                    .Where(v => v.EpisodeID == read.EpisodeId && ends[v.VotingID] > readAtUtc)
+                    .Where(v => v.EpisodeID == read.EpisodeId
+                        && v.CreateTime <= read.ReachedEndAt
+                        && ends[v.VotingID] > readAtUtc)
                     .ToList();
                 if (open.Count == 0)
                 {
