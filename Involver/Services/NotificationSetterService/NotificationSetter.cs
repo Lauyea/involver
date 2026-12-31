@@ -351,6 +351,64 @@ namespace Involver.Services.NotificationSetterService
         }
 
         /// <inheritdoc />
+        public async Task ForNovelMemberJoinedAsync(string authorId, string memberId, int novelId, string novelTitle, CancellationToken cancellationToken = default)
+        {
+            var url = $"/Creator/NovelMembers?novelId={novelId}";
+
+            // 退出再加入時連結仍然有效；同一位成員還有未讀的加入通知就不再新增，避免洗版
+            var isNotified = await context.Notifications
+                .AnyAsync(n => n.ProfileID == authorId && !n.IsRead && n.Type == NotificationType.NovelMembership && n.Url == url && n.ActorID == memberId, cancellationToken);
+            if (isNotified)
+            {
+                return;
+            }
+
+            context.Notifications.Add(Create(
+                authorId,
+                NotificationType.NovelMembership,
+                $"加入了《{Encode(novelTitle)}》，成為作品的成員。",
+                null,
+                url,
+                memberId));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForNovelOpenedAsync(int novelId, CancellationToken cancellationToken = default)
+        {
+            var members = await context.NovelMembers
+                .Where(m => m.NovelId == novelId)
+                .Select(m => new { m.ProfileId, m.Novel!.Title, m.Novel.ProfileID })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+            foreach (var member in members)
+            {
+                context.Notifications.Add(Create(
+                    member.ProfileId,
+                    NotificationType.NovelMembership,
+                    $"把《{Encode(member.Title)}》改成公開了，裡面的留言所有人都看得到。事先沒有說明的話，可以到「回報與意見」檢舉。",
+                    null,
+                    $"/Novels/Details/{novelId}",
+                    member.ProfileID));
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public async Task ForNovelMemberRemovedAsync(string memberId, string authorId, string novelTitle, CancellationToken cancellationToken = default)
+        {
+            context.Notifications.Add(Create(
+                memberId,
+                NotificationType.NovelMembership,
+                $"《{Encode(novelTitle)}》的成員名單有調整，你目前不是這部作品的成員。之前的留言會保留。",
+                null,
+                $"/Identity/Profile/Index?id={authorId}",
+                null));
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <inheritdoc />
         public async Task ForCharacterSubmittedAsync(string authorId, string readerId, int novelId, string novelTitle, string characterName, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrEmpty(authorId) || authorId == readerId)

@@ -116,6 +116,7 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
         { "Recruitment", "角色募集" },
         { "SeriesCharacterCard", "角色卡格式" },
         { "Citations", "引用支線結果" },
+        { "NovelMembers", "作品成員" },
         // 清單（Issue #286）
         { "Lists", "我的清單" },
         { "WatchLater", "稍後觀看" },
@@ -173,6 +174,15 @@ public class BreadcrumbViewComponent(ApplicationDbContext context, EndpointDataS
                 breadcrumbs.Add(new BreadcrumbItemViewModel { Text = $"〈{seriesTitle}〉系列", Url = null, IsActive = true });
                 return View(breadcrumbs);
             }
+        }
+
+        // 邀請連結（Issue #396）：首頁 / 加入作品，不顯示網址裡的代碼
+        if (path.Length == 3
+            && path[0].Equals("Novels", StringComparison.OrdinalIgnoreCase)
+            && path[1].Equals("Join", StringComparison.OrdinalIgnoreCase))
+        {
+            breadcrumbs.Add(new BreadcrumbItemViewModel { Text = "加入作品", Url = null, IsActive = true });
+            return View(breadcrumbs);
         }
 
         // 支線的角色募集頁（Issue #340）：首頁 / 創作 / 系列 / 小說名稱 / 角色募集

@@ -69,7 +69,7 @@ namespace InvolverTest.Common
             // 刪除自己的內容
             "CommentsApiController.DeleteCommentAsync", "MessagesApiController.DeleteMessageAsync",
             // 只會減少影響
-            "FollowsApiController.UnfollowAuthorAsync", "FollowsApiController.UnfollowNovelAsync",
+            "FollowsApiController.UnfollowAuthorAsync", "FollowsApiController.UnfollowNovelAsync", "DetailsModel.OnPostLeaveAsync",
             "LikesApiController.UnlikeArticleAsync", "LikesApiController.UnlikeNovelAsync",
             "ContentListsApiController.DeleteListAsync", "ContentListsApiController.RemoveItemAsync", "ContentListsApiController.RemoveWatchedItemsAsync",
             "InvolveNovelModel.OnPostUnInvolveAsync", "InvolveCreatorModel.OnPostUnInvolveAsync",

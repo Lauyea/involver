@@ -180,6 +180,39 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ForNovelMemberJoinedAsync_WhenSameMemberRejoins_KeepsOneUnreadNotice()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                var setter = new NotificationSetter(context);
+                await setter.ForNovelMemberJoinedAsync(AuthorId, ReaderId, 1, "小說");
+                await setter.ForNovelMemberJoinedAsync(AuthorId, ReaderId, 1, "小說");
+                await setter.ForNovelMemberJoinedAsync(AuthorId, Reader2Id, 1, "小說");
+            }
+
+            await using var verify = _database.CreateContext();
+            Assert.That(await verify.Notifications.Select(n => n.ActorID).ToListAsync(), Is.EquivalentTo(new[] { ReaderId, Reader2Id }));
+        }
+
+        [Test]
+        public async Task ForNovelOpenedAsync_WithMembers_NotifiesOnlyMembersWithEncodedTitle()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                context.NovelMembers.Add(new NovelMember { NovelId = 1, ProfileId = ReaderId, JoinedAt = DateTime.UtcNow });
+                AddFollow(context, Reader2Id);
+                await context.SaveChangesAsync();
+
+                await new NotificationSetter(context).ForNovelOpenedAsync(1);
+            }
+
+            await using var verify = _database.CreateContext();
+            var notification = await verify.Notifications.SingleAsync();
+            Assert.That(notification.ProfileID, Is.EqualTo(ReaderId));
+            Assert.That(notification.Title, Does.Contain("《&lt;b&gt;小說&lt;/b&gt;》改成公開"));
+        }
+
+        [Test]
         public async Task PrivateNovelNotices_WithFormerMembers_ReachOnlyAuthorAndMembers()
         {
             // reader3 是成員；reader 與 reader2 留過言、追蹤過，但已經離開

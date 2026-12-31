@@ -38,7 +38,8 @@ IAchievementService achievementService,
 ISeriesService seriesService,
 ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
-IRelatedContentService relatedContentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+IRelatedContentService relatedContentService,
+INovelMemberService memberService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
 
@@ -395,6 +396,21 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Novel.NovelID })));
         }
 
+        if (!StatusNotice.IsDeleted && UserId != null && UserId == Novel.ProfileID)
+        {
+            menu.Add(new ContentMenuItem { Label = "成員", Icon = "fa-user-group", Url = Url.Page("/Creator/NovelMembers", new { novelId = Novel.NovelID }) });
+        }
+        else if (await memberService.IsMemberAsync(Novel.NovelID, UserId, cancellationToken))
+        {
+            menu.Add(new ContentMenuItem
+            {
+                Label = "退出成員",
+                Icon = "fa-right-from-bracket",
+                PostUrl = Url.Page("./Details", "Leave", new { id = Novel.NovelID }),
+                Danger = true,
+            });
+        }
+
         if (!StatusNotice.IsDeleted && (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Block)).Succeeded)
         {
             menu.Add(ContentMenuItem.Block(Url.Page("./Details", new { id = Novel.NovelID }), Novel.NovelID, Novel.Block));
@@ -468,6 +484,29 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
+    }
+
+    /// <summary>
+    /// 成員退出作品（Issue #396）
+    /// </summary>
+    /// <param name="id">小說 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回到作品頁；退出後看不到作品時回到追蹤的作品</returns>
+    [AllowBannedMember("只會減少影響")]
+    public async Task<IActionResult> OnPostLeaveAsync(int id, CancellationToken cancellationToken)
+    {
+        var userId = UserManager.GetUserId(User);
+        if (userId == null)
+        {
+            return Challenge();
+        }
+
+        await memberService.LeaveAsync(id, userId, cancellationToken);
+
+        var canRead = await Context.Novels
+            .WhereReadable(User.ToContentViewer(userId))
+            .AnyAsync(n => n.NovelID == id, cancellationToken);
+        return canRead ? RedirectToPage(new { id }) : RedirectToPage("/Profile/Follow", new { area = "Identity", id = userId });
     }
 
     public IActionResult OnGetEpisodes(int novelId, int pageIndex)

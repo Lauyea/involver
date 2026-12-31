@@ -668,7 +668,7 @@ sealed class TargetPlanner(ApplicationDbContext context, bool canImpersonate)
             "/Articles/Details" => new("留言", Articles(ArticleType.General), AllowEmpty: true),
             "/Articles/Edit" or "/Articles/Delete" => new("留言", Articles(ArticleType.General), Viewer.Owner),
             "/Novels/Details" => new("章節", novelsByEpisodes),
-            "/Novels/Edit" or "/Novels/Delete" or "/Episodes/Create" or "/Creator/Work" => new("章節", novelsByEpisodes, Viewer.Owner),
+            "/Novels/Edit" or "/Novels/Delete" or "/Episodes/Create" or "/Creator/Work" or "/Creator/NovelMembers" => new("章節", novelsByEpisodes, Viewer.Owner),
             "/Novels/Recruitment" => new("投稿", recruitments),
             "/Creator/Recruitment" => new("投稿", recruitments, Viewer.Owner),
             "/Episodes/Details" => new("留言", episodesByComments, AllowEmpty: true),

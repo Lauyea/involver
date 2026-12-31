@@ -1170,6 +1170,7 @@ static class PageParameterReader
     public static readonly IReadOnlyDictionary<string, string> OwnDataPages = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
         ["/Lists"] = "deleted 只在自己最近刪除的清單裡找，用來顯示「復原」",
+        ["/Novels/Join/{token}"] = "用邀請連結的隨機代碼存取，拿到連結的會員本來就能加入（Issue #396）",
     };
 
     private static readonly string[] IdTypes = ["int", "int?", "string", "string?", "Guid", "Guid?"];
@@ -1453,6 +1454,7 @@ static class VisibilityTable
         new("/Involvings/InvolveNovel", HiddenKind.Novel, "/Involvings/InvolveNovel?id={0}"),
         new("/Creator/Work", HiddenKind.Novel, "/Creator/Work?id={0}"),
         new("/Creator/Recruitment", HiddenKind.Novel, "/Creator/Recruitment?novelId={0}"),
+        new("/Creator/NovelMembers", HiddenKind.Novel, "/Creator/NovelMembers?novelId={0}"),
         new("/api/v1/comments", HiddenKind.Novel, "/api/v1/comments?from=Novels&fromID={0}&page=1", IsDetail: true),
         new("/api/Views/Daily", HiddenKind.Novel, "/api/Views/Daily?type=novel&id={0}"),
         new("/api/Views/GetNovelViews/{id}", HiddenKind.Novel, "/api/Views/GetNovelViews/{0}"),
@@ -1504,6 +1506,7 @@ static class VisibilityTable
     /// </summary>
     public static readonly IReadOnlyDictionary<string, string> SkippedEntries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
     {
+        ["/Novels/Join/{token}"] = "用邀請連結的隨機代碼存取，拿到連結的會員會看到作品標題",
         ["/Creator/SeriesNovel"] = "兩個 id 都要是自己的，在「越權（頁面）」檢查",
         ["/Preview/{token?}"] = "試閱用密碼存取，和作品無關",
         ["/api/v1/previews/{token}/status"] = "試閱用密碼存取，和作品無關",

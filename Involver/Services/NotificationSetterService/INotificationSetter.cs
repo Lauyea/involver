@@ -114,6 +114,32 @@ namespace Involver.Services.NotificationSetterService
         Task ForCoreReaderRemovedAsync(string readerId, int seriesId, string seriesTitle, CancellationToken cancellationToken = default);
 
         /// <summary>
+        /// 有人用邀請連結加入作品時，通知作者（Issue #396）
+        /// </summary>
+        /// <param name="authorId">作者</param>
+        /// <param name="memberId">新成員</param>
+        /// <param name="novelId">小說 ID</param>
+        /// <param name="novelTitle">小說標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForNovelMemberJoinedAsync(string authorId, string memberId, int novelId, string novelTitle, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 私人房間改成公開時，通知所有成員（Issue #396）
+        /// </summary>
+        /// <param name="novelId">小說 ID</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForNovelOpenedAsync(int novelId, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 作者移除成員時，通知本人（Issue #396）。作品可能已經看不到，所以連到作者的個人檔案
+        /// </summary>
+        /// <param name="memberId">被移除的成員</param>
+        /// <param name="authorId">作者</param>
+        /// <param name="novelTitle">小說標題</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        Task ForNovelMemberRemovedAsync(string memberId, string authorId, string novelTitle, CancellationToken cancellationToken = default);
+
+        /// <summary>
         /// 核心讀者投稿角色時，通知作者（Issue #340）
         /// </summary>
         /// <param name="authorId">支線的作者</param>

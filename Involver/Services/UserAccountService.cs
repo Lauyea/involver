@@ -162,6 +162,11 @@ public class UserAccountService(
             .Where(c => c.ProfileId == user.Id)
             .ExecuteDeleteAsync(cancellationToken);
 
+        // 作品的成員身分（Issue #396）：刪除後不占成員名額
+        await context.NovelMembers
+            .Where(m => m.ProfileId == user.Id)
+            .ExecuteDeleteAsync(cancellationToken);
+
         // 角色投稿（Issue #340）：沒有採用的投稿作者不能使用，跟著帳號刪除；採用的角色依授權保留，原創者顯示匿名化後的名稱
         await context.CharacterSubmissions
             .Where(s => s.ProfileId == user.Id && s.Status != CharacterSubmissionStatus.Adopted)
