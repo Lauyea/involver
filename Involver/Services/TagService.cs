@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Services;
 
 using Involver.Authorization.Tag;
 using Involver.Helpers;
@@ -151,20 +152,7 @@ public class TagService(ApplicationDbContext context, IMemoryCache cache = null)
 
         foreach (var item in requested)
         {
-            // 比對用資料庫的定序，與 Unique 索引一致
-            var existing = await context.Tags
-                .FirstOrDefaultAsync(t => t.NormalizedName == item.NormalizedName, cancellationToken);
-
-            // 舊資料的 NormalizedName 是 migration 用 SQL 近似算出來的，可能和程式算的不同；名稱完全相同時仍視為同一個標籤
-            existing ??= await context.Tags
-                .FirstOrDefaultAsync(t => t.Name == item.Name, cancellationToken);
-
-            // 別名自動換成正式標籤
-            existing ??= await context.TagAliases
-                .Where(a => a.NormalizedName == item.NormalizedName)
-                .Select(a => a.Tag)
-                .FirstOrDefaultAsync(cancellationToken);
-
+            var existing = await FindExistingTagAsync(item.Name, item.NormalizedName, cancellationToken);
             if (existing == null)
             {
                 newNames.Add(item);
@@ -198,8 +186,32 @@ public class TagService(ApplicationDbContext context, IMemoryCache cache = null)
             return TagResolveResult.Fail("帳號已被封鎖，不能新增標籤");
         }
 
+        // 一般作者有每日上限：檢查與寫入放在同一個交易，並鎖住作者的資料列，同時送出的表單才會一個一個算
+        await using var transaction = level == TagAuthorLevel.Author && context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
         if (level == TagAuthorLevel.Author)
         {
+            // 不改值的 UPDATE，鎖到交易結束（和免費投票的做法相同）
+            await context.Profiles
+                .Where(p => p.ProfileID == profileId)
+                .ExecuteUpdateAsync(s => s.SetProperty(p => p.UsedCoins, p => p.UsedCoins), cancellationToken);
+
+            // 等待鎖定時，同一位作者的另一個表單可能已經新增了同名的標籤
+            foreach (var item in newNames.ToList())
+            {
+                var added = await FindExistingTagAsync(item.Name, item.NormalizedName, cancellationToken);
+                if (added != null)
+                {
+                    newNames.Remove(item);
+                    if (tags.All(t => t.TagId != added.TagId))
+                    {
+                        tags.Add(added);
+                    }
+                }
+            }
+
             var today = DateTime.Today;
             var createdToday = await context.Tags
                 .Where(t => t.CreatorProfileID == profileId && t.CreateTime >= today)
@@ -251,7 +263,42 @@ public class TagService(ApplicationDbContext context, IMemoryCache cache = null)
             compared.Add((item.Name, item.NormalizedName));
         }
 
+        if (level == TagAuthorLevel.Author)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+        }
+
         return new TagResolveResult { Tags = tags, CreatedTags = createdTags };
+    }
+
+    /// <summary>
+    /// 依名稱找現有的標籤，輸入的是別名時換成正式標籤
+    /// </summary>
+    /// <param name="name">顯示名稱</param>
+    /// <param name="normalizedName">統一格式後的名稱</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>標籤；沒有時為 null</returns>
+    private async Task<Tag> FindExistingTagAsync(string name, string normalizedName, CancellationToken cancellationToken)
+    {
+        // 比對用資料庫的定序，與 Unique 索引一致
+        var existing = await context.Tags
+            .FirstOrDefaultAsync(t => t.NormalizedName == normalizedName, cancellationToken);
+
+        // 舊資料的 NormalizedName 是 migration 用 SQL 近似算出來的，可能和程式算的不同；名稱完全相同時仍視為同一個標籤
+        existing ??= await context.Tags
+            .FirstOrDefaultAsync(t => t.Name == name, cancellationToken);
+
+        // 別名自動換成正式標籤
+        existing ??= await context.TagAliases
+            .Where(a => a.NormalizedName == normalizedName)
+            .Select(a => a.Tag)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return existing;
     }
 
     /// <inheritdoc />
@@ -271,12 +318,14 @@ public class TagService(ApplicationDbContext context, IMemoryCache cache = null)
         var promoted = 0;
         foreach (var tagId in pendingIds)
         {
-            // Union 會去掉重複，得到不同作者的數量
+            // Union 會去掉重複，得到不同作者的數量；只算所有人都看得到的作品
             var authorCount = await context.Novels
-                .Where(n => !n.IsDeleted && n.Tags.Any(t => t.TagId == tagId))
+                .WhereReadable(ContentViewer.Anonymous)
+                .Where(n => n.Tags.Any(t => t.TagId == tagId))
                 .Select(n => n.ProfileID)
                 .Union(context.Articles
-                    .Where(a => !a.IsDeleted && a.Tags.Any(t => t.TagId == tagId))
+                    .WhereReadable(ContentViewer.Anonymous)
+                    .Where(a => a.Tags.Any(t => t.TagId == tagId))
                     .Select(a => a.ProfileID))
                 .CountAsync(cancellationToken);
 
