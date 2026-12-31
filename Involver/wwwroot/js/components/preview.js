@@ -186,10 +186,15 @@ const app = createApp({
             });
         },
 
+        /**
+         * 把 API 的時間換算成讀者的當地時間。API 給的是 UTC，但字串沒有標時區，直接解析會被當成當地時間
+         * @param {string} dateString - 例如 2027-01-07T05:58:00
+         * @returns {string} 當地時間；沒有值時為空字串
+         */
         formatDate(dateString) {
             if (!dateString) return '';
-            const date = new Date(dateString);
-            return date.toLocaleString();
+            const hasTimeZone = /(?:Z|[+-]\d{2}:\d{2})$/.test(dateString);
+            return new Date(hasTimeZone ? dateString : `${dateString}Z`).toLocaleString();
         }
     }
 });

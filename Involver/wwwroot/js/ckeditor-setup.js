@@ -48,6 +48,23 @@ import {
 import zhTranslations from 'ckeditor5/translations/zh.js';
 
 /**
+ * 載入內容時把嵌入影片的 iframe 還原成編輯器的媒體元素。
+ * MediaEmbed 只認得外層的 data-oembed-url，但伺服器消毒後的內容不保留這個屬性，再次編輯時影片會不見。
+ * 只還原 MediaEmbed 支援的網址，其他 iframe 照舊會被編輯器去掉。
+ * @param {ClassicEditor} editor - 建立中的編輯器
+ */
+function RestoreEmbeddedMedia(editor) {
+  editor.conversion.for('upcast').elementToElement({
+    view: 'iframe',
+    model: (viewElement, { writer }) => {
+      const url = viewElement.getAttribute('src');
+      const { registry } = editor.plugins.get('MediaEmbedEditing');
+      return url && registry.hasMedia(url) ? writer.createElement('media', { url }) : null;
+    }
+  });
+}
+
+/**
  * 編輯器載入的外掛。
  * 對應舊版 Online Builder 打包的外掛組合；圖片只開放以網址插入，上傳功能尚未串接。
  */
@@ -79,6 +96,7 @@ const PLUGINS = [
   Paragraph,
   PastePlainText,
   RemoveFormat,
+  RestoreEmbeddedMedia,
   SourceEditing,
   Strikethrough,
   Style,
