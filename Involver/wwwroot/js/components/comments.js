@@ -143,6 +143,8 @@ const createCommentSectionApp = (el) => createApp({
             isFullEditor: false,
             /** @type {string} - 簡單輸入框的內容（純文字） */
             newCommentText: '',
+            /** @type {boolean} - 評論送出中，避免連點建立兩則 */
+            isCreatingComment: false,
             inlineEditors: {}, // For inline editing, keyed by commentID
             newCommentDice: {
                 rollTimes: 0,
@@ -159,6 +161,8 @@ const createCommentSectionApp = (el) => createApp({
             isLoadingMessages: false,
             /** @type {string} - The content of the new message being typed in the modal form. */
             newMessageContent: '',
+            /** @type {boolean} - 留言送出中，避免連點建立兩則 */
+            isCreatingMessage: false,
             /** @type {boolean} - 目前的使用者是作品作者，可以在自己的留言開放安價（Issue #403） */
             canOpenAnka: false,
             /** @type {{enabled: boolean, deadline: string}} - 新增評論時的開放安價設定 */
@@ -748,7 +752,7 @@ const createCommentSectionApp = (el) => createApp({
          * @param {boolean} [ignoreDiceSyntax=false] - 作者選「照樣送出」時為 true，不再檢查
          */
         async createCommentFromModalAsync(ignoreDiceSyntax = false) {
-            if (this.isFullEditor && !this.mainEditor) return;
+            if (this.isCreatingComment || (this.isFullEditor && !this.mainEditor)) return;
             const content = this.isFullEditor ? this.mainEditor.data.get() : this.newCommentText.trim();
             if (!content) {
                 alert('內容不能為空。');
@@ -784,13 +788,19 @@ const createCommentSectionApp = (el) => createApp({
 
             this.diceSyntaxIssues = [];
             const isCreatingVoting = this.isFullEditor && this.canOpenAnka && this.isNewCommentWithVoting;
-            const createdId = await this.createCommentAsync(content);
-            if (createdId === null) return;
+            // 視窗關完才能再送出，關閉動畫期間也不會送出第二則
+            this.isCreatingComment = true;
+            try {
+                const createdId = await this.createCommentAsync(content);
+                if (createdId === null) return;
 
-            await hideModalAsync(this.$refs.commentModal);
-            // 評論已經送出，接著設定投票；作者取消的話，之後可以從評論的「更多操作」再新增（Issue #426）
-            if (isCreatingVoting) {
-                this.showCreateVoting({ commentID: createdId });
+                await hideModalAsync(this.$refs.commentModal);
+                // 評論已經送出，接著設定投票；作者取消的話，之後可以從評論的「更多操作」再新增（Issue #426）
+                if (isCreatingVoting) {
+                    this.showCreateVoting({ commentID: createdId });
+                }
+            } finally {
+                this.isCreatingComment = false;
             }
         },
         /**
@@ -921,8 +931,8 @@ const createCommentSectionApp = (el) => createApp({
                     notifyAnkaChanged();
                 }
 
-                // Use the new total pages from the API response
-                await this.getCommentsAsync(data.newTotalPages || 1);
+                // 載入新評論所在的頁，由伺服器依目前的排序計算。依讚數排序時伺服器算不出來，新評論沒有讚，排在最後一頁
+                await this.getCommentsAsync(data.newTotalPages || 1, data.comment.commentID);
 
                 // After the DOM updates, scroll to and highlight the new comment
                 this.$nextTick(() => {
@@ -992,6 +1002,7 @@ const createCommentSectionApp = (el) => createApp({
          * Submits a new message for the current comment.
          */
         async createNewMessageAsync() {
+            if (this.isCreatingMessage) return;
             if (!this.newMessageContent.trim()) {
                 alert('訊息內容不能為空');
                 return;
@@ -1002,6 +1013,7 @@ const createCommentSectionApp = (el) => createApp({
                 alert('安價已截止，這則內容沒有送出。要當成一般留言的話，請再按一次「送出」。');
                 return;
             }
+            this.isCreatingMessage = true;
             try {
                 const response = await fetch('/api/v1/messages', {
                     method: 'POST',
@@ -1042,6 +1054,8 @@ const createCommentSectionApp = (el) => createApp({
             } catch (error) {
                 console.error(error);
                 alert('無法新增訊息');
+            } finally {
+                this.isCreatingMessage = false;
             }
         },
         /**
