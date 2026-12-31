@@ -46,23 +46,23 @@ namespace Involver.Areas.Identity.Pages.Account
             public string Email { get; set; }
         }
 
-        public async Task<IActionResult> OnPostAsync()
+        /// <summary>
+        /// 帳號存在而且驗證過 Email 時寄出重設密碼信
+        /// </summary>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>確認頁；Email 格式不正確時留在原頁</returns>
+        public async Task<IActionResult> OnPostAsync(CancellationToken cancellationToken = default)
         {
             if (ModelState.IsValid)
             {
                 var user = await _userManager.FindByEmailAsync(Input.Email);
-                if (user == null || !(await _userManager.IsEmailConfirmedAsync(user)))
+                if (user != null && await _userManager.IsEmailConfirmedAsync(user))
                 {
-                    // Don't reveal that the user does not exist or is not confirmed
-                    return RedirectToPage("./ForgotPasswordConfirmation");
+                    // 寄送失敗時 EmailSender 會寫 log
+                    await _accountEmails.SendPasswordResetAsync(user, cancellationToken);
                 }
 
-                if (!await _accountEmails.SendPasswordResetAsync(user, HttpContext.RequestAborted))
-                {
-                    ModelState.AddModelError(string.Empty, "重設密碼信寄送失敗，請稍後再試一次。");
-                    return Page();
-                }
-
+                // 不論帳號存不存在、信有沒有寄成功，都顯示同一頁
                 return RedirectToPage("./ForgotPasswordConfirmation");
             }
 

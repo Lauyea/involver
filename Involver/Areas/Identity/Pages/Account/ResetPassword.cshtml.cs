@@ -86,8 +86,9 @@ namespace Involver.Areas.Identity.Pages.Account
             var user = await _userManager.FindByEmailAsync(Input.Email);
             if (user == null)
             {
-                // Don't reveal that the user does not exist
-                return RedirectToPage("./ResetPasswordConfirmation");
+                // 找不到帳號時，和連結無效顯示相同的錯誤
+                ModelState.AddModelError(string.Empty, _userManager.ErrorDescriber.InvalidToken().Description);
+                return Page();
             }
 
             // UserManager 與 _context 是同一個 DbContext，密碼與外部登入在同一個交易內更新

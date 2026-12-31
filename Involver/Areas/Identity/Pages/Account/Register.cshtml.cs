@@ -146,7 +146,17 @@ namespace Involver.Areas.Identity.Pages.Account
                         return LocalRedirect(returnUrl);
                     }
                 }
-                foreach (var error in result.Errors)
+
+                var otherErrors = result.Errors.Where(e => e.Code != nameof(IdentityErrorDescriber.DuplicateEmail)).ToList();
+                if (otherErrors.Count == 0)
+                {
+                    // Email 已經有帳號：顯示和註冊成功相同的頁面，只在信裡告訴信箱的主人
+                    var owner = await _userManager.FindByEmailAsync(Input.Email);
+                    var noticeSent = owner == null || await _accountEmails.SendAlreadyRegisteredAsync(owner, CancellationToken.None);
+                    return RedirectToPage("RegisterConfirmation", new { sendFailed = !noticeSent });
+                }
+
+                foreach (var error in otherErrors)
                 {
                     ModelState.AddModelError(string.Empty, error.Description);
                 }

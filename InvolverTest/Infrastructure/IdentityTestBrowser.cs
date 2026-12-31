@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Common;
+
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
@@ -95,9 +97,17 @@ namespace InvolverTest.Infrastructure
         /// </summary>
         /// <param name="provider">外部登入的名稱</param>
         /// <param name="providerKey">外部帳號的 ID</param>
-        public void ReturnFromExternalLogin(string provider, string providerKey)
+        /// <param name="verifiedEmail">外部登入服務驗證過的 Email；沒有提供時為 null</param>
+        public void ReturnFromExternalLogin(string provider, string providerKey, string? verifiedEmail = null)
         {
-            var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, providerKey)], provider));
+            List<Claim> claims = [new Claim(ClaimTypes.NameIdentifier, providerKey)];
+            if (verifiedEmail != null)
+            {
+                claims.Add(new Claim(ClaimTypes.Email, verifiedEmail));
+                claims.Add(new Claim(ExternalLoginClaims.EmailVerified, "true"));
+            }
+
+            var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, provider));
             var properties = new AuthenticationProperties(new Dictionary<string, string?> { ["LoginProvider"] = provider });
             _tickets[IdentityConstants.ExternalScheme] = new AuthenticationTicket(principal, properties, IdentityConstants.ExternalScheme);
         }

@@ -45,9 +45,27 @@ public class AccountEmailService(
             paragraphs: ["感謝你註冊 Involver！請點下面的按鈕完成 Email 驗證，驗證之後就能登入，開始閱讀與創作。"],
             buttonText: "驗證電子郵件",
             actionUrl: url,
-            ignoreNote: "如果你沒有註冊 Involver，請忽略這封信，這個帳號不會被啟用。");
+            notes: [LinkLifetimeNote, "如果你沒有註冊 Involver，請忽略這封信，這個帳號不會被啟用。"]);
 
         return await SendAsync(user.Email, "驗證你的 Involver 電子郵件", model, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> SendAlreadyRegisteredAsync(InvolverUser user, CancellationToken cancellationToken = default)
+    {
+        var model = CreateModel(
+            preheader: "這個 Email 已經有 Involver 帳號，不用重新註冊。",
+            title: "你已經有 Involver 帳號",
+            paragraphs:
+            [
+                "有人用這個 Email 註冊 Involver，但這個 Email 已經有帳號，所以沒有建立新的帳號。",
+                "如果是你，請直接登入。忘記密碼，或帳號還沒有完成 Email 驗證時，登入頁有「忘記密碼？」與「沒收到驗證信？」可以使用。",
+            ],
+            buttonText: "前往登入",
+            actionUrl: BuildUrl("/Account/Login", new { area = "Identity" }),
+            notes: ["如果不是你，請忽略這封信，你的帳號沒有任何改變。"]);
+
+        return await SendAsync(user.Email, "你已經有 Involver 帳號", model, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -67,7 +85,7 @@ public class AccountEmailService(
             ],
             buttonText: "重設密碼",
             actionUrl: url,
-            ignoreNote: "如果你沒有申請重設密碼，請忽略這封信，你的密碼不會改變。");
+            notes: [LinkLifetimeNote, "如果你沒有申請重設密碼，請忽略這封信，你的密碼不會改變。"]);
 
         return await SendAsync(user.Email, "重設你的 Involver 密碼", model, cancellationToken);
     }
@@ -84,7 +102,7 @@ public class AccountEmailService(
             paragraphs: ["你申請把 Involver 帳號的 Email 改成這個信箱。請點下面的按鈕完成變更。"],
             buttonText: "確認變更",
             actionUrl: url,
-            ignoreNote: "如果你沒有申請變更 Email，請忽略這封信，帳號的 Email 不會改變。");
+            notes: [LinkLifetimeNote, "如果你沒有申請變更 Email，請忽略這封信，帳號的 Email 不會改變。"]);
 
         return await SendAsync(newEmail, "確認你的 Involver 新電子郵件", model, cancellationToken);
     }
@@ -115,16 +133,16 @@ public class AccountEmailService(
     }
 
     /// <summary>
-    /// 建立信件內容，加上共用的稱呼、有效期限與頁尾。
+    /// 建立信件內容，加上共用的稱呼與頁尾。
     /// </summary>
     /// <param name="preheader">收件匣預覽文字</param>
     /// <param name="title">標題</param>
     /// <param name="paragraphs">說明段落</param>
     /// <param name="buttonText">按鈕文字</param>
     /// <param name="actionUrl">按鈕網址</param>
-    /// <param name="ignoreNote">「不是本人操作可以忽略」的說明</param>
+    /// <param name="notes">補充說明：連結的有效期限、「不是本人操作可以忽略」</param>
     /// <returns>信件內容</returns>
-    private ActionEmailViewModel CreateModel(string preheader, string title, IReadOnlyList<string> paragraphs, string buttonText, string actionUrl, string ignoreNote)
+    private ActionEmailViewModel CreateModel(string preheader, string title, IReadOnlyList<string> paragraphs, string buttonText, string actionUrl, IReadOnlyList<string> notes)
     {
         var request = httpContextAccessor.HttpContext!.Request;
 
@@ -137,7 +155,7 @@ public class AccountEmailService(
             Paragraphs = paragraphs,
             ButtonText = buttonText,
             ActionUrl = actionUrl,
-            Notes = [LinkLifetimeNote, ignoreNote],
+            Notes = notes,
             SiteUrl = $"{request.Scheme}://{request.Host}/",
             SupportEmail = options.Value.SenderAddress,
         };

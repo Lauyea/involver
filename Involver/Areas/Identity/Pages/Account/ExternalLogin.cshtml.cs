@@ -121,6 +121,12 @@ namespace Involver.Areas.Identity.Pages.Account
             {
                 return RedirectToPage("./Lockout");
             }
+            if (result.IsNotAllowed)
+            {
+                // 已經用這個外部登入註冊過，只差 Email 驗證，不用再填一次註冊表單
+                ErrorMessage = "這個帳號還沒有完成 Email 驗證。請點驗證信中的按鈕，或重新寄送驗證信。";
+                return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
+            }
             else
             {
                 // 還沒有帳號：暫停註冊時不讓外部登入建立新帳號，已連結的帳號在上面已經登入
@@ -197,9 +203,27 @@ namespace Involver.Areas.Identity.Pages.Account
                         return RedirectToPage("./RegisterConfirmation", new { sendFailed = !emailSent });
                     }
                 }
-                foreach (var error in result.Errors)
+
+                var otherErrors = result.Errors.Where(e => e.Code != nameof(IdentityErrorDescriber.DuplicateEmail)).ToList();
+                var isEmailTaken = otherErrors.Count < result.Errors.Count();
+                if (isEmailTaken && emailVerifiedByProvider)
                 {
-                    ModelState.AddModelError(string.Empty, error.Description);
+                    // 外部登入服務已經確認 Email 是本人的，可以直接說明
+                    ModelState.AddModelError("Input.Email", "這個 Email 已經有帳號。請先用原本的方式登入，再到帳號管理的「外部登入」連結；忘記密碼時可以先重設密碼。");
+                }
+                else if (isEmailTaken && otherErrors.Count == 0)
+                {
+                    // Email 已經有帳號：顯示和註冊成功相同的頁面，只在信裡告訴信箱的主人
+                    var owner = await _userManager.FindByEmailAsync(Input.Email);
+                    var noticeSent = owner == null || await _accountEmails.SendAlreadyRegisteredAsync(owner, CancellationToken.None);
+                    return RedirectToPage("./RegisterConfirmation", new { sendFailed = !noticeSent });
+                }
+                else
+                {
+                    foreach (var error in otherErrors)
+                    {
+                        ModelState.AddModelError(string.Empty, error.Description);
+                    }
                 }
             }
 
