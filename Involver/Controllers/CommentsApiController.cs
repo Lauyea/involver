@@ -583,22 +583,25 @@ public class CommentsApiController(
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "這則評論已被封鎖，不能刪除。" });
         }
 
+        // Agrees 對留言與回覆的 FK 是 NO ACTION（避免與 Profile 形成多重串聯刪除路徑），
+        // 要先刪掉這則留言及其回覆的按讚，否則有人按過讚的留言會刪除失敗
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+
+        // 安價的截止與抽選、新增投票都會先鎖同一則評論，鎖住之後才檢查能不能刪除
+        if (!await context.LockCommentAsync(id, cancellationToken))
+        {
+            return NotFound();
+        }
+
+        await context.Entry(comment).ReloadAsync(cancellationToken);
+
         // 安價截止後，底下有安價的留言不能刪除（管理員也一樣），違規內容改用封鎖（Issue #403）
         if (await ankaService.IsCommentLockedAsync(comment, cancellationToken))
         {
             return BadRequest(new { error = "安價截止後不能刪除這則留言，違規內容請用封鎖。" });
         }
 
-        // Agrees 對留言與回覆的 FK 是 NO ACTION（避免與 Profile 形成多重串聯刪除路徑），
-        // 要先刪掉這則留言及其回覆的按讚，否則有人按過讚的留言會刪除失敗
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-
         // 有投票的評論不能刪除（管理員也一樣）：讀者可能花了 In 幣，違規內容改用封鎖（Issue #426）
-        if (!await context.LockCommentAsync(id, cancellationToken))
-        {
-            return NotFound();
-        }
-
         if (await context.Votings.AnyAsync(v => v.CommentID == id, cancellationToken))
         {
             return BadRequest(new { error = "有投票的評論不能刪除，違規內容請用封鎖。" });

@@ -456,6 +456,27 @@ namespace InvolverTest.Controllers
         }
 
         [Test]
+        public async Task DeleteComment_WhenAnkaClosedMeanwhile_ReturnsBadRequestAndKeepsComment()
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>安價</p>", withTextDice: false);
+            await using (var setup = _database.CreateContext())
+            {
+                (await setup.Comments.SingleAsync()).AnkaDeadline = System.DateTime.Now.AddDays(1);
+                setup.Messages.Add(new Message { CommentID = commentId, ProfileID = ReaderId, Content = "往北走", IsAnka = true });
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContextWithChangeBeforeTransaction(
+                other => other.Comments.Single().AnkaDeadline = System.DateTime.Now.AddSeconds(-1));
+
+            var result = await CreateController(context).DeleteCommentAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<BadRequestObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Messages.CountAsync(m => m.CommentID == commentId), Is.EqualTo(1));
+        }
+
+        [Test]
         public async Task DeleteComment_WithVoting_ReturnsBadRequestAndKeepsCommentAndVoting()
         {
             int commentId = await AddCommentWithVotingAsync();
