@@ -101,7 +101,9 @@ namespace InvolverTest.Pages.Involvings
         {
             using (var context = _database.CreateContext())
             {
-                await PostAsync(context, action, ReaderId);
+                var result = await PostAsync(context, action, ReaderId);
+
+                Assert.That(result, Is.InstanceOf<RedirectToPageResult>(), "成功後轉址，重新整理不會再送出一次");
             }
 
             using var check = _database.CreateContext();
