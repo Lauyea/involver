@@ -137,6 +137,9 @@ services.AddMvc()
         // 帳號管理：每次都確認登入狀態仍然有效，頁面續期登入狀態時才不會延長已經失效的登入
         options.Conventions.AddAreaFolderApplicationModelConvention("Identity", "/Account/Manage",
             model => model.Filters.Add(new TypeFilterAttribute<CurrentSignInPageFilter>()));
+        // 後台：每次都確認登入狀態仍然有效，角色變更後不能再用舊的登入狀態操作
+        options.Conventions.AddAreaFolderApplicationModelConvention("Admin", "/",
+            model => model.Filters.Add(new TypeFilterAttribute<CurrentSignInPageFilter>()));
     });
 
 services.AddAuthorization(AdminPolicies.Configure);
