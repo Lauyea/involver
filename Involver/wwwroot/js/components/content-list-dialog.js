@@ -259,10 +259,10 @@ const mountDialog = () => createApp({
           redirectToLogin();
           return;
         }
-        if (list === null && error.response?.status === 409) {
-          // 清單數量已達上限：顯示伺服器的說明
+        if (list === null && [409, 429].includes(error.response?.status)) {
+          // 清單數量已達上限，或操作太頻繁：顯示伺服器的說明
           const body = await error.response.json().catch(() => null);
-          this.error = body?.error ?? '清單數量已達上限';
+          this.error = body?.error ?? '建立清單失敗，請稍後再試';
           return;
         }
         this.error = list === null ? '建立清單失敗，請稍後再試' : '清單已建立，但加入作品失敗，請再勾選一次';

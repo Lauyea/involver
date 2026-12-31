@@ -17,6 +17,7 @@ namespace Involver.Controllers
     /// 分享不給獎勵，也不記錄分享者是誰
     /// </summary>
     [AllowAnonymous]
+    [MemberWriteGroup(MemberWriteGroup.Reading)]
     [Route("api/shares")]
     [ApiController]
     [AutoValidateAntiforgeryToken]

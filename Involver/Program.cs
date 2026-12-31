@@ -232,10 +232,12 @@ services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = RateLimitRejection.OnRejectedAsync;
     // 未登入流量依 IP 限流，擋下不理會 robots.txt 的爬蟲；登入的使用者不限制
+    // 登入會員的寫入 API 依會員 ID 限流
     // 建立試閱另外有每 10 分鐘的上限；放在全域這一層，和頁面上的每日上限各自計數
     options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
         AnonymousRateLimiter.Create(
             builder.Configuration.GetValue(AnonymousRateLimiter.PermitPerMinuteConfigKey, AnonymousRateLimiter.DefaultPermitPerMinute)),
+        MemberWriteLimiter.Create(builder.Configuration.GetValue(MemberWriteLimiter.EnabledConfigKey, true)),
         RateLimitPolicies.CreateExtraLimiter(RateLimitPolicies.PreviewCreate, 10, TimeSpan.FromMinutes(10)));
     options.AddPolicy(RateLimitPolicies.PreviewAuth, httpContext =>
     {

@@ -27,12 +27,12 @@ const announce = (message) => {
 const isUnauthorized = (error) => error.message.endsWith(' 401');
 
 /**
- * 清單數量已達上限（409）時伺服器的說明
+ * 清單數量已達上限（409）或操作太頻繁（429）時伺服器的說明
  * @param {Error} error - sendJsonAsync 的錯誤
- * @returns {Promise<string|null>} 說明；不是這個錯誤時為 null
+ * @returns {Promise<string|null>} 說明；不是這兩種錯誤時為 null
  */
 const getLimitMessageAsync = async (error) => {
-  if (error.response?.status !== 409) {
+  if (![409, 429].includes(error.response?.status)) {
     return null;
   }
 

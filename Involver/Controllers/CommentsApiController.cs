@@ -298,6 +298,7 @@ public class CommentsApiController(
     /// <param name="createDto">評論內容、所在的頁面、擲骰與開放安價的設定</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>新增的評論、評論的總頁數與解鎖的成就；內容太長時 400，作品不存在或不公開時 404</returns>
+    [MemberWriteGroup(MemberWriteGroup.Publish)]
     [HttpPost]
     [RequestSizeLimit(MaxRequestBytes)]
     public async Task<IActionResult> CreateCommentAsync([FromBody] CreateCommentDto createDto, CancellationToken cancellationToken)

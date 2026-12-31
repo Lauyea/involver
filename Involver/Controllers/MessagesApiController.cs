@@ -164,6 +164,7 @@ public class MessagesApiController(
     /// <param name="messageDto">評論 ID、內容與是否為安價</param>
     /// <param name="cancellationToken">取消權杖；回覆存檔後就不再使用，通知要送完</param>
     /// <returns>新增的回覆</returns>
+    [MemberWriteGroup(MemberWriteGroup.Publish)]
     [HttpPost]
     [Authorize]
     [RequestSizeLimit(MaxRequestBytes)]

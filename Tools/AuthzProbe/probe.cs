@@ -37,6 +37,7 @@
 //     DELETE 一律排在最後。共用的 Involver 裡有要保留的資料時，請用資料庫副本執行（見 run-involver skill），
 //     dev server 與 INVOLVER_DEV_CONNECTION 要指到同一個副本。
 //   - 未登入的請求每分鐘有上限（AnonymousRateLimiter），遇到 429 會等到可以再送，整個執行要三、四分鐘；只想看一部分時用 --filter。
+//   - 登入會員的寫入也有上限（MemberWriteLimiter）；同一天重複執行時，啟動網站前先設環境變數 RateLimiting__MemberWritesEnabled=false。
 //
 // 結束代碼：0 沒有失敗；1 有失敗的項目或無法執行；2 用法錯誤。
 

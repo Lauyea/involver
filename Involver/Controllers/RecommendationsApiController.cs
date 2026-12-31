@@ -178,6 +178,7 @@ public class RecommendationsApiController(
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
     [AllowBannedMember("閱讀時自動送出的紀錄")]
+    [MemberWriteGroup(MemberWriteGroup.Feed)]
     [HttpPost("impressions")]
     public async Task<IActionResult> CreateImpressionsAsync([FromBody] ImpressionsRequest request, CancellationToken cancellationToken)
     {
@@ -235,6 +236,7 @@ public class RecommendationsApiController(
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>204</returns>
     [AllowBannedMember("閱讀時自動送出的紀錄")]
+    [MemberWriteGroup(MemberWriteGroup.Feed)]
     [HttpPost("clicks")]
     public async Task<IActionResult> CreateClickAsync([FromBody] ClickRequest request, CancellationToken cancellationToken)
     {
