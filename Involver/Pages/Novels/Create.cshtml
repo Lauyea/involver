@@ -59,7 +59,7 @@
                         aria-expanded="@(Model.ShowAdvancedSettings ? "true" : "false")" aria-controls="advanced-settings">
                     <span class="editor-panel__toggle-text">
                         <span class="editor-panel__title">進階設定</span>
-                        <span class="editor-panel__summary" data-advanced-summary data-empty-text="系列與續作、付費限定、私人房間">系列與續作、付費限定、私人房間</span>
+                        <span class="editor-panel__summary" data-advanced-summary data-empty-text="系列與續作、付費限定、可見度與成員">系列與續作、付費限定、可見度與成員</span>
                     </span>
                     <i class="fas fa-chevron-down editor-panel__chevron" aria-hidden="true"></i>
                 </button>
@@ -74,13 +74,7 @@
                         </div>
                         <div id="prime-read-help" class="form-text">只有付費會員才能閱讀最新章節。付費會員尚未開放，目前所有人都能閱讀。</div>
                     </div>
-                    <div class="mb-3">
-                        <div class="form-check">
-                            <input class="form-check-input" asp-for="Novel.Block" data-summary="私人房間" aria-describedby="private-room-help" />
-                            <label class="form-check-label" asp-for="Novel.Block">私人房間</label>
-                        </div>
-                        <div id="private-room-help" class="form-text">不在列表顯示，只有拿到連結的人看得到。開啟後要提出申請才能取消。</div>
-                    </div>
+                    <partial name="_NovelAccessFieldsPartial" model="Model.AccessFields" />
                 </div>
             </div>
         </section>

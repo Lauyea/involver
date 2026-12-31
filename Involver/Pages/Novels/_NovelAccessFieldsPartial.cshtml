@@ -1,0 +1,43 @@
+@model Involver.Models.ViewModels.NovelAccessFieldsViewModel
+@using DataAccess.Common
+
+@*
+    小說新增、編輯頁的「誰能看」與「誰能發言」（Issue #396），放在進階設定裡。
+    預設值的 data-summary-text 是空字串，收合時不列入摘要。
+*@
+<fieldset class="mb-3">
+    <legend class="form-label fs-6 mb-2">可見度與成員</legend>
+    <div class="d-grid gap-3">
+        <div>
+            <label for="novel-visibility" class="form-label small text-body-secondary">誰能看</label>
+            <select id="novel-visibility" name="Novel.Visibility" class="form-select" data-summary="誰能看" aria-describedby="novel-visibility-help">
+                <option value="@NovelVisibility.Public" selected="@(Model.Visibility == NovelVisibility.Public)" data-summary-text="">公開：所有人都看得到</option>
+                <option value="@NovelVisibility.MembersOnly" selected="@(Model.Visibility == NovelVisibility.MembersOnly)" data-summary-text="只有成員">只有成員（私人房間）</option>
+            </select>
+            <div id="novel-visibility-help" class="form-text">
+                <ul class="mb-0 ps-3">
+                    <li>私人房間只有你、成員和網站管理者看得到，不會出現在列表、搜尋、推薦與排行。</li>
+                    <li>每個人最多同時有 @Parameters.MaxActivePrivateNovels 個還沒完結的私人房間。</li>
+                    <li>改成公開後，成員的留言也會公開，並通知所有成員。請在邀請時就說明之後會不會公開；沒有說明就公開，成員可以檢舉。</li>
+                    <li>改成私人後，不是成員的追蹤者就看不到作品。</li>
+                </ul>
+            </div>
+        </div>
+        <div>
+            <label for="novel-comment-policy" class="form-label small text-body-secondary">誰能發言</label>
+            <select id="novel-comment-policy" name="Novel.CommentPolicy" class="form-select" data-summary="誰能發言" aria-describedby="novel-comment-policy-help">
+                <option value="@NovelCommentPolicy.Everyone" selected="@(Model.CommentPolicy == NovelCommentPolicy.Everyone)" data-summary-text="">所有登入的人</option>
+                <option value="@NovelCommentPolicy.MembersOnly" selected="@(Model.CommentPolicy == NovelCommentPolicy.MembersOnly)" data-summary-text="只有成員">只有成員</option>
+            </select>
+            <div id="novel-comment-policy-help" class="form-text">限制評論、回覆與安價；公開的作品，其他人仍然可以投票。私人房間一律只有成員能發言。</div>
+        </div>
+        @if (Model.NovelId is { } novelId)
+        {
+            <a class="btn btn-outline-primary" asp-page="/Creator/NovelMembers" asp-route-novelId="@novelId"><i class="fas fa-user-group me-1" aria-hidden="true"></i>管理成員與邀請連結</a>
+        }
+        else
+        {
+            <p class="form-text mb-0">建立後，可以從作品頁的選單產生邀請連結。</p>
+        }
+    </div>
+</fieldset>

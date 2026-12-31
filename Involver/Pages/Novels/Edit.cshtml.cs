@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using System.Text.Json;
 
 using DataAccess.Common;
@@ -12,6 +13,7 @@ using Involver.Common;
 using Involver.Extensions;
 using Involver.Models.ViewModels;
 using Involver.Services;
+using Involver.Services.NotificationSetterService;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -29,7 +31,9 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ITagService tagService,
 ICategoryService categoryService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService,
+INovelMemberService memberService,
+INotificationSetter notificationSetter) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Novel Novel { get; set; }
@@ -92,17 +96,25 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     };
 
     /// <summary>
-    /// 進階設定（系列與續作、付費限定）有設定值時預設展開，避免作者以為沒有設定
+    /// 進階設定（系列與續作、付費限定、可見度與成員）有設定值時預設展開，避免作者以為沒有設定
     /// </summary>
     public bool ShowAdvancedSettings =>
         SeriesInput.SeriesId != null
         || SeriesInput.PrequelId != null
-        || Novel?.PrimeRead == true;
+        || Novel?.PrimeRead == true
+        || (AccessFields != null && (AccessFields.Visibility != NovelVisibility.Public || AccessFields.CommentPolicy != NovelCommentPolicy.Everyone));
+
+    /// <summary>
+    /// 誰能看、誰能發言（Issue #396）；只有作者能改，管理員編輯別人的作品時為 null，不顯示也不修改
+    /// </summary>
+    public NovelAccessFieldsViewModel AccessFields { get; private set; }
 
     /// <summary>
     /// 進階設定收合時，沒有設定值的話標題下方列出的項目
     /// </summary>
-    public string AdvancedSettingsHint => SeriesFields != null ? "系列與續作、付費限定" : "付費限定";
+    public string AdvancedSettingsHint => string.Join(
+        "、",
+        new[] { SeriesFields != null ? "系列與續作" : null, "付費限定", AccessFields != null ? "可見度與成員" : null }.Where(t => t != null));
 
 
     public async Task<IActionResult> OnGetAsync(int? id, CancellationToken cancellationToken)
@@ -139,6 +151,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         TagString = JsonSerializer.Serialize(tags);
         TagAuthorLevel = await tagService.GetAuthorLevelAsync(User, UserManager.GetUserId(User), cancellationToken);
         Categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
+        SetAccessFields(Novel.ProfileID, Novel);
         SeriesInput = new SeriesFieldsInput { SeriesId = Novel.SeriesId, PrequelId = Novel.PrequelNovelId };
         SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, Novel.ProfileID, Novel.NovelID, SeriesInput, cancellationToken);
 
@@ -177,6 +190,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
 
         // 系列與前作屬於作品的作者（管理員編輯時也是）；先載入，送出失敗重新顯示時欄位才不會消失
         SeriesFields = await seriesService.GetFieldsAsync(RecommendationContentType.Novel, novelToUpdate.ProfileID, id, SeriesInput, cancellationToken);
+        SetAccessFields(novelToUpdate.ProfileID, Novel);
 
         if (!ModelState.IsValid)
         {
@@ -216,12 +230,39 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 一般標籤裡的分類已併入分類
         var updatedTags = tagResult.Tags.Where(t => !t.IsCategoryFor(CategoryScope.Novel)).Concat(categoryResult.Categories).ToList();
 
+        // 只有作者能改可見度；管理員編輯時，表單就算帶了這兩個欄位也不採用
+        var previousVisibility = novelToUpdate.Visibility;
+        var wasActivePrivate = IsActivePrivate(novelToUpdate);
+        Expression<Func<Novel, object>>[] fields = [n => n.Introduction, n => n.PrimeRead, n => n.End, n => n.ImageUrl];
+        if (AccessFields != null)
+        {
+            fields = [.. fields, n => n.Visibility, n => n.CommentPolicy];
+        }
+
+        // 上限的檢查會鎖住作者的資料列，和存檔放在同一個交易，連點時不會超過
+        await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
+
         //Protect from overposting attacks
         if (await TryUpdateModelAsync<Novel>(
             novelToUpdate,
             "Novel",   // Prefix for form value.
-            n => n.Introduction, n => n.PrimeRead, n => n.End, n => n.ImageUrl))
+            fields))
         {
+            if (novelToUpdate.Visibility == NovelVisibility.MembersOnly && novelToUpdate.PrimeRead)
+            {
+                ErrorMessage = NovelAccessMessages.PrivatePrimeRead;
+                return Page();
+            }
+
+            // 公開改私人、取消完結都會多一個進行中的私人房間
+            if (!wasActivePrivate
+                && IsActivePrivate(novelToUpdate)
+                && !await memberService.HasPrivateSlotAsync(novelToUpdate.ProfileID, cancellationToken))
+            {
+                ErrorMessage = NovelAccessMessages.TooManyPrivateNovels;
+                return Page();
+            }
+
             //if (memoryStream.Length != 0)
             //{
             //    novelToUpdate.Image = memoryStream.ToArray();
@@ -236,6 +277,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             try
             {
                 await Context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -247,6 +289,12 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 {
                     throw;
                 }
+            }
+
+            if (previousVisibility == NovelVisibility.MembersOnly && novelToUpdate.Visibility == NovelVisibility.Public)
+            {
+                // 已經改成公開，通知不因作者離開頁面而中斷
+                await notificationSetter.ForNovelOpenedAsync(novelToUpdate.NovelID, CancellationToken.None);
             }
 
             await tagService.PromotePendingTagsAsync(updatedTags.Select(t => t.TagId), cancellationToken);
@@ -263,11 +311,33 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
             }
 
-            return RedirectToPage("./Index");
+            // 私人房間不在作品列表裡，回到作品頁
+            return novelToUpdate.Visibility == NovelVisibility.MembersOnly
+                ? RedirectToPage("./Details", new { id = novelToUpdate.NovelID })
+                : RedirectToPage("./Index");
         }
 
         return Page();
     }
+
+    /// <summary>
+    /// 作者編輯自己的作品時才顯示可見度的設定
+    /// </summary>
+    /// <param name="authorId">作品的作者</param>
+    /// <param name="novel">欄位目前的值</param>
+    private void SetAccessFields(string authorId, Novel novel)
+    {
+        AccessFields = authorId == UserManager.GetUserId(User)
+            ? new NovelAccessFieldsViewModel(novel.Visibility, novel.CommentPolicy, novel.NovelID)
+            : null;
+    }
+
+    /// <summary>
+    /// 是不是進行中的私人房間，和 <see cref="INovelMemberService.HasPrivateSlotAsync"/> 計算名額的條件一致
+    /// </summary>
+    /// <param name="novel">小說</param>
+    /// <returns>只有成員能看，而且沒有完結時為 true</returns>
+    private static bool IsActivePrivate(Novel novel) => novel.Visibility == NovelVisibility.MembersOnly && !novel.End;
 
     private bool NovelExists(int id)
     {

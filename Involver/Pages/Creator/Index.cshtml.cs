@@ -1,3 +1,4 @@
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Services;
 
@@ -32,6 +33,9 @@ public class IndexModel(ApplicationDbContext context, UserManager<InvolverUser> 
 
         /// <summary>是否被管理者隱藏</summary>
         public bool Block { get; init; }
+
+        /// <summary>是否為私人房間（只有成員能看，Issue #396）</summary>
+        public bool IsPrivate { get; init; }
 
         /// <summary>小說的更新時間</summary>
         public DateTime UpdateTime { get; init; }
@@ -85,6 +89,7 @@ public class IndexModel(ApplicationDbContext context, UserManager<InvolverUser> 
                 ImageUrl = n.ImageUrl,
                 End = n.End,
                 Block = n.Block,
+                IsPrivate = n.Visibility == NovelVisibility.MembersOnly,
                 UpdateTime = n.UpdateTime,
                 PublishedCount = n.Episodes!
                     .Count(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)),

@@ -17,6 +17,10 @@
     <div class="writing-item__body">
         <h3 class="writing-item__title h6">
             <a asp-area="" asp-page="/Novels/Details" asp-route-id="@Model.NovelId">@Model.Title</a>
+            @if (Model.IsPrivate)
+            {
+                <span class="badge text-bg-secondary ms-1">私人房間</span>
+            }
             @if (Model.Block)
             {
                 <span class="badge text-bg-danger ms-1">已被管理者隱藏</span>
