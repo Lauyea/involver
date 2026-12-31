@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.AchievementModel;
@@ -11,6 +12,8 @@ using DataAccess.Models.Recommendation;
 using Involver.Services;
 
 using InvolverTest.Infrastructure;
+
+using Microsoft.EntityFrameworkCore;
 
 using NSubstitute;
 
@@ -114,6 +117,84 @@ namespace InvolverTest.Services
                 ReachedEndAt = reachedEnd ? reachedEndAt : null,
             });
             context.SaveChanges();
+        }
+
+        /// <summary>
+        /// 私人房間裡的活動不計入（Issue #396）。改成公開後的數值大於 0，確認前面的 0 不是因為沒有資料
+        /// </summary>
+        /// <param name="metric">指標</param>
+        [TestCase(AchievementMetric.VotesCast)]
+        [TestCase(AchievementMetric.CoinsSpentOnVotes)]
+        [TestCase(AchievementMetric.CommentsPosted)]
+        [TestCase(AchievementMetric.AgreesGiven)]
+        [TestCase(AchievementMetric.AgreesReceived)]
+        [TestCase(AchievementMetric.MaxAgreesOnComment)]
+        [TestCase(AchievementMetric.FirstCommentOnEpisode)]
+        [TestCase(AchievementMetric.NovelsFollowed)]
+        [TestCase(AchievementMetric.DiceRolled)]
+        [TestCase(AchievementMetric.DiceCritical)]
+        [TestCase(AchievementMetric.DiceFumble)]
+        [TestCase(AchievementMetric.NovelsPublished)]
+        [TestCase(AchievementMetric.EpisodesPublished)]
+        [TestCase(AchievementMetric.WordsPublished)]
+        [TestCase(AchievementMetric.NovelsCompleted)]
+        [TestCase(AchievementMetric.EpisodesScheduled)]
+        [TestCase(AchievementMetric.TagsUsed)]
+        [TestCase(AchievementMetric.VotingsHosted)]
+        [TestCase(AchievementMetric.WeeklyPublishStreak)]
+        [TestCase(AchievementMetric.CreatorsSponsored)]
+        [TestCase(AchievementMetric.MonthlySponsor)]
+        [TestCase(AchievementMetric.SponsorshipsReceived)]
+        [TestCase(AchievementMetric.NovelCoinsReceived)]
+        public async Task GetValueAsync_ForActivityInPrivateNovels_CountsOnlyAfterTheyBecomePublic(AchievementMetric metric)
+        {
+            await SeedActivityInPrivateNovelsAsync();
+
+            var inPrivate = await GetValueAsync(metric);
+            using (var context = _database.CreateContext())
+            {
+                await context.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, NovelVisibility.Public));
+            }
+
+            var inPublic = await GetValueAsync(metric);
+
+            Assert.That(inPrivate, Is.Zero);
+            Assert.That(inPublic, Is.GreaterThan(0));
+        }
+
+        /// <summary>
+        /// 建立兩部私人房間，使用者和另一位會員在裡面做了各種活動：使用者自己的一部，以及對方的一部
+        /// </summary>
+        private async Task SeedActivityInPrivateNovelsAsync()
+        {
+            using var context = _database.CreateContext();
+            var own = AddNovel(context, end: true, ownerId: UserId);
+            var others = AddNovel(context);
+            own.Tags = [new Tag { Name = "標籤", NormalizedName = "標籤" }];
+            var ownEpisode = AddEpisode(context, own, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+            var othersEpisode = AddEpisode(context, others);
+            context.Votings.Add(new Voting { Title = "自己的投票", OwnerID = UserId, EpisodeID = ownEpisode.EpisodeID });
+            var option = new NormalOption { Content = "選項", OwnerID = OtherId };
+            context.Votings.Add(new Voting { Title = "對方的投票", OwnerID = OtherId, EpisodeID = othersEpisode.EpisodeID, NormalOptions = [option] });
+            context.Votes.Add(new Vote { OwnerID = UserId, Value = 5, NormalOption = option });
+
+            var comment = new Comment
+            {
+                Content = "評論",
+                ProfileID = UserId,
+                EpisodeID = othersEpisode.EpisodeID,
+                DiceRolledCount = 2,
+                Dices = [new Dice { Sides = 20, Value = 20 }, new Dice { Sides = 20, Value = 1 }],
+            };
+            var reply = new Message { Content = "回覆", ProfileID = OtherId, Comment = comment };
+            context.Messages.Add(reply);
+            context.Agrees.Add(new Agree { ProfileID = OtherId, Comment = comment });
+            context.Agrees.Add(new Agree { ProfileID = UserId, Message = reply });
+            context.Follows.Add(new Follow { FollowerID = UserId, NovelID = others.NovelID, NovelMonthlyInvolver = true });
+            context.Involvings.Add(new Involving { InvolverID = UserId, NovelID = others.NovelID, Value = 5, MonthlyValue = 5, TotalValue = 5 });
+            context.Involvings.Add(new Involving { InvolverID = OtherId, NovelID = own.NovelID, Value = 5, MonthlyValue = 5, TotalValue = 5 });
+            await context.SaveChangesAsync();
+            await context.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, NovelVisibility.MembersOnly));
         }
 
         [Test]

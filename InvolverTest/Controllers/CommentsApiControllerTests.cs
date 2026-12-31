@@ -48,10 +48,12 @@ namespace InvolverTest.Controllers
         private const string ForgedMarker = "<p class=\"dice-roll-info\">🎲 此評論有擲骰 3 次</p>";
 
         private SqliteTestDatabase _database = null!;
+        private IMissionService _missionService = null!;
 
         [SetUp]
         public void SetUp()
         {
+            _missionService = Substitute.For<IMissionService>();
             _database = new SqliteTestDatabase();
 
             using var context = _database.CreateContext();
@@ -713,6 +715,23 @@ namespace InvolverTest.Controllers
             Assert.That(await check.Agrees.CountAsync(), Is.EqualTo(works ? 1 : 0));
         }
 
+        [TestCase("open", 1)]
+        [TestCase("private-member", 0)]
+        public async Task CommentAndAgree_InPrivateNovel_DoNotCompleteMissions(string state, int expected)
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await SetStateAsync(state);
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, ReaderId);
+
+            await controller.CreateCommentAsync(new CreateCommentDto { Content = "<p>新的</p>", From = "episodes", FromID = EpisodeId }, CancellationToken.None);
+            await controller.ToggleAgreeAsync(commentId, CancellationToken.None);
+
+            await _missionService.Received(expected).CompleteAsync(ReaderId, MissionType.LeaveComment, Arg.Any<CancellationToken>());
+            await _missionService.Received(expected).CompleteAsync(AuthorId, MissionType.BeAgreed, Arg.Any<CancellationToken>());
+        }
+
         [TestCase("members-comment", false)]
         [TestCase("members-comment-member", true)]
         public async Task CommentEndpoints_WhenOnlyMembersCanComment_NonMembersCanStillAgree(string state, bool isMember)
@@ -850,7 +869,7 @@ namespace InvolverTest.Controllers
         /// <param name="userId">登入的使用者，預設是作者</param>
         /// <param name="notificationSetter">要檢查通知時傳入；預設是什麼都不做的替身</param>
         /// <param name="whileAuthorizing">檢查權限時執行的動作，這時 controller 已經讀出評論、還沒存檔</param>
-        private static CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null, Action? whileAuthorizing = null)
+        private CommentsApiController CreateController(ApplicationDbContext context, string userId = AuthorId, INotificationSetter? notificationSetter = null, Action? whileAuthorizing = null)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -883,7 +902,7 @@ namespace InvolverTest.Controllers
                 authorizationService,
                 notificationSetter ?? Substitute.For<INotificationSetter>(),
                 achievementService,
-                Substitute.For<IMissionService>(),
+                _missionService,
                 Substitute.For<ICoreReaderService>(),
                 new AnkaService(context, TimeProvider.System),
                 new VotingSummaryService(context, TimeProvider.System))

@@ -77,59 +77,63 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
                 .CountAsync(cancellationToken),
             AchievementMetric.EpisodeReadSoonAfterPublish => await CountReadsSoonAfterPublishAsync(profileId, cancellationToken),
             AchievementMetric.EpisodeReadLateNight => await CountReadsLateNightAsync(profileId, cancellationToken),
-            AchievementMetric.VotesCast => await context.Votes
-                .CountAsync(v => v.OwnerID == profileId, cancellationToken),
-            AchievementMetric.CoinsSpentOnVotes => (long)await context.Votes
-                .Where(v => v.OwnerID == profileId)
+            AchievementMetric.VotesCast => await OwnVotes(profileId)
+                .CountAsync(cancellationToken),
+            AchievementMetric.CoinsSpentOnVotes => (long)await OwnVotes(profileId)
                 .SumAsync(v => v.Value, cancellationToken),
-            // 投票與贊助都經過 CoinService.TrySpendAsync 累加，虛擬與實體 In 幣都算
+            // 投票與贊助都經過 CoinService.TrySpendAsync 累加，虛擬與實體 In 幣都算。
+            // 只有累計的總額，分不出花在私人房間的部分；花掉的是自己的 In 幣，不能靠互刷增加
             AchievementMetric.CoinsSpent => (long)await context.Profiles
                 .Where(p => p.ProfileID == profileId)
                 .Select(p => p.UsedCoins)
                 .FirstOrDefaultAsync(cancellationToken),
-            AchievementMetric.CommentsPosted => await context.Comments
-                .CountAsync(c => c.ProfileID == profileId, cancellationToken),
+            AchievementMetric.CommentsPosted => await OwnComments(profileId)
+                .CountAsync(cancellationToken),
             // 只算讚別人的留言與回覆，讚自己的不算（與 AgreesReceived 排除自己對稱）
-            AchievementMetric.AgreesGiven => await context.Agrees
-                .Where(a => a.ProfileID == profileId)
-                .CountAsync(a => (a.Comment != null && a.Comment.ProfileID != profileId)
-                    || (a.Message != null && a.Message.ProfileID != profileId), cancellationToken),
+            AchievementMetric.AgreesGiven => await CountAgreesGivenAsync(profileId, cancellationToken),
             AchievementMetric.AgreesReceived => await CountAgreesReceivedAsync(profileId, cancellationToken),
             AchievementMetric.MaxAgreesOnComment => await GetMaxAgreesOnCommentAsync(profileId, cancellationToken),
-            AchievementMetric.FirstCommentOnEpisode => await context.Comments
-                .Where(c => c.ProfileID == profileId && c.EpisodeID != null)
+            AchievementMetric.FirstCommentOnEpisode => await OwnComments(profileId)
+                .Where(c => c.EpisodeID != null)
                 .Where(c => !context.Comments.Any(o => o.EpisodeID == c.EpisodeID && o.CommentID < c.CommentID))
                 .CountAsync(cancellationToken),
             AchievementMetric.CreatorsFollowed => await context.Follows
                 .CountAsync(f => f.FollowerID == profileId && f.ProfileID != null, cancellationToken),
             AchievementMetric.NovelsFollowed => await context.Follows
-                .CountAsync(f => f.FollowerID == profileId && f.NovelID != null, cancellationToken),
-            AchievementMetric.DiceRolled => await context.Comments
-                .Where(c => c.ProfileID == profileId)
+                .Where(f => f.FollowerID == profileId && f.NovelID != null)
+                .WhereNovelNotPrivate(f => f.Novel!)
+                .CountAsync(cancellationToken),
+            AchievementMetric.DiceRolled => await OwnComments(profileId)
                 .SumAsync(c => c.DiceRolledCount, cancellationToken),
-            AchievementMetric.DiceCritical => await context.Dices
-                .CountAsync(d => d.Comment!.ProfileID == profileId && d.Sides == 20 && d.Value == 20, cancellationToken),
-            AchievementMetric.DiceFumble => await context.Dices
-                .CountAsync(d => d.Comment!.ProfileID == profileId && d.Sides == 20 && d.Value == 1, cancellationToken),
-            AchievementMetric.NovelsPublished => await context.Novels
-                .CountAsync(n => n.ProfileID == profileId && !n.IsDeleted, cancellationToken),
+            AchievementMetric.DiceCritical => await OwnComments(profileId)
+                .SelectMany(c => c.Dices!)
+                .CountAsync(d => d.Sides == 20 && d.Value == 20, cancellationToken),
+            AchievementMetric.DiceFumble => await OwnComments(profileId)
+                .SelectMany(c => c.Dices!)
+                .CountAsync(d => d.Sides == 20 && d.Value == 1, cancellationToken),
+            AchievementMetric.NovelsPublished => await OwnNovels(profileId)
+                .CountAsync(cancellationToken),
             AchievementMetric.EpisodesPublished => await PublishedEpisodes(profileId)
                 .CountAsync(cancellationToken),
             AchievementMetric.ArticlesPublished => await context.Articles
                 .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.General && !a.IsDeleted, cancellationToken),
             AchievementMetric.WordsPublished => await CountWordsPublishedAsync(profileId, cancellationToken),
-            AchievementMetric.NovelsCompleted => await context.Novels
-                .CountAsync(n => n.ProfileID == profileId && n.End && !n.IsDeleted, cancellationToken),
+            AchievementMetric.NovelsCompleted => await OwnNovels(profileId)
+                .CountAsync(n => n.End, cancellationToken),
             AchievementMetric.SeriesCreated => await context.Series
                 .CountAsync(s => s.ProfileId == profileId && !s.IsDeleted, cancellationToken),
             AchievementMetric.EpisodesScheduled => await context.Episodes
-                .CountAsync(e => e.OwnerID == profileId && e.IsScheduled && !e.IsDeleted, cancellationToken),
-            AchievementMetric.TagsUsed => await context.Novels
-                    .CountAsync(n => n.ProfileID == profileId && !n.IsDeleted && n.Tags!.Any(), cancellationToken)
+                .Where(e => e.OwnerID == profileId && e.IsScheduled && !e.IsDeleted)
+                .WhereNovelNotPrivate(e => e.Novel!)
+                .CountAsync(cancellationToken),
+            AchievementMetric.TagsUsed => await OwnNovels(profileId)
+                    .CountAsync(n => n.Tags!.Any(), cancellationToken)
                 + await context.Articles
                     .CountAsync(a => a.ProfileID == profileId && !a.IsDeleted && a.Tags!.Any(), cancellationToken),
             AchievementMetric.VotingsHosted => await context.Votings
-                .CountAsync(v => v.OwnerID == profileId, cancellationToken),
+                .Where(v => v.OwnerID == profileId)
+                .WhereNovelNotPrivate(v => v.Episode!.Novel!)
+                .CountAsync(cancellationToken),
             AchievementMetric.WeeklyPublishStreak => GetLongestWeeklyStreak(await GetPublishTimesInTaiwanAsync(profileId, cancellationToken)),
             AchievementMetric.EpisodePublishedLateNight => (await GetPublishTimesAsync(profileId, UserUtcOffset(profileId), cancellationToken))
                 .Count(IsLateNight),
@@ -147,17 +151,18 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
                 .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.Feedback && !a.IsDeleted, cancellationToken),
             AchievementMetric.FeedbacksAccepted => await context.Articles
                 .CountAsync(a => a.ProfileID == profileId && a.Type == ArticleType.Feedback && a.Accept == true, cancellationToken),
-            AchievementMetric.CreatorsSponsored => await context.Involvings
+            AchievementMetric.CreatorsSponsored => await PublicInvolvings()
                 .Where(i => i.InvolverID == profileId)
                 .Select(i => i.ProfileID ?? (i.Novel != null ? i.Novel.ProfileID : i.Article!.ProfileID))
                 .Where(creatorId => creatorId != null && creatorId != profileId)
                 .Distinct()
                 .CountAsync(cancellationToken),
             AchievementMetric.MonthlySponsor => await context.Follows
+                    .Where(f => f.NovelID == null || f.Novel!.Visibility == NovelVisibility.Public)
                     .AnyAsync(f => f.FollowerID == profileId && (f.ProfileMonthlyInvolver || f.NovelMonthlyInvolver), cancellationToken)
-                || await context.Involvings
+                || await PublicInvolvings()
                     .AnyAsync(i => i.InvolverID == profileId && i.MonthlyValue > 0, cancellationToken) ? 1 : 0,
-            AchievementMetric.SponsorshipsReceived => await context.Involvings
+            AchievementMetric.SponsorshipsReceived => await PublicInvolvings()
                 .CountAsync(i => i.InvolverID != profileId
                     && (i.ProfileID == profileId
                         || (i.Novel != null && i.Novel.ProfileID == profileId)
@@ -218,12 +223,66 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     private static bool IsLateNight(DateTime localTime) =>
         localTime.Hour >= LateNightStartHour && localTime.Hour < LateNightEndHour;
 
+    // 私人房間（Issue #396）裡的活動都不計入成就：別人看不到，容易用分身帳號互刷。下面的查詢都先排除它。
+    // 閱讀與觀看的指標不必另外排除，因為私人房間不寫入 EpisodeReads 與 Views；改成私人之前的公開閱讀照常計入。
+    // 依作品目前的可見度計算，私人改公開後會開始計入
+
     /// <summary>
-    /// 這位作者已發布、沒有刪除的章節
+    /// 這位會員投的票，不含私人房間裡的
+    /// </summary>
+    /// <param name="profileId">會員</param>
+    /// <returns>選票查詢</returns>
+    private IQueryable<DataAccess.Models.NovelModel.Vote> OwnVotes(string profileId) =>
+        context.Votes
+            .Where(v => v.OwnerID == profileId)
+            .Where(v => v.NormalOptionID == null || v.NormalOption!.Voting!.Episode!.Novel!.Visibility == NovelVisibility.Public)
+            .Where(v => v.BiddingOptionID == null || v.BiddingOption!.Voting!.Episode!.Novel!.Visibility == NovelVisibility.Public);
+
+    /// <summary>
+    /// 這位會員的評論，不含私人房間裡的
+    /// </summary>
+    /// <param name="profileId">會員</param>
+    /// <returns>評論查詢</returns>
+    private IQueryable<DataAccess.Models.Comment> OwnComments(string profileId) =>
+        context.Comments
+            .Where(c => c.ProfileID == profileId)
+            .WhereNotPrivate();
+
+    /// <summary>
+    /// 這位會員在公開的作品裡的回覆
+    /// </summary>
+    /// <param name="profileId">會員</param>
+    /// <returns>回覆查詢</returns>
+    private IQueryable<DataAccess.Models.Message> OwnMessages(string profileId) =>
+        context.Messages
+            .Where(m => m.ProfileID == profileId)
+            .Where(m => context.Comments.WhereNotPrivate().Any(c => c.CommentID == m.CommentID));
+
+    /// <summary>
+    /// 這位作者沒有刪除的小說，不含私人房間
+    /// </summary>
+    /// <param name="profileId">作者</param>
+    /// <returns>小說查詢</returns>
+    private IQueryable<DataAccess.Models.NovelModel.Novel> OwnNovels(string profileId) =>
+        context.Novels
+            .Where(n => n.ProfileID == profileId && !n.IsDeleted)
+            .WhereNotPrivate();
+
+    /// <summary>
+    /// 對象不是私人房間的 Involve 紀錄
+    /// </summary>
+    /// <returns>Involve 紀錄查詢</returns>
+    private IQueryable<DataAccess.Models.Involving> PublicInvolvings() =>
+        context.Involvings
+            .Where(i => i.NovelID == null || i.Novel!.Visibility == NovelVisibility.Public);
+
+    /// <summary>
+    /// 這位作者已發布、沒有刪除的章節，不含私人房間的
     /// </summary>
     private IQueryable<DataAccess.Models.NovelModel.Episode> PublishedEpisodes(string profileId) =>
         context.Episodes
             .Where(e => e.OwnerID == profileId && !e.IsDeleted)
+            .WhereNovelNotPrivate(e => e.Novel!)
             .WherePublished(timeProvider.GetUtcNow().UtcDateTime);
 
     /// <summary>
@@ -297,18 +356,31 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     }
 
     /// <summary>
+    /// 讚別人的留言與回覆的數量，不含私人房間裡的
+    /// </summary>
+    /// <param name="profileId">會員</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>數量</returns>
+    private async Task<long> CountAgreesGivenAsync(string profileId, CancellationToken cancellationToken)
+    {
+        var publicComments = context.Comments.WhereNotPrivate();
+        return await context.Agrees
+            .Where(a => a.ProfileID == profileId)
+            .CountAsync(a => (a.CommentID != null && a.Comment!.ProfileID != profileId && publicComments.Any(c => c.CommentID == a.CommentID))
+                || (a.MessageID != null && a.Message!.ProfileID != profileId && publicComments.Any(c => c.CommentID == a.Message.CommentID)), cancellationToken);
+    }
+
+    /// <summary>
     /// 自己的留言與回覆被別人讚的數量。
     /// 每筆 Agree 只會屬於一則留言或一則回覆（有 CHECK 約束），分開計數再相加，各自走 ProfileID 索引
     /// </summary>
     private async Task<long> CountAgreesReceivedAsync(string profileId, CancellationToken cancellationToken)
     {
-        var commentAgreeCount = await context.Comments
-            .Where(c => c.ProfileID == profileId)
+        var commentAgreeCount = await OwnComments(profileId)
             .SelectMany(c => c.Agrees!)
             .CountAsync(a => a.ProfileID != profileId, cancellationToken);
 
-        var messageAgreeCount = await context.Messages
-            .Where(m => m.ProfileID == profileId)
+        var messageAgreeCount = await OwnMessages(profileId)
             .SelectMany(m => m.Agrees!)
             .CountAsync(a => a.ProfileID != profileId, cancellationToken);
 
@@ -320,14 +392,12 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     /// </summary>
     private async Task<long> GetMaxAgreesOnCommentAsync(string profileId, CancellationToken cancellationToken)
     {
-        var commentMax = await context.Comments
-            .Where(c => c.ProfileID == profileId)
+        var commentMax = await OwnComments(profileId)
             .Select(c => c.Agrees!.Count(a => a.ProfileID != profileId))
             .OrderByDescending(count => count)
             .FirstOrDefaultAsync(cancellationToken);
 
-        var messageMax = await context.Messages
-            .Where(m => m.ProfileID == profileId)
+        var messageMax = await OwnMessages(profileId)
             .Select(m => m.Agrees!.Count(a => a.ProfileID != profileId))
             .OrderByDescending(count => count)
             .FirstOrDefaultAsync(cancellationToken);
@@ -344,8 +414,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     /// <param name="cancellationToken">取消權杖</param>
     private async Task<long> GetMaxNovelCoinsReceivedAsync(string profileId, int? maxEpisodes, CancellationToken cancellationToken)
     {
-        var novels = context.Novels
-            .Where(n => n.ProfileID == profileId && !n.IsDeleted);
+        var novels = OwnNovels(profileId);
 
         if (maxEpisodes is { } max)
         {
@@ -499,8 +568,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             .ToList();
         var toTaiwan = ServerLocalToTaiwanMinutes();
 
-        var comments = await context.Comments
-            .Where(c => c.ProfileID == profileId)
+        var comments = await OwnComments(profileId)
             .CountAsync(c => eves.Contains(c.UpdateTime.AddMinutes(toTaiwan).Date), cancellationToken);
 
         var episodes = (await GetPublishTimesInTaiwanAsync(profileId, cancellationToken))

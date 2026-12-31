@@ -441,7 +441,11 @@ public class CommentsApiController(
         // Mission check：任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
         // TODO: Add a way to notify user of mission completion
         // 評論已經存檔，任務與通知不因使用者離開頁面而中斷
-        await missionService.CompleteAsync(user.Id, MissionType.LeaveComment, CancellationToken.None);
+        // 私人房間裡的評論不算任務（Issue #396）
+        if (await IsMissionEligibleAsync(comment.CommentID, CancellationToken.None))
+        {
+            await missionService.CompleteAsync(user.Id, MissionType.LeaveComment, CancellationToken.None);
+        }
 
         // 通知作品作者；網址由 NotificationSetter 依評論所在的頁面組出
         await notificationSetter.ForCommentAsync(comment, CancellationToken.None);
@@ -703,7 +707,10 @@ public class CommentsApiController(
             {
                 // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
                 // 按讚已經存檔，任務與通知不因使用者離開頁面而中斷
-                await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed, CancellationToken.None);
+                if (await IsMissionEligibleAsync(comment.CommentID, CancellationToken.None))
+                {
+                    await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed, CancellationToken.None);
+                }
 
                 var toasts = await achievementService.EvaluateAsync(comment.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 
@@ -718,6 +725,19 @@ public class CommentsApiController(
         await context.SaveChangesAsync(cancellationToken);
 
         return Ok(new { agreesCount = await CountAgreesAsync(id), Toasts = userToasts });
+    }
+
+    /// <summary>
+    /// 這則評論算不算每週任務：私人房間裡的評論與贊同不發虛擬 In 幣（Issue #396）
+    /// </summary>
+    /// <param name="commentId">CommentID</param>
+    /// <param name="cancellationToken">取消權杖；評論已經存檔，呼叫端傳 <see cref="CancellationToken.None"/></param>
+    /// <returns>不在私人房間裡時為 true</returns>
+    private Task<bool> IsMissionEligibleAsync(int commentId, CancellationToken cancellationToken)
+    {
+        return context.Comments
+            .WhereNotPrivate()
+            .AnyAsync(c => c.CommentID == commentId, cancellationToken);
     }
 
     /// <summary>

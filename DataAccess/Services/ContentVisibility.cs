@@ -238,6 +238,15 @@ namespace DataAccess.Services
             => query.Where(On(novel, NovelNotPrivate));
 
         /// <summary>
+        /// 不在私人房間裡的評論（Issue #396）
+        /// </summary>
+        /// <param name="query">評論查詢</param>
+        /// <returns>文章的評論，以及所在的小說不是私人房間的評論</returns>
+        public static IQueryable<Comment> WhereNotPrivate(this IQueryable<Comment> query)
+            => query.Where(c => (c.NovelID == null || c.Novel!.Visibility == NovelVisibility.Public)
+                && (c.EpisodeID == null || c.Episode!.Novel!.Visibility == NovelVisibility.Public));
+
+        /// <summary>
         /// 能互動的文章（包含公告與意見回饋，不篩選類型）
         /// </summary>
         /// <param name="query">文章查詢</param>

@@ -437,7 +437,11 @@ public class MessagesApiController(
 
         // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
         // 按讚已經存檔，任務與通知不因使用者離開頁面而中斷
-        await missionService.CompleteAsync(authorProfile.ProfileID, MissionType.BeAgreed, CancellationToken.None);
+        // 私人房間裡的贊同不算任務（Issue #396）
+        if (await context.Comments.WhereNotPrivate().AnyAsync(c => c.CommentID == message.CommentID, CancellationToken.None))
+        {
+            await missionService.CompleteAsync(authorProfile.ProfileID, MissionType.BeAgreed, CancellationToken.None);
+        }
 
         var toasts = await achievementService.EvaluateAsync(authorProfile.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
 

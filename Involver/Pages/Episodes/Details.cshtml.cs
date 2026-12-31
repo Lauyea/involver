@@ -391,9 +391,9 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// <param name="cancellationToken">取消權杖</param>
     private async Task CheckMissionWatchArticleAsync(CancellationToken cancellationToken)
     {
-        //Check mission:WatchArticle
+        //Check mission:WatchArticle（私人房間不算，Issue #396）
         string userId = UserManager.GetUserId(User);
-        if (userId != null)
+        if (userId != null && !IsPrivate)
         {
             // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
             if (await missionService.CompleteAsync(userId, MissionType.WatchArticle, cancellationToken))
