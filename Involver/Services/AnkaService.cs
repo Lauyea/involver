@@ -52,7 +52,8 @@ public interface IAnkaService
     Task<AnkaResult> CloseAsync(int commentId, string userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 檢查讀者能不能在這則留言底下提出安價：還在開放期間、不是作者、還沒提過
+    /// 檢查讀者能不能在這則留言底下提出安價：還在開放期間、不是作者、還沒提過。
+    /// 要在交易裡先鎖住留言再呼叫，並在同一個交易存檔，截止與抽選才不會插在檢查和存檔之間
     /// </summary>
     /// <param name="commentId">開放安價的留言</param>
     /// <param name="userId">提出安價的讀者</param>
@@ -60,7 +61,8 @@ public interface IAnkaService
     Task<AnkaResult> CanSubmitAsync(int commentId, string userId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 安價回覆是否已經鎖住：截止後不能編輯或刪除，管理員也一樣，違規內容改用封鎖處理
+    /// 安價回覆是否已經鎖住：截止後不能編輯或刪除，管理員也一樣，違規內容改用封鎖處理。
+    /// 和 <see cref="CanSubmitAsync"/> 一樣，要先鎖住留言再呼叫，並在同一個交易存檔
     /// </summary>
     /// <param name="message">回覆</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -69,7 +71,7 @@ public interface IAnkaService
     /// <summary>
     /// 開放安價的留言是否已經鎖住：截止後有安價時不能刪除，否則底下的安價會一起被刪掉
     /// </summary>
-    /// <param name="comment">留言</param>
+    /// <param name="comment">留言；刪除前要先鎖住並重新讀取，才是目前的截止時間</param>
     /// <param name="cancellationToken">取消權杖</param>
     Task<bool> IsCommentLockedAsync(Comment comment, CancellationToken cancellationToken = default);
 
@@ -182,6 +184,13 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             return check;
         }
 
+        // 同一則留言不能同時開安價和投票（Issue #426）：新增投票也會先鎖同一則留言，同時送出時只有一個會成功
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        if (!await LockAndReloadAsync(comment!, cancellationToken))
+        {
+            return new AnkaResult(AnkaOutcome.NotFound);
+        }
+
         if (comment!.AnkaDrawnAt != null)
         {
             return new AnkaResult(AnkaOutcome.Conflict, "已經抽選的安價不能再開放。");
@@ -196,13 +205,6 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
         if (deadline <= Now)
         {
             return new AnkaResult(AnkaOutcome.Invalid, "截止時間要晚於現在。");
-        }
-
-        // 同一則留言不能同時開安價和投票（Issue #426）：新增投票也會先鎖同一則留言，同時送出時只有一個會成功
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        if (!await context.LockCommentAsync(commentId, cancellationToken))
-        {
-            return new AnkaResult(AnkaOutcome.NotFound);
         }
 
         if (await context.Votings.AnyAsync(v => v.CommentID == commentId, cancellationToken))
@@ -310,6 +312,13 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             return check;
         }
 
+        // 鎖住之後才檢查狀態、讀取安價：延長截止時間與安價的異動也會先鎖同一則留言，兩個抽選同時送出時只有一個會成功
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        if (!await LockAndReloadAsync(comment!, cancellationToken))
+        {
+            return new AnkaResult(AnkaOutcome.NotFound);
+        }
+
         if (comment!.AnkaDeadline == null)
         {
             return new AnkaResult(AnkaOutcome.Invalid, "這則留言沒有開放安價。");
@@ -366,19 +375,7 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
         int drawnNumber = RandomNumberGenerator.GetInt32(1, adoptedAnkas.Count + 1);
         adoptedAnkas[drawnNumber - 1].IsAnkaDrawn = true;
 
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-
-        // 只在還沒抽選時寫入抽選時間：兩個請求同時送出時，只有一個會成功，不會抽兩次
-        var drawnAt = Now;
-        int updated = await context.Comments
-            .Where(c => c.CommentID == commentId && c.AnkaDrawnAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.AnkaDrawnAt, drawnAt), cancellationToken);
-
-        if (updated == 0)
-        {
-            return new AnkaResult(AnkaOutcome.Conflict, "已經抽選過了。");
-        }
-
+        comment.AnkaDrawnAt = Now;
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return AnkaResult.Ok;
@@ -500,6 +497,23 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             })],
             LatestAuthorCommentId = latestAuthorCommentId
         };
+    }
+
+    /// <summary>
+    /// 鎖住留言並重新讀取。要在交易裡呼叫：等鎖的期間安價可能已經延長、截止或抽選，狀態要在鎖住之後才檢查
+    /// </summary>
+    /// <param name="comment">追蹤中的留言</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>鎖住了留言時為 true；留言剛剛被刪除時為 false</returns>
+    private async Task<bool> LockAndReloadAsync(Comment comment, CancellationToken cancellationToken)
+    {
+        if (!await context.LockCommentAsync(comment.CommentID, cancellationToken))
+        {
+            return false;
+        }
+
+        await context.Entry(comment).ReloadAsync(cancellationToken);
+        return true;
     }
 
     /// <summary>

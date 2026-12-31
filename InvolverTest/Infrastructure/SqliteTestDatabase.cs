@@ -1,4 +1,7 @@
 using System;
+using System.Data.Common;
+using System.Threading;
+using System.Threading.Tasks;
 
 using DataAccess.Data;
 using DataAccess.Models;
@@ -8,6 +11,7 @@ using DataAccess.Models.NovelModel;
 
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace InvolverTest.Infrastructure
 {
@@ -41,10 +45,48 @@ namespace InvolverTest.Infrastructure
         /// <returns>DbContext</returns>
         public ApplicationDbContext CreateContext() => new TestDbContext(_options);
 
+        /// <summary>
+        /// 建立新的 DbContext，在它第一次開始交易之前執行一個動作，模擬檢查之後、鎖住資料之前，另一個請求先存檔
+        /// </summary>
+        /// <param name="change">用另一個 DbContext 做的修改</param>
+        /// <returns>DbContext</returns>
+        public ApplicationDbContext CreateContextWithChangeBeforeTransaction(Action<ApplicationDbContext> change)
+        {
+            var options = new DbContextOptionsBuilder<ApplicationDbContext>(_options)
+                .AddInterceptors(new BeforeTransactionInterceptor(() =>
+                {
+                    using var other = CreateContext();
+                    change(other);
+                    other.SaveChanges();
+                }))
+                .Options;
+            return new TestDbContext(options);
+        }
+
         /// <inheritdoc />
         public void Dispose()
         {
             _connection.Dispose();
+        }
+
+        /// <summary>
+        /// 第一次開始交易之前執行一個動作
+        /// </summary>
+        /// <param name="action">要執行的動作</param>
+        private sealed class BeforeTransactionInterceptor(Action action) : DbTransactionInterceptor
+        {
+            private Action? _action = action;
+
+            /// <inheritdoc />
+            public override ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+                DbConnection connection,
+                TransactionStartingEventData eventData,
+                InterceptionResult<DbTransaction> result,
+                CancellationToken cancellationToken = default)
+            {
+                Interlocked.Exchange(ref _action, null)?.Invoke();
+                return base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+            }
         }
 
         /// <summary>
