@@ -17,6 +17,13 @@ namespace DataAccess.Services.Recommendations
         /// </summary>
         public const int MaxItemsPerUserForCoView = 200;
 
+        /// <summary>
+        /// 計算相似作品時，同一位作者有相同標籤的同類作品最多取幾部當候選（熱度與品質高的優先）。
+        /// 結果裡同一位作者本來就只會出現幾次（<see cref="RecommendationSettings.MaxPerAuthor"/>），
+        /// 一位作者有上萬部作品時不必每一部都互相比較
+        /// </summary>
+        public const int MaxRelatedCandidatesPerAuthor = 50;
+
         private readonly Dictionary<ContentKey, ContentItem> _contents;
         private readonly Dictionary<string, double> _trust;
         private readonly Dictionary<ContentKey, double> _popularity = new();
@@ -25,6 +32,7 @@ namespace DataAccess.Services.Recommendations
         private readonly Dictionary<ContentKey, Dictionary<int, double>> _itemVectors = new();
         private readonly Dictionary<int, double> _idf = new();
         private readonly Dictionary<int, List<ContentKey>> _featureIndex = new();
+        private readonly Dictionary<int, List<ContentKey>> _relatedCandidates;
         private readonly Dictionary<ContentKey, List<(ContentKey Other, double Similarity)>> _neighbors = new();
         private readonly Dictionary<string, UserState> _users = new(StringComparer.Ordinal);
         private readonly Dictionary<ContentKey, (IReadOnlyList<ContentKey> Chain, int Index)> _chains = new();
@@ -64,6 +72,8 @@ namespace DataAccess.Services.Recommendations
 
             _maxLogPopularity = _popularity.Count == 0 ? 0 : _popularity.Values.Max(p => Math.Log(1 + p));
             _maxLogSupport = _support.Count == 0 ? 0 : _support.Values.Max(s => Math.Log(1 + s));
+
+            _relatedCandidates = _featureIndex.ToDictionary(f => f.Key, f => LimitPerAuthor(f.Value));
 
             PopularTop = _contents.Keys
                 .Where(k => PopularityOf(k) > 0)
@@ -221,6 +231,14 @@ namespace DataAccess.Services.Recommendations
         /// <returns>內容</returns>
         public IReadOnlyList<ContentKey> ItemsWithFeature(int feature) =>
             _featureIndex.TryGetValue(feature, out var items) ? items : [];
+
+        /// <summary>
+        /// 有某個特徵、可以當成相似作品候選的內容：每位作者的小說與文章各最多 <see cref="MaxRelatedCandidatesPerAuthor"/> 部
+        /// </summary>
+        /// <param name="feature">特徵</param>
+        /// <returns>內容</returns>
+        public IReadOnlyList<ContentKey> RelatedCandidatesOf(int feature) =>
+            _relatedCandidates.TryGetValue(feature, out var items) ? items : [];
 
         /// <summary>
         /// 共同觀看的相似內容（相似度為讀者集合的 cosine）
@@ -487,6 +505,20 @@ namespace DataAccess.Services.Recommendations
                 state.Preference = Normalize(vector);
             }
         }
+
+        /// <summary>
+        /// 每位作者的小說與文章各最多留 <see cref="MaxRelatedCandidatesPerAuthor"/> 部，留下和來源作品無關的分數（熱度與品質）高的
+        /// </summary>
+        /// <param name="items">有同一個特徵的內容</param>
+        /// <returns>留下的內容</returns>
+        private List<ContentKey> LimitPerAuthor(List<ContentKey> items) => items
+            .GroupBy(k => (_contents[k].AuthorId, k.Type))
+            .SelectMany(g => g.Count() <= MaxRelatedCandidatesPerAuthor
+                ? g
+                : g.OrderByDescending(k => Settings.RelatedPopularityWeight * NormalizedPopularity(k) + Settings.RelatedQualityWeight * QualityOf(k))
+                    .ThenBy(k => k)
+                    .Take(MaxRelatedCandidatesPerAuthor))
+            .ToList();
 
         /// <summary>
         /// 共同觀看：兩部作品的讀者集合的 cosine 相似度。只算可信度大於 0、不是作者本人的讀者

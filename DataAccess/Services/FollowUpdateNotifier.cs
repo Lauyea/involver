@@ -40,6 +40,11 @@ namespace DataAccess.Services
         public const int BatchSize = 200;
 
         /// <summary>
+        /// 每位作者一次最多處理的章節數與文章數（各自計算）。一位作者一次發布很多時，剩下的由之後的排程接著處理，不會排在其他作者前面
+        /// </summary>
+        public const int AuthorBatchSize = 20;
+
+        /// <summary>
         /// 處理還沒通知的新章節與新文章
         /// </summary>
         /// <param name="nowUtc">現在時間（UTC）</param>
@@ -58,8 +63,11 @@ namespace DataAccess.Services
         /// <returns>處理完的章節數與發出的通知數</returns>
         private async Task<(int Processed, int Notifications)> NotifyEpisodesAsync(DateTime nowUtc, CancellationToken cancellationToken)
         {
-            var pending = await context.Episodes
-                .Where(e => e.NotifiedAt == null && (e.PublishAt == null || e.PublishAt <= nowUtc))
+            var pending = await context.Profiles
+                .SelectMany(p => context.Episodes
+                    .Where(e => e.Novel!.ProfileID == p.ProfileID && e.NotifiedAt == null && (e.PublishAt == null || e.PublishAt <= nowUtc))
+                    .OrderBy(e => e.EpisodeID)
+                    .Take(AuthorBatchSize))
                 .OrderBy(e => e.EpisodeID)
                 .Take(BatchSize)
                 .Select(e => new
@@ -180,8 +188,11 @@ namespace DataAccess.Services
         /// <returns>處理完的文章數與發出的通知數</returns>
         private async Task<(int Processed, int Notifications)> NotifyArticlesAsync(DateTime nowUtc, CancellationToken cancellationToken)
         {
-            var pending = await context.Articles
-                .Where(a => a.NotifiedAt == null)
+            var pending = await context.Profiles
+                .SelectMany(p => context.Articles
+                    .Where(a => a.ProfileID == p.ProfileID && a.NotifiedAt == null)
+                    .OrderBy(a => a.ArticleID)
+                    .Take(AuthorBatchSize))
                 .OrderBy(a => a.ArticleID)
                 .Take(BatchSize)
                 .Select(a => new

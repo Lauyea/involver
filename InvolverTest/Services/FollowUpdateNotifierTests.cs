@@ -326,6 +326,36 @@ namespace InvolverTest.Services
             }
         });
 
+        [Test]
+        public async Task RunAsync_WhenOneAuthorHasManyWorks_AlsoProcessesOtherAuthors()
+        {
+            const int count = FollowUpdateNotifier.BatchSize + 10;
+            await AddAsync(context =>
+            {
+                context.Episodes.AddRange(Enumerable.Range(100, count).Select(id => NewEpisode(id, Now.AddMinutes(-5))));
+                context.Articles.AddRange(Enumerable.Range(100, count).Select(id => NewArticle(id, "文章")));
+
+                // 另一位作者的作品比較晚建立
+                context.Novels.Add(new Novel { NovelID = 2, Title = "另一部", Introduction = "介紹介紹", ProfileID = VoterId, CreateTime = new DateTime(2026, 1, 1) });
+                var episode = NewEpisode(1000, Now.AddMinutes(-1));
+                episode.NovelID = 2;
+                episode.OwnerID = VoterId;
+                context.Episodes.Add(episode);
+                var article = NewArticle(1000, "另一篇");
+                article.ProfileID = VoterId;
+                context.Articles.Add(article);
+            });
+
+            await using var context = _database.CreateContext();
+            var first = await CreateNotifier(context).RunAsync(Now);
+            var second = await CreateNotifier(context).RunAsync(Now.AddMinutes(10));
+
+            Assert.That((first.Episodes, first.Articles), Is.EqualTo((FollowUpdateNotifier.AuthorBatchSize + 1, FollowUpdateNotifier.AuthorBatchSize + 1)));
+            Assert.That((second.Episodes, second.Articles), Is.EqualTo((FollowUpdateNotifier.AuthorBatchSize, FollowUpdateNotifier.AuthorBatchSize)));
+            Assert.That((await context.Episodes.AsNoTracking().SingleAsync(e => e.EpisodeID == 1000)).NotifiedAt, Is.EqualTo(Now));
+            Assert.That((await context.Articles.AsNoTracking().SingleAsync(a => a.ArticleID == 1000)).NotifiedAt, Is.EqualTo(Now));
+        }
+
         /// <summary>
         /// 建立作者在作品 1 的章節
         /// </summary>

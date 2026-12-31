@@ -1,5 +1,7 @@
 using DataAccess.Models.Recommendation;
 
+using Involver.Common;
+
 namespace Involver.Services.ContentLists;
 
 /// <summary>
@@ -192,10 +194,11 @@ public interface IContentListService
     Task<LikedWorksPage> GetLikedAsync(string profileId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 會員的公開清單（個人頁的「清單」分頁），最近更新的在前
+    /// 會員的公開清單（個人頁的「清單」分頁），最近更新的在前，一頁 <see cref="ContentListService.PublicListPageSize"/> 個
     /// </summary>
     /// <param name="profileId">會員</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）；超出範圍時改成最接近的有效頁碼</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>公開清單</returns>
-    Task<List<ContentListSummary>> GetPublicListsAsync(string profileId, CancellationToken cancellationToken = default);
+    /// <returns>一頁公開清單</returns>
+    Task<PaginatedList<ContentListSummary>> GetPublicListsAsync(string profileId, int pageIndex, CancellationToken cancellationToken = default);
 }

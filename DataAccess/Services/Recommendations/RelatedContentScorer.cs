@@ -7,7 +7,8 @@ namespace DataAccess.Services.Recommendations
     /// </code>
     /// 候選是共同觀看的鄰居與有相同標籤的作品，只取同一種內容（小說對小說、文章對文章）；
     /// 作品本身、同一串續作與同系列的作品不列入（詳細頁的系列區塊已經列出）。
-    /// 同一作者最多出現 <see cref="RecommendationSettings.MaxPerAuthor"/> 次。
+    /// 同一作者最多出現 <see cref="RecommendationSettings.MaxPerAuthor"/> 次；
+    /// 同一作者有相同標籤的作品很多時，只比較其中一部分（<see cref="RecommendationCorpus.MaxRelatedCandidatesPerAuthor"/>）。
     /// 相關的候選不夠時，用熱門作品補滿，補上的作品排在相關作品之後。
     /// 共同觀看沿用 <see cref="RecommendationCorpus"/> 的防灌規則（不重複會員、可信度、作者本人不計）。
     /// </summary>
@@ -47,7 +48,7 @@ namespace DataAccess.Services.Recommendations
             }
 
             var settings = corpus.Settings;
-            var excluded = Excluded(corpus, source);
+            var sourceChain = corpus.ChainOf(key)?.Chain;
             var collaborative = corpus.NeighborsOf(key)
                 .Where(n => n.Other.Type == key.Type)
                 .ToDictionary(n => n.Other, n => n.Similarity);
@@ -55,10 +56,10 @@ namespace DataAccess.Services.Recommendations
             var relevant = new HashSet<ContentKey>(collaborative.Keys);
             foreach (var feature in corpus.ItemVector(key).Keys)
             {
-                relevant.UnionWith(corpus.ItemsWithFeature(feature).Where(k => k.Type == key.Type));
+                relevant.UnionWith(corpus.RelatedCandidatesOf(feature).Where(k => k.Type == key.Type));
             }
 
-            relevant.ExceptWith(excluded);
+            relevant.RemoveWhere(IsExcluded);
 
             var authorCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var result = Pick(
@@ -73,33 +74,18 @@ namespace DataAccess.Services.Recommendations
             {
                 var picked = result.Select(r => r.Content).ToHashSet();
                 var popular = corpus.PopularTop
-                    .Where(k => k.Type == key.Type && !excluded.Contains(k) && !relevant.Contains(k))
+                    .Where(k => k.Type == key.Type && !IsExcluded(k) && !relevant.Contains(k))
                     .Select(k => Score(corpus, key, k, 0));
                 result.AddRange(Pick(corpus, popular, settings.RelatedCount - result.Count, authorCounts, picked));
             }
 
             return result;
-        }
 
-        /// <summary>
-        /// 不列入的作品：作品本身、同一串續作、同系列
-        /// </summary>
-        private static HashSet<ContentKey> Excluded(RecommendationCorpus corpus, ContentItem source)
-        {
-            var excluded = new HashSet<ContentKey> { source.Key };
-            if (corpus.ChainOf(source.Key) is { } entry)
-            {
-                excluded.UnionWith(entry.Chain);
-            }
-
-            if (source.SeriesId is { } seriesId)
-            {
-                excluded.UnionWith(corpus.Contents.Values
-                    .Where(c => c.SeriesId == seriesId && c.Key.Type == source.Key.Type)
-                    .Select(c => c.Key));
-            }
-
-            return excluded;
+            // 不列入的作品：作品本身、同一串續作、同系列。逐部判斷，不先列出整個系列，系列很大時才不會每部作品都走訪一次
+            bool IsExcluded(ContentKey candidate) =>
+                candidate == key
+                || (sourceChain != null && corpus.ChainOf(candidate)?.Chain == sourceChain)
+                || (source.SeriesId is { } seriesId && corpus.Contents[candidate].SeriesId == seriesId);
         }
 
         /// <summary>

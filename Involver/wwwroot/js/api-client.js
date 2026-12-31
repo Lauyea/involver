@@ -30,6 +30,7 @@ export const getCsrfHeaders = () => {
  * @param {Object} [options] - 其他選項
  * @param {boolean} [options.keepalive=false] - 離開頁面後仍送出（例如點擊連結時記錄點擊）
  * @returns {Promise<Response>} 回應
+ * @throws {Error} 狀態碼不是 2xx 時；訊息以狀態碼結尾，回應在 `response`，要顯示伺服器的說明時可以讀它的內容
  */
 export const sendJsonAsync = async (url, method, body, { keepalive = false } = {}) => {
   const headers = { 'Content-Type': 'application/json', ...getCsrfHeaders() };
@@ -43,7 +44,7 @@ export const sendJsonAsync = async (url, method, body, { keepalive = false } = {
   });
 
   if (!response.ok) {
-    throw new Error(`${method} ${url} failed: ${response.status}`);
+    throw Object.assign(new Error(`${method} ${url} failed: ${response.status}`), { response });
   }
 
   return response;

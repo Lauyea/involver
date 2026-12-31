@@ -27,6 +27,20 @@ const announce = (message) => {
 const isUnauthorized = (error) => error.message.endsWith(' 401');
 
 /**
+ * 清單數量已達上限（409）時伺服器的說明
+ * @param {Error} error - sendJsonAsync 的錯誤
+ * @returns {Promise<string|null>} 說明；不是這個錯誤時為 null
+ */
+const getLimitMessageAsync = async (error) => {
+  if (error.response?.status !== 409) {
+    return null;
+  }
+
+  const body = await error.response.json().catch(() => null);
+  return body?.error ?? null;
+};
+
+/**
  * 導向登入頁，登入後回到這一頁
  */
 const redirectToLogin = () => {
@@ -262,7 +276,7 @@ const submitListFormAsync = async (form) => {
       redirectToLogin();
       return;
     }
-    error.textContent = '儲存失敗，請確認名稱與說明的長度後再試一次';
+    error.textContent = await getLimitMessageAsync(e) ?? '儲存失敗，請確認名稱與說明的長度後再試一次';
     clearBusy(submit);
   }
 };
@@ -312,7 +326,9 @@ const addListBackAsync = async (button) => {
       return;
     }
     // 404：超過復原期限，或已經被永久清除
-    announce(e.message.endsWith(' 404') ? '這個清單已超過復原期限，無法復原' : '復原失敗，請稍後再試');
+    announce(e.message.endsWith(' 404')
+      ? '這個清單已超過復原期限，無法復原'
+      : await getLimitMessageAsync(e) ?? '復原失敗，請稍後再試');
     clearBusy(button);
   }
 };
