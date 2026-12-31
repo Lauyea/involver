@@ -9,6 +9,7 @@ using DataAccess.Models.ArticleModel;
 using DataAccess.Models.NovelModel;
 
 using Involver.Common;
+using Involver.Services;
 using Involver.Services.NotificationSetterService;
 
 using InvolverTest.Infrastructure;
@@ -75,6 +76,69 @@ namespace InvolverTest.Services
 
             var titles = await context.Notifications.OrderBy(n => n.Id).Select(n => n.Title).ToListAsync();
             Assert.That(titles, Is.EqualTo(new[] { "你原創的角色〈嚮導〉在〈第一章〉出場了。", "你原創的角色〈船長〉在〈第一章〉出場了。" }));
+        }
+
+        [Test]
+        public async Task ForCharacterAppearedAsync_WhenEpisodeWasRenamed_NotifiesOnce()
+        {
+            await using var context = _database.CreateContext();
+            var setter = new NotificationSetter(context);
+
+            await setter.ForCharacterAppearedAsync(ReaderId, AuthorId, 1, "第一章", "嚮導");
+            await setter.ForCharacterAppearedAsync(ReaderId, AuthorId, 1, "第一章（修訂）", "嚮導");
+            await setter.ForCharacterAppearedAsync(ReaderId, AuthorId, 2, "第二章", "嚮導");
+
+            var urls = await context.Notifications.OrderBy(n => n.Id).Select(n => n.Url).ToListAsync();
+            Assert.That(urls, Is.EqualTo(new[] { "/Episodes/Details?id=1", "/Episodes/Details?id=2" }));
+        }
+
+        [Test]
+        public async Task ForCoreReaderAsync_WhenUnread_KeepsOneWithLatestState()
+        {
+            await using var context = _database.CreateContext();
+            var setter = new NotificationSetter(context);
+
+            await setter.ForCoreReaderAddedAsync(ReaderId, AuthorId, 5, "系列");
+            await setter.ForCoreReaderRemovedAsync(ReaderId, 5, "系列");
+            await setter.ForCoreReaderAddedAsync(ReaderId, AuthorId, 5, "系列");
+            await setter.ForCoreReaderRemovedAsync(ReaderId, 5, "系列");
+            await setter.ForCoreReaderAddedAsync(ReaderId, AuthorId, 6, "另一個系列");
+            await setter.ForCoreReaderAddedAsync(Reader2Id, AuthorId, 5, "系列");
+
+            var mine = await context.Notifications.Where(n => n.ProfileID == ReaderId).OrderBy(n => n.Url).ToListAsync();
+            Assert.That(mine.Select(n => n.Url), Is.EqualTo(new[] { "/Series/5", "/Series/6" }));
+            Assert.That(mine[0].Title, Does.Contain("名單有了調整"));
+            Assert.That(mine[0].ActorID, Is.Null);
+            Assert.That(await context.Notifications.CountAsync(n => n.ProfileID == Reader2Id), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ForCoreReaderAsync_AfterRead_AddsNewNotification()
+        {
+            await using var context = _database.CreateContext();
+            var setter = new NotificationSetter(context);
+            await setter.ForCoreReaderAddedAsync(ReaderId, AuthorId, 5, "系列");
+            (await context.Notifications.SingleAsync()).IsRead = true;
+            await context.SaveChangesAsync();
+
+            await setter.ForCoreReaderRemovedAsync(ReaderId, 5, "系列");
+
+            Assert.That(await context.Notifications.Select(n => n.IsRead).ToListAsync(), Is.EquivalentTo(new[] { true, false }));
+        }
+
+        [Test]
+        public async Task ForResultCitedAsync_WhenUnread_UpdatesToLatestResult()
+        {
+            await using var context = _database.CreateContext();
+            var setter = new NotificationSetter(context);
+
+            await setter.ForResultCitedAsync([new CitationNotice(ReaderId, "支線", "投票一", "往左")], AuthorId, 1, "第一章");
+            var notified = await setter.ForResultCitedAsync([new CitationNotice(ReaderId, "支線", "投票二", "往右")], AuthorId, 1, "第一章");
+            await setter.ForResultCitedAsync([new CitationNotice(ReaderId, "支線", "投票二", "往右")], AuthorId, 1, "第一章（修訂）");
+
+            var notification = await context.Notifications.SingleAsync();
+            Assert.That(notified, Is.EqualTo(1));
+            Assert.That(notification.Title, Does.Contain("投票二").And.Contain("第一章（修訂）"));
         }
 
         [Test]
