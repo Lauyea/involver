@@ -1600,6 +1600,9 @@ namespace DataAccess.Migrations
                     b.Property<bool>("Block")
                         .HasColumnType("bit");
 
+                    b.Property<byte>("CommentPolicy")
+                        .HasColumnType("tinyint");
+
                     b.Property<DateTime>("CreateTime")
                         .HasColumnType("datetime2");
 
@@ -1660,6 +1663,9 @@ namespace DataAccess.Migrations
                     b.Property<DateTime>("UpdateTime")
                         .HasColumnType("datetime2");
 
+                    b.Property<byte>("Visibility")
+                        .HasColumnType("tinyint");
+
                     b.HasKey("NovelID");
 
                     b.HasIndex("AnchorEpisodeID")
@@ -1682,6 +1688,56 @@ namespace DataAccess.Migrations
                     b.HasIndex("UpdateTime");
 
                     b.ToTable("Novels");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.NovelModel.NovelInvite", b =>
+                {
+                    b.Property<int>("NovelId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.HasKey("NovelId");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.ToTable("NovelInvites");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.NovelModel.NovelMember", b =>
+                {
+                    b.Property<int>("NovelMemberId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("NovelMemberId"));
+
+                    b.Property<DateTime>("JoinedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("NovelId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("NovelMemberId");
+
+                    b.HasIndex("ProfileId");
+
+                    b.HasIndex("NovelId", "ProfileId")
+                        .IsUnique();
+
+                    b.ToTable("NovelMembers");
                 });
 
             modelBuilder.Entity("DataAccess.Models.NovelModel.NovelViewer", b =>
@@ -3317,6 +3373,36 @@ namespace DataAccess.Migrations
                     b.Navigation("Series");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.NovelModel.NovelInvite", b =>
+                {
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
+                        .WithOne()
+                        .HasForeignKey("DataAccess.Models.NovelModel.NovelInvite", "NovelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Novel");
+                });
+
+            modelBuilder.Entity("DataAccess.Models.NovelModel.NovelMember", b =>
+                {
+                    b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
+                        .WithMany("Members")
+                        .HasForeignKey("NovelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("DataAccess.Models.Profile", "Profile")
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Novel");
+
+                    b.Navigation("Profile");
+                });
+
             modelBuilder.Entity("DataAccess.Models.NovelModel.NovelViewer", b =>
                 {
                     b.HasOne("DataAccess.Models.NovelModel.Novel", "Novel")
@@ -3630,6 +3716,8 @@ namespace DataAccess.Migrations
                     b.Navigation("Follows");
 
                     b.Navigation("Involvers");
+
+                    b.Navigation("Members");
 
                     b.Navigation("NovelViewers");
 

@@ -140,7 +140,7 @@ namespace InvolverTest.Pages.Episodes
             var result = await page.OnGetAsync(1, null, CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
-            Assert.That(page.CanInteract, Is.EqualTo(expected));
+            Assert.That(page.CanComment, Is.EqualTo(expected));
             Assert.That(page.CanCreateVoting, Is.EqualTo(expected));
         }
 

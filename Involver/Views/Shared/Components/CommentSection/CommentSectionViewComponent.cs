@@ -37,7 +37,8 @@ namespace Involver.Views.Shared.Components.CommentSection
         /// <param name="ownerId">作者的 ID；有值時顯示「只看作者」</param>
         /// <param name="anchorId">評論區標頭的錨點 id；同一頁放第二個評論區時要給不同的值，避免 id 重複</param>
         /// <param name="isReadOnly">作品不公開（已刪除或被封鎖），或別人還沒發布的章節：只列出既有的評論，不能新增評論、回覆或開放安價</param>
-        public async Task<IViewComponentResult> InvokeAsync(string from, int fromID, string ownerId = null, string anchorId = DefaultAnchorId, bool isReadOnly = false)
+        /// <param name="readOnlyNotice">不能發言時告訴讀者的原因，例如只有成員能發言；沒有要說明時為 null</param>
+        public async Task<IViewComponentResult> InvokeAsync(string from, int fromID, string ownerId = null, string anchorId = DefaultAnchorId, bool isReadOnly = false, string readOnlyNotice = null)
         {
             bool isCommentOrderFixed = false;
             bool canOpenAnka = false;
@@ -71,7 +72,8 @@ namespace Involver.Views.Shared.Components.CommentSection
                 IsCommentOrderFixed = isCommentOrderFixed,
                 IsReadOnly = isReadOnly,
                 MaxLength = Parameters.CommentLength,
-                OwnerId = ownerId
+                OwnerId = ownerId,
+                ReadOnlyNotice = isReadOnly ? readOnlyNotice : null
             };
 
             return View(model);
@@ -127,5 +129,10 @@ namespace Involver.Views.Shared.Components.CommentSection
         /// 作者的 ID；有值時顯示「只看作者」
         /// </summary>
         public string OwnerId { get; set; }
+
+        /// <summary>
+        /// 不能發言的原因（<see cref="IsReadOnly"/> 時才有值）；沒有要說明時為 null
+        /// </summary>
+        public string ReadOnlyNotice { get; set; }
     }
 }

@@ -113,7 +113,39 @@ public enum NotificationType
 
     /// <summary>追蹤的作品，或你參加過的章節，作者在評論裡開了新的投票（Issue #426）</summary>
     [Display(Name = "開放投票")]
-    VotingOpened = 15
+    VotingOpened = 15,
+
+    /// <summary>私人房間與成員：有人加入、被移除，或作品改了誰能看（Issue #396）</summary>
+    [Display(Name = "作品成員")]
+    NovelMembership = 16
+}
+
+/// <summary>
+/// 誰能看作品（Issue #396）
+/// </summary>
+public enum NovelVisibility : byte
+{
+    /// <summary>所有人</summary>
+    [Display(Name = "公開")]
+    Public = 0,
+
+    /// <summary>只有成員，也就是私人房間</summary>
+    [Display(Name = "只有成員")]
+    MembersOnly = 1
+}
+
+/// <summary>
+/// 誰能在作品裡發言：評論、回覆與安價（Issue #396）
+/// </summary>
+public enum NovelCommentPolicy : byte
+{
+    /// <summary>所有登入的人</summary>
+    [Display(Name = "所有登入的人")]
+    Everyone = 0,
+
+    /// <summary>只有成員；非成員仍可以投票與按讚</summary>
+    [Display(Name = "只有成員")]
+    MembersOnly = 1
 }
 
 /// <summary>

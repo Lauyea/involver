@@ -49,7 +49,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public InvolveRefusal? Refusal => InvolveRefusals.Find(IsSelf, Novel?.Profile);
 
     /// <summary>
-    /// 載入小說與登入者；已刪除或被封鎖的小說不能 Involve，當作不存在
+    /// 載入小說與登入者；已刪除、被封鎖，或登入者不是成員的私人房間不能 Involve，當作不存在
     /// </summary>
     /// <param name="id">NovelID</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -58,7 +58,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         UserID = UserManager.GetUserId(User);
         Novel = await Context.Novels
             .Include(n => n.Profile)
-            .WhereInteractable()
+            .WhereInteractable(UserID)
             .Where(n => n.NovelID == id)
             .FirstOrDefaultAsync(cancellationToken);
         Involver = await Context.Profiles

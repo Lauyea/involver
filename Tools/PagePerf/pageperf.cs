@@ -629,8 +629,8 @@ sealed class TargetPlanner(ApplicationDbContext context, bool canImpersonate)
     private ResourceRule? FindRule(PageInfo page)
     {
         var path = page.Path;
-        var novels = context.Novels.Where(n => !n.IsDeleted && !n.Block).AsNoTracking();
-        var episodes = context.Episodes.Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= DateTime.UtcNow) && !e.Novel!.IsDeleted && !e.Novel.Block).AsNoTracking();
+        var novels = context.Novels.Where(n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public).AsNoTracking();
+        var episodes = context.Episodes.Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= DateTime.UtcNow) && !e.Novel!.IsDeleted && !e.Novel.Block && e.Novel.Visibility == NovelVisibility.Public).AsNoTracking();
         var series = context.Series.Where(s => !s.IsDeleted).AsNoTracking();
         var novelsByEpisodes = novels
             .Select(n => new Candidate { Id = n.NovelID.ToString(), OwnerId = n.ProfileID, Size = n.Episodes!.Count(e => !e.IsDeleted) });
@@ -646,7 +646,7 @@ sealed class TargetPlanner(ApplicationDbContext context, bool canImpersonate)
             .Select(a => new Candidate { Id = a.ArticleID.ToString(), OwnerId = a.ProfileID, Size = a.Involvers!.Count });
 
         var recruitments = context.CharacterRecruitments
-            .Where(r => !r.Novel!.IsDeleted && !r.Novel.Block)
+            .Where(r => !r.Novel!.IsDeleted && !r.Novel.Block && r.Novel.Visibility == NovelVisibility.Public)
             .AsNoTracking()
             .Select(r => new Candidate { Id = r.NovelId.ToString(), OwnerId = r.Novel!.ProfileID, Size = r.Submissions!.Count });
 
@@ -857,9 +857,9 @@ sealed class TargetPlanner(ApplicationDbContext context, bool canImpersonate)
     /// <param name="cancellationToken">取消權杖</param>
     private async Task AddApisAsync(CancellationToken cancellationToken)
     {
-        var novels = context.Novels.Where(n => !n.IsDeleted && !n.Block).AsNoTracking();
+        var novels = context.Novels.Where(n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public).AsNoTracking();
         var articles = context.Articles.Where(a => !a.IsDeleted && !a.Block).AsNoTracking();
-        var episodes = context.Episodes.Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= DateTime.UtcNow) && !e.Novel!.IsDeleted && !e.Novel.Block).AsNoTracking();
+        var episodes = context.Episodes.Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= DateTime.UtcNow) && !e.Novel!.IsDeleted && !e.Novel.Block && e.Novel.Visibility == NovelVisibility.Public).AsNoTracking();
         var episodesByComments = episodes.Select(e => new Candidate { Id = e.EpisodeID.ToString(), Size = e.Comments!.Count });
         (string Page, string Unit, IQueryable<Candidate> Query)[] apis =
         [

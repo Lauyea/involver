@@ -235,6 +235,11 @@ public sealed class SeriesWorkItem
     public bool Blocked { get; init; }
 
     /// <summary>
+    /// 是否為私人房間（Issue #396）；和被封鎖的作品一樣，只有作者在創作者中心看得到
+    /// </summary>
+    public bool IsPrivate { get; init; }
+
+    /// <summary>
     /// 小說在系列裡的定位（Issue #340）；文章一律是主線，不顯示
     /// </summary>
     public NovelSeriesRole Role { get; init; }

@@ -22,7 +22,7 @@
 //   4. 越權：新會員改不了讀者、作者的資源（誰可以呼叫寫在下面的 ExpectationTable），也打不開他們的編輯、刪除與創作者中心頁面。
 //      頁面會先用擁有者打開一次當對照，擁有者也打不開時列為「無法判斷」。頁面只檢查 GET，不送出表單。
 //   5. 快取：需登入卻標了 [ResponseCache] 的 API，登入的人呼叫過以後，未登入的人不能拿到快取的內容。
-//   6. 可見性：被封鎖、已刪除、還沒發布的作品不能從任何讀取入口露出來。DevSeed 的這些作品帶有 VIS- 開頭的代碼，
+//   6. 可見性：被封鎖、已刪除、還沒發布的作品與私人房間（讀者是成員）不能從任何讀取入口露出來。DevSeed 的這些作品帶有 VIS- 開頭的代碼，
 //      用六種身分打開每個入口找代碼；詳情頁另外確認看得到的人真的看得到。沒有 id 的頁面自動全部檢查，
 //      用 id 指定作品的入口寫在 VisibilityTable，新的入口沒寫進去會列為「未分類」。
 //   7. 停止互動：讀者、作者、總管理員都不能對看不到的作品評論、回覆、按讚、追蹤或投票。
@@ -204,7 +204,7 @@ static string? FindRepoRoot()
 static async Task VerifySameDatabaseAsync(SessionPool sessions, ApplicationDbContext context, CancellationToken cancellationToken)
 {
     var novel = await context.Novels
-        .Where(n => n.ProfileID == Accounts.Author && !n.IsDeleted && !n.Block)
+        .Where(n => n.ProfileID == Accounts.Author && !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public)
         .OrderByDescending(n => n.NovelID)
         .Select(n => new { n.NovelID, n.Title })
         .AsNoTracking()
@@ -870,7 +870,7 @@ sealed class TargetCatalog(IReadOnlyDictionary<ResourceKind, List<Target>> targe
             .AsNoTracking()
             .ToListAsync(cancellationToken);
         var novelId = await context.Novels
-            .Where(n => !n.IsDeleted && !n.Block)
+            .Where(n => !n.IsDeleted && !n.Block && n.Visibility == NovelVisibility.Public)
             .Select(n => n.NovelID)
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -1419,6 +1419,9 @@ static class VisibilityTable
         ["VIS-ARTICLE-BLOCKED"] = [Accounts.Author, Accounts.Manager, Accounts.Administrator],
         ["VIS-FEEDBACK-BLOCKED"] = [Accounts.Author, Accounts.Manager, Accounts.Administrator],
         ["VIS-NOTICE-BLOCKED"] = [Accounts.Manager, Accounts.Administrator],
+
+        // 私人房間（Issue #396）：作者、成員（DevSeed 把讀者設為成員）與管理者
+        ["VIS-NOVEL-PRIVATE"] = [Accounts.Author, Accounts.Reader, Accounts.Manager, Accounts.Administrator],
 
         // 已刪除：只有管理者，作者也看不到
         ["VIS-NOVEL-DELETED"] = [Accounts.Manager, Accounts.Administrator],
@@ -2110,7 +2113,7 @@ sealed class Prober(
     }
 
     /// <summary>
-    /// 檢查 7：看不到的作品不能互動。作者可以在自己還沒發布的章節評論，不檢查
+    /// 檢查 7：看不到的作品不能互動。作者可以在自己還沒發布的章節與私人房間評論，不檢查
     /// </summary>
     private void PlanInteractions()
     {
@@ -2143,7 +2146,8 @@ sealed class Prober(
             foreach (var (method, url, body) in requests.Where(r => IsSelected(r.Url)))
             {
                 // 作者已經按過讚，再送一次是收回，本來就可以；讀者是評論的人、已經投過票，所以用新會員
-                string[] identities = work.Code == "VIS-EP-SCHEDULED" || url.EndsWith("/agree", StringComparison.Ordinal)
+                // 私人房間的作者可以互動，不是成員的管理員只能看
+                string[] identities = work.Code is "VIS-EP-SCHEDULED" or "VIS-NOVEL-PRIVATE" || url.EndsWith("/agree", StringComparison.Ordinal)
                     ? [Accounts.Newcomer, Accounts.Administrator]
                     : [Accounts.Newcomer, Accounts.Author, Accounts.Administrator];
                 foreach (var profileId in identities)

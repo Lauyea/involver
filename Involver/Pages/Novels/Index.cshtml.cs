@@ -188,6 +188,9 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
         // 被封鎖的只有作者與管理者看得到
         novels = novels.WhereReadable(viewer);
 
+        // 私人房間不列在作品列表與搜尋結果，成員、作者與管理者也一樣（Issue #396）
+        novels = novels.WhereNotPrivate();
+
         // 不顯示軟刪除的資料
         novels = novels.Where(n => n.IsDeleted == false);
 

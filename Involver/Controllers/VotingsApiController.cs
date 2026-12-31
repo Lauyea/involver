@@ -116,9 +116,11 @@ public class VotingsApiController(
         // 票價設為 0 的投票是免費投票：所有人都可以投，不扣 In 幣、不計收益
         bool isFreeVote = voteValue == 0;
 
-        // 只能投公開的章節；排定中、尚未發布的章節連作者也不能投票（Issue #270），所以不帶會員 ID
+        // 只能投公開的章節，私人房間只有作者與成員可以（Issue #396）；排定中、尚未發布的章節連作者也不能投票（Issue #270）
+        var nowUtc = DateTime.UtcNow;
         var episode = await context.Episodes
-            .WhereInteractable(profileId: null, DateTime.UtcNow)
+            .WhereInteractable(userId, nowUtc)
+            .WherePublished(nowUtc)
             .FirstOrDefaultAsync(e => e.EpisodeID == voting.EpisodeID, cancellationToken);
         if (episode == null)
         {

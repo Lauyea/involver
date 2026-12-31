@@ -274,7 +274,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         // 名稱要先去掉標籤、空白與標點才能比對，SQL 做不到，所以撈出名稱在記憶體比對；只在建立小說時執行一次
         var existingNovels = await Context.Novels
             .Where(n => !n.IsDeleted)
-            .Select(n => new { n.Title, IsVisible = canViewAll || !n.Block || n.ProfileID == userId })
+            .Select(n => new { n.Title, IsVisible = canViewAll || n.ProfileID == userId || (!n.Block && (n.Visibility == NovelVisibility.Public || n.Members!.Any(m => m.ProfileId == userId))) })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 

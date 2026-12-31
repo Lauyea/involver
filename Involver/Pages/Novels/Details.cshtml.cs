@@ -48,6 +48,16 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
     public ContentStatusNotice StatusNotice { get; private set; }
 
     /// <summary>
+    /// 登入者對這部作品能不能互動、能不能發言（Issue #396）
+    /// </summary>
+    public NovelAccess Access { get; private set; }
+
+    /// <summary>
+    /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
+    /// </summary>
+    public bool IsPrivate => Novel.Visibility == NovelVisibility.MembersOnly;
+
+    /// <summary>
     /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
     /// </summary>
     public PageMeta PageMeta { get; private set; }
@@ -164,9 +174,10 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
 
         Writer = Novel.Profile;
         StatusNotice = new ContentStatusNotice(Novel.IsDeleted, Novel.Block);
+        Access = await Context.Novels.GetAccessAsync(Novel, UserId, cancellationToken);
 
-        // 不公開的作品只有作者與管理者看得到：不輸出作品內容，也不讓搜尋引擎收錄
-        PageMeta = StatusNotice.IsHidden
+        // 不公開的作品與私人房間：不輸出作品內容，也不讓搜尋引擎收錄
+        PageMeta = StatusNotice.IsHidden || IsPrivate
             ? new PageMeta { Robots = PageMetaBuilder.PrivateRobots }
             : new PageMeta
             {
@@ -231,7 +242,7 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
         SideStory = await sideStoryService.GetNoticeAsync(Novel.NovelID, cancellationToken);
         // 募集頁只開放給公開的作品，不公開時不放連結
-        RecruitmentOpen = SideStory == null || StatusNotice.IsHidden ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
+        RecruitmentOpen = SideStory == null || StatusNotice.IsHidden || IsPrivate ? null : await recruitmentService.GetRecruitmentStateAsync(Novel.NovelID, cancellationToken);
         await BuildToolbarAsync(cancellationToken);
 
         // 「打開過的創作」成就依觀看紀錄計算，改由回報觀看的 API 檢查
@@ -397,7 +408,8 @@ IRelatedContentService relatedContentService) : DI_BasePageModel(context, author
         Toolbar = new ContentToolbarViewModel
         {
             CommentCount = await Context.Comments.CountAsync(c => c.NovelID == Novel.NovelID, cancellationToken),
-            ShareType = "Novel",
+            // 私人房間的連結別人打不開，要邀請成員用成員頁的邀請連結
+            ShareType = IsPrivate ? null : "Novel",
             ShareId = Novel.NovelID,
             ShareUrl = Url.Page("./Details", new { id = Novel.NovelID }),
             MenuItems = menu,

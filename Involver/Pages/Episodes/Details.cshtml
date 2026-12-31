@@ -90,22 +90,25 @@
     @if (Model.UserID != null)
     {
         @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報。排定中的章節不記閱讀紀錄 *@
-        @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden)
+        @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden && !Model.IsPrivate)
         {
             <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
         }
         @Html.AntiForgeryToken()
     }
     @* 作者預覽排定中的章節、作者與管理者看不公開的章節，都不算觀看 *@
-    @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden)
+    @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden && !Model.IsPrivate)
     {
         <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Episode, Model.Episode.EpisodeID.ToString())" />
     }
 
     <partial name="_ReaderNavPartial" model='Model.GetReaderNav("章節導覽")' />
-    <div class="reader__share">
-        <div class="fb-share-button" data-href="https://involver.tw/Episodes/Details?id=@Model.Episode.EpisodeID" data-layout="button_count"></div>
-    </div>
+    @if (!Model.IsPrivate)
+    {
+        <div class="reader__share">
+            <div class="fb-share-button" data-href="https://involver.tw/Episodes/Details?id=@Model.Episode.EpisodeID" data-layout="button_count"></div>
+        </div>
+    }
 </article>
 
 <partial name="_EpisodeCharacterCreditsPartial" model="Model.CharacterCredits" />
@@ -125,7 +128,7 @@
 
 <section class="content-sheet" aria-labelledby="episode-comments-title">
     <h2 id="episode-comments-title" class="content-section-title">評論</h2>
-    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID, isReadOnly = !Model.CanInteract })
+    @await Component.InvokeAsync("CommentSection", new { from = Parameters.Episodes, fromID = Model.Episode.EpisodeID, ownerId = Model.Episode.OwnerID, isReadOnly = !Model.CanComment, readOnlyNotice = Model.StatusNotice.IsHidden || Model.IsSchedulePending ? null : "只有成員能發言。" })
 </section>
 @* 讀完留言直接去下一章（Issue #403）：安科讀者的動線是正文 → 投票 → 留言 → 下一章 *@
 <partial name="_ReaderNavPartial" model='Model.GetReaderNav("留言後的章節導覽")' />
@@ -136,7 +139,7 @@
 
 @section Scripts{
     <script type="module" src="~/js/episode-reader.js" asp-append-version="true"></script>
-    @if (Model.UserID != null && !Model.IsSchedulePending && !Model.StatusNotice.IsHidden)
+    @if (Model.UserID != null && !Model.IsSchedulePending && !Model.StatusNotice.IsHidden && !Model.IsPrivate)
     {
         <script type="module" src="~/js/recommendations/episode-read.js" asp-append-version="true"></script>
     }

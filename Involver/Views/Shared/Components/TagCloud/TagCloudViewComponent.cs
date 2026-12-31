@@ -55,7 +55,7 @@ namespace Involver.Views.Shared.Components.TagCloud
                     .Select(tag => new TagCloudItemViewModel
                     {
                         TagName = tag.Name,
-                        Count = tag.Novels!.Count(n => !n.IsDeleted)
+                        Count = tag.Novels!.Count(n => !n.IsDeleted && n.Visibility == NovelVisibility.Public)
                     })
                     .Where(t => t.Count > 0)
                     .AsNoTracking()

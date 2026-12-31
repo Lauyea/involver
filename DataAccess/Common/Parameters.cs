@@ -100,6 +100,21 @@ namespace DataAccess.Common
         public const int CharacterNameLength = 50;
 
         /// <summary>
+        /// 一部作品最多幾位成員，不含作者（Issue #396）
+        /// </summary>
+        public const int MaxNovelMembers = 20;
+
+        /// <summary>
+        /// 每個人同時最多幾個進行中的私人房間（只有成員能看、沒有完結也沒有刪除的作品，Issue #396）
+        /// </summary>
+        public const int MaxActivePrivateNovels = 3;
+
+        /// <summary>
+        /// 邀請連結代碼的長度：16 個位元組的隨機值，以十六進位表示（Issue #396）
+        /// </summary>
+        public const int InviteTokenLength = 32;
+
+        /// <summary>
         /// 作者採用或退回投稿時的留言最多的字數（Issue #340）
         /// </summary>
         public const int ReviewNoteLength = 500;

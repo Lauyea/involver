@@ -183,7 +183,8 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
                 SideStoryTitle = c.VotingId != null ? c.Voting!.Episode!.Novel!.Title : c.Novel!.Title,
                 SideStoryDeleted = c.VotingId != null
                     ? c.Voting!.Episode!.IsDeleted || c.Voting.Episode.Novel!.IsDeleted || c.Voting.Episode.Novel.Block
-                    : c.Novel!.IsDeleted || c.Novel.Block,
+                        || c.Voting.Episode.Novel.Visibility != NovelVisibility.Public
+                    : c.Novel!.IsDeleted || c.Novel.Block || c.Novel.Visibility != NovelVisibility.Public,
                 // 投票所在的評論被封鎖時，連過去看不到那場投票（Issue #426）
                 VotingBlocked = c.VotingId != null && c.Voting!.CommentID != null && c.Voting.Comment!.Block,
                 VotingTitle = c.VotingId != null ? c.Voting!.Title : null,

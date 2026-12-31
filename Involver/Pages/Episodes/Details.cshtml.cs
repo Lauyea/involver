@@ -118,15 +118,25 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     public ContentStatusNotice StatusNotice { get; private set; }
 
     /// <summary>
+    /// 登入者對這部作品能不能互動、能不能發言（Issue #396）
+    /// </summary>
+    public NovelAccess Access { get; private set; }
+
+    /// <summary>
+    /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
+    /// </summary>
+    public bool IsPrivate => Novel.Visibility == NovelVisibility.MembersOnly;
+
+    /// <summary>
     /// 章節排定中、尚未發布（Issue #270）。只有作者與可以編輯小說的管理員看得到這種章節
     /// </summary>
     public bool IsSchedulePending { get; set; }
 
     /// <summary>
-    /// 登入者能不能評論與舉辦投票，和 <see cref="ContentVisibility"/> 的能互動一致：
-    /// 不公開的章節都不行，排定中的章節只有小說的作者可以，管理員只能看
+    /// 登入者能不能評論與舉辦投票，和 <see cref="ContentVisibility"/> 的能發言一致：
+    /// 不公開的章節都不行，只有成員能發言的作品只有作者與成員可以，排定中的章節只有小說的作者可以，管理員只能看
     /// </summary>
-    public bool CanInteract => !StatusNotice.IsHidden && (!IsSchedulePending || (UserID != null && Novel.ProfileID == UserID));
+    public bool CanComment => !StatusNotice.IsHidden && Access.CanComment && (!IsSchedulePending || (UserID != null && Novel.ProfileID == UserID));
 
     /// <summary>
     /// 排定的發布時間（台灣時間），<see cref="IsSchedulePending"/> 時才有值
@@ -177,6 +187,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
 
         Novel = Episode.Novel;
         StatusNotice = new ContentStatusNotice(Episode.IsDeleted || Novel.IsDeleted, Novel.Block);
+        Access = await Context.Novels.GetAccessAsync(Novel, UserID, cancellationToken);
 
         // 排定中的章節只有作者與可以編輯小說的管理員看得到
         var canSeeScheduled = (await AuthorizationService.AuthorizeAsync(User, Novel, NovelOperations.Update)).Succeeded;
@@ -256,7 +267,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         // 作者預覽排定中的章節不算觀看、閱讀紀錄與任務
         if (IsSchedulePending)
         {
-            CanCreateVoting = UserID != null && Episode.OwnerID == UserID && CanInteract;
+            CanCreateVoting = UserID != null && Episode.OwnerID == UserID && CanComment;
             return Page();
         }
 
@@ -280,7 +291,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         }
 
         // 章節閱讀紀錄（讀完率）：進入章節記為開始閱讀，讀到結尾由前端另外回報
-        if (UserID != null && !StatusNotice.IsHidden)
+        if (UserID != null && !StatusNotice.IsHidden && !IsPrivate)
         {
             await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID, cancellationToken);
         }
@@ -293,19 +304,19 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
         }
 
-        CanCreateVoting = UserID != null && Episode.OwnerID == UserID && CanInteract;
+        CanCreateVoting = UserID != null && Episode.OwnerID == UserID && CanComment;
 
         return Page();
     }
 
     /// <summary>
     /// 建立分享預覽卡的資訊：章節標題、作品封面；有進行中的投票時，描述以投票標題開頭。
-    /// 排定中（只有作者預覽）、已刪除或作品被封鎖時不輸出內容，並加上 noindex
+    /// 排定中（只有作者預覽）、已刪除、作品被封鎖或是私人房間時不輸出內容，並加上 noindex
     /// </summary>
     /// <returns>章節頁的分享資訊</returns>
     private PageMeta BuildPageMeta()
     {
-        if (IsSchedulePending || StatusNotice.IsHidden)
+        if (IsSchedulePending || StatusNotice.IsHidden || IsPrivate)
         {
             return new PageMeta { Robots = PageMetaBuilder.PrivateRobots };
         }
@@ -366,7 +377,8 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         Toolbar = new ContentToolbarViewModel
         {
             CommentCount = await Context.Comments.CountAsync(c => c.EpisodeID == Episode.EpisodeID, cancellationToken),
-            ShareType = "Episode",
+            // 私人房間的連結別人打不開，要邀請成員用成員頁的邀請連結
+            ShareType = IsPrivate ? null : "Episode",
             ShareId = Episode.EpisodeID,
             ShareUrl = Url.Page("./Details", new { id = Episode.EpisodeID }),
             MenuItems = menu,

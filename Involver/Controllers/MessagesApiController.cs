@@ -68,7 +68,7 @@ public class MessagesApiController(
             return NotFound();
         }
 
-        var isReadOnly = !await CanInteractAsync(commentId, cancellationToken);
+        var isReadOnly = !await CanReplyAsync(commentId, currentUserId, cancellationToken);
 
         var messages = await context.Messages
             .Include(m => m.Profile)
@@ -179,8 +179,8 @@ public class MessagesApiController(
             return Unauthorized();
         }
 
-        // 只能回覆公開作品裡沒有被封鎖的評論；排定中的章節只有作者可以
-        if (!await CanInteractAsync(messageDto.CommentId, cancellationToken))
+        // 只能回覆公開作品裡沒有被封鎖的評論；只有成員能發言的作品只有成員可以（Issue #396），排定中的章節只有作者可以
+        if (!await CanReplyAsync(messageDto.CommentId, user.Id, cancellationToken))
         {
             return NotFound(new { error = "找不到這則評論，或目前不能回覆。" });
         }
@@ -268,7 +268,21 @@ public class MessagesApiController(
     }
 
     /// <summary>
-    /// 目前的使用者能不能和這則評論底下的回覆互動：評論沒有被封鎖，所在的作品也公開
+    /// 能不能回覆這則評論：評論沒有被封鎖，所在的作品也能發言
+    /// </summary>
+    /// <param name="commentId">評論 ID</param>
+    /// <param name="profileId">回覆的人；未登入時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>可以回覆時為 true</returns>
+    private Task<bool> CanReplyAsync(int commentId, string profileId, CancellationToken cancellationToken)
+    {
+        return context.Comments
+            .WhereCommentable(profileId, DateTime.UtcNow)
+            .AnyAsync(c => c.CommentID == commentId, cancellationToken);
+    }
+
+    /// <summary>
+    /// 目前的使用者能不能贊同這則評論底下的回覆：評論沒有被封鎖，所在的作品也能互動
     /// </summary>
     /// <param name="commentId">評論 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -524,7 +538,7 @@ public class MessagesApiController(
             return Forbid();
         }
 
-        if (!await CanInteractAsync(message.CommentID, cancellationToken))
+        if (!await CanReplyAsync(message.CommentID, userManager.GetUserId(User), cancellationToken))
         {
             return NotFound();
         }

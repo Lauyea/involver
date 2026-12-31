@@ -65,6 +65,9 @@ public class CommentsApiController(
         // 作品不公開（已刪除或被封鎖）時，或別人還沒發布的章節，看得到評論也不能互動
         bool isReadOnly;
 
+        // 能互動但只有成員能發言的作品（Issue #396）：可以贊同，不能回覆或編輯
+        bool canReply;
+
         // 留言所屬小說，用來查留言作者對這部小說的 Involve 資訊（文章留言不顯示）
         int? involvingNovelId = null;
 
@@ -90,6 +93,7 @@ public class CommentsApiController(
                 }
                 isCommentOrderFixed = article.IsCommentOrderFixed;
                 isReadOnly = article.IsHidden;
+                canReply = !isReadOnly;
                 seriesId = article.SeriesId;
                 commentsQuery = commentsQuery.Where(c => c.ArticleID == fromID);
                 break;
@@ -97,14 +101,19 @@ public class CommentsApiController(
                 var novel = await context.Novels
                     .WhereReadable(viewer)
                     .Where(n => n.NovelID == fromID)
-                    .Select(n => new { n.IsCommentOrderFixed, n.SeriesId, IsHidden = n.IsDeleted || n.Block })
+                    .Select(n => new { n.IsCommentOrderFixed, n.SeriesId })
                     .FirstOrDefaultAsync(cancellationToken);
                 if (novel == null)
                 {
                     return NotFound();
                 }
                 isCommentOrderFixed = novel.IsCommentOrderFixed;
-                isReadOnly = novel.IsHidden;
+                isReadOnly = !await context.Novels
+                    .WhereInteractable(currentUserID)
+                    .AnyAsync(n => n.NovelID == fromID, cancellationToken);
+                canReply = !isReadOnly && await context.Novels
+                    .WhereCommentable(currentUserID)
+                    .AnyAsync(n => n.NovelID == fromID, cancellationToken);
                 seriesId = novel.SeriesId;
                 involvingNovelId = fromID;
                 commentsQuery = commentsQuery.Where(c => c.NovelID == fromID);
@@ -123,6 +132,9 @@ public class CommentsApiController(
                 isCommentOrderFixed = episode.IsCommentOrderFixed;
                 isReadOnly = !await context.Episodes
                     .WhereInteractable(currentUserID, nowUtc)
+                    .AnyAsync(e => e.EpisodeID == fromID, cancellationToken);
+                canReply = !isReadOnly && await context.Episodes
+                    .WhereCommentable(currentUserID, nowUtc)
                     .AnyAsync(e => e.EpisodeID == fromID, cancellationToken);
                 involvingNovelId = episode.NovelID;
                 seriesId = episode.SeriesId;
@@ -236,7 +248,7 @@ public class CommentsApiController(
         foreach (var comment in paginatedComments)
         {
             // 被封鎖的評論不能編輯，本人也不能刪除，否則處理違規時沒有內容可以看
-            var canEdit = !isReadOnly && !comment.Block
+            var canEdit = canReply && !comment.Block
                 && (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Update)).Succeeded;
             ankaSummaries.TryGetValue(comment.CommentID, out var anka);
             // 安價截止後，底下有安價的留言不能刪除，否則安價會一起被刪掉（Issue #403）
@@ -272,6 +284,7 @@ public class CommentsApiController(
                 CanDelete = canDelete,
                 CanBlock = canBlock,
                 CanInteract = !isReadOnly,
+                CanReply = canReply,
                 IsBlocked = comment.Block,
                 Anka = anka,
                 Voting = votingSummaries.GetValueOrDefault(comment.CommentID)
@@ -322,7 +335,7 @@ public class CommentsApiController(
             return Forbid();
         }
 
-        // 只能評論公開的作品；排定中、尚未發布的章節只有作者能評論（Issue #270）
+        // 只能評論公開的作品，限制只有成員能發言的只有成員可以（Issue #396）；排定中、尚未發布的章節只有作者能評論（Issue #270）
         bool canComment;
         switch (createDto.From?.ToLower())
         {
@@ -335,13 +348,13 @@ public class CommentsApiController(
             case "novels":
                 comment.NovelID = createDto.FromID;
                 canComment = await context.Novels
-                    .WhereInteractable()
+                    .WhereCommentable(user.Id)
                     .AnyAsync(n => n.NovelID == createDto.FromID, cancellationToken);
                 break;
             case "episodes":
                 comment.EpisodeID = createDto.FromID;
                 canComment = await context.Episodes
-                    .WhereInteractable(user.Id, DateTime.UtcNow)
+                    .WhereCommentable(user.Id, DateTime.UtcNow)
                     .AnyAsync(e => e.EpisodeID == createDto.FromID, cancellationToken);
                 break;
             default:
@@ -482,6 +495,7 @@ public class CommentsApiController(
             CanDelete = true, // User can always delete their own new comment
             CanBlock = (await authorizationService.AuthorizeAsync(User, comment, CommentOperations.Block)).Succeeded,
             CanInteract = true,
+            CanReply = true,
             IsBlocked = comment.Block,
             Anka = (await ankaService.GetSummariesAsync([comment], user.Id, cancellationToken)).GetValueOrDefault(comment.CommentID)
         };
@@ -520,9 +534,12 @@ public class CommentsApiController(
             return Forbid();
         }
 
-        if (!await CanInteractAsync(id, cancellationToken))
+        var canComment = await context.Comments
+            .WhereCommentable(userManager.GetUserId(User), DateTime.UtcNow)
+            .AnyAsync(c => c.CommentID == id, cancellationToken);
+        if (!canComment)
         {
-            // 檢查權限的同時被封鎖，或所在的作品不公開
+            // 檢查權限的同時被封鎖、所在的作品不公開，或已經不是成員
             return await context.Comments.AnyAsync(c => c.CommentID == id && c.Block, cancellationToken) ? Forbid() : NotFound();
         }
 
