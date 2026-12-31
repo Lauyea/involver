@@ -99,6 +99,43 @@ namespace InvolverTest.Services
         }
 
         /// <summary>
+        /// 在一部作品新增一場投票，並替使用者投一票
+        /// </summary>
+        private void AddVote(ApplicationDbContext context, string authorId, decimal value)
+        {
+            var episode = AddEpisode(context, AddNovel(context, ownerId: authorId));
+            context.Votes.Add(new Vote
+            {
+                OwnerID = UserId,
+                Value = value,
+                NormalOption = new NormalOption
+                {
+                    Content = "選項",
+                    Voting = new Voting { Title = "投票", EpisodeID = episode.EpisodeID, OwnerID = authorId },
+                },
+            });
+            context.SaveChanges();
+        }
+
+        [Test]
+        public async Task GetValueAsync_VoteMetrics_IgnoreVotesOnOwnWorks()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddVote(context, OtherId, 0);
+                AddVote(context, OtherId, 30);
+                AddVote(context, UserId, 0);
+                AddVote(context, UserId, 50);
+                // 已經沒有選項的舊票照算
+                context.Votes.Add(new Vote { OwnerID = UserId, Value = 5 });
+                context.SaveChanges();
+            }
+
+            Assert.That(await GetValueAsync(AchievementMetric.VotesCast), Is.EqualTo(3));
+            Assert.That(await GetValueAsync(AchievementMetric.CoinsSpentOnVotes), Is.EqualTo(35));
+        }
+
+        /// <summary>
         /// 新增使用者的章節閱讀紀錄
         /// </summary>
         private static void AddRead(ApplicationDbContext context, Episode episode, DateTime? reachedEndAt, bool reachedEnd = true)

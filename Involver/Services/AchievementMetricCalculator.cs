@@ -77,10 +77,9 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
                 .CountAsync(cancellationToken),
             AchievementMetric.EpisodeReadSoonAfterPublish => await CountReadsSoonAfterPublishAsync(profileId, cancellationToken),
             AchievementMetric.EpisodeReadLateNight => await CountReadsLateNightAsync(profileId, cancellationToken),
-            AchievementMetric.VotesCast => await context.Votes
-                .CountAsync(v => v.OwnerID == profileId, cancellationToken),
-            AchievementMetric.CoinsSpentOnVotes => (long)await context.Votes
-                .Where(v => v.OwnerID == profileId)
+            AchievementMetric.VotesCast => await VotesOnOthersWorks(profileId)
+                .CountAsync(cancellationToken),
+            AchievementMetric.CoinsSpentOnVotes => (long)await VotesOnOthersWorks(profileId)
                 .SumAsync(v => v.Value, cancellationToken),
             // 投票與贊助都經過 CoinService.TrySpendAsync 累加，虛擬與實體 In 幣都算
             AchievementMetric.CoinsSpent => (long)await context.Profiles
@@ -225,6 +224,14 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
         context.Episodes
             .Where(e => e.OwnerID == profileId && !e.IsDeleted)
             .WherePublished(timeProvider.GetUtcNow().UtcDateTime);
+
+    /// <summary>
+    /// 這位會員投的票；投在自己作品的不算（與贊助、讚的指標排除自己一致）
+    /// </summary>
+    /// <param name="profileId">投票者</param>
+    private IQueryable<DataAccess.Models.NovelModel.Vote> VotesOnOthersWorks(string profileId) =>
+        context.Votes
+            .Where(v => v.OwnerID == profileId && v.NormalOption!.Voting!.Episode!.Novel!.ProfileID != profileId);
 
     /// <summary>
     /// 打開過的創作數：瀏覽紀錄（只保留一段時間）與章節閱讀紀錄的聯集
