@@ -69,8 +69,13 @@ description: Involver 的套件升級與弱點修正：升級 NuGet 套件（含
    | Chart.js | `/Creator` 統計頁（作者帳號） | 圖表有畫出來，切換深色模式 |
    | Tagify | 新增或編輯小說、文章（`tag-input.js`） | 輸入標籤、從建議清單選取，淺色與深色都看 |
    | Bootstrap | 首頁、導覽列、任一 modal 與 dropdown | 展開收合正常，深色模式正常 |
+   | Font Awesome | 首頁（solid、頁尾 GitHub 是 brands）、小說或章節的詳細頁（regular） | 圖示都有顯示，網路面板裡三個 `.woff2` 都是 200 |
 
 7. **Bootstrap** 的版本要和 AGENTS.md「相容性與相依性」一致，升級時一併修改 AGENTS.md。
+8. **Font Awesome**（`@fortawesome/fontawesome-free`）的資料夾名稱帶版本：`wwwroot/lib/fontawesome-free/<版本>/`。字型由 CSS 的 `url()` 引用，網址沒有指紋，卻快取一年（`Involver.csproj` 的 `StaticWebAssetContentTypeMapping`），資料夾不換名稱，讀者會一直用到舊字型。
+   - 升級時一起改 `libman.json` 的 `library` 與 `destination`、`_Layout.cshtml` 與 `_ErrorLayout.cshtml` 的路徑，並刪掉舊版本的資料夾。
+   - 只放用得到的檔案：`all.min.css` 和 solid、regular、brands 的 `.woff2`。CSS 也引用 `.ttf`（給不支援 woff2 的舊瀏覽器）與 `fa-v4compatibility`（舊的 `FontAwesome` 字型名稱），本站用不到，所以沒有放。
+   - 新增其他 `.woff2` 字型時，也要放在名稱帶版本的資料夾（`LibManFontTests` 會檢查）。
 
 ## 回報與 PR
 
