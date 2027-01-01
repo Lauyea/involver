@@ -130,13 +130,31 @@ public class HomeFeedService(
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
 
-        var followedNovelIds = await context.Follows
-            .Where(f => f.FollowerID == profileId && f.NovelID != null)
-            .Select(f => f.NovelID!.Value)
-            .ToListAsync(cancellationToken);
+        var follows = await GetFollowedNovelsAsync(profileId, cancellationToken);
+        var followedNovelIds = follows.Select(f => f.NovelId).ToList();
 
-        var continueReading = await GetContinueReadingAsync(profileId, followedNovelIds, cancellationToken);
-        continueReading = MergeContinueReading(continueReading, await GetNewSequelsAsync(profileId, cancellationToken));
+        // 先找出各區塊要列哪些作品，卡片最後一次讀完
+        var unread = await GetUnreadNovelsAsync(profileId, follows, cancellationToken);
+        var (sequelNovels, sequelArticles) = await GetNewSequelsAsync(profileId, cancellationToken);
+        var candidates = await GetRecommendationsAsync(profileId, followedNovelIds, cancellationToken);
+
+        var novelCards = await LoadNovelCardsAsync(
+            [
+                .. unread.Select(u => u.NovelId),
+                .. sequelNovels.Select(s => s.Id),
+                .. candidates.Where(r => r.ContentType == RecommendationContentType.Novel).Select(r => r.ContentId),
+            ],
+            cancellationToken);
+        var articleCards = await LoadArticleCardsAsync(
+            [
+                .. sequelArticles.Select(s => s.Id),
+                .. candidates.Where(r => r.ContentType == RecommendationContentType.Article).Select(r => r.ContentId),
+            ],
+            cancellationToken);
+
+        var continueReading = MergeContinueReading(
+            BuildContinueReading(unread, novelCards),
+            BuildNewSequels(sequelNovels, novelCards, sequelArticles, articleCards));
 
         // 喜歡的分類只列小說適用的分類，只適用文章的分類不顯示
         var categories = await categoryService.GetCategoriesAsync(TagTarget.Novel, cancellationToken);
@@ -146,7 +164,7 @@ public class HomeFeedService(
             .Select(p => p.TagId)
             .ToListAsync(cancellationToken);
 
-        var recommended = await GetRecommendedAsync(profileId, followedNovelIds, cancellationToken);
+        var recommended = BuildRecommended(profileId, candidates, novelCards, articleCards);
         var needsCategoryPicker = recommended.Count == 0 && preferredCategoryIds.Count == 0 && categories.Count > 0;
         if (recommended.Count == 0 && preferredCategoryIds.Count > 0)
         {
@@ -329,20 +347,11 @@ public class HomeFeedService(
     }
 
     /// <summary>
-    /// 繼續閱讀：追蹤中的作品裡，上次看過之後更新、而且還沒讀過的章節
+    /// 追蹤中的作品，以及上次看到它的時間：作品頁、章節閱讀、開始追蹤，取最晚的
     /// </summary>
-    private async Task<List<ContentCardViewModel>> GetContinueReadingAsync(
-        string profileId,
-        List<int> followedNovelIds,
-        CancellationToken cancellationToken)
+    private async Task<List<FollowedNovel>> GetFollowedNovelsAsync(string profileId, CancellationToken cancellationToken)
     {
-        if (followedNovelIds.Count == 0)
-        {
-            return [];
-        }
-
-        // 上次看到這部作品的時間：作品頁、章節閱讀、開始追蹤，取最晚的
-        var baselines = await context.Follows
+        var rows = await context.Follows
             .Where(f => f.FollowerID == profileId && f.NovelID != null)
             .Select(f => new
             {
@@ -358,6 +367,27 @@ public class HomeFeedService(
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
+        return rows
+            .Select(r => new FollowedNovel(
+                r.NovelId,
+                new[] { r.FollowedAt, r.LastNovelView ?? DateTime.MinValue, r.LastEpisodeRead ?? DateTime.MinValue }.Max()))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 繼續閱讀：追蹤中的作品裡，上次看過之後更新、而且還沒讀過的章節
+    /// </summary>
+    private async Task<List<UnreadNovel>> GetUnreadNovelsAsync(
+        string profileId,
+        List<FollowedNovel> follows,
+        CancellationToken cancellationToken)
+    {
+        if (follows.Count == 0)
+        {
+            return [];
+        }
+
+        var followedNovelIds = follows.Select(f => f.NovelId).ToList();
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
         var episodes = await context.Episodes
             .WherePublished(DateTime.UtcNow)
@@ -367,29 +397,33 @@ public class HomeFeedService(
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var unreadByNovel = baselines
-            .Select(b =>
+        return follows
+            .Select(f => new
             {
-                var seen = new[] { b.FollowedAt, b.LastNovelView ?? DateTime.MinValue, b.LastEpisodeRead ?? DateTime.MinValue }.Max();
-                var unread = episodes
-                    .Where(e => e.NovelID == b.NovelId && e.UpdateTime > seen)
+                f.NovelId,
+                Unread = episodes
+                    .Where(e => e.NovelID == f.NovelId && e.UpdateTime > f.SeenAt)
                     .OrderBy(e => e.EpisodeID)
-                    .ToList();
-                return new { b.NovelId, Unread = unread };
+                    .ToList(),
             })
             .Where(x => x.Unread.Count > 0)
-            .OrderByDescending(x => x.Unread.Max(e => e.UpdateTime))
+            .Select(x => new UnreadNovel(
+                x.NovelId, x.Unread.Count, x.Unread.Max(e => e.UpdateTime), x.Unread[0].EpisodeID, x.Unread[0].Title))
+            .OrderByDescending(x => x.UpdatedAt)
             .ThenBy(x => x.NovelId)
             .Take(ContinueReadingCount)
             .ToList();
+    }
 
-        var cards = await LoadNovelCardsAsync(unreadByNovel.Select(x => x.NovelId), cancellationToken);
-        return unreadByNovel
+    /// <summary>
+    /// 有未讀章節的作品卡片：角標是未讀的集數，點擊後前往最早的未讀章節；不能顯示的作品略過
+    /// </summary>
+    private static List<ContentCardViewModel> BuildContinueReading(List<UnreadNovel> unread, Dictionary<int, ContentCardViewModel> cards) =>
+        unread
             .Where(x => cards.ContainsKey(x.NovelId))
             .Select(x =>
             {
                 var card = cards[x.NovelId];
-                var next = x.Unread[0];
                 return new ContentCardViewModel
                 {
                     ContentType = card.ContentType,
@@ -400,21 +434,20 @@ public class HomeFeedService(
                     AuthorName = card.AuthorName,
                     Category = card.Category,
                     Tags = card.Tags,
-                    UpdatedAt = x.Unread.Max(e => e.UpdateTime),
-                    Badge = $"{x.Unread.Count} 集未讀",
-                    EpisodeId = next.EpisodeID,
-                    EpisodeTitle = next.Title,
+                    UpdatedAt = x.UpdatedAt,
+                    Badge = $"{x.Count} 集未讀",
+                    EpisodeId = x.NextEpisodeId,
+                    EpisodeTitle = x.NextEpisodeTitle,
                     Compact = true,
                 };
             })
             .ToList();
-    }
 
     /// <summary>
     /// 繼續閱讀加入「新的續作」（Issue #241）：讀過前作、還沒看過的續作，最近 <see cref="ContinueReadingDays"/> 天內發表。
     /// 小說要有章節才算發表；自己的作品不列入
     /// </summary>
-    private async Task<List<ContentCardViewModel>> GetNewSequelsAsync(string profileId, CancellationToken cancellationToken)
+    private async Task<(List<NewSequel> Novels, List<NewSequel> Articles)> GetNewSequelsAsync(string profileId, CancellationToken cancellationToken)
     {
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
         var nowUtc = DateTime.UtcNow;
@@ -430,7 +463,7 @@ public class HomeFeedService(
             .Where(n => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.Episode!.NovelID == n.NovelID))
             .Where(n => !context.RecommendationFeedbacks.Any(f => f.ProfileId == profileId
                 && f.ContentType == RecommendationContentType.Novel && f.ContentId == n.NovelID))
-            .Select(n => new { Id = n.NovelID, n.CreateTime, PrequelTitle = n.PrequelNovel!.Title })
+            .Select(n => new NewSequel(n.NovelID, n.CreateTime, n.PrequelNovel!.Title))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
@@ -443,14 +476,22 @@ public class HomeFeedService(
             .Where(a => !context.Set<ArticleViewer>().Any(v => v.ProfileID == profileId && v.ArticleID == a.ArticleID))
             .Where(a => !context.RecommendationFeedbacks.Any(f => f.ProfileId == profileId
                 && f.ContentType == RecommendationContentType.Article && f.ContentId == a.ArticleID))
-            .Select(a => new { Id = a.ArticleID, a.CreateTime, PrequelTitle = a.PrequelArticle!.Title })
+            .Select(a => new NewSequel(a.ArticleID, a.CreateTime, a.PrequelArticle!.Title))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var novelCards = await LoadNovelCardsAsync(novels.Select(n => n.Id), cancellationToken);
-        var articleCards = await LoadArticleCardsAsync(articles.Select(a => a.Id), cancellationToken);
+        return (novels, articles);
+    }
 
-        return novels
+    /// <summary>
+    /// 新續作的卡片，依發表時間由新到舊；不能顯示的作品略過
+    /// </summary>
+    private static List<ContentCardViewModel> BuildNewSequels(
+        List<NewSequel> novels,
+        Dictionary<int, ContentCardViewModel> novelCards,
+        List<NewSequel> articles,
+        Dictionary<int, ContentCardViewModel> articleCards) =>
+        novels
             .Where(n => novelCards.ContainsKey(n.Id))
             .Select(n => (n.CreateTime, Card: AsNewSequel(novelCards[n.Id], n.PrequelTitle)))
             .Concat(articles
@@ -460,7 +501,6 @@ public class HomeFeedService(
             .Take(ContinueReadingCount)
             .Select(x => x.Card)
             .ToList();
-    }
 
     /// <summary>
     /// 追蹤作品的新章節在前，新的續作接在後面（已經在新章節裡的作品不重複），總數不超過 <see cref="ContinueReadingCount"/>
@@ -500,94 +540,55 @@ public class HomeFeedService(
         positions.TryGetValue(id, out var position) ? $"第 {position} {unit}" : null;
 
     /// <summary>
-    /// 為你推薦：讀排程算好的結果，再排除之後才刪除、封鎖、看過、追蹤或按了不感興趣的
+    /// 排程算好的推薦裡還能列出的：排除之後才看過、追蹤、加入稍後觀看（Issue #286）或按了不感興趣的
     /// </summary>
-    private async Task<List<ContentCardViewModel>> GetRecommendedAsync(
+    private async Task<List<Recommendation>> GetRecommendationsAsync(
         string profileId,
         List<int> followedNovelIds,
         CancellationToken cancellationToken)
     {
+        // 先取前幾名再判斷要不要排除，和名次一起在一個查詢裡算完
         var rows = await context.UserRecommendations
             .Where(r => r.ProfileId == profileId)
             .OrderBy(r => r.Rank)
             .Take(RecommendedCount * 3)
+            .Select(r => new
+            {
+                Item = new Recommendation(r.ContentType, r.ContentId, r.Reason, r.SettingVersion),
+                IsDismissed = context.RecommendationFeedbacks
+                    .Any(f => f.ProfileId == profileId && f.ContentType == r.ContentType && f.ContentId == r.ContentId),
+                IsInWatchLater = context.ContentListItems
+                    .Any(i => i.ContentList!.ProfileId == profileId
+                        && i.ContentList.Kind == ContentListKind.WatchLater
+                        && (r.ContentType == RecommendationContentType.Novel ? i.NovelId == r.ContentId : i.ArticleId == r.ContentId)),
+                IsViewed = r.ContentType == RecommendationContentType.Novel
+                    ? context.Set<NovelViewer>().Any(v => v.ProfileID == profileId && v.NovelID == r.ContentId)
+                    : context.Set<ArticleViewer>().Any(v => v.ProfileID == profileId && v.ArticleID == r.ContentId),
+            })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        if (rows.Count == 0)
-        {
-            return [];
-        }
-
-        var dismissed = (await context.RecommendationFeedbacks
-                .Where(f => f.ProfileId == profileId)
-                .Select(f => new { f.ContentType, f.ContentId })
-                .ToListAsync(cancellationToken))
-            .Select(f => (f.ContentType, f.ContentId))
-            .ToHashSet();
-
-        // 排程算完之後才加入稍後觀看的作品也不再推薦（Issue #286）
-        var watchLater = await context.ContentListItems
-            .Where(i => i.ContentList!.ProfileId == profileId && i.ContentList.Kind == ContentListKind.WatchLater)
-            .Select(i => new { i.NovelId, i.ArticleId })
-            .ToListAsync(cancellationToken);
-        dismissed.UnionWith(watchLater.Select(i => i.NovelId is { } novelId
-            ? (RecommendationContentType.Novel, novelId)
-            : (RecommendationContentType.Article, i.ArticleId!.Value)));
-
-        var novelIds = rows.Where(r => r.ContentType == RecommendationContentType.Novel).Select(r => r.ContentId).ToList();
-        var articleIds = rows.Where(r => r.ContentType == RecommendationContentType.Article).Select(r => r.ContentId).ToList();
-
-        var viewedNovels = (await context.Set<NovelViewer>()
-                .Where(v => v.ProfileID == profileId && novelIds.Contains(v.NovelID))
-                .Select(v => v.NovelID)
-                .ToListAsync(cancellationToken))
-            .Concat(followedNovelIds)
-            .ToHashSet();
-        var viewedArticles = (await context.Set<DataAccess.Models.ArticleModel.ArticleViewer>()
-                .Where(v => v.ProfileID == profileId && articleIds.Contains(v.ArticleID))
-                .Select(v => v.ArticleID)
-                .ToListAsync(cancellationToken))
-            .ToHashSet();
-
-        var novels = await LoadNovelCardsAsync(novelIds, cancellationToken);
-        var articles = await LoadArticleCardsAsync(articleIds, cancellationToken);
-
-        var result = new List<ContentCardViewModel>();
-        foreach (var row in rows)
-        {
-            if (dismissed.Contains((row.ContentType, row.ContentId)))
-            {
-                continue;
-            }
-
-            ContentCardViewModel card;
-            if (row.ContentType == RecommendationContentType.Novel)
-            {
-                if (viewedNovels.Contains(row.ContentId) || !novels.TryGetValue(row.ContentId, out card))
-                {
-                    continue;
-                }
-            }
-            else if (viewedArticles.Contains(row.ContentId) || !articles.TryGetValue(row.ContentId, out card))
-            {
-                continue;
-            }
-
-            if (card.AuthorId == profileId)
-            {
-                continue;
-            }
-
-            result.Add(WithReason(card, row.Reason, row.SettingVersion));
-            if (result.Count >= RecommendedCount)
-            {
-                break;
-            }
-        }
-
-        return result;
+        return rows
+            .Where(r => !r.IsDismissed && !r.IsInWatchLater && !r.IsViewed)
+            .Select(r => r.Item)
+            .Where(r => r.ContentType != RecommendationContentType.Novel || !followedNovelIds.Contains(r.ContentId))
+            .ToList();
     }
+
+    /// <summary>
+    /// 為你推薦的卡片，依排程算好的名次；自己的作品與之後才刪除、封鎖的作品略過
+    /// </summary>
+    private static List<ContentCardViewModel> BuildRecommended(
+        string profileId,
+        List<Recommendation> recommendations,
+        Dictionary<int, ContentCardViewModel> novelCards,
+        Dictionary<int, ContentCardViewModel> articleCards) =>
+        recommendations
+            .Select(r => (Row: r, Card: (r.ContentType == RecommendationContentType.Novel ? novelCards : articleCards).GetValueOrDefault(r.ContentId)))
+            .Where(x => x.Card != null && x.Card.AuthorId != profileId)
+            .Take(RecommendedCount)
+            .Select(x => WithReason(x.Card, x.Row.Reason, x.Row.SettingVersion))
+            .ToList();
 
     /// <summary>
     /// 排程還沒算到的新會員：依自選的分類，找還沒看過的小說與文章（依更新時間）
@@ -758,11 +759,15 @@ public class HomeFeedService(
                     .Select(t => t.Name)
                     .Take(3)
                     .ToList(),
+                IsInChain = n.PrequelNovelId != null || context.Novels.Any(s => s.PrequelNovelId == n.NovelID),
             })
             .AsNoTracking()
+            .AsSingleQuery() // 標籤最多 3 個，合成一個查詢只多幾列重複的欄位
             .ToListAsync(cancellationToken);
 
-        var positions = await _seriesService.GetChainPositionsAsync(RecommendationContentType.Novel, idList, cancellationToken);
+        // 大部分的作品不在續作串裡，沒有的時候不必查
+        var positions = await _seriesService.GetChainPositionsAsync(
+            RecommendationContentType.Novel, rows.Where(n => n.IsInChain).Select(n => n.NovelID), cancellationToken);
         return rows.ToDictionary(n => n.NovelID, n => new ContentCardViewModel
         {
             ContentType = RecommendationContentType.Novel,
@@ -809,11 +814,15 @@ public class HomeFeedService(
                     .Select(t => t.Name)
                     .Take(3)
                     .ToList(),
+                IsInChain = a.PrequelArticleId != null || context.Articles.Any(s => s.PrequelArticleId == a.ArticleID),
             })
             .AsNoTracking()
+            .AsSingleQuery() // 標籤最多 3 個，合成一個查詢只多幾列重複的欄位
             .ToListAsync(cancellationToken);
 
-        var positions = await _seriesService.GetChainPositionsAsync(RecommendationContentType.Article, idList, cancellationToken);
+        // 大部分的文章不在續作串裡，沒有的時候不必查
+        var positions = await _seriesService.GetChainPositionsAsync(
+            RecommendationContentType.Article, rows.Where(a => a.IsInChain).Select(a => a.ArticleID), cancellationToken);
         return rows.ToDictionary(a => a.ArticleID, a => new ContentCardViewModel
         {
             ContentType = RecommendationContentType.Article,
@@ -845,6 +854,40 @@ public class HomeFeedService(
         SettingVersion = settingVersion,
         Dismissible = true,
     };
+
+    /// <summary>
+    /// 追蹤中的作品
+    /// </summary>
+    /// <param name="NovelId">作品 ID</param>
+    /// <param name="SeenAt">上次看到這部作品的時間</param>
+    private sealed record FollowedNovel(int NovelId, DateTime SeenAt);
+
+    /// <summary>
+    /// 有未讀章節的作品
+    /// </summary>
+    /// <param name="NovelId">作品 ID</param>
+    /// <param name="Count">未讀的集數</param>
+    /// <param name="UpdatedAt">未讀章節裡最晚的更新時間</param>
+    /// <param name="NextEpisodeId">最早的未讀章節 ID</param>
+    /// <param name="NextEpisodeTitle">最早的未讀章節標題</param>
+    private sealed record UnreadNovel(int NovelId, int Count, DateTime UpdatedAt, int NextEpisodeId, string NextEpisodeTitle);
+
+    /// <summary>
+    /// 讀過前作、還沒看過的續作
+    /// </summary>
+    /// <param name="Id">小說或文章 ID</param>
+    /// <param name="CreateTime">發表時間</param>
+    /// <param name="PrequelTitle">前作的標題</param>
+    private sealed record NewSequel(int Id, DateTime CreateTime, string PrequelTitle);
+
+    /// <summary>
+    /// 排程算好的一筆推薦
+    /// </summary>
+    /// <param name="ContentType">內容類型</param>
+    /// <param name="ContentId">作品或文章 ID</param>
+    /// <param name="Reason">推薦理由</param>
+    /// <param name="SettingVersion">計算時使用的設定版本</param>
+    private sealed record Recommendation(RecommendationContentType ContentType, int ContentId, string Reason, int? SettingVersion);
 
     /// <summary>
     /// 投票查詢的投影
