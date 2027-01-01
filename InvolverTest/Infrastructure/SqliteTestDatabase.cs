@@ -65,6 +65,25 @@ namespace InvolverTest.Infrastructure
             return new TestDbContext(options);
         }
 
+        /// <summary>
+        /// 建立新的 DbContext，在它第一次存檔之前執行一個動作，模擬查詢之後、存檔之前，另一個請求先存檔。
+        /// 只存一筆資料時 EF Core 不會開始交易，<see cref="CreateContextWithChangeBeforeTransaction"/> 不會觸發
+        /// </summary>
+        /// <param name="change">用另一個 DbContext 做的修改</param>
+        /// <returns>DbContext</returns>
+        public ApplicationDbContext CreateContextWithChangeBeforeSave(Action<ApplicationDbContext> change)
+        {
+            var options = new DbContextOptionsBuilder<ApplicationDbContext>(_options)
+                .AddInterceptors(new BeforeSaveInterceptor(() =>
+                {
+                    using var other = CreateContext();
+                    change(other);
+                    other.SaveChanges();
+                }))
+                .Options;
+            return new TestDbContext(options);
+        }
+
         /// <inheritdoc />
         public void Dispose()
         {
@@ -88,6 +107,25 @@ namespace InvolverTest.Infrastructure
             {
                 Interlocked.Exchange(ref _action, null)?.Invoke();
                 return base.TransactionStartingAsync(connection, eventData, result, cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// 第一次存檔之前執行一個動作
+        /// </summary>
+        /// <param name="action">要執行的動作</param>
+        private sealed class BeforeSaveInterceptor(Action action) : SaveChangesInterceptor
+        {
+            private Action? _action = action;
+
+            /// <inheritdoc />
+            public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
+                DbContextEventData eventData,
+                InterceptionResult<int> result,
+                CancellationToken cancellationToken = default)
+            {
+                Interlocked.Exchange(ref _action, null)?.Invoke();
+                return base.SavingChangesAsync(eventData, result, cancellationToken);
             }
         }
 

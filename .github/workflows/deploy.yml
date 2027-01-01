@@ -27,6 +27,8 @@ env:
   IMAGE_NAME: involver
   # 連線字串來源：網站 App Service 的 Connection strings，與 app 讀的是同一筆
   CONNECTION_STRING_NAME: ConnectionStrings
+  # 部署後用來確認新版已經啟動的公開網址
+  SITE_URL: https://involver.tw
 
 jobs:
   build:
@@ -247,6 +249,54 @@ jobs:
       with:
         app-name: ${{ env.WEBAPP_NAME }}
         images: ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+    # 上一步只更新映像設定，不等容器啟動。新版起不來時舊版可能還在回應，所以除了 200 也要比對版本。
+    # 版本是建置映像時 .NET SDK 從 .git 讀到的 commit SHA，不要用 .dockerignore 排除 .git。
+    # repo 的執行記錄是公開的，這裡不印容器的 log，也不印回應的內容
+    - name: Verify web app
+      if: ${{ inputs.deploy_web }}
+      env:
+        EXPECTED_VERSION: ${{ github.sha }}
+        TIMEOUT_SECONDS: 600
+        INTERVAL_SECONDS: 10
+      run: |
+        body="$RUNNER_TEMP/healthz.json"
+        while :; do
+          rm -f "$body"
+          code=$(curl --silent --max-time 30 --output "$body" --write-out '%{http_code}' "$SITE_URL/healthz") || true
+          # 還沒啟動時回的是 App Service 的 HTML 錯誤頁，解析失敗就當成沒有版本
+          version=$(jq -r '.version | strings' "$body" 2>/dev/null) || version=""
+          [[ "$version" =~ ^[0-9a-f]{40}$ ]] || version=""
+          echo "${SECONDS}s: HTTP $code, version ${version:-unknown}"
+
+          if [ "$code" = 200 ] && [ "$version" = "$EXPECTED_VERSION" ]; then
+            echo "新版已經啟動" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$SECONDS" -ge "$TIMEOUT_SECONDS" ]; then
+            break
+          fi
+          sleep "$INTERVAL_SECONDS"
+        done
+
+        if [ "$version" = "$EXPECTED_VERSION" ]; then
+          reason="新版已經啟動，但健康檢查沒有通過（HTTP $code），多半是連不上資料庫"
+        elif [ -n "$version" ]; then
+          reason="網站還在跑舊版 $version，新版的容器沒有啟動成功"
+        else
+          reason="網站沒有正常回應（HTTP $code），新版的容器可能啟動失敗"
+        fi
+        echo "::error::$reason"
+        {
+          echo "### 部署後的檢查沒有通過"
+          echo "$reason"
+          echo
+          echo "- 預期的版本：$EXPECTED_VERSION"
+          echo "- 原因看 Azure Portal 的網站 → Log stream（容器的啟動記錄）"
+          echo "- 要先恢復服務時，把網站的映像標籤改回上一個成功部署的 commit SHA"
+          echo "- 排程工作還沒有部署；有勾 migration 的話，資料庫已經更新"
+        } >> "$GITHUB_STEP_SUMMARY"
+        exit 1
 
     - name: Download Functions package
       if: ${{ inputs.deploy_functions }}

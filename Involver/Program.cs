@@ -223,6 +223,7 @@ services.AddScoped<ISitemapService, SitemapService>();
 services.AddScoped<IRecommendationSettingsService, RecommendationSettingsService>();
 services.AddScoped<IRecommendationAnomalyService, RecommendationAnomalyService>();
 services.AddScoped<PreviewStorageLimit>();
+services.AddInvolverHealthChecks();
 services.AddHttpContextAccessor();
 // 讀者離開造成的查詢取消回 499，不轉錯誤頁、不記成例外（UseExceptionHandler 只認得 OperationCanceledException，SqlClient 丟的是 SqlException）
 services.AddExceptionHandler<ClientAbortedExceptionHandler>();
@@ -440,5 +441,7 @@ app.MapRazorPages().WithStaticAssets();
 app.MapDefaultControllerRoute();
 //支援透過Attribute指定路由
 app.MapControllers();
+// 部署後確認新版已經啟動（.github/workflows/deploy.yml）
+app.MapInvolverHealthChecks();
 
 app.Run();
