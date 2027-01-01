@@ -111,9 +111,9 @@ public class WorkListItemViewModel
     public string ChartType => IsNovel ? "novel" : "article";
 
     /// <summary>
-    /// 實際顯示的封面：沒有封面時用和首頁作品卡片相同的固定預設圖
+    /// 實際顯示的封面（Imgur 換成縮圖）：沒有封面時用和首頁作品卡片相同的固定預設圖
     /// </summary>
-    public string CoverUrl => Helpers.ImagePlaceholder.CoverOrDefault(ImageUrl, IsNovel, Id);
+    public string CoverUrl => Helpers.ImagePlaceholder.CoverOrDefault(Helpers.ImageThumbnail.Imgur(ImageUrl), IsNovel, Id);
 
     /// <summary>
     /// 封面載入失敗時換上的預設圖（site.js 依 data-fallback-src 替換）

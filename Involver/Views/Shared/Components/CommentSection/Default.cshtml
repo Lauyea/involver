@@ -280,7 +280,7 @@
                             </div>
                             <p id="@(Model.InstanceId)-anka-help" class="form-text mb-2">讀者回覆這則評論時可以勾選「這是安價」，每人一則。截止後由你勾選採用的安價，網站擲骰抽出一則，名單與結果公開在評論底下。</p>
                             <div v-if="newCommentAnka.enabled">
-                                <label class="form-label" for="@(Model.InstanceId)-anka-deadline">截止時間</label>
+                                <label class="form-label" for="@(Model.InstanceId)-anka-deadline">截止時間（台灣時間）</label>
                                 <input id="@(Model.InstanceId)-anka-deadline" v-model="newCommentAnka.deadline" type="datetime-local" class="form-control anka-open-field__deadline" required>
                             </div>
                         </div>
@@ -361,7 +361,7 @@
                 </div>
                 <div class="modal-body">
                     <p class="text-body-secondary small">讀者回覆這則評論時可以勾選「這是安價」，每人一則。截止後安價不能再編輯或刪除，由你勾選採用的安價後，網站擲骰抽出一則。</p>
-                    <label class="form-label" for="@(Model.InstanceId)-anka-modal-deadline">截止時間</label>
+                    <label class="form-label" for="@(Model.InstanceId)-anka-modal-deadline">截止時間（台灣時間）</label>
                     <input id="@(Model.InstanceId)-anka-modal-deadline" v-model="ankaModalDeadline" type="datetime-local" class="form-control" required>
                 </div>
                 <div class="modal-footer">

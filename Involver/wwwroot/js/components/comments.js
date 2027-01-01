@@ -3,6 +3,7 @@ import { getCsrfHeaders } from '/js/api-client.js';
 import { createCountdownTimer, getCountdownEnd, getCountdownText } from '/js/countdown.js';
 import { checkDiceSyntax } from '/js/dice-syntax.js';
 import { hideModalAsync } from '/js/modal.js';
+import { toTaiwanInputValue } from '/js/taiwan-time.js';
 import { VOTINGS_CHANGED_EVENT, notifyVotingsChanged, openCreateVoting, openVoting } from '/js/voting-events.js';
 
 /** 這個程式發出投票事件時的來源名稱 */
@@ -18,15 +19,11 @@ const MAX_UI_DICE_SIDES = 999;
 const ANKA_DEFAULT_MINUTES = 10;
 
 /**
- * 安價的預設截止時間，格式符合 <input type="datetime-local">（瀏覽器的當地時間，精確到分鐘）
+ * 安價的預設截止時間，格式符合 <input type="datetime-local">（台灣時間，精確到分鐘）
  * @param {Date} [now] - 現在時間
  * @returns {string} 例如 2026-12-22T21:40
  */
-const getAnkaDefaultDeadline = (now = new Date()) => {
-    const deadline = new Date(now.getTime() + ANKA_DEFAULT_MINUTES * 60 * 1000);
-    const pad = (value) => String(value).padStart(2, '0');
-    return `${deadline.getFullYear()}-${pad(deadline.getMonth() + 1)}-${pad(deadline.getDate())}T${pad(deadline.getHours())}:${pad(deadline.getMinutes())}`;
-};
+const getAnkaDefaultDeadline = (now = new Date()) => toTaiwanInputValue(new Date(now.getTime() + ANKA_DEFAULT_MINUTES * 60 * 1000));
 
 /**
  * 替安價狀態加上倒數的結束時間，收到 API 回應時馬上呼叫
@@ -407,6 +404,22 @@ const createCommentSectionApp = (el) => createApp({
             });
         },
         /**
+         * 載入指定評論所在的頁。「只看作者」把它篩掉時取消篩選，讓使用者看得到
+         * @param {number} page - 伺服器算不出評論在第幾頁時（依讚數排序）要載入的頁碼
+         * @param {number} commentId - 要看到的評論 ID
+         */
+        async getCommentPageAsync(page, commentId) {
+            await this.getCommentsAsync(page, commentId);
+
+            if (this.authorOnly && !this.comments.some(comment => comment.commentID === commentId)) {
+                // authorOnly 的 watch 會先載入第 1 頁，等它送出後再載入評論所在的頁
+                this.authorOnly = false;
+                await this.$nextTick();
+                await this.getCommentsAsync(page, commentId);
+            }
+        },
+
+        /**
          * 留在同一頁點了評論的連結（例如章節的安價列表，Issue #420）：評論不在目前這一頁時先載入它所在的頁，再捲過去
          */
         async showHashCommentAsync() {
@@ -420,14 +433,7 @@ const createCommentSectionApp = (el) => createApp({
                 if (this.sortBy === 'most_agrees') {
                     this.sortBy = 'oldest';
                 }
-                await this.getCommentsAsync(1, focusId);
-
-                // 「只看作者」把這則評論篩掉了：取消篩選（authorOnly 的 watch 先載入第 1 頁），再載入它所在的頁
-                if (this.authorOnly && !this.comments.some(comment => comment.commentID === focusId)) {
-                    this.authorOnly = false;
-                    await this.$nextTick();
-                    await this.getCommentsAsync(1, focusId);
-                }
+                await this.getCommentPageAsync(1, focusId);
             }
             this.scrollToHash(target);
         },
@@ -1004,7 +1010,7 @@ const createCommentSectionApp = (el) => createApp({
                 }
 
                 // 載入新評論所在的頁，由伺服器依目前的排序計算。依讚數排序時伺服器算不出來，新評論沒有讚，排在最後一頁
-                await this.getCommentsAsync(data.newTotalPages || 1, data.comment.commentID);
+                await this.getCommentPageAsync(data.newTotalPages || 1, data.comment.commentID);
 
                 // After the DOM updates, scroll to and highlight the new comment
                 this.$nextTick(() => {

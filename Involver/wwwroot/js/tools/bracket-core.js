@@ -302,6 +302,18 @@ export const pruneResults = (tournament) => {
 };
 
 /**
+ * 補回之前因為前面的勝者改變而被清掉的賽果：對戰雙方又和登錄時相同的才會補回，目前已有的賽果不變。
+ * 改比分時勝者常常只是暫時改變（例如先改其中一邊），改完後原本的賽果不應該消失。
+ * @param {Object} tournament - 賽程狀態
+ * @param {Object} savedResults - 之前登錄過的賽果
+ * @returns {Object} 新的賽程狀態
+ */
+export const restoreResults = (tournament, savedResults) => pruneResults({
+  ...tournament,
+  results: { ...savedResults, ...tournament.results }
+});
+
+/**
  * 該場比賽目前是否可以登錄結果（雙方都已產生，且不是輪空）。
  * @param {Object} match - computeBracket 產生的比賽
  * @returns {boolean} 是否可登錄

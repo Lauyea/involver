@@ -626,6 +626,11 @@ export const createBattleSetup = (request) => {
     throw new JudgeError('傷害-迴避表至少要留一面給「受到傷害」。');
   }
 
+  if (!table.criticalSuccessCounters && !table.criticalFailDoubles) {
+    // 大成功、大失敗都沒有效果時，那幾面就是一般的傷害：規則說明、留言範本與機率都不再提到它們，和模擬的結果一致
+    table.criticalFaces = 0;
+  }
+
   const warnings = [];
   const sides = request.combatants.map((combatant, index) => {
     const name = String(combatant?.name ?? '').trim() || (index === 0 ? '甲方' : '乙方');

@@ -79,7 +79,7 @@ else
 
                 @if (article.ImageUrl != null)
                 {
-                    <img class="article-item__thumbnail" src="@article.ImageUrl" data-fallback-src="@ImagePlaceholder.Cover(false, article.ArticleId)" alt="" loading="lazy" />
+                    <img class="article-item__thumbnail" src="@ImageThumbnail.Imgur(article.ImageUrl)" data-fallback-src="@ImagePlaceholder.Cover(false, article.ArticleId)" alt="" loading="lazy" />
                 }
             </article>
         }

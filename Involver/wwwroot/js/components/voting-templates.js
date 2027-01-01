@@ -5,6 +5,8 @@
  * 設計原則：讀者不決定角色的內心，關鍵轉折可以投票，但選項由作者寫。
  */
 
+import { toTaiwanInputValue } from '../taiwan-time.js';
+
 /** 範本共用的期限：建立後幾天截止 */
 export const TEMPLATE_DEADLINE_DAYS = 3;
 
@@ -80,13 +82,10 @@ export const VOTING_TEMPLATES = Object.freeze([
 export const findVotingTemplate = (key) => VOTING_TEMPLATES.find((template) => template.key === key);
 
 /**
- * 算出範本的期限，格式符合 <input type="datetime-local">（瀏覽器的當地時間，精確到分鐘）。
+ * 算出範本的期限，格式符合 <input type="datetime-local">（台灣時間，精確到分鐘）。
  * @param {Date} [now] - 現在時間，測試時可以傳入
  * @returns {string} 例如 2026-12-20T21:30
  */
 export function getTemplateDeadline(now = new Date()) {
-  const deadline = new Date(now.getTime());
-  deadline.setDate(deadline.getDate() + TEMPLATE_DEADLINE_DAYS);
-  const pad = (value) => String(value).padStart(2, '0');
-  return `${deadline.getFullYear()}-${pad(deadline.getMonth() + 1)}-${pad(deadline.getDate())}T${pad(deadline.getHours())}:${pad(deadline.getMinutes())}`;
+  return toTaiwanInputValue(new Date(now.getTime() + TEMPLATE_DEADLINE_DAYS * 24 * 60 * 60 * 1000));
 }

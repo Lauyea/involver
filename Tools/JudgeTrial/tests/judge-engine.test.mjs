@@ -295,6 +295,14 @@ describe('resolveFace', () => {
     assert.equal(resolveFace(plain, 10, true, 1, 0).kind, 'damage');
   });
 
+  test('simulateBattle_WhenCriticalRulesOff_DoesNotMentionCriticals', () => {
+    const result = simulateBattle(createRequest({ table: { sides: 6, evadeFaces: 1, criticalFaces: 1, criticalSuccessCounters: false, criticalFailDoubles: false } }));
+    const text = JSON.stringify(result);
+
+    assert.doesNotMatch(text, /大成功|大失敗/);
+    assert.ok(Math.abs(result.odds.hit - 5 / 6) < 1e-9);
+  });
+
   test('resolveFace_WhenOnlyCounterOff_CriticalSuccessEvades', () => {
     const noCounter = { ...table, criticalSuccessCounters: false };
     assert.equal(resolveFace(noCounter, 10, true, 1, 0).kind, 'evade');

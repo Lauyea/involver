@@ -6,6 +6,7 @@ import {
   RULES,
   countText,
   createDefaultOptions,
+  createUndo,
   formatText,
   normalizeOptions
 } from '/js/tools/text-formatter-core.js';
@@ -182,9 +183,11 @@ const app = createApp({
      * @param {string} message - 顯示在復原按鈕旁的說明
      */
     setSourceWithUndo(text, message) {
-      const previous = this.source;
+      if (text === this.source) {
+        return;
+      }
+      this.undo = createUndo(this.undo, this.source, text, message);
       this.source = text;
-      this.undo = previous ? { text: previous, after: text, message } : null;
     },
     fillSample() {
       this.setSourceWithUndo(SAMPLE_TEXT, '已填入範例。');

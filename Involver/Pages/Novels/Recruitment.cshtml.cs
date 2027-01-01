@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 
 using DataAccess.Data;
 
@@ -43,6 +44,17 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
     /// </summary>
     [BindProperty]
     public long FieldsVersion { get; set; }
+
+    /// <summary>
+    /// 投稿人看到的欄位順序（<see cref="ToLayout"/>）：作者在填寫期間改了格式時，用它把內容填回同名的欄位
+    /// </summary>
+    [BindProperty]
+    public string FieldLayout { get; set; }
+
+    /// <summary>
+    /// 送出失敗，而且角色卡的格式和投稿人填寫時不同
+    /// </summary>
+    public bool IsLayoutChanged => IsPostBack && View != null && View.FieldsVersion != FieldsVersion;
 
     /// <summary>
     /// 頁面資料
@@ -192,7 +204,42 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
     /// <param name="item">欄位與它在角色卡的位置</param>
     /// <returns>欄位與內容</returns>
     public RecruitmentFieldInput FieldInput(CharacterCardFormField item)
-        => new(item, item.Index < Values.Count ? Values[item.Index] : null);
+    {
+        // 格式變動後同一個位置可能是另一個欄位，改用分組＋欄位名稱找；對不上的由頁面的暫存提醒投稿人
+        var index = IsLayoutChanged ? ParseLayout(FieldLayout).IndexOf(ToKey(item.Field)) : item.Index;
+        return new(item, index >= 0 && index < Values.Count ? Values[index] : null);
+    }
+
+    /// <summary>
+    /// 欄位順序的表單值：每個欄位的鍵，順序和欄位相同
+    /// </summary>
+    /// <param name="fields">角色卡欄位</param>
+    /// <returns>JSON</returns>
+    public static string ToLayout(IReadOnlyList<CharacterField> fields) => JsonSerializer.Serialize(fields.Select(ToKey));
+
+    /// <summary>
+    /// 解析 <see cref="ToLayout"/> 的表單值
+    /// </summary>
+    /// <param name="layout">JSON；可以是 null 或被竄改的內容</param>
+    /// <returns>每個欄位的鍵；無法解析時為空清單</returns>
+    private static List<string> ParseLayout(string layout)
+    {
+        try
+        {
+            return string.IsNullOrEmpty(layout) ? [] : JsonSerializer.Deserialize<List<string>>(layout) ?? [];
+        }
+        catch (JsonException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// 欄位的鍵：分組＋欄位名稱，和 recruitment-card.js 的暫存相同
+    /// </summary>
+    /// <param name="field">角色卡欄位</param>
+    /// <returns>鍵</returns>
+    private static string ToKey(CharacterField field) => $"{field.Group}\u0001{field.Label}";
 
     /// <summary>
     /// 空白角色卡開頭的募集說明
