@@ -118,7 +118,7 @@ public class DetailsModel(
     public async Task<IActionResult> OnPostRevokeAsync(string profileId, CancellationToken cancellationToken)
     {
         StatusMessage = await catalogService.RevokeAsync(Id, profileId, cancellationToken)
-            ? "已撤回。已發放的虛擬 In 幣不收回。"
+            ? "已撤回，之後不會再自動解鎖。已發放的虛擬 In 幣不收回。"
             : "錯誤：這位使用者沒有這個成就";
         return RedirectToPage(new { Id, PageIndex });
     }

@@ -48,7 +48,8 @@ public interface IAchievementRevampService
     Task<List<(AchievementResetRow Row, AchievementMetric Metric)>> GetResetPreviewAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 清除分界時間之前的取得紀錄（已發的虛擬 In 幣不收回）。保留的成就維持原本的取得日期
+    /// 清除分界時間之前的取得紀錄（已發的虛擬 In 幣不收回）。保留的成就維持原本的取得日期。
+    /// 管理者撤回的紀錄不清除，否則重新評估時會再解鎖
     /// </summary>
     /// <param name="keepAchievementIds">保留取得紀錄的成就</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -301,10 +302,11 @@ public class AchievementRevampService(
         var starterSet = achievements.Where(a => a.Metric == AchievementMetric.StarterSet).ToList();
         var regular = achievements.Except(starterSet).ToList();
 
-        // 改版後取得的紀錄重置時不會清除，試算時當作已經擁有
+        // 改版後取得的紀錄與撤回的紀錄，重置時不會清除：試算時當作已經取得過，不會再解鎖
         var kept = await context.Set<ProfileAchievement>()
-            .Where(pa => profileIds.Contains(pa.ProfileID!) && pa.AchieveDate >= cutoff)
-            .Select(pa => new { pa.ProfileID, pa.AchievementID, pa.Achievement!.Category })
+            .IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter])
+            .Where(pa => profileIds.Contains(pa.ProfileID!) && (pa.AchieveDate >= cutoff || pa.RevokedAt != null))
+            .Select(pa => new { pa.ProfileID, pa.AchievementID, pa.Achievement!.Category, IsRevoked = pa.RevokedAt != null })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
@@ -331,8 +333,8 @@ public class AchievementRevampService(
                 }
             }
 
-            // 全收集成就看重置後擁有的新手成就數
-            var starters = owned.Count(k => k.Category == AchievementCategory.Starter)
+            // 全收集成就看重置後擁有的新手成就數，撤回的不算
+            var starters = owned.Count(k => k.Category == AchievementCategory.Starter && !k.IsRevoked)
                 + eligible.Count(a => a.Category == AchievementCategory.Starter);
             eligible.AddRange(starterSet.Where(a => !ownedIds.Contains(a.AchievementID) && starters >= Math.Max(a.Threshold, 1)));
 

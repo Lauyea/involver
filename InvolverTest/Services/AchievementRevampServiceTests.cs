@@ -107,11 +107,47 @@ namespace InvolverTest.Services
         /// <summary>
         /// 讓使用者在指定時間取得成就
         /// </summary>
-        private void Own(string profileId, Achievement achievement, DateTime achieveDate)
+        private void Own(string profileId, Achievement achievement, DateTime achieveDate, bool isRevoked = false)
         {
             using var context = _database.CreateContext();
-            context.Set<ProfileAchievement>().Add(new ProfileAchievement { ProfileID = profileId, AchievementID = achievement.AchievementID, AchieveDate = achieveDate, RewardedCoins = 10 });
+            context.Set<ProfileAchievement>().Add(new ProfileAchievement { ProfileID = profileId, AchievementID = achievement.AchievementID, AchieveDate = achieveDate, RewardedCoins = 10, RevokedAt = isRevoked ? Cutoff.AddDays(20) : null });
             context.SaveChanges();
+        }
+
+        [Test]
+        public async Task ResetAsync_WhenRevoked_KeepsRecord()
+        {
+            var revoked = AddAchievement("TestRevoked");
+            Own(UserId, revoked, Cutoff.AddDays(-30), isRevoked: true);
+
+            using var context = _database.CreateContext();
+            Assert.That(await CreateService(context).GetResetPreviewAsync(), Is.Empty);
+            Assert.That(await CreateService(context).ResetAsync([]), Is.Zero);
+            Assert.That(await context.Set<ProfileAchievement>().IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter]).CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task RunBatchAsync_PreviewWhenRevoked_DoesNotCountAsUnlockOrStarter()
+        {
+            var starter = AddAchievement("TestStarter", category: AchievementCategory.Starter);
+            AddAchievement("TestStarterSet", AchievementMetric.StarterSet, threshold: 1, category: AchievementCategory.Starter);
+            Own(UserId, starter, Cutoff.AddDays(-1), isRevoked: true);
+            Own(OtherId, starter, Cutoff.AddDays(1), isRevoked: true);
+            _calculator.GetValueAsync(Arg.Any<string>(), AchievementMetric.CommentsPosted, Arg.Any<CancellationToken>()).Returns(3L);
+
+            using var context = _database.CreateContext();
+            var progress = await CreateService(context).RunBatchAsync(AchievementBatchMode.Preview, null, withReward: false, notify: false, after: null);
+
+            Assert.That(progress.Unlocks, Is.Zero);
+        }
+
+        [Test]
+        public async Task CreateGiveawayNotificationsAsync_WhenOnlyRevoked_DoesNotNotify()
+        {
+            Own(UserId, AddAchievement("TestRevoked"), Cutoff.AddDays(1), isRevoked: true);
+
+            using var context = _database.CreateContext();
+            Assert.That(await CreateService(context).CreateGiveawayNotificationsAsync(), Is.Zero);
         }
 
         [Test]

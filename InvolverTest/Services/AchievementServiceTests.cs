@@ -117,6 +117,18 @@ namespace InvolverTest.Services
         }
 
         /// <summary>
+        /// 標記使用者的成就已撤回
+        /// </summary>
+        private void Revoke(Achievement achievement)
+        {
+            using var context = _database.CreateContext();
+            var revoked = context.Set<ProfileAchievement>()
+                .Where(pa => pa.ProfileID == UserId && pa.AchievementID == achievement.AchievementID)
+                .ExecuteUpdate(s => s.SetProperty(pa => pa.RevokedAt, new DateTime(2026, 5, 1)));
+            Assert.That(revoked, Is.EqualTo(1));
+        }
+
+        /// <summary>
         /// 使用者的虛擬 In 幣餘額
         /// </summary>
         private async Task<decimal> GetCoinsAsync()
@@ -239,7 +251,7 @@ namespace InvolverTest.Services
 
         [TestCase(false)]
         [TestCase(true)]
-        public async Task Unlock_WhenRewardedBeforeRevocation_DoesNotAwardAgain(bool isBackfill)
+        public async Task Unlock_WhenRecordDeletedAfterReward_DoesNotAwardAgain(bool isBackfill)
         {
             var achievement = AddAchievement(AchievementMetric.CommentsPosted);
             AddComments(1);
@@ -262,6 +274,123 @@ namespace InvolverTest.Services
             Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { achievement.AchievementID }));
             Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + Parameters.BronzeBadgeAward));
             Assert.That(await GetTransactionsAsync(), Has.Length.EqualTo(1));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public async Task Unlock_WhenRevokedAndStillEligible_DoesNotUnlockAgain(bool isBackfill)
+        {
+            var achievement = AddAchievement(AchievementMetric.CommentsPosted);
+            AddComments(1);
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+            }
+
+            Revoke(achievement);
+
+            using (var context = _database.CreateContext())
+            {
+                var service = CreateService(context);
+                var toasts = isBackfill
+                    ? await service.BackfillAsync(UserId, [achievement.AchievementID], withReward: true)
+                    : await service.EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+                Assert.That(toasts, Is.Empty);
+            }
+
+            Assert.That(await GetUnlockedIdsAsync(), Is.Empty);
+            Assert.That(await GetTransactionsAsync(), Has.Length.EqualTo(1));
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenStarterRevoked_DoesNotCountItForStarterSet()
+        {
+            var starter = AddAchievement(AchievementMetric.CommentsPosted, category: AchievementCategory.Starter);
+            AddComments(1);
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+            }
+
+            Revoke(starter);
+            AddAchievement(AchievementMetric.StarterSet, threshold: 1, category: AchievementCategory.Starter);
+
+            using (var context = _database.CreateContext())
+            {
+                Assert.That(await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.StarterSet]), Is.Empty);
+            }
+        }
+
+        [Test]
+        public async Task EvaluateAsync_WhenOneAchievementRevoked_StillUnlocksOthers()
+        {
+            var revoked = AddAchievement(AchievementMetric.CommentsPosted, threshold: 1);
+            AddComments(2);
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+            }
+
+            Revoke(revoked);
+            var next = AddAchievement(AchievementMetric.CommentsPosted, threshold: 2);
+
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EvaluateAsync(UserId, [AchievementMetric.CommentsPosted]);
+            }
+
+            Assert.That(await GetUnlockedIdsAsync(), Is.EqualTo(new[] { next.AchievementID }));
+        }
+
+        [TestCase(true, true, 0)]
+        [TestCase(true, false, 0)]
+        [TestCase(false, true, 10)]
+        [TestCase(false, false, 0)]
+        public async Task GrantAsync_WhenRevoked_RestoresRecordAndAwardsAtMostOnce(bool rewardedBefore, bool withReward, int expectedAward)
+        {
+            var manual = AddAchievement(AchievementMetric.Manual);
+            var achieveDate = new DateTime(2026, 2, 3);
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).GrantAsync(UserId, manual.AchievementID, rewardedBefore);
+                await context.Set<ProfileAchievement>().ExecuteUpdateAsync(s => s.SetProperty(pa => pa.AchieveDate, achieveDate));
+            }
+
+            Revoke(manual);
+
+            using (var context = _database.CreateContext())
+            {
+                var toast = await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward);
+                Assert.That(toast!.Award, Is.EqualTo(expectedAward));
+                Assert.That(await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward), Is.Null, "恢復後就是已經擁有");
+            }
+
+            using var verify = _database.CreateContext();
+            var restored = await verify.Set<ProfileAchievement>().AsNoTracking().SingleAsync();
+            var totalAward = rewardedBefore || withReward ? Parameters.BronzeBadgeAward : 0;
+            Assert.That(restored.RevokedAt, Is.Null);
+            Assert.That(restored.AchieveDate, Is.EqualTo(achieveDate));
+            Assert.That(restored.RewardedCoins, Is.EqualTo(totalAward));
+            Assert.That(await GetCoinsAsync(), Is.EqualTo(InitialCoins + totalAward));
+        }
+
+        [Test]
+        public async Task ProfileAchievements_WhenRevoked_AreExcludedFromNavigations()
+        {
+            var manual = AddAchievement(AchievementMetric.Manual);
+            using (var context = _database.CreateContext())
+            {
+                await CreateService(context).GrantAsync(UserId, manual.AchievementID, withReward: false);
+            }
+
+            Revoke(manual);
+
+            // 個人頁的成就數與登入時的載入用 Profile.Achievements，後台列表的擁有人數用 Achievement.ProfileAchievements
+            using var verify = _database.CreateContext();
+            Assert.That(await verify.Profiles.Where(p => p.ProfileID == UserId).Select(p => p.Achievements!.Count).SingleAsync(), Is.Zero);
+            Assert.That((await verify.Profiles.Include(p => p.Achievements).SingleAsync()).Achievements, Is.Empty);
+            Assert.That(await verify.Achievements.Select(a => a.ProfileAchievements!.Count).SingleAsync(), Is.Zero);
+            Assert.That(await verify.Profiles.AnyAsync(p => p.ProfileAchievements!.Any()), Is.False);
         }
 
         [Test]

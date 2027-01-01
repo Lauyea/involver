@@ -123,7 +123,7 @@ namespace InvolverTest.Services
                 base.OnModelCreating(modelBuilder);
                 // SeqNo 在 SQL Server 由資料庫產生，測試中改由程式指定
                 modelBuilder.Entity<Profile>().Property(p => p.SeqNo).ValueGeneratedNever();
-                // SQLite 沒有 getdate()
+                // SQLite 沒有 AT TIME ZONE
                 modelBuilder.Entity<Article>().Property(a => a.CreateTime).HasDefaultValueSql("CURRENT_TIMESTAMP");
             }
         }

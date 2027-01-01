@@ -192,6 +192,9 @@ namespace DataAccess.Migrations
                         .HasColumnType("datetime2")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<DateTime?>("RevokedAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<decimal>("RewardedCoins")
                         .HasColumnType("money");
 
@@ -276,7 +279,7 @@ namespace DataAccess.Migrations
                     b.Property<DateTime>("CreateTime")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime2")
-                        .HasDefaultValueSql("getdate()");
+                        .HasDefaultValueSql("CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Taipei Standard Time' AS datetime2)");
 
                     b.Property<int>("DailyView")
                         .HasColumnType("int");
@@ -2711,10 +2714,14 @@ namespace DataAccess.Migrations
                         .HasColumnType("int");
 
                     b.Property<string>("SessionId")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(36)
+                        .IsUnicode(false)
+                        .HasColumnType("char(36)")
+                        .IsFixedLength();
 
                     b.Property<string>("UserId")
-                        .HasColumnType("nvarchar(max)");
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
 
@@ -2723,6 +2730,11 @@ namespace DataAccess.Migrations
                     b.HasIndex("ArticleId", "CreateTime");
 
                     b.HasIndex("NovelId", "CreateTime");
+
+                    b.HasIndex("UserId", "NovelId")
+                        .HasFilter("[UserId] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "NovelId"), new[] { "ArticleId", "CreateTime" });
 
                     b.ToTable("Views", t =>
                         {

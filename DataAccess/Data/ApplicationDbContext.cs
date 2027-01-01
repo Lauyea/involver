@@ -242,6 +242,8 @@ namespace DataAccess.Data
                     j.Property(pa => pa.AchieveDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
                     j.HasKey(a => new { a.ProfileID, a.AchievementID }).IsClustered(false);
                     j.HasIndex(a => a.SeqNo).IsUnique().IsClustered();
+                    // 已撤回的成就預設當作沒有，顯示與計數的查詢（包含 Profile.Achievements）不必各自排除
+                    j.HasQueryFilter(ProfileAchievement.NotRevokedFilter, pa => pa.RevokedAt == null);
                 });
 
             modelBuilder.Entity<Achievement>(a =>
@@ -276,7 +278,11 @@ namespace DataAccess.Data
                     j.HasIndex(v => v.SeqNo).IsUnique().IsClustered();
                 });
 
-            modelBuilder.Entity<Article>().Property(a => a.CreateTime).HasDefaultValueSql("getdate()");
+            // 建立文章、公告與意見回饋時程式不填 CreateTime，由資料庫填入。讀取的地方都把它當成伺服器本地時間（台灣），
+            // 而 Azure SQL 的 getdate() 一律是 UTC，會少 8 小時，所以明確換算成台灣時間
+            modelBuilder.Entity<Article>()
+                .Property(a => a.CreateTime)
+                .HasDefaultValueSql("CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Taipei Standard Time' AS datetime2)");
 
             modelBuilder.Entity<Article>()
             .HasMany(a => a.Viewers)
@@ -491,6 +497,16 @@ namespace DataAccess.Data
                 v.HasIndex(e => new { e.NovelId, e.CreateTime });
                 v.HasIndex(e => new { e.ArticleId, e.CreateTime });
                 v.HasIndex(e => e.CreateTime);
+
+                v.Property(e => e.UserId).HasMaxLength(450);
+                v.Property(e => e.SessionId)
+                    .HasMaxLength(Parameters.ViewSessionIdLength)
+                    .IsUnicode(false)
+                    .IsFixedLength();
+                // 會員看過的作品：成就的指標與推薦排程。觀看大多來自未登入的讀者，只索引會員的紀錄，索引小而且未登入的寫入不必維護
+                v.HasIndex(e => new { e.UserId, e.NovelId })
+                    .IncludeProperties(e => new { e.ArticleId, e.CreateTime })
+                    .HasFilter("[UserId] IS NOT NULL");
             });
 
             // 是否已追蹤；同一人對同一對象只能有一筆

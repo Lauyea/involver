@@ -30,6 +30,8 @@ namespace InvolverTest.Infrastructure
         {
             _connection = new SqliteConnection("DataSource=:memory:");
             _connection.Open();
+            // SQL Server 的函式，SQLite 沒有：nvarchar 每個字元 2 個位元組
+            _connection.CreateFunction("DATALENGTH", (string? text) => text == null ? (long?)null : text.Length * 2L);
 
             _options = new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseSqlite(_connection)
@@ -103,7 +105,7 @@ namespace InvolverTest.Infrastructure
                 modelBuilder.Entity<ProfileAchievement>().HasIndex(p => p.SeqNo).IsUnique(false);
                 modelBuilder.Entity<NovelViewer>().Property(v => v.SeqNo).ValueGeneratedNever();
                 modelBuilder.Entity<ArticleViewer>().Property(v => v.SeqNo).ValueGeneratedNever();
-                // SQLite 沒有 getdate()
+                // SQLite 沒有 AT TIME ZONE
                 modelBuilder.Entity<Article>().Property(a => a.CreateTime).HasDefaultValueSql("CURRENT_TIMESTAMP");
                 // SQLite 沒有 SYSUTCDATETIME()；CURRENT_TIMESTAMP 在 SQLite 是 UTC
                 modelBuilder.Entity<InvolverUser>().Property(u => u.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP");

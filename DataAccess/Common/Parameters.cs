@@ -220,6 +220,11 @@ namespace DataAccess.Common
 
         public const int ViewRecordDays = -30;
 
+        /// <summary>
+        /// 觀看紀錄的工作階段識別碼長度：格式 D 的 GUID（含連字號）
+        /// </summary>
+        public const int ViewSessionIdLength = 36;
+
         public const int AchievementCodeLength = 32;
 
         public const int AchievementContentLength = 128;

@@ -61,7 +61,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             AchievementMetric.ProfileIntroduction => await context.Profiles
                 .AnyAsync(p => p.ProfileID == profileId && p.Introduction != null && p.Introduction.Trim() != string.Empty, cancellationToken) ? 1 : 0,
             AchievementMetric.NovelsOpened => await CountNovelsOpenedAsync(profileId, cancellationToken),
-            // 用會員的瀏覽紀錄（每篇一筆，一直保留），不用 Views：它是統計用的，每日排程只留 30 天，也沒有會員的索引
+            // 用會員的瀏覽紀錄（每篇一筆，一直保留），不用 Views：它是統計用的，每日排程只留 30 天
             AchievementMetric.ArticlesRead => await context.Set<ArticleViewer>()
                 .CountAsync(v => v.ProfileID == profileId && v.Article!.Type == ArticleType.General, cancellationToken),
             AchievementMetric.EpisodesReadToEnd => await context.EpisodeReads
