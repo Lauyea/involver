@@ -105,11 +105,14 @@
                         <td class="text-end fw-bold">@Percent(Parameters.LibertyShareRatio)</td>
                         <td>金額沒有上限，一個人就能投下大筆金額</td>
                     </tr>
-                    <tr>
-                        <td>每月贊助（作者、創作）</td>
-                        <td class="text-end fw-bold">@Percent(Parameters.MonthlyInvolveShareRatio)</td>
-                        <td>穩定的定期收入，但不高於平等模式投票</td>
-                    </tr>
+                    @if (Involver.Pages.Involvings.MonthlyInvolve.IsEnabled(Configuration))
+                    {
+                        <tr>
+                            <td>每月贊助（作者、創作）</td>
+                            <td class="text-end fw-bold">@Percent(Parameters.MonthlyInvolveShareRatio)</td>
+                            <td>穩定的定期收入，但不高於平等模式投票</td>
+                        </tr>
+                    }
                     <tr>
                         <td>直接贊助（作者、創作、文章）</td>
                         <td class="text-end fw-bold">@Percent(Parameters.DirectInvolveShareRatio)</td>

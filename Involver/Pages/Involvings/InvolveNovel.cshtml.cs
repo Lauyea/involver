@@ -24,7 +24,8 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-ICoinService coinService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICoinService coinService,
+IConfiguration configuration) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Involving Involving { get; set; }
@@ -49,6 +50,16 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     public InvolveRefusal? Refusal => InvolveRefusals.Find(IsSelf, Novel?.Profile);
 
     /// <summary>
+    /// 是否開放新的每月 Involve，見 <see cref="MonthlyInvolve"/>
+    /// </summary>
+    public bool IsMonthlyEnabled => MonthlyInvolve.IsEnabled(configuration);
+
+    /// <summary>
+    /// 登入者已經設定每月 Involve
+    /// </summary>
+    public bool HasMonthlyInvolve { get; private set; }
+
+    /// <summary>
     /// 載入小說與登入者；已刪除、被封鎖，或登入者不是成員的私人房間不能 Involve，當作不存在
     /// </summary>
     /// <param name="id">NovelID</param>
@@ -64,6 +75,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         Involver = await Context.Profiles
             .Where(p => p.ProfileID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
+        HasMonthlyInvolve = await Context.Follows
+            .AnyAsync(f => f.NovelID == id && f.FollowerID == UserID && f.NovelMonthlyInvolver, cancellationToken);
     }
 
     /// <summary>
@@ -90,9 +103,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         }
 
         // 小說不公開時，還有每月 Involve 的讀者仍然要能取消；頁面只顯示取消，不寫出作品資訊
-        var hasMonthlyInvolve = await Context.Follows
-            .AnyAsync(f => f.NovelID == id && f.FollowerID == UserID && f.NovelMonthlyInvolver, cancellationToken);
-        return hasMonthlyInvolve ? Page() : NotFound();
+        return HasMonthlyInvolve ? Page() : NotFound();
     }
 
     /// <summary>
@@ -213,6 +224,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         // 頁面會說明原因，不顯示 Involve 的表單
         if (Refusal != null)
         {
+            return Page();
+        }
+
+        if (!IsMonthlyEnabled)
+        {
+            StatusMessage = MonthlyInvolve.ClosedMessage;
             return Page();
         }
 
@@ -344,6 +361,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         {
             follow.NovelMonthlyInvolver = false;
             await Context.SaveChangesAsync(cancellationToken);
+            HasMonthlyInvolve = false;
             StatusMessage = "UnInvolve成功";
         }
 
