@@ -39,6 +39,12 @@
   <ItemGroup>
     <Content Remove="wwwroot\**\*.map" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- CSS 的 url() 引用的字型網址沒有指紋，預設只快取 1 小時。改成和指紋檔案一樣快取一年，
+         所以字型要放在名稱帶版本的資料夾（lib/fontawesome-free/<版本>/），升級後網址才會變（LibManFontTests 會檢查）。
+         Pattern 只認得副檔名，寫路徑不會生效 -->
+    <StaticWebAssetContentTypeMapping Include="font/woff2" Cache="max-age=31536000, immutable" Pattern="*.woff2" Priority="2" />
+  </ItemGroup>
   <ProjectExtensions>
     <VisualStudio><UserProperties /></VisualStudio>
   </ProjectExtensions>
