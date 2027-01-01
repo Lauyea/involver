@@ -3,23 +3,19 @@ using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
 using DataAccess.Data;
-using DataAccess.Models.AchievementModel;
 
 using Involver.Common;
 using Involver.Extensions;
-using Involver.Services;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.EntityFrameworkCore;
 
 using SignInResult = Microsoft.AspNetCore.Identity.SignInResult;
 
@@ -29,9 +25,7 @@ namespace Involver.Areas.Identity.Pages.Account;
 [AllowAnonymous]
 public class LoginModel(SignInManager<InvolverUser> signInManager,
     ILogger<LoginModel> logger,
-    ApplicationDbContext context,
-    IAchievementService achievementService,
-    IMissionService missionService,
+    ISignInCompletion signInCompletion,
     IWebHostEnvironment environment) : PageModel
 {
     /// <summary>
@@ -47,9 +41,6 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
 
     [TempData]
     public string ErrorMessage { get; set; }
-
-    [TempData]
-    public string StatusMessage { get; set; }
 
     /// <summary>
     /// 帳號還沒驗證 Email，登入被擋下時顯示「重寄驗證信」的連結。
@@ -122,9 +113,8 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
             if (result.Succeeded)
             {
                 logger.LogInformation("User logged in.");
-                // 已經登入成功，登入時間、每日任務與成就不因使用者離開而中斷
-                await UpdateProfileOnLoginAsync(Input.Username, CancellationToken.None);
-                return LocalRedirect(returnUrl);
+                var user = await signInManager.UserManager.FindByNameAsync(Input.Username);
+                return await signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
             }
             if (result.RequiresTwoFactor)
             {
@@ -256,46 +246,6 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
 
         await signInManager.SignInAsync(user, isPersistent: false);
         logger.LogWarning("[DEV] User {UserId} logged in by ID without password.", user.Id);
-        await UpdateProfileOnLoginAsync(user.UserName, CancellationToken.None);
-        return LocalRedirect(returnUrl);
-    }
-
-    /// <summary>
-    /// 登入成功後更新登入時間，並檢查每日登入任務與成就
-    /// </summary>
-    /// <param name="userName">登入的用戶名</param>
-    /// <param name="cancellationToken">取消權杖</param>
-    private async Task UpdateProfileOnLoginAsync(string userName, CancellationToken cancellationToken)
-    {
-        DataAccess.Models.Profile userProfile = await context
-                                .Profiles
-                                .Where(p => p.UserName == userName)
-                                .Include(p => p.Achievements)
-                                .Include(p => p.Missions)
-                                .FirstOrDefaultAsync(cancellationToken);
-
-        if (userProfile != null)
-        {
-            //確認成就表的存在，若無則建一個給Profile
-            userProfile.Achievements ??= [];
-
-            userProfile.LastTimeLogin = DateTime.Now;//登入時間
-            // 每日登入任務：旗標與獎勵由任務服務原子更新
-            if (await missionService.CompleteAsync(userProfile.ProfileID, MissionType.DailyLogin, cancellationToken))
-            {
-                StatusMessage = MissionMessages.Completed(MissionType.DailyLogin);
-            }
-
-            // 年資、Beta、節日，以及排程章節到時間後才發表的創作成就
-            List<Toast> toasts = await achievementService.EvaluateAsync(userProfile.ProfileID, AchievementTriggers.Login, cancellationToken);
-
-            // 沒有解鎖成就時不會順便存檔，登入時間要自己存
-            await context.SaveChangesAsync(cancellationToken);
-
-            if (toasts.Count > 0)
-            {
-                TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-            }
-        }
+        return await signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
     }
 }

@@ -7,7 +7,6 @@ using DataAccess.Common;
 using Involver.Areas.Identity.Pages.Account;
 using Involver.Services;
 using Involver.Services.Email;
-using Involver.Services.Profiles;
 
 using InvolverTest.Infrastructure;
 
@@ -147,8 +146,8 @@ namespace InvolverTest.Areas.Identity
             request.UserManager,
             NullLogger<ExternalLoginModel>.Instance,
             Substitute.For<IAccountEmailService>(),
-            Substitute.For<IProfileSetupService>(),
             new UserAccountService(request.Context, request.UserManager),
+            request.CreateSignInCompletion(),
             new ConfigurationBuilder().AddInMemoryCollection([new(RegistrationSettings.EnabledKey, "true")]).Build()));
     }
 }

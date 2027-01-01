@@ -5,7 +5,10 @@ using System.Threading.Tasks;
 
 using DataAccess.Data;
 
+using Involver.Areas.Identity;
 using Involver.Common;
+using Involver.Services;
+using Involver.Services.Profiles;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
@@ -14,6 +17,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using NSubstitute;
 
@@ -188,7 +192,25 @@ namespace InvolverTest.Infrastructure
             page.PageContext = new PageContext { HttpContext = httpContext };
             page.TempData = new TempDataDictionary(httpContext, Substitute.For<ITempDataProvider>());
             page.Url = Substitute.For<IUrlHelper>();
+            page.Url.Content("~/").Returns("/");
             return page;
+        }
+
+        /// <summary>
+        /// 建立登入後的處理。Profile、任務與獎勵都寫進資料庫，只有成就是替身
+        /// </summary>
+        /// <returns>登入後的處理</returns>
+        public SignInCompletion CreateSignInCompletion()
+        {
+            var coinService = new CoinService(Context);
+            var achievementService = Substitute.For<IAchievementService>();
+            achievementService.EvaluateAsync(default, default!, default).ReturnsForAnyArgs([]);
+            return new SignInCompletion(
+                Context,
+                new ProfileSetupService(Context, coinService, NullLogger<ProfileSetupService>.Instance),
+                new MissionService(Context, coinService),
+                achievementService,
+                NullLogger<SignInCompletion>.Instance);
         }
     }
 }

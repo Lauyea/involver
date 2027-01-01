@@ -195,6 +195,7 @@ services.AddScoped<IViewRecordService, ViewRecordService>();
 services.AddScoped<Involver.Services.Shares.ShareTrackingService>();
 services.AddScoped<IUserAccountService, UserAccountService>();
 services.AddScoped<IProfileSetupService, ProfileSetupService>();
+services.AddScoped<ISignInCompletion, SignInCompletion>();
 services.AddScoped<ITagService, TagService>();
 services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<ISeriesService, SeriesService>();

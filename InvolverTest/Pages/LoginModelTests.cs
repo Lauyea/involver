@@ -6,7 +6,6 @@ using DataAccess.Data;
 
 using Involver.Areas.Identity;
 using Involver.Areas.Identity.Pages.Account;
-using Involver.Services;
 
 using InvolverTest.Infrastructure;
 
@@ -132,9 +131,7 @@ namespace InvolverTest.Pages
                 var page = r.Attach(new LoginModel(
                     r.SignInManager,
                     NullLogger<LoginModel>.Instance,
-                    r.Context,
-                    Substitute.For<IAchievementService>(),
-                    Substitute.For<IMissionService>(),
+                    Substitute.For<ISignInCompletion>(),
                     Substitute.For<IWebHostEnvironment>()));
                 await page.OnGetAsync("/", notice);
                 return page.ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).SingleOrDefault();
@@ -184,9 +181,7 @@ namespace InvolverTest.Pages
             var page = new LoginModel(
                 signInManager,
                 NullLogger<LoginModel>.Instance,
-                context,
-                Substitute.For<IAchievementService>(),
-                Substitute.For<IMissionService>(),
+                Substitute.For<ISignInCompletion>(),
                 Substitute.For<IWebHostEnvironment>())
             {
                 Input = new LoginModel.InputModel { Username = userName, Password = password },

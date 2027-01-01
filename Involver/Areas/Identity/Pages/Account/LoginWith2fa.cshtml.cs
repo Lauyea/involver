@@ -22,11 +22,16 @@ namespace Involver.Areas.Identity.Pages.Account
     {
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly ILogger<LoginWith2faModel> _logger;
+        private readonly ISignInCompletion _signInCompletion;
 
-        public LoginWith2faModel(SignInManager<InvolverUser> signInManager, ILogger<LoginWith2faModel> logger)
+        public LoginWith2faModel(
+            SignInManager<InvolverUser> signInManager,
+            ILogger<LoginWith2faModel> logger,
+            ISignInCompletion signInCompletion)
         {
             _signInManager = signInManager;
             _logger = logger;
+            _signInCompletion = signInCompletion;
         }
 
         [BindProperty]
@@ -86,7 +91,7 @@ namespace Involver.Areas.Identity.Pages.Account
             if (result.Succeeded)
             {
                 _logger.LogInformation("User with ID '{UserId}' logged in with 2fa.", user.Id);
-                return LocalRedirect(returnUrl);
+                return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
             }
             else if (result.IsLockedOut)
             {

@@ -22,11 +22,16 @@ namespace Involver.Areas.Identity.Pages.Account
     {
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly ILogger<LoginWithRecoveryCodeModel> _logger;
+        private readonly ISignInCompletion _signInCompletion;
 
-        public LoginWithRecoveryCodeModel(SignInManager<InvolverUser> signInManager, ILogger<LoginWithRecoveryCodeModel> logger)
+        public LoginWithRecoveryCodeModel(
+            SignInManager<InvolverUser> signInManager,
+            ILogger<LoginWithRecoveryCodeModel> logger,
+            ISignInCompletion signInCompletion)
         {
             _signInManager = signInManager;
             _logger = logger;
+            _signInCompletion = signInCompletion;
         }
 
         [BindProperty]
@@ -77,7 +82,7 @@ namespace Involver.Areas.Identity.Pages.Account
             if (result.Succeeded)
             {
                 _logger.LogInformation("User with ID '{UserId}' logged in with a recovery code.", user.Id);
-                return LocalRedirect(returnUrl ?? Url.Content("~/"));
+                return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
             }
             if (result.IsLockedOut)
             {

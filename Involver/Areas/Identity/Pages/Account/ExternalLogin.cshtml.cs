@@ -13,7 +13,6 @@ using DataAccess.Data;
 using Involver.Common;
 using Involver.Services;
 using Involver.Services.Email;
-using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authorization;
@@ -34,8 +33,8 @@ namespace Involver.Areas.Identity.Pages.Account
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly UserManager<InvolverUser> _userManager;
         private readonly IAccountEmailService _accountEmails;
-        private readonly IProfileSetupService _profileSetup;
         private readonly IUserAccountService _userAccountService;
+        private readonly ISignInCompletion _signInCompletion;
         private readonly ILogger<ExternalLoginModel> _logger;
         private readonly IConfiguration _configuration;
 
@@ -44,16 +43,16 @@ namespace Involver.Areas.Identity.Pages.Account
             UserManager<InvolverUser> userManager,
             ILogger<ExternalLoginModel> logger,
             IAccountEmailService accountEmails,
-            IProfileSetupService profileSetup,
             IUserAccountService userAccountService,
+            ISignInCompletion signInCompletion,
             IConfiguration configuration)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _logger = logger;
             _accountEmails = accountEmails;
-            _profileSetup = profileSetup;
             _userAccountService = userAccountService;
+            _signInCompletion = signInCompletion;
             _configuration = configuration;
         }
 
@@ -112,8 +111,10 @@ namespace Involver.Areas.Identity.Pages.Account
             var result = await _signInManager.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: false);
             if (result.Succeeded)
             {
-                _logger.LogInformation("{Name} logged in with {LoginProvider} provider.", info.Principal.Identity.Name, info.LoginProvider);
-                return LocalRedirect(returnUrl);
+                // 不記錄外部服務提供的名稱，可能是真實姓名
+                _logger.LogInformation("User logged in with {LoginProvider} provider.", info.LoginProvider);
+                var user = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
+                return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
             }
             if (result.RequiresTwoFactor)
             {
@@ -193,9 +194,9 @@ namespace Involver.Areas.Identity.Pages.Account
 
                         if (emailVerifiedByProvider)
                         {
-                            await _profileSetup.EnsureProfileAsync(user, CancellationToken.None);
+                            // Profile 由登入後的處理建立
                             await _signInManager.SignInAsync(user, isPersistent: false, info.LoginProvider);
-                            return LocalRedirect(returnUrl);
+                            return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
                         }
 
                         // 還沒驗證 Email 不能登入（以前這裡會先登入，帳號卻沒有 Profile）
