@@ -158,8 +158,7 @@ catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             var source = RunOrThrow(root, "git", "show", $"{target}:{MigrationsDir}/{name}.cs").Output;
             var up = source.Split("protected override void Down")[0];
-            var risky = Regex.Matches(up, @"\.(Sql|DropColumn|DropTable|RenameColumn|RenameTable|AlterColumn|DropIndex|DeleteData|DropForeignKey)\(")
-                .Select(m => m.Groups[1].Value).Distinct().ToList();
+            var risky = FindOperationsToReview(up);
             hasRawSql |= risky.Contains("Sql");
             body.AppendLine($"| `{name}` | {(risky.Count == 0 ? "只有新增（表、欄位、索引）" : string.Join("、", risky.Select(r => $"`{r}`")))} |");
         }
@@ -560,6 +559,15 @@ static string? DeployNote(string path) => path switch
     _ when path.StartsWith("docs/azure-") => "Azure 告警文件：門檻要和 `monitoring.bicep` 一致",
     _ => null,
 };
+
+// migration 的 Up 裡，不是單純新增的操作（改欄位、刪除、改名、手寫 SQL 等）。
+// 只排除已知的新增操作，EF Core 以後多了別的操作也會列出來；方法可能帶泛型參數，例如 AlterColumn<string>(
+static List<string> FindOperationsToReview(string up)
+{
+    string[] additive = ["CreateTable", "AddColumn", "CreateIndex", "AddForeignKey", "AddPrimaryKey", "AddUniqueConstraint", "AddCheckConstraint", "CreateSequence", "EnsureSchema"];
+    return Regex.Matches(up, @"\bmigrationBuilder\s*\.\s*(\w+)\s*(?:<[^()]+>)?\s*\(")
+        .Select(m => m.Groups[1].Value).Where(name => !additive.Contains(name)).Distinct().ToList();
+}
 
 static string YesNo(bool yes) => yes ? "**勾**" : "不用";
 

@@ -21,7 +21,6 @@ using Involver.Services.Sitemap;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Authorization;
@@ -84,18 +83,12 @@ services.Configure<CookieTempDataProviderOptions>(options => options.Cookie.IsEs
 services.AddHttpClient();
 services.AddHttpClient<IRecaptchaVerifier, RecaptchaVerifier>(client => client.Timeout = TimeSpan.FromSeconds(5));
 
-// App Service 前面有 Azure 的前端 proxy，RemoteIpAddress 要從 X-Forwarded-For 取得，rate limit 才能依使用者 IP 分區。
-// 只取最右邊一筆（Azure 前端加上的），使用者自己偽造的前面幾筆不會被採用。
+// App Service 前面有 Azure 的前端 proxy，RemoteIpAddress 與 scheme 要從轉送標頭取得：rate limit 才能依使用者 IP 分區，網址才會是 https。
 // 只在 App Service 上啟用（WEBSITE_SITE_NAME），而且平台已經用 ASPNETCORE_FORWARDEDHEADERS_ENABLED 處理過時不再處理第二次：
 // 處理第二次會採用使用者自己寫的那一筆，IP 就能被偽造；沒有 Azure 前端時（本機、直接對外的容器）也不能相信這個 header。
 var useForwardedHeaders = !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME"))
     && !string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_FORWARDEDHEADERS_ENABLED"), "true", StringComparison.OrdinalIgnoreCase);
-services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+services.ConfigureInvolverForwardedHeaders();
 
 services.AddDbContext<ApplicationDbContext>(options =>
 {
@@ -298,6 +291,12 @@ services.ConfigureApplicationCookie(options =>
 {
     // Cookie settings
     options.Cookie.HttpOnly = true;
+    // 本機開發只開 http，維持預設（跟著請求）；其他環境一律只在 https 傳送登入 cookie
+    if (!builder.Environment.IsDevelopment())
+    {
+        options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    }
+
     options.ExpireTimeSpan = TimeSpan.FromDays(7);
 
     options.SlidingExpiration = true;

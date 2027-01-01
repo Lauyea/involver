@@ -249,6 +249,7 @@ union traces, exceptions
 | 位置 | 設定 |
 |---|---|
 | Log Analytics workspace → Usage and estimated costs → Daily cap | 先設 0.5 GB/天，超過時停止收集到隔天 |
+| 網站的 Log 等級 | `Involver/appsettings.Production.json`：`Microsoft.*` 只收 Warning 以上，否則每個請求與每句 SQL 都會送出，占掉一半以上的收集量。查錯時可以暫時在 App Service 加 `Logging__LogLevel__Microsoft=Information` 覆寫，查完要拿掉。名稱有句點的分類（例如 `Microsoft.EntityFrameworkCore`）不能這樣設：Linux 容器會把句點換成底線，要改這個檔案再部署 |
 | Cost Management → Budgets | 依每月預算建立，80% 與 100% 時通知 `<Action Group>` |
 
 ### 14～17. 資料庫與方案的用量
