@@ -188,6 +188,13 @@ namespace Involver.Services.NotificationSetterService
                     actorId));
             }
 
+            // 安價是交給評論者抽選的，不是接續對話：只通知評論者，否則每多一則安價，先前提過安價的人都會再收到一則
+            if (message.IsAnka)
+            {
+                await context.SaveChangesAsync(cancellationToken);
+                return;
+            }
+
             // 之前在同一則評論留言過的人：讓對話可以接續下去
             var participantIds = await context.Messages
                 .Where(m => m.CommentID == comment.CommentID

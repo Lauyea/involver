@@ -1,11 +1,3 @@
 @model string
-
-@if (!String.IsNullOrEmpty(Model))
-{
-    // 「錯誤」或 Error 開頭的訊息用紅色，其他用綠色
-    var statusMessageClass = Model.StartsWith("Error") || Model.StartsWith("錯誤") ? "danger" : "success";
-    <div class="alert alert-@statusMessageClass alert-dismissible" role="alert">
-        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="關閉"></button>
-        @Model
-    </div>
-}
+@* Identity UI 套件在同一個路徑也有 _StatusMessage，刪掉這個檔案會改用套件的版本（只認得 Error 開頭的失敗訊息），所以轉用全站共用的 *@
+<partial name="~/Pages/Shared/_StatusMessage.cshtml" model="Model" />

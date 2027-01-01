@@ -850,6 +850,30 @@ namespace InvolverTest.Controllers
             Assert.That(comment.CanEdit, Is.False);
         }
 
+        /// <summary>
+        /// 按讚已經存檔：後續的工作全部失敗時仍然回報成功，讀者才不會再按一次、變成收回
+        /// </summary>
+        [Test]
+        public async Task ToggleAgree_WhenFollowUpWorkFails_StillSucceeds()
+        {
+            await AddReaderAsync();
+            int commentId = await AddCommentAsync("<p>評論</p>", withTextDice: false);
+            await using var context = _database.CreateContext();
+            var missionService = Substitute.For<IMissionService>();
+            missionService.CompleteAsync(default!, default, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("任務失敗"));
+            var achievementService = Substitute.For<IAchievementService>();
+            achievementService.EvaluateAsync(default, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("成就失敗"));
+            var notificationSetter = Substitute.For<INotificationSetter>();
+
+            var result = await CreateController(context, ReaderId, notificationSetter, missionService: missionService, achievementService: achievementService)
+                .ToggleAgreeAsync(commentId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await notificationSetter.Received(1).ForCommentAgreedAsync(Arg.Is<Comment>(c => c.CommentID == commentId), ReaderId, Arg.Any<List<Toast>>(), Arg.Any<CancellationToken>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Agrees.CountAsync(), Is.EqualTo(1));
+        }
+
         [Test]
         public async Task ToggleAgree_WhenAlreadyAgreedAndNovelBlocked_StillRemovesAgree()
         {

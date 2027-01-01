@@ -31,7 +31,8 @@ public sealed record CitationSideStory(int NovelId, string Title, IReadOnlyList<
 /// <param name="CitationId">引用紀錄 ID</param>
 /// <param name="SideStoryTitle">支線標題</param>
 /// <param name="Option">引用的結果</param>
-public sealed record CitationView(int CitationId, string SideStoryTitle, CitationOption Option);
+/// <param name="IsOutdated">標記之後支線改了定位、不再公開，或投票已經沒有有效票，現在不能再引用；仍然列出來，作者才能取消</param>
+public sealed record CitationView(int CitationId, string SideStoryTitle, CitationOption Option, bool IsOutdated = false);
 
 /// <summary>
 /// 作者標記引用的頁面
@@ -40,8 +41,9 @@ public sealed record CitationView(int CitationId, string SideStoryTitle, Citatio
 /// <param name="EpisodeTitle">主線章節標題</param>
 /// <param name="NovelId">主線小說 ID</param>
 /// <param name="NovelTitle">主線小說標題</param>
-/// <param name="SeriesId">系列 ID</param>
-/// <param name="SeriesTitle">系列標題</param>
+/// <param name="SeriesId">系列 ID；小說已經不在系列裡時為 null</param>
+/// <param name="SeriesTitle">系列標題；小說已經不在系列裡時為 null</param>
+/// <param name="CanCite">小說現在是系列的主線，可以標記新的引用；false 時只能取消之前標記的</param>
 /// <param name="Citations">已經引用的結果</param>
 /// <param name="SideStories">可以引用的正典支線（不含已經引用的結果）</param>
 public sealed record CitationEditor(
@@ -49,8 +51,9 @@ public sealed record CitationEditor(
     string EpisodeTitle,
     int NovelId,
     string NovelTitle,
-    int SeriesId,
+    int? SeriesId,
     string SeriesTitle,
+    bool CanCite,
     IReadOnlyList<CitationView> Citations,
     IReadOnlyList<CitationSideStory> SideStories);
 

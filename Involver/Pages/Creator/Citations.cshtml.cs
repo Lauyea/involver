@@ -58,7 +58,7 @@ public class CitationsModel(IResultCitationService citationService, UserManager<
     {
         var result = await citationService.AddAsync(UserId, EpisodeId, Target, cancellationToken);
         StatusMessage = !result.Succeeded
-            ? result.ErrorMessage
+            ? $"錯誤：{result.ErrorMessage}"
             : result.NotifiedCount > 0
                 ? $"已標記引用，並通知了 {result.NotifiedCount} 位參與過的讀者。"
                 : "已標記引用。這個結果目前沒有可以通知的讀者。";
@@ -74,7 +74,7 @@ public class CitationsModel(IResultCitationService citationService, UserManager<
     public async Task<IActionResult> OnPostRemoveAsync(int citationId, CancellationToken cancellationToken)
     {
         var result = await citationService.RemoveAsync(UserId, citationId, cancellationToken);
-        StatusMessage = result.Succeeded ? "已取消引用。已經送出的通知不會收回。" : result.ErrorMessage;
+        StatusMessage = result.Succeeded ? "已取消引用。已經送出的通知不會收回。" : $"錯誤：{result.ErrorMessage}";
         return RedirectToPage(new { episodeId = EpisodeId });
     }
 }

@@ -26,9 +26,11 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using NUnit.Framework;
 
@@ -143,6 +145,20 @@ namespace InvolverTest.Pages.Articles
         }
 
         [Test]
+        public async Task OnPostAsync_WhenFollowUpWorkFails_StillRedirects()
+        {
+            _tagService.PromotePendingTagsAsync(default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("標籤失敗"));
+            _achievementService.EvaluateAsync(default, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("成就失敗"));
+            using var context = _database.CreateContext();
+
+            var result = await CreatePage(context, profileIdInForm: null).OnPostAsync(CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<RedirectToPageResult>(), "文章已經存檔，回報失敗會讓作者重送");
+            using var verifyContext = _database.CreateContext();
+            Assert.That(await verifyContext.Articles.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
         public async Task OnPostAsync_WithoutTitle_ReturnsPageWithoutSaving()
         {
             using var context = _database.CreateContext();
@@ -186,7 +202,7 @@ namespace InvolverTest.Pages.Articles
             httpContext.Request.Form = new FormCollection(form);
 
             var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), new ModelStateDictionary());
-            var page = new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService)
+            var page = new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService, NullLogger<CreateModel>.Instance)
             {
                 PageContext = new PageContext(actionContext)
                 {

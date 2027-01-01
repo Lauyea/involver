@@ -141,7 +141,7 @@ namespace InvolverTest.Common
             await using var context = _database.CreateContext();
             var pageContext = new PageContext(new ActionContext(CreateHttpContext(userId, method), new RouteData(), new CompiledPageActionDescriptor()));
             var handlerMethod = new HandlerMethodDescriptor { MethodInfo = typeof(InvolveNovelModel).GetMethod(handler)! };
-            var page = new InvolveNovelModel(context, null!, null!, null!, null!, null!);
+            var page = new InvolveNovelModel(context, null!, null!, null!, null!, null!, null!);
             var executing = new PageHandlerExecutingContext(pageContext, [], handlerMethod, new Dictionary<string, object?>(), page);
             var ran = false;
 

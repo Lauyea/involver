@@ -377,9 +377,10 @@ RenderedContentCache contentCache) : DI_BasePageModel(context, authorizationServ
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Episode.EpisodeID })));
         }
 
-        // 系列主線的作者可以標記這一章引用了哪些正典支線的結果（Issue #340 影響回流）
-        if (UserID != null && Episode.OwnerID == UserID && !StatusNotice.IsHidden
-            && Novel.SeriesId != null && Novel.SeriesRole == NovelSeriesRole.MainLine && Episode.IsPublished(DateTime.UtcNow))
+        // 系列主線的作者可以標記這一章引用了哪些正典支線的結果（Issue #340 影響回流）；不再是主線時，還有引用的章節也要能取消
+        if (UserID != null && Episode.OwnerID == UserID && !StatusNotice.IsHidden && Episode.IsPublished(DateTime.UtcNow)
+            && ((Novel.SeriesId != null && Novel.SeriesRole == NovelSeriesRole.MainLine)
+                || await Context.EpisodeCitations.AnyAsync(c => c.EpisodeId == Episode.EpisodeID, cancellationToken)))
         {
             menu.Add(new ContentMenuItem { Label = "引用支線結果", Icon = "fa-quote-left", Url = Url.Page("/Creator/Citations", new { episodeId = Episode.EpisodeID }) });
         }

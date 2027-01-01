@@ -707,31 +707,32 @@ public class CommentsApiController(
         }
 
         // Check mission and achievements for the comment owner
-        if (comment.ProfileID != currentUserID)
+        // 按讚已經存檔，任務、成就與通知不因使用者離開頁面而中斷，失敗也只記錄：回報失敗的話，再按一次會變成收回
+        if (comment.ProfileID != currentUserID
+            && await context.Profiles.AnyAsync(p => p.ProfileID == comment.ProfileID, CancellationToken.None))
         {
-            var ownerExists = await context.Profiles
-                .AnyAsync(p => p.ProfileID == comment.ProfileID, cancellationToken);
-
-            if (ownerExists)
+            // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
+            await context.TryFollowUpAsync(logger, "BeAgreed mission", comment.CommentID, async token =>
             {
-                // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-                // 按讚已經存檔，任務與通知不因使用者離開頁面而中斷
-                if (await IsMissionEligibleAsync(comment.CommentID, CancellationToken.None))
+                if (await IsMissionEligibleAsync(comment.CommentID, token))
                 {
-                    await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed, CancellationToken.None);
+                    await missionService.CompleteAsync(comment.ProfileID, MissionType.BeAgreed, token);
                 }
+            }, CancellationToken.None);
 
-                var toasts = await achievementService.EvaluateAsync(comment.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
+            List<Toast> toasts = [];
+            await context.TryFollowUpAsync(logger, "Agree received achievements", comment.CommentID,
+                async token => toasts = await achievementService.EvaluateAsync(comment.ProfileID, AchievementTriggers.AgreeReceived, token), CancellationToken.None);
 
-                // 通知評論者
-                await notificationSetter.ForCommentAgreedAsync(comment, currentUserID, toasts, CancellationToken.None);
-            }
+            // 通知評論者
+            await context.TryFollowUpAsync(logger, "Agree notification", comment.CommentID,
+                token => notificationSetter.ForCommentAgreedAsync(comment, currentUserID, toasts, token), CancellationToken.None);
         }
 
         // Check achievements for user
-        List<Toast> userToasts = await achievementService.EvaluateAsync(currentUserID, [AchievementMetric.AgreesGiven], cancellationToken);
-
-        await context.SaveChangesAsync(cancellationToken);
+        List<Toast> userToasts = [];
+        await context.TryFollowUpAsync(logger, "Agree given achievements", comment.CommentID,
+            async token => userToasts = await achievementService.EvaluateAsync(currentUserID, [AchievementMetric.AgreesGiven], token), CancellationToken.None);
 
         return Ok(new { agreesCount = await CountAgreesAsync(id), Toasts = userToasts });
     }

@@ -49,7 +49,12 @@ public class SeriesEditModel(ISeriesService seriesService, UserManager<InvolverU
     [BindProperty]
     [Display(Name = "說明")]
     [StringLength(Parameters.SeriesDescriptionLength)]
-    public string Description { get; set; }
+    public string Description
+    {
+        get;
+        // 輸入框的字數上限把換行算成一個字，表單送出的是 CRLF；先統一成 LF，檢查的字數才會和畫面一致
+        set => field = value?.ReplaceLineEndings("\n");
+    }
 
     /// <summary>
     /// 要加入的小說

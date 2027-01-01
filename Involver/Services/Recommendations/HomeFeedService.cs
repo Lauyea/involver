@@ -591,7 +591,7 @@ public class HomeFeedService(
             .ToList();
 
     /// <summary>
-    /// 排程還沒算到的新會員：依自選的分類，找還沒看過的小說與文章（依更新時間）
+    /// 排程還沒算到的新會員：依自選的分類，找還沒看過、也沒有按不感興趣或加入稍後觀看的小說與文章（依更新時間）
     /// </summary>
     private async Task<List<ContentCardViewModel>> GetByPreferredCategoriesAsync(
         string profileId,
@@ -602,6 +602,11 @@ public class HomeFeedService(
             .Where(n => n.ProfileID != profileId && n.Tags!.Any(t => categoryIds.Contains(t.TagId)))
             .Where(n => !n.NovelViewers!.Any(v => v.ProfileID == profileId))
             .Where(n => !n.Follows!.Any(f => f.FollowerID == profileId))
+            // 和排程算好的推薦一樣，按過不感興趣與加入稍後觀看的不再推薦
+            .Where(n => !context.RecommendationFeedbacks.Any(f => f.ProfileId == profileId
+                && f.ContentType == RecommendationContentType.Novel && f.ContentId == n.NovelID))
+            .Where(n => !context.ContentListItems.Any(i => i.NovelId == n.NovelID
+                && i.ContentList!.ProfileId == profileId && i.ContentList.Kind == ContentListKind.WatchLater))
             .OrderByDescending(n => n.UpdateTime)
             .ThenByDescending(n => n.NovelID)
             .Select(n => new
@@ -619,6 +624,10 @@ public class HomeFeedService(
             .Where(a => a.Type == ArticleType.General && a.ProfileID != profileId)
             .Where(a => a.Tags!.Any(t => categoryIds.Contains(t.TagId)))
             .Where(a => !a.ArticleViewers!.Any(v => v.ProfileID == profileId))
+            .Where(a => !context.RecommendationFeedbacks.Any(f => f.ProfileId == profileId
+                && f.ContentType == RecommendationContentType.Article && f.ContentId == a.ArticleID))
+            .Where(a => !context.ContentListItems.Any(i => i.ArticleId == a.ArticleID
+                && i.ContentList!.ProfileId == profileId && i.ContentList.Kind == ContentListKind.WatchLater))
             .OrderByDescending(a => a.UpdateTime)
             .ThenByDescending(a => a.ArticleID)
             .Select(a => new

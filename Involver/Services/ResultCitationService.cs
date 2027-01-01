@@ -16,7 +16,8 @@ namespace Involver.Services;
 public interface IResultCitationService
 {
     /// <summary>
-    /// 作者標記引用的頁面。章節要是作者自己的、已發布的主線章節，而且在沒有刪除的系列裡
+    /// 作者標記引用的頁面。章節要是作者自己的、已發布的主線章節，而且在沒有刪除的系列裡；
+    /// 小說之後不再是主線時，還有引用的章節仍然可以打開，讓作者取消
     /// </summary>
     /// <param name="ownerId">登入的作者</param>
     /// <param name="episodeId">主線章節 ID</param>
@@ -69,7 +70,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
             return null;
         }
 
-        var sideStories = await GetSideStoriesAsync(episode.SeriesId, cancellationToken);
+        var sideStories = episode.CanCite ? await GetSideStoriesAsync(episode.SeriesId!.Value, cancellationToken) : [];
         var optionsByValue = sideStories
             .SelectMany(s => s.Options.Select(o => (Story: s, Option: o)))
             .ToDictionary(x => x.Option.Value);
@@ -77,14 +78,30 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
         var cited = await context.EpisodeCitations
             .Where(c => c.EpisodeId == episodeId)
             .OrderBy(c => c.EpisodeCitationId)
-            .Select(c => new { c.EpisodeCitationId, c.VotingId, c.NovelId })
+            .Select(c => new
+            {
+                c.EpisodeCitationId,
+                c.VotingId,
+                c.NovelId,
+                VotingTitle = c.VotingId != null ? c.Voting!.Title : null,
+                SideStoryTitle = c.VotingId != null ? c.Voting!.Episode!.Novel!.Title : c.Novel!.Title,
+            })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
+        if (!episode.CanCite && cited.Count == 0)
+        {
+            return null;
+        }
+
+        // 標記之後不再符合條件的引用也要列出來，否則作者看不到、也取消不了，章節末尾卻可能還在顯示
         var citations = cited
             .Select(c => optionsByValue.TryGetValue(ValueOf(c.VotingId, c.NovelId), out var x)
                 ? new CitationView(c.EpisodeCitationId, x.Story.Title, x.Option)
-                : null)
-            .Where(c => c != null)
+                : new CitationView(
+                    c.EpisodeCitationId,
+                    c.SideStoryTitle,
+                    new CitationOption(ValueOf(c.VotingId, c.NovelId), c.VotingId == null ? $"整條支線《{c.SideStoryTitle}》" : $"〈{c.VotingTitle}〉的結果", null),
+                    IsOutdated: true))
             .ToList();
 
         // 已經引用的結果不再列在選單裡
@@ -101,6 +118,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
             episode.NovelTitle,
             episode.SeriesId,
             episode.SeriesTitle,
+            episode.CanCite,
             citations,
             available);
     }
@@ -109,12 +127,12 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
     public async Task<CitationResult> AddAsync(string ownerId, int episodeId, string value, CancellationToken cancellationToken = default)
     {
         var episode = await FindOwnedEpisodeAsync(ownerId, episodeId, cancellationToken);
-        if (episode == null)
+        if (episode is not { CanCite: true })
         {
             return new CitationResult("只有已發布的主線章節可以引用支線的結果。");
         }
 
-        var sideStories = await GetSideStoriesAsync(episode.SeriesId, cancellationToken);
+        var sideStories = await GetSideStoriesAsync(episode.SeriesId!.Value, cancellationToken);
         var target = sideStories
             .SelectMany(s => s.Options.Select(o => (Story: s, Option: o)))
             .FirstOrDefault(x => x.Option.Value == value);
@@ -212,7 +230,7 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
         => votingId is { } v ? $"{VotingPrefix}{v}" : $"{NovelPrefix}{novelId}";
 
     /// <summary>
-    /// 作者自己的、已發布的主線章節，而且在沒有刪除的系列裡。引用會通知投票者，所以小說不公開時也不行
+    /// 作者自己的、已發布的章節，以及它現在能不能引用（是主線，而且在沒有刪除的系列裡）。引用會通知投票者，所以小說不公開時也不行
     /// </summary>
     /// <param name="ownerId">登入的作者</param>
     /// <param name="episodeId">章節 ID</param>
@@ -227,12 +245,26 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
 
         return await context.Episodes
             .WhereReadable(ContentViewer.Anonymous, DateTime.UtcNow)
-            .Where(e => e.EpisodeID == episodeId
-                && e.Novel!.ProfileID == ownerId
-                && e.Novel.SeriesId != null
-                && e.Novel.SeriesRole == NovelSeriesRole.MainLine
-                && !e.Novel.Series!.IsDeleted)
-            .Select(e => new OwnedEpisode(e.EpisodeID, e.Title, e.NovelID, e.Novel!.Title, e.Novel.SeriesId!.Value, e.Novel.Series!.Title))
+            .Where(e => e.EpisodeID == episodeId && e.Novel!.ProfileID == ownerId)
+            .Select(e => new
+            {
+                e.EpisodeID,
+                e.Title,
+                e.NovelID,
+                NovelTitle = e.Novel!.Title,
+                IsInSeries = e.Novel.SeriesId != null && !e.Novel.Series!.IsDeleted,
+                IsMainLine = e.Novel.SeriesRole == NovelSeriesRole.MainLine,
+                e.Novel.SeriesId,
+                SeriesTitle = e.Novel.Series!.Title,
+            })
+            .Select(e => new OwnedEpisode(
+                e.EpisodeID,
+                e.Title,
+                e.NovelID,
+                e.NovelTitle,
+                e.IsInSeries ? e.SeriesId : null,
+                e.IsInSeries ? e.SeriesTitle : null,
+                e.IsInSeries && e.IsMainLine))
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
     }
@@ -387,13 +419,14 @@ public class ResultCitationService(ApplicationDbContext context, INotificationSe
     }
 
     /// <summary>
-    /// 作者自己的主線章節
+    /// 作者自己的章節
     /// </summary>
     /// <param name="EpisodeId">章節 ID</param>
     /// <param name="Title">章節標題</param>
     /// <param name="NovelId">小說 ID</param>
     /// <param name="NovelTitle">小說標題</param>
-    /// <param name="SeriesId">系列 ID</param>
-    /// <param name="SeriesTitle">系列標題</param>
-    private sealed record OwnedEpisode(int EpisodeId, string Title, int NovelId, string NovelTitle, int SeriesId, string SeriesTitle);
+    /// <param name="SeriesId">系列 ID；不在系列裡時為 null</param>
+    /// <param name="SeriesTitle">系列標題；不在系列裡時為 null</param>
+    /// <param name="CanCite">是系列的主線，可以引用支線的結果</param>
+    private sealed record OwnedEpisode(int EpisodeId, string Title, int NovelId, string NovelTitle, int? SeriesId, string SeriesTitle, bool CanCite);
 }

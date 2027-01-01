@@ -512,11 +512,13 @@ public class MessagesApiController(
         }
 
         // Check missions only when a new agree is added
-        await CheckMissionsAsync(message, userId, cancellationToken);
-        // The second SaveChanges is inside CheckMissionsAsync
+        // 按讚已經存檔，任務、成就與通知不因使用者離開頁面而中斷，失敗也只記錄：回報失敗的話，再按一次會變成收回
+        await CheckMissionsAsync(message, userId, CancellationToken.None);
 
         // Check achievements for user
-        List<Toast> userToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.AgreesGiven], cancellationToken);
+        List<Toast> userToasts = [];
+        await context.TryFollowUpAsync(logger, "Agree given achievements", message.MessageID,
+            async token => userToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.AgreesGiven], token), CancellationToken.None);
 
         return Ok(new { agreesCount = await CountAgreesAsync(id), Toasts = userToasts });
     }
@@ -531,11 +533,11 @@ public class MessagesApiController(
     }
 
     /// <summary>
-    /// 贊同回覆後完成任務、檢查成就並通知回覆者
+    /// 贊同回覆後完成任務、檢查成就並通知回覆者；任何一項失敗只記錄
     /// </summary>
     /// <param name="message">被贊同的回覆</param>
     /// <param name="agreerId">贊同者的 ProfileID</param>
-    /// <param name="cancellationToken">取消權杖</param>
+    /// <param name="cancellationToken">取消權杖；按讚已經存檔，呼叫端傳 <see cref="CancellationToken.None"/></param>
     private async Task CheckMissionsAsync(Message message, string agreerId, CancellationToken cancellationToken)
     {
         string authorId = message.ProfileID;
@@ -545,26 +547,28 @@ public class MessagesApiController(
             return;
         }
 
-        Profile authorProfile = await context.Profiles
-            .Where(p => p.ProfileID == authorId)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (authorProfile == null) return;
-
-        // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
-        // 按讚已經存檔，任務與通知不因使用者離開頁面而中斷
-        // 私人房間裡的贊同不算任務（Issue #396）
-        if (await context.Comments.WhereNotPrivate().AnyAsync(c => c.CommentID == message.CommentID, CancellationToken.None))
+        if (!await context.Profiles.AnyAsync(p => p.ProfileID == authorId, cancellationToken))
         {
-            await missionService.CompleteAsync(authorProfile.ProfileID, MissionType.BeAgreed, CancellationToken.None);
+            return;
         }
 
-        var toasts = await achievementService.EvaluateAsync(authorProfile.ProfileID, AchievementTriggers.AgreeReceived, cancellationToken);
+        // 任務旗標與獎勵由任務服務原子更新，完成所有任務時會自動加獎勵幣
+        // 私人房間裡的贊同不算任務（Issue #396）
+        await context.TryFollowUpAsync(logger, "BeAgreed mission", message.MessageID, async token =>
+        {
+            if (await context.Comments.WhereNotPrivate().AnyAsync(c => c.CommentID == message.CommentID, token))
+            {
+                await missionService.CompleteAsync(authorId, MissionType.BeAgreed, token);
+            }
+        }, cancellationToken);
+
+        List<Toast> toasts = [];
+        await context.TryFollowUpAsync(logger, "Agree received achievements", message.MessageID,
+            async token => toasts = await achievementService.EvaluateAsync(authorId, AchievementTriggers.AgreeReceived, token), cancellationToken);
 
         // 通知留言者
-        await notificationSetter.ForReplyAgreedAsync(message, agreerId, toasts, CancellationToken.None);
-
-        await context.SaveChangesAsync(cancellationToken);
+        await context.TryFollowUpAsync(logger, "Agree notification", message.MessageID,
+            token => notificationSetter.ForReplyAgreedAsync(message, agreerId, toasts, token), cancellationToken);
     }
 
     // DELETE: api/MessagesApi/5

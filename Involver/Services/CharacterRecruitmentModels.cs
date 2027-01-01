@@ -204,14 +204,15 @@ public static class CharacterCard
     }
 
     /// <summary>
-    /// 去掉前後空白並截斷
+    /// 去掉前後空白並截斷。瀏覽器送出的換行是 CRLF，但輸入框的字數上限把換行算成一個字，所以先統一成 LF，
+    /// 否則照上限填滿又有換行時，結尾會被截掉
     /// </summary>
     /// <param name="text">文字</param>
     /// <param name="length">最多的字數</param>
     /// <returns>整理後的文字；null 時為空字串</returns>
     public static string Truncate(string text, int length)
     {
-        return (text ?? string.Empty).Trim().TruncateTo(length);
+        return (text ?? string.Empty).ReplaceLineEndings("\n").Trim().TruncateTo(length);
     }
 
     /// <summary>
