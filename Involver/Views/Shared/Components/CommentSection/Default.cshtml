@@ -377,12 +377,17 @@
         <div class="modal-dialog modal-dialog-scrollable modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title">留言</h5>
+                    <h5 class="modal-title">留言<template v-if="currentCommentForMessages">（{{ currentCommentForMessages.messagesCount }} 則）</template></h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body" ref="messageModalBody">
+                    <p class="visually-hidden" role="status">{{ messagesStatus }}</p>
                     <div v-if="isLoadingMessages" class="text-center">
                         <div class="spinner-border" role="status"><span class="visually-hidden">載入中</span></div>
+                    </div>
+                    <div v-else-if="messagesError" class="alert alert-danger" role="alert">
+                        <p>{{ messagesError }}</p>
+                        <button type="button" class="btn btn-outline-danger" @@click="getMessagesAsync(currentCommentForMessages, newMessageIsAnka)">重試</button>
                     </div>
                     <div v-else>
                         @* 安價的狀態與作者的抽選說明（Issue #403） *@
@@ -397,14 +402,26 @@
                             <div v-if="isAnkaDrawMode && ordinaryMessageCount > 0" class="form-check form-switch anka-panel__show-all">
                                 <input class="form-check-input" type="checkbox" role="switch" v-model="isShowingAllMessages" id="@(Model.InstanceId)-show-all-messages">
                                 <label class="form-check-label" for="@(Model.InstanceId)-show-all-messages">顯示全部留言（另有 {{ ordinaryMessageCount }} 則一般留言）</label>
+                                <span v-if="loadingDirection === 'all'" class="text-body-secondary small" role="status">載入中…</span>
+                            </div>
+                            @* 回覆分段載入，抽中的安價和自己的安價不一定在目前這一段 *@
+                            <div v-if="drawnMessageId" class="anka-panel__actions">
+                                <button type="button" class="btn btn-outline-primary btn-sm" @@click="showMessageAsync(drawnMessageId)">看抽中的安價</button>
+                                <button v-if="currentAnka.currentUserAnkaId && currentAnka.currentUserAnkaId !== drawnMessageId" type="button" class="btn btn-outline-primary btn-sm" @@click="showMessageAsync(currentAnka.currentUserAnkaId)">看我的安價</button>
                             </div>
                         </div>
+                        <p v-if="isMessageMissing" class="text-body-secondary" role="status">找不到這則留言，可能已經刪除。下面是最新的留言。</p>
+                        <div v-if="messagePaging.earlierCount > 0" class="message-pager">
+                            <button type="button" class="btn btn-outline-secondary" :aria-disabled="loadingDirection ? 'true' : 'false'" @@click="getMoreMessagesAsync('earlier')">
+                                {{ loadingDirection === 'earlier' ? '載入中…' : `載入較早的留言（還有 ${messagePaging.earlierCount} 則）` }}
+                            </button>
+                        </div>
                         <div>
-                            <div v-for="message in visibleMessages" :key="message.messageID" class="d-flex media border p-3 shadow-sm rounded mb-3" :class="{ 'anka-message--drawn': message.isAnkaDrawn }">
+                            <div v-for="message in visibleMessages" :key="message.messageID" :data-message-id="message.messageID" tabindex="-1" class="d-flex media border p-3 shadow-sm rounded mb-3" :class="{ 'anka-message--drawn': message.isAnkaDrawn }">
                                 <img loading="lazy" :src="message.profile.imageUrl" data-fallback-src="@Involver.Helpers.ImagePlaceholder.Avatar" alt="" class="comment-avatar flex-shrink-0">
                                 <div class="flex-grow-1 ms-3 media-body">
                                     <b>
-                                        <a :href="'/Identity/Profile?id=' + message.profileID">{{ message.profile.userName }}</a> &nbsp;
+                                        <a :href="'/Identity/Profile?id=' + message.profileID">{{ message.profile.userName || '已刪除的帳號' }}</a> &nbsp;
                                         <span v-if="message.coreReaderLabel" class="core-reader-badge me-1" :title="message.coreReaderLabel">
                                             <i class="fas fa-star" aria-hidden="true"></i><span aria-hidden="true">核心讀者</span><span class="visually-hidden">{{ message.coreReaderLabel }}</span>
                                         </span>
@@ -432,9 +449,9 @@
                                         <p class="mt-2">
                                             <button type="button" class="comment-action" :class="{ 'comment-action--active': message.isAgreedByCurrentUser }" @@click="updateMessageAgreeAsync(message)"
                                                     :disabled="!message.isAgreedByCurrentUser && (message.isBlocked || !canInteractWith(currentCommentForMessages))"
-                                                    :aria-pressed="message.isAgreedByCurrentUser ? 'true' : 'false'" :aria-label="'讚，目前 ' + message.agrees.length + ' 個'">
+                                                    :aria-pressed="message.isAgreedByCurrentUser ? 'true' : 'false'" :aria-label="'讚，目前 ' + message.agreesCount + ' 個'">
                                                 <i :class="message.isAgreedByCurrentUser ? 'fas fa-thumbs-up' : 'far fa-thumbs-up'" aria-hidden="true"></i>
-                                                <span class="agree-count" aria-hidden="true">{{ message.agrees.length }}</span>
+                                                <span class="agree-count" aria-hidden="true">{{ message.agreesCount }}</span>
                                             </button>
                                             <button v-if="message.canUpdate" type="button" class="btn btn-sm" @@click="toggleMessageEdit(message)" aria-label="編輯留言">
                                                 <i class="far fa-edit"></i>
@@ -460,11 +477,16 @@
                                 </div>
                             </div>
                         </div>
+                        <div v-if="messagePaging.laterCount > 0" class="message-pager">
+                            <button type="button" class="btn btn-outline-secondary" :aria-disabled="loadingDirection ? 'true' : 'false'" @@click="getMoreMessagesAsync('later')">
+                                {{ loadingDirection === 'later' ? '載入中…' : `載入較新的留言（還有 ${messagePaging.laterCount} 則）` }}
+                            </button>
+                        </div>
                         <div v-if="isAnkaDrawMode" class="anka-review__actions mb-4">
-                            <button type="button" class="btn btn-primary" @@click="createAnkaDrawAsync()" :disabled="isDrawingAnka">
+                            <button type="button" class="btn btn-primary" @@click="createAnkaDrawAsync()" :disabled="isDrawingAnka || !isAnkaListComplete">
                                 <i class="fas fa-dice" aria-hidden="true"></i> 擲骰抽選
                             </button>
-                            <span class="text-body-secondary small">採用 {{ adoptedAnkaCount }} 則</span>
+                            <span class="text-body-secondary small">{{ isAnkaListComplete ? `採用 ${adoptedAnkaCount} 則` : '正在載入全部的安價…' }}</span>
                         </div>
                         <p v-if="currentCommentForMessages && !canReplyTo(currentCommentForMessages)" class="text-body-secondary mb-0">@(Model.ReadOnlyNotice ?? "這則評論目前不能回覆。")</p>
                         <form v-else data-js-submit @@submit.prevent="createNewMessageAsync">

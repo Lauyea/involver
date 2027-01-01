@@ -36,7 +36,10 @@ public sealed record CommentTarget(string Section, int Id, string KindLabel, str
     /// 捲動到指定評論並打開留言的站內網址
     /// </summary>
     /// <param name="commentId">評論 ID</param>
-    public string RepliesUrl(int commentId) => $"{DetailsUrl}#comment-{commentId}-messages";
+    /// <param name="messageId">要找的回覆 ID；沒有指定時只打開留言，顯示最新的回覆</param>
+    public string RepliesUrl(int commentId, int? messageId = null) => messageId == null
+        ? $"{DetailsUrl}#comment-{commentId}-messages"
+        : $"{DetailsUrl}#comment-{commentId}-message-{messageId}";
 }
 
 /// <summary>

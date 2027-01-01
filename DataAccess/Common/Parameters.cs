@@ -8,7 +8,15 @@ namespace DataAccess.Common
 
         public const int PageSize = 10;
 
-        public const int MessagePageSize = 5;
+        /// <summary>
+        /// 評論底下的回覆，一次載入的則數
+        /// </summary>
+        public const int MessagePageSize = 20;
+
+        /// <summary>
+        /// 作者過濾安價時，一次載入的回覆則數：要全部載入才能抽選，分少一點次
+        /// </summary>
+        public const int AnkaReviewPageSize = 100;
 
         /// <summary>
         /// 列表頁（/Novels、/Articles、/Announcements、/Feedbacks）一頁的數量。

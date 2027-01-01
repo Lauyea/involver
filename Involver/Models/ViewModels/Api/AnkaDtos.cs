@@ -24,7 +24,7 @@ namespace Involver.Models.ViewModels.Api
     public class DrawAnkaDto
     {
         /// <summary>
-        /// 每則安價的過濾結果；沒有列出的安價視為不採用
+        /// 每則安價的過濾結果，少了任何一則都不抽選
         /// </summary>
         public List<AnkaReviewDto> Reviews { get; set; } = [];
     }
@@ -86,6 +86,11 @@ namespace Involver.Models.ViewModels.Api
         /// 目前的使用者在這則留言底下已經提過安價
         /// </summary>
         public bool HasCurrentUserAnka { get; set; }
+
+        /// <summary>
+        /// 目前的使用者提出的安價的回覆 ID，抽選後從留言視窗跳過去用；沒有提過時為 null
+        /// </summary>
+        public int? CurrentUserAnkaId { get; set; }
 
         /// <summary>
         /// 目前的使用者是開放安價的作者，可以修改截止時間與抽選

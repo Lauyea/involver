@@ -82,7 +82,7 @@ public class MessagesModel(
                 // 被封鎖的內容不在個人頁顯示：安價截止後不能刪除，違規內容只能靠封鎖處理（Issue #403）
                 Content = BlockedContentHelper.Preview(m.Content, m.Block, Parameters.ContentLength),
                 CommentPreview = m.Comment == null ? null : BlockedContentHelper.Preview(m.Comment.Content, m.Comment.Block, Parameters.SmallContentLength),
-                Url = targets.TryGetValue(m.CommentID, out var target) ? target.RepliesUrl(m.CommentID) : null,
+                Url = targets.TryGetValue(m.CommentID, out var target) ? target.RepliesUrl(m.CommentID, m.MessageID) : null,
                 UpdateTime = m.UpdateTime,
             })
             .ToList();

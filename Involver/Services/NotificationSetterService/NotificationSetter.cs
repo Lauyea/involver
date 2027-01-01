@@ -172,7 +172,7 @@ namespace Involver.Services.NotificationSetterService
 
             var canReceive = await GetRecipientFilterAsync(comment.CommentID, cancellationToken);
             var actorId = message.ProfileID;
-            var url = target.RepliesUrl(comment.CommentID);
+            var url = target.RepliesUrl(comment.CommentID, message.MessageID);
             var excerpt = ToExcerpt(message.Content);
             var workTitle = $"{target.KindLabel}《{Encode(target.Title)}》";
 
@@ -251,7 +251,7 @@ namespace Involver.Services.NotificationSetterService
                     NotificationType.ReplyAgreed,
                     $"讚了你在{target.KindLabel}《{Encode(target.Title)}》的留言",
                     ToExcerpt(message.Content),
-                    target.RepliesUrl(message.CommentID),
+                    target.RepliesUrl(message.CommentID, message.MessageID),
                     agreerId), cancellationToken);
             }
 
