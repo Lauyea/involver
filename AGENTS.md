@@ -88,6 +88,7 @@
 | 解析 Markdown、Markdown → HTML | Markdig | `Pages/Functions/MarkdownToHtml.cshtml.cs` |
 | HTML → Markdown | ReverseMarkdown | `Helpers/MarkdownExportHelper.cs` |
 | HTML → 純文字、摘要 | `StringExtensions.ToPlainTextPreview`（AngleSharp 的分詞器） | `Extensions/StringExtensions.cs` |
+| 章節與文章的內文（消毒、目錄、閱讀時間），結果有快取 | `RenderedContentCache`；要先通過可見性檢查才呼叫 | `Pages/Articles/Details.cshtml.cs` |
 | 解析或改寫 HTML（找標題、移除元素） | HtmlAgilityPack，內容要先消毒 | `Helpers/TableOfContentsHelper.cs` |
 | 純文字 → HTML 段落 | `StringExtensions.PlainTextToHtml` | `Extensions/StringExtensions.cs` |
 | HTML 消毒 | `CustomHtmlSanitizer.SanitizeHtml`（HtmlSanitizer） | `Helpers/CustomHtmlSanitizer.cs` |

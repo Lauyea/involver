@@ -25,6 +25,7 @@ using Involver.Services;
 using Involver.Services.Recommendations;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -47,7 +48,8 @@ ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
 IResultCitationService citationService,
 IAnkaService ankaService,
-VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+VotingEndService votingEndService,
+RenderedContentCache contentCache) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
 
@@ -154,6 +156,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     public int EpisodeCount { get; private set; }
 
     /// <summary>
+    /// 消毒過的內文，頁面輸出這份而不是原始的 Content
+    /// </summary>
+    public IHtmlContent ProcessedContent { get; private set; }
+
+    /// <summary>
     /// 估計的閱讀時間（分鐘）；沒有內容時為 0
     /// </summary>
     public int ReadingMinutes { get; private set; }
@@ -231,7 +238,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             .Where(e => e.NovelID == Novel.NovelID && !e.IsDeleted);
         EpisodeCount = await visibleEpisodes.CountAsync(cancellationToken);
         EpisodeNumber = await visibleEpisodes.CountAsync(e => e.EpisodeID <= id, cancellationToken);
-        ReadingMinutes = ReadingTimeHelper.GetMinutes(Episode.Content);
+
+        // 已經通過上面的可見性檢查，才取算好的內文
+        var rendered = contentCache.GetEpisode(Episode.Content);
+        ProcessedContent = rendered.Html;
+        ReadingMinutes = rendered.ReadingMinutes;
         await BuildToolbarAsync(canSeeScheduled, cancellationToken);
 
         SideStories = await sideStoryService.GetEpisodeSideStoriesAsync(Episode.EpisodeID, cancellationToken);
