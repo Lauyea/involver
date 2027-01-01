@@ -235,7 +235,7 @@ namespace InvolverTest.Services
             Assert.Multiple(() =>
             {
                 Assert.That(notifications.Select(n => n.ProfileID), Is.EqualTo(new[] { ReaderId, Reader2Id }));
-                Assert.That(notifications.Select(n => n.Url), Is.All.EqualTo("/Episodes/Details?id=1#comment-13-messages"));
+                Assert.That(notifications.Select(n => n.Url), Is.All.EqualTo("/Episodes/Details?id=1#comment-13-message-3"));
                 Assert.That(notifications.Select(n => n.ActorID), Is.All.EqualTo(Reader3Id));
                 Assert.That(notifications.Select(n => n.Type), Is.All.EqualTo(NotificationType.Reply));
                 Assert.That(notifications[0].Title, Is.EqualTo("在你對章節《第一章》的評論底下留言"));
@@ -328,7 +328,7 @@ namespace InvolverTest.Services
             {
                 Assert.That(notification.ProfileID, Is.EqualTo(Reader2Id));
                 Assert.That(notification.Type, Is.EqualTo(NotificationType.ReplyAgreed));
-                Assert.That(notification.Url, Is.EqualTo("/Novels/Details/1#comment-10-messages"));
+                Assert.That(notification.Url, Is.EqualTo("/Novels/Details/1#comment-10-message-1"));
             });
         }
 

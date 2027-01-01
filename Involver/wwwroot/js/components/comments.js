@@ -46,12 +46,16 @@ const addVotingEnd = (voting) => voting && {
 };
 
 /**
- * 解析網址的評論錨點：#comment-123 或 #comment-123-messages
- * @returns {{focusId: number|null, shouldOpenMessages: boolean}} 評論 ID（不是評論錨點時為 null）、是否要打開留言
+ * 解析網址的評論錨點：#comment-123、#comment-123-messages（打開留言）或 #comment-123-message-456（打開留言並跳到那一則）
+ * @returns {{focusId: number|null, shouldOpenMessages: boolean, messageId: number|null}} 評論 ID（不是評論錨點時為 null）、是否要打開留言、要跳到的留言 ID
  */
 const getHashTarget = () => {
-    const match = /^#comment-(\d+)(-messages)?$/.exec(window.location.hash);
-    return { focusId: match ? parseInt(match[1], 10) : null, shouldOpenMessages: Boolean(match && match[2]) };
+    const match = /^#comment-(\d+)(-messages|-message-(\d+))?$/.exec(window.location.hash);
+    return {
+        focusId: match ? parseInt(match[1], 10) : null,
+        shouldOpenMessages: Boolean(match?.[2]),
+        messageId: match?.[3] ? parseInt(match[3], 10) : null
+    };
 };
 
 /**
@@ -153,8 +157,26 @@ const createCommentSectionApp = (el) => createApp({
             /** @type {Array<{text: string, hint: string}>} - 送出前找到的疑似寫錯的擲骰指令；有值時顯示提醒（Issue #301） */
             diceSyntaxIssues: [],
             maxLength: 10000, // Add maxLength with a default value
-            /** @type {Array<Object>} - The list of messages for the currently active comment. */
+            /** @type {Array<Object>} - 回覆視窗已經載入的回覆，由舊到新、中間沒有缺；前後可能還有沒載入的 */
             messages: [],
+            /** @type {{earlierCount: number, laterCount: number}} - 已經載入的回覆之前與之後還有幾則 */
+            messagePaging: { earlierCount: 0, laterCount: 0 },
+            /** @type {number} - 最近一次打開回覆視窗的編號，只採用最後一次的回應 */
+            messagesRequestId: 0,
+            /** @type {'earlier'|'later'|'focus'|'all'|null} - 正在載入哪一邊的回覆，避免連點 */
+            loadingDirection: null,
+            /** @type {string} - 載入回覆失敗的說明，附上重試按鈕 */
+            messagesError: '',
+            /** @type {string} - 給螢幕報讀器的載入結果 */
+            messagesStatus: '',
+            /** @type {boolean} - 連結指到的回覆找不到，例如已經刪除 */
+            isMessageMissing: false,
+            /** @type {number|null} - 剛跳到的回覆；視窗的開啟動畫結束後，焦點要再移過去一次 */
+            highlightedMessageId: null,
+            /** @type {boolean} - 作者過濾時，全部的安價都載入了才能抽選 */
+            isAnkaListComplete: false,
+            /** @type {boolean} - 作者過濾時，一般留言也全部載入了 */
+            isAllMessagesLoaded: false,
             /** @type {Object|null} - The comment object whose messages are currently being viewed or added to. */
             currentCommentForMessages: null,
             /** @type {boolean} - Flag to indicate if messages are currently being loaded from the API. */
@@ -196,6 +218,17 @@ const createCommentSectionApp = (el) => createApp({
                 this.countdownTimer.stop();
             }
         },
+        // 過濾途中狀態變了（例如作者在別的分頁延長截止時間或抽選）：只載入了安價，要重新載入才有一般留言
+        isAnkaDrawMode(isDrawMode) {
+            if (!isDrawMode && this.isAnkaListComplete && !this.isAllMessagesLoaded) {
+                this.getMessagesAsync(this.currentCommentForMessages);
+            }
+        },
+        isShowingAllMessages(isShowingAll) {
+            if (isShowingAll && this.isAnkaDrawMode) {
+                this.getOrdinaryMessagesAsync();
+            }
+        },
         authorOnly(newValue, oldValue) {
             if (newValue !== oldValue) {
                 this.getCommentsAsync(1);
@@ -234,11 +267,20 @@ const createCommentSectionApp = (el) => createApp({
             return this.messages.filter(message => message.isAnka || message.isEditing);
         },
         /**
-         * 一般留言（不是安價）的則數
+         * 作者過濾安價時，一般留言（不是安價）的則數；還沒載入時用總數扣掉安價
          * @returns {number} 則數
          */
         ordinaryMessageCount() {
-            return this.messages.filter(message => !message.isAnka).length;
+            const ankaCount = this.messages.filter(message => message.isAnka).length;
+            const total = this.isAllMessagesLoaded ? this.messages.length : this.currentCommentForMessages.messagesCount;
+            return Math.max(0, total - ankaCount);
+        },
+        /**
+         * 抽中的安價的回覆 ID；還沒抽選時為 null
+         * @returns {number|null} 回覆 ID
+         */
+        drawnMessageId() {
+            return this.currentAnka?.entries.find(entry => entry.isDrawn)?.messageId ?? null;
         },
         /**
          * 目前勾選採用的安價則數
@@ -286,12 +328,19 @@ const createCommentSectionApp = (el) => createApp({
             this.sortBy = 'oldest';
         }
         
-        // 通知或分享連結：#comment-123 捲動到評論，#comment-123-messages 再打開留言
-        const { focusId, shouldOpenMessages } = getHashTarget();
-        this.getCommentsAsync(1, focusId).then(() => this.scrollToHash(focusId, shouldOpenMessages));
+        // 通知或分享連結：捲動到評論，需要時再打開留言並跳到那一則
+        const target = getHashTarget();
+        this.getCommentsAsync(1, target.focusId).then(() => this.scrollToHash(target));
         window.addEventListener('hashchange', this.showHashCommentAsync);
         // 新增投票、投了一票，或評論被封鎖之後，更新這一頁的投票摘要（Issue #426）
         document.addEventListener(VOTINGS_CHANGED_EVENT, this.updateCommentStatusesAsync);
+
+        // Bootstrap 在開啟動畫結束時把焦點移到視窗，要跳到的回覆如果已經載入，再移回去
+        this.$refs.messageModal.addEventListener('shown.bs.modal', () => {
+            if (this.highlightedMessageId) {
+                this.getMessageElement(this.highlightedMessageId)?.focus({ preventScroll: true });
+            }
+        });
 
         const commentModalEl = this.$refs.commentModal;
         if (commentModalEl) {
@@ -305,10 +354,9 @@ const createCommentSectionApp = (el) => createApp({
     methods: {
         /**
          * 評論載入後捲動到網址的錨點
-         * @param {number|null} focusId - 要定位的評論 ID；不是評論錨點時為 null
-         * @param {boolean} shouldOpenMessages - 是否打開這則評論的留言
+         * @param {{focusId: number|null, shouldOpenMessages: boolean, messageId: number|null}} target - getHashTarget 的結果
          */
-        scrollToHash(focusId, shouldOpenMessages) {
+        scrollToHash({ focusId, shouldOpenMessages, messageId }) {
             this.$nextTick(() => {
                 const hash = window.location.hash;
                 if (!hash) return;
@@ -331,7 +379,7 @@ const createCommentSectionApp = (el) => createApp({
                     if (shouldOpenMessages) {
                         const comment = this.comments.find(c => c.commentID === focusId);
                         if (comment) {
-                            this.getMessagesAsync(comment);
+                            this.getMessagesAsync(comment, false, messageId);
                         }
                     }
                 };
@@ -362,7 +410,8 @@ const createCommentSectionApp = (el) => createApp({
          * 留在同一頁點了評論的連結（例如章節的安價列表，Issue #420）：評論不在目前這一頁時先載入它所在的頁，再捲過去
          */
         async showHashCommentAsync() {
-            const { focusId, shouldOpenMessages } = getHashTarget();
+            const target = getHashTarget();
+            const { focusId } = target;
             if (!focusId) return;
 
             // 還在載入別頁時也要重新載入，否則晚一點回來的那一頁會把畫面換掉
@@ -380,7 +429,7 @@ const createCommentSectionApp = (el) => createApp({
                     await this.getCommentsAsync(1, focusId);
                 }
             }
-            this.scrollToHash(focusId, shouldOpenMessages);
+            this.scrollToHash(target);
         },
         /**
          * 能不能回覆這則評論：所在的作品能發言，評論也沒有被封鎖。伺服器另外檢查
@@ -487,13 +536,20 @@ const createCommentSectionApp = (el) => createApp({
             expired.forEach(comment => {
                 comment.anka.isOpen = false;
             });
-            this.updateCommentStatusesAsync();
+            this.updateExpiredRoundsAsync(expired);
+        },
+        /**
+         * 倒數結束後向伺服器確認狀態，再更新正在看的回覆視窗。作者可能已經延長截止時間，所以要等確認完才鎖住安價
+         * @param {Array<Object>} expired - 倒數結束的安價所在的評論
+         */
+        async updateExpiredRoundsAsync(expired) {
+            await this.updateCommentStatusesAsync();
 
             // 正在看這則安價的回覆：截止後不能再編輯，作者的抽選名單也要包含視窗打開之後才提出的安價
             // 視窗淡入期間還沒有 show 這個 class，所以載入中也算開著
             const current = this.currentCommentForMessages;
             const isModalOpen = this.isLoadingMessages || this.$refs.messageModal.classList.contains('show');
-            if (isModalOpen && expired.some(comment => comment.commentID === current.commentID)) {
+            if (isModalOpen && !this.currentAnka?.isOpen && expired.some(comment => comment.commentID === current.commentID)) {
                 this.updateMessagesAfterAnkaExpiredAsync(current);
             }
         },
@@ -509,10 +565,11 @@ const createCommentSectionApp = (el) => createApp({
                 const latest = new Map((await response.json()).map(c => [c.commentID, c]));
                 this.now = Date.now();
                 this.comments.filter(comment => latest.has(comment.commentID)).forEach(comment => {
-                    const { anka, voting, canDelete } = latest.get(comment.commentID);
+                    const { anka, voting, canDelete, messagesCount } = latest.get(comment.commentID);
                     comment.anka = addAnkaEnd(anka);
                     comment.voting = addVotingEnd(voting);
                     comment.canDelete = canDelete;
+                    comment.messagesCount = messagesCount;
                 });
             } catch (error) {
                 // 少了最新的則數或票數而已，不打擾讀者
@@ -520,32 +577,46 @@ const createCommentSectionApp = (el) => createApp({
             }
         },
         /**
-         * 回覆視窗開著時安價截止：重新取得回覆，保留還能編輯的回覆正在編輯的內容
+         * 回覆視窗開著時安價截止：讀者只要鎖住安價，不必重新載入；作者要載入全部安價才能過濾，視窗打開之後才提出的也要列出
          * @param {Object} comment - 截止的評論
          */
         async updateMessagesAfterAnkaExpiredAsync(comment) {
-            try {
-                const messages = await this.getMessageListAsync(comment.commentID);
-                if (this.currentCommentForMessages.commentID !== comment.commentID) return;
-
-                const previous = new Map(this.messages.map(m => [m.messageID, m]));
-                this.messages = messages.map(m => {
-                    const { isEditing = false, editableContent = '', isBlockedContentVisible = false } = previous.get(m.messageID) || {};
-                    return { ...m, isEditing: isEditing && m.canUpdate, editableContent, isBlockedContentVisible };
+            if (!this.isAnkaDrawMode) {
+                this.messages.filter(message => message.isAnka).forEach(message => {
+                    message.canUpdate = false;
+                    message.canDelete = false;
+                    message.isEditing = false;
                 });
+                return;
+            }
+            // 第一次載入還沒完成：改用過濾的方式重新載入
+            if (this.isLoadingMessages) {
+                await this.getMessagesAsync(comment);
+                return;
+            }
+
+            const requestId = ++this.messagesRequestId;
+            this.loadingDirection = null;
+            try {
+                const ankas = await this.getAllMessagesAsync(comment.commentID, requestId, true);
+                if (!ankas) return;
+                this.mergeMessages(ankas);
+                // 安價全部載入了；一般留言改用「顯示全部留言」載入，不再分段
+                this.messagePaging = { earlierCount: 0, laterCount: 0 };
                 this.initializeAnkaReviews();
             } catch (error) {
                 console.error(error);
-                if (this.isAnkaDrawMode) {
-                    alert('安價已截止，但無法載入最新的安價。請關閉視窗後再打開一次。');
+                if (requestId === this.messagesRequestId) {
+                    this.messagesError = '安價已截止，但無法載入全部的安價，還不能抽選。';
                 }
             }
         },
         /**
-         * 作者過濾安價：預設全部採用，已封鎖的不採用。不在過濾與抽選時不做事
+         * 作者過濾安價：預設全部採用，已封鎖的不採用。要在全部的安價都載入之後呼叫，之後才能抽選。不在過濾與抽選時不做事
          */
         initializeAnkaReviews() {
             if (!this.isAnkaDrawMode) return;
+            this.isAnkaListComplete = true;
             this.ankaReviews = Object.fromEntries(this.messages
                 .filter(m => m.isAnka)
                 .map(m => [m.messageID, { adopted: !m.isBlocked, note: '', reason: '' }]));
@@ -612,9 +683,10 @@ const createCommentSectionApp = (el) => createApp({
             await this.getCommentsAsync(this.pagination.currentPage);
         },
         /**
-         * 作者過濾安價後擲骰抽選，成功後重新載入評論與回覆
+         * 作者過濾安價後擲骰抽選，成功後重新載入評論，並跳到抽中的安價
          */
         async createAnkaDrawAsync() {
+            if (!this.isAnkaListComplete) return;
             if (this.adoptedAnkaCount === 0) {
                 alert('至少要採用一則安價。');
                 return;
@@ -643,7 +715,7 @@ const createCommentSectionApp = (el) => createApp({
                 await this.getCommentsAsync(this.pagination.currentPage);
                 const comment = this.comments.find(c => c.commentID === commentId);
                 if (comment) {
-                    await this.getMessagesAsync(comment);
+                    await this.getMessagesAsync(comment, false, comment.anka?.entries.find(entry => entry.isDrawn)?.messageId ?? null);
                 }
             } finally {
                 this.isDrawingAnka = false;
@@ -961,42 +1033,294 @@ const createCommentSectionApp = (el) => createApp({
             }
         },
         /**
-         * 取得一則評論的回覆
+         * 取得一則評論的一段回覆，由舊到新排列；每次幾則由伺服器決定
          * @param {number} commentId - 評論 ID
-         * @returns {Promise<Array<Object>>} 回覆
+         * @param {{beforeId?: number, afterId?: number, focusId?: number, ankaOnly?: boolean}} [options={}] - 從哪裡開始取；都不給時是最新的一段
+         * @returns {Promise<{messages: Array<Object>, totalCount: number, earlierCount: number, laterCount: number}>} 回覆、總數，以及前面與後面還有幾則
          */
-        async getMessageListAsync(commentId) {
-            const response = await fetch(`/api/v1/messages/ByComment/${commentId}`);
-            if (!response.ok) throw new Error('Failed to fetch messages');
-            return response.json();
+        async getMessagePageAsync(commentId, options = {}) {
+            const params = new URLSearchParams(Object.entries(options).filter(([, value]) => value));
+            const response = await fetch(`/api/v1/messages/ByComment/${commentId}?${params}`);
+            if (!response.ok) throw new Error(`Failed to fetch messages: ${response.status}`);
+            const { TotalCount, EarlierCount, LaterCount } = JSON.parse(response.headers.get('X-Pagination'));
+            return { messages: await response.json(), totalCount: TotalCount, earlierCount: EarlierCount, laterCount: LaterCount };
         },
         /**
-         * Opens the message modal for a specific comment and fetches its messages.
-         * @param {Object} comment - The comment object to show messages for.
-         * @param {boolean} [isSubmittingAnka=false] - 從「提出安價」打開：先勾好「這是安價」，直接送出就會進入抽選（Issue #425）
+         * 分批取得一則評論的全部回覆，作者過濾安價時用
+         * @param {number} commentId - 評論 ID
+         * @param {number} requestId - 這次載入的編號；期間又開始別的載入時停止
+         * @param {boolean} ankaOnly - 只取安價
+         * @returns {Promise<Array<Object>|null>} 全部回覆；已經有別的載入取代時為 null
          */
-        async getMessagesAsync(comment, isSubmittingAnka = false) {
+        async getAllMessagesAsync(commentId, requestId, ankaOnly) {
+            const messages = [];
+            let page;
+            do {
+                page = await this.getMessagePageAsync(commentId, { beforeId: messages[0]?.messageID, ankaOnly });
+                if (requestId !== this.messagesRequestId) return null;
+                messages.unshift(...page.messages);
+            } while (page.earlierCount > 0 && page.messages.length > 0);
+            return messages;
+        },
+        /**
+         * 把取得的回覆併入目前的列表，依回覆 ID 排序；已經在列表裡的保留正在編輯的內容
+         * @param {Array<Object>} incoming - API 的回覆
+         */
+        mergeMessages(incoming) {
+            const merged = new Map(this.messages.map(message => [message.messageID, message]));
+            incoming.forEach(message => {
+                const existing = merged.get(message.messageID);
+                if (existing) {
+                    // 更新同一個物件：還在送出的按讚、封鎖或編輯改的是它
+                    Object.assign(existing, message, { isEditing: existing.isEditing && message.canUpdate });
+                } else {
+                    merged.set(message.messageID, { ...message, isEditing: false, editableContent: '', isBlockedContentVisible: false });
+                }
+            });
+            this.messages = [...merged.values()].sort((a, b) => a.messageID - b.messageID);
+        },
+        /**
+         * 用一段回覆取代目前的列表：打開視窗、跳到別則回覆，或回到最新的回覆
+         * @param {{messages: Array<Object>, totalCount: number, earlierCount: number, laterCount: number}} page - 一段回覆
+         */
+        replaceMessages(page) {
+            this.messages = [];
+            this.mergeMessages(page.messages);
+            this.messagePaging = { earlierCount: page.earlierCount, laterCount: page.laterCount };
+            this.currentCommentForMessages.messagesCount = page.totalCount;
+        },
+        /**
+         * 打開一則評論的回覆視窗並載入回覆：預設是最新的一段；作者過濾安價時載入全部的安價，載完才能抽選
+         * @param {Object} comment - 評論
+         * @param {boolean} [isSubmittingAnka=false] - 從「提出安價」打開：先勾好「這是安價」，直接送出就會進入抽選（Issue #425）
+         * @param {number|null} [messageId=null] - 要跳到的回覆 ID，例如通知連到的那一則
+         */
+        async getMessagesAsync(comment, isSubmittingAnka = false, messageId = null) {
+            const requestId = ++this.messagesRequestId;
             this.currentCommentForMessages = comment;
             this.isLoadingMessages = true;
+            this.loadingDirection = null;
             this.messages = [];
+            this.messagePaging = { earlierCount: 0, laterCount: 0 };
+            this.messagesError = '';
+            this.messagesStatus = '';
+            this.isMessageMissing = false;
+            this.highlightedMessageId = null;
             this.newMessageIsAnka = isSubmittingAnka;
             this.ankaReviews = {};
+            this.isAnkaListComplete = false;
+            this.isAllMessagesLoaded = false;
             this.isShowingAllMessages = false;
 
+            // 視窗已經開著時（例如點了別則留言的連結），不要停在上一個列表的位置
+            this.$refs.messageModalBody.scrollTop = 0;
             const modal = bootstrap.Modal.getOrCreateInstance(this.$refs.messageModal);
             modal.show();
 
             try {
-                const messagesData = await this.getMessageListAsync(comment.commentID);
-                // Add client-side state properties to each message
-                this.messages = messagesData.map(m => ({ ...m, isEditing: false, editableContent: '', isBlockedContentVisible: false }));
-                this.initializeAnkaReviews();
+                if (this.isAnkaDrawMode) {
+                    const ankas = await this.getAllMessagesAsync(comment.commentID, requestId, true);
+                    if (!ankas) return;
+                    this.mergeMessages(ankas);
+                    this.initializeAnkaReviews();
+                    // 要跳到的是一般留言：過濾時預設不列出，要先載入全部
+                    if (messageId && !this.hasMessage(messageId)) {
+                        this.isShowingAllMessages = true;
+                        await this.getOrdinaryMessagesAsync();
+                    }
+                } else {
+                    const page = await this.getMessagePageAsync(comment.commentID, { focusId: messageId });
+                    if (requestId !== this.messagesRequestId) return;
+                    this.replaceMessages(page);
+                }
             } catch (error) {
                 console.error(error);
-                alert('無法載入訊息');
+                if (requestId === this.messagesRequestId) {
+                    this.messagesError = '無法載入留言。';
+                }
             } finally {
-                this.isLoadingMessages = false;
+                if (requestId === this.messagesRequestId) {
+                    this.isLoadingMessages = false;
+                }
             }
+            if (messageId && requestId === this.messagesRequestId && !this.messagesError) {
+                this.showLoadedMessage(messageId);
+            }
+        },
+        /**
+         * 作者過濾安價時打開「顯示全部留言」：載入其餘的一般留言
+         */
+        async getOrdinaryMessagesAsync() {
+            if (this.isAllMessagesLoaded || this.loadingDirection) return;
+            const requestId = this.messagesRequestId;
+            this.loadingDirection = 'all';
+            try {
+                const messages = await this.getAllMessagesAsync(this.currentCommentForMessages.commentID, requestId, false);
+                if (!messages) return;
+                this.mergeMessages(messages);
+                this.isAllMessagesLoaded = true;
+            } catch (error) {
+                console.error(error);
+                if (requestId === this.messagesRequestId) {
+                    this.isShowingAllMessages = false;
+                    alert('無法載入一般留言，請重試。');
+                }
+            } finally {
+                if (requestId === this.messagesRequestId) {
+                    this.loadingDirection = null;
+                }
+            }
+        },
+        /**
+         * 載入較早或較新的一段回覆，接在目前的列表前面或後面。正在看的內容不會移動
+         * @param {'earlier'|'later'} direction - 往前或往後
+         */
+        async getMoreMessagesAsync(direction) {
+            if (this.loadingDirection) return;
+            const isEarlier = direction === 'earlier';
+            const requestId = this.messagesRequestId;
+            const comment = this.currentCommentForMessages;
+            const getEdgeId = () => this.messages.at(isEarlier ? 0 : -1)?.messageID;
+            const edgeId = getEdgeId();
+            this.loadingDirection = direction;
+            try {
+                const page = await this.getMessagePageAsync(comment.commentID, isEarlier ? { beforeId: edgeId } : { afterId: edgeId });
+                // 等待時列表已經換成別的一段（例如送出留言後回到最新），併進去中間會缺一段
+                if (requestId !== this.messagesRequestId || edgeId !== getEdgeId()) return;
+
+                const body = this.$refs.messageModalBody;
+                const distanceToBottom = body.scrollHeight - body.scrollTop;
+                const countKey = isEarlier ? 'earlierCount' : 'laterCount';
+                this.mergeMessages(page.messages);
+                this.messagePaging[countKey] = page[countKey];
+                comment.messagesCount = page.totalCount;
+                const label = isEarlier ? '較早' : '較新';
+                this.messagesStatus = `已載入 ${page.messages.length} 則${label}的留言，${page[countKey] > 0 ? `還有 ${page[countKey]} 則` : `沒有更${isEarlier ? '早' : '新'}的了`}。`;
+
+                await this.$nextTick();
+                if (isEarlier) {
+                    body.scrollTop = body.scrollHeight - distanceToBottom;
+                }
+                // 按鈕消失後焦點會不見，移到剛載入的第一則
+                if (page[countKey] === 0 && page.messages.length > 0) {
+                    this.getMessageElement(page.messages[0].messageID)?.focus({ preventScroll: true });
+                }
+            } catch (error) {
+                console.error(error);
+                if (requestId === this.messagesRequestId) {
+                    alert('無法載入更多留言，請重試。');
+                }
+            } finally {
+                if (requestId === this.messagesRequestId) {
+                    this.loadingDirection = null;
+                }
+            }
+        },
+        /**
+         * 回覆是不是已經載入
+         * @param {number} messageId - 回覆 ID
+         * @returns {boolean} 已經在列表裡時為 true
+         */
+        hasMessage(messageId) {
+            return this.messages.some(message => message.messageID === messageId);
+        },
+        /**
+         * 找出視窗裡的一則回覆
+         * @param {number} messageId - 回覆 ID
+         * @returns {HTMLElement|null} 回覆的元素；沒有列出時為 null
+         */
+        getMessageElement(messageId) {
+            return this.$refs.messageModal.querySelector(`[data-message-id="${messageId}"]`);
+        },
+        /**
+         * 換掉目前的列表之前，還沒儲存的編輯要先確認
+         * @returns {boolean} 可以換掉時為 true
+         */
+        canDiscardMessageEdits() {
+            const isDirty = this.messages.some(message => message.isEditing && message.editableContent !== message.content);
+            return !isDirty || confirm('正在編輯的留言還沒儲存，繼續的話修改的內容會不見。確定嗎？');
+        },
+        /**
+         * 跳到一則回覆（例如抽中的安價）：還沒載入時，載入它與前後的回覆
+         * @param {number} messageId - 回覆 ID
+         */
+        async showMessageAsync(messageId) {
+            if (this.loadingDirection) return;
+            if (!this.hasMessage(messageId)) {
+                if (!this.canDiscardMessageEdits()) return;
+                const requestId = this.messagesRequestId;
+                this.loadingDirection = 'focus';
+                try {
+                    const page = await this.getMessagePageAsync(this.currentCommentForMessages.commentID, { focusId: messageId });
+                    if (requestId !== this.messagesRequestId) return;
+                    this.replaceMessages(page);
+                } catch (error) {
+                    console.error(error);
+                    alert('無法載入這則留言，請重試。');
+                    return;
+                } finally {
+                    if (requestId === this.messagesRequestId) {
+                        this.loadingDirection = null;
+                    }
+                }
+            }
+            this.showLoadedMessage(messageId);
+        },
+        /**
+         * 捲動到已經載入的回覆並標示；找不到（例如已經刪除）時說明
+         * @param {number} messageId - 回覆 ID
+         * @param {boolean} [isFocused=true] - 焦點也移過去；剛送出留言時留在輸入框旁邊
+         */
+        showLoadedMessage(messageId, isFocused = true) {
+            this.isMessageMissing = !this.hasMessage(messageId);
+            if (this.isMessageMissing) return;
+
+            this.highlightedMessageId = isFocused ? messageId : null;
+            this.$nextTick(() => {
+                const element = this.getMessageElement(messageId);
+                if (!element) return;
+                element.scrollIntoView({ block: isFocused ? 'center' : 'nearest' });
+                element.classList.add('new-comment-highlight');
+                setTimeout(() => element.classList.remove('new-comment-highlight'), 3000);
+                if (isFocused) {
+                    element.focus({ preventScroll: true });
+                }
+            });
+        },
+        /**
+         * 送出回覆後更新列表：載入上次之後的回覆，別人同時送出的也會一起出現；列表停在較舊的位置時改成最新的一段
+         * @param {Object} comment - 評論
+         * @param {Object} createdMessage - 剛送出的回覆
+         * @param {number} requestId - 送出時的載入編號；已經換成別的評論時不更新
+         */
+        async getMessagesAfterCreateAsync(comment, createdMessage, requestId) {
+            const isCreatedIn = (page) => page.messages.some(message => message.messageID === createdMessage.messageID);
+            try {
+                const lastId = this.messages.at(-1)?.messageID;
+                const isAtEnd = this.messagePaging.laterCount === 0 && lastId !== undefined;
+                let page = await this.getMessagePageAsync(comment.commentID, isAtEnd ? { afterId: lastId } : {});
+                if (requestId !== this.messagesRequestId) return;
+                // 等待時跳到別則回覆的話，列表的結尾已經不同，不能直接接在後面
+                const isStillAtEnd = isAtEnd && this.messages.at(-1)?.messageID === lastId;
+                if (isStillAtEnd && isCreatedIn(page)) {
+                    this.mergeMessages(page.messages);
+                    this.messagePaging.laterCount = page.laterCount;
+                    comment.messagesCount = page.totalCount;
+                } else {
+                    if (isAtEnd) {
+                        page = await this.getMessagePageAsync(comment.commentID);
+                        if (requestId !== this.messagesRequestId) return;
+                    }
+                    this.replaceMessages(page);
+                }
+            } catch (error) {
+                // 回覆已經送出，只是沒有取得別人的新回覆
+                console.error(error);
+                if (requestId !== this.messagesRequestId) return;
+                this.mergeMessages([createdMessage]);
+                comment.messagesCount++;
+            }
+            this.showLoadedMessage(createdMessage.messageID, false);
         },
         /**
          * Submits a new message for the current comment.
@@ -1013,13 +1337,17 @@ const createCommentSectionApp = (el) => createApp({
                 alert('安價已截止，這則內容沒有送出。要當成一般留言的話，請再按一次「送出」。');
                 return;
             }
+            // 列表停在較舊的位置時，送出後會改成最新的一段
+            if (this.messagePaging.laterCount > 0 && !this.canDiscardMessageEdits()) return;
+            const comment = this.currentCommentForMessages;
+            const requestId = this.messagesRequestId;
             this.isCreatingMessage = true;
             try {
                 const response = await fetch('/api/v1/messages', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', ...getCsrfHeaders() },
                     body: JSON.stringify({
-                        commentId: this.currentCommentForMessages.commentID,
+                        commentId: comment.commentID,
                         content: this.newMessageContent,
                         isAnka: this.newMessageIsAnka
                     })
@@ -1036,21 +1364,21 @@ const createCommentSectionApp = (el) => createApp({
                 if (!response.ok) throw new Error('Failed to submit message');
 
                 const createdMessage = await response.json();
-                // Add client-side state to the new message
-                this.messages.push({ ...createdMessage, isEditing: false, editableContent: '', isBlockedContentVisible: false });
                 this.newMessageContent = '';
-                // 作者過濾安價時送出的是一般留言，切換成全部才看得到剛送出的內容
-                if (this.isAnkaDrawMode) {
-                    this.isShowingAllMessages = true;
-                }
                 if (createdMessage.isAnka && this.currentAnka) {
                     this.currentAnka.count++;
                     this.currentAnka.hasCurrentUserAnka = true;
                     this.newMessageIsAnka = false;
                     notifyAnkaChanged();
                 }
-                // Update the count on the comment object
-                this.currentCommentForMessages.messagesCount++;
+                // 作者過濾安價時送出的是一般留言，切換成全部才看得到剛送出的內容
+                if (this.isAnkaDrawMode && requestId === this.messagesRequestId) {
+                    this.mergeMessages([createdMessage]);
+                    comment.messagesCount++;
+                    this.isShowingAllMessages = true;
+                } else {
+                    await this.getMessagesAfterCreateAsync(comment, createdMessage, requestId);
+                }
             } catch (error) {
                 console.error(error);
                 alert('無法新增訊息');
@@ -1065,10 +1393,10 @@ const createCommentSectionApp = (el) => createApp({
         async updateMessageAgreeAsync(message) {
             // Optimistic update
             const originalAgreed = message.isAgreedByCurrentUser;
-            const originalCount = message.agrees.length;
+            const originalCount = message.agreesCount;
 
             message.isAgreedByCurrentUser = !originalAgreed;
-            message.agrees.length += originalAgreed ? -1 : 1;
+            message.agreesCount += originalAgreed ? -1 : 1;
 
             try {
                 const response = await fetch(`/api/v1/messages/${message.messageID}/agree`, { method: 'POST', headers: getCsrfHeaders() });
@@ -1078,7 +1406,7 @@ const createCommentSectionApp = (el) => createApp({
                 }
                 const data = await response.json();
                 // Update count with server's response
-                message.agrees.length = data.agreesCount;
+                message.agreesCount = data.agreesCount;
 
                 // Show toasts for achievements
                 if (data.toasts && data.toasts.length > 0) {
@@ -1088,7 +1416,7 @@ const createCommentSectionApp = (el) => createApp({
                 console.error(error);
                 // Revert UI on error
                 message.isAgreedByCurrentUser = originalAgreed;
-                message.agrees.length = originalCount;
+                message.agreesCount = originalCount;
             }
         },
         /**
@@ -1098,26 +1426,29 @@ const createCommentSectionApp = (el) => createApp({
         async deleteMessageAsync(message) {
             if (!confirm('確定要刪除這則訊息嗎？')) return;
 
-            const originalMessages = [...this.messages];
-            const messageIndex = this.messages.findIndex(m => m.messageID === message.messageID);
-            if (messageIndex === -1) return; // Should not happen
-
             // Optimistic update
-            this.messages.splice(messageIndex, 1);
-            this.currentCommentForMessages.messagesCount--;
+            const comment = this.currentCommentForMessages;
+            const requestId = this.messagesRequestId;
+            this.messages = this.messages.filter(m => m.messageID !== message.messageID);
+            comment.messagesCount--;
+            // 刪除失敗時放回原本的位置；已經換成別的評論時只還原則數
+            const restore = () => {
+                comment.messagesCount++;
+                if (requestId === this.messagesRequestId) {
+                    this.mergeMessages([message]);
+                }
+            };
 
             try {
                 const response = await fetch(`/api/v1/messages/${message.messageID}`, { method: 'DELETE', headers: getCsrfHeaders() });
                 if (response.status === 401 || response.status === 403) {
                     alert('您沒有權限刪除此訊息');
-                    this.messages.splice(messageIndex, 0, message); // Re-add the message
-                    this.currentCommentForMessages.messagesCount++;
+                    restore();
                     return;
                 }
                 if (response.status === 400 || response.status === 429) {
                     alert(await getErrorMessageAsync(response, '刪除失敗，請重試'));
-                    this.messages.splice(messageIndex, 0, message);
-                    this.currentCommentForMessages.messagesCount++;
+                    restore();
                     return;
                 }
                 if (!response.ok) throw new Error('Failed to delete message');
@@ -1129,8 +1460,14 @@ const createCommentSectionApp = (el) => createApp({
             } catch (error) {
                 console.error(error);
                 alert('刪除失敗，請重試');
-                this.messages.splice(messageIndex, 0, message); // Re-add the message
-                this.currentCommentForMessages.messagesCount++;
+                restore();
+                return;
+            }
+
+            // 載入的都刪掉了，但前後還有：重新載入最新的一段
+            const { earlierCount, laterCount } = this.messagePaging;
+            if (requestId === this.messagesRequestId && this.messages.length === 0 && earlierCount + laterCount > 0) {
+                await this.getMessagesAsync(comment);
             }
         },
         /**

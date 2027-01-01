@@ -66,6 +66,7 @@ namespace InvolverTest.Services
             Assert.Multiple(() =>
             {
                 Assert.That(targets[10].RepliesUrl(10), Is.EqualTo("/Novels/Details/1#comment-10-messages"));
+                Assert.That(targets[10].RepliesUrl(10, 7), Is.EqualTo("/Novels/Details/1#comment-10-message-7"));
                 Assert.That(targets[11].CommentUrl(11), Is.EqualTo("/Episodes/Details?id=2#comment-11"));
                 Assert.That(targets[12].DetailsUrl, Is.EqualTo("/Articles/Details?id=3"));
                 Assert.That(targets[13].DetailsUrl, Is.EqualTo("/Announcements/Details?id=4"));

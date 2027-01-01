@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
 
 using DataAccess.Common;
 using DataAccess.Data;
@@ -51,34 +52,76 @@ public class MessagesApiController(
     private const string ContentTooLongFormat = "留言最多 {1} 個字（&、<、> 這些符號會多算幾個字），請縮短後再送出。";
 
     /// <summary>
-    /// 取得評論底下的所有回覆；回覆者是作品所屬系列的核心讀者時附上標記文字
+    /// 取得評論底下的一段回覆，由舊到新排列；回覆者是作品所屬系列的核心讀者時附上標記文字。
+    /// 不帶條件時是最新的一段，用回覆 ID 往前或往後取，新增或刪除回覆時不會重複或漏掉。
+    /// 每次的則數由伺服器決定，總數與前後還有幾則放在 X-Pagination 標頭
     /// </summary>
     /// <param name="commentId">評論 ID</param>
+    /// <param name="beforeId">取這則回覆之前（較早）的回覆</param>
+    /// <param name="afterId">取這則回覆之後（較新）的回覆</param>
+    /// <param name="focusId">取這則回覆與它前後的回覆；回覆不存在時和不帶條件相同</param>
+    /// <param name="ankaOnly">只取安價，作者過濾安價時用；X-Pagination 的數字也只算安價</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>回覆；評論不存在，或目前的使用者看不到它所在的作品時 404</returns>
     [HttpGet("ByComment/{commentId}", Name = GetMessagesRouteName)]
     [AllowAnonymous]
-    public async Task<ActionResult<IEnumerable<object>>> GetMessagesAsync(int commentId, CancellationToken cancellationToken)
+    public async Task<ActionResult<IEnumerable<object>>> GetMessagesAsync(int commentId, [FromQuery] int? beforeId = null, [FromQuery] int? afterId = null, [FromQuery] int? focusId = null, [FromQuery] bool ankaOnly = false, CancellationToken cancellationToken = default)
     {
         var currentUserId = userManager.GetUserId(User);
-        var isReadable = await context.Comments
+        var comment = await context.Comments
             .WhereReadable(User.ToContentViewer(currentUserId), DateTime.UtcNow)
-            .AnyAsync(c => c.CommentID == commentId, cancellationToken);
-        if (!isReadable)
+            .Where(c => c.CommentID == commentId)
+            .Select(c => new { c.ProfileID, c.AnkaDeadline, c.AnkaDrawnAt })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (comment == null)
         {
             return NotFound();
         }
 
         var isReadOnly = !await CanReplyAsync(commentId, currentUserId, cancellationToken);
 
-        var messages = await context.Messages
-            .Include(m => m.Profile)
-            .Include(m => m.Agrees)
-            .Where(m => m.CommentID == commentId)
-            .OrderBy(m => m.MessageID)
-            .ToListAsync(cancellationToken); // Not AsNoTracking because we need to pass entities to authorization service
+        // 安價截止後不能編輯或刪除（Issue #403）
+        var isAnkaClosed = comment.AnkaDeadline != null && comment.AnkaDeadline <= ankaService.Now;
+        // 作者過濾安價時要載入全部才能抽選，一次多取一些
+        var isReviewing = isAnkaClosed && comment.AnkaDrawnAt == null && comment.ProfileID == currentUserId;
+        var pageSize = isReviewing ? Parameters.AnkaReviewPageSize : Parameters.MessagePageSize;
 
-        var userIds = messages.Select(m => m.ProfileID).Distinct().ToList();
+        var query = context.Messages.Where(m => m.CommentID == commentId && (!ankaOnly || m.IsAnka));
+        var messageIds = await GetPageIdsAsync(query, beforeId, afterId, focusId, pageSize, cancellationToken);
+
+        // 未登入時用空字串比對（沒有這個會員），不會比到按讚者
+        var viewerId = currentUserId ?? string.Empty;
+        // 按讚數在資料庫端計算，不載入每一筆按讚
+        var rows = await context.Messages
+            .Where(m => messageIds.Contains(m.MessageID))
+            .OrderBy(m => m.MessageID)
+            .Select(m => new
+            {
+                Message = m,
+                m.Profile.UserName,
+                m.Profile.ImageUrl,
+                AgreesCount = m.Agrees.Count,
+                IsAgreedByCurrentUser = m.Agrees.Any(a => a.ProfileID == viewerId)
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        // 這一段是空的時候，從要求的位置算前後還有幾則
+        var firstId = rows.Count > 0 ? rows[0].Message.MessageID : beforeId ?? afterId + 1 ?? 0;
+        var counts = await query
+            .GroupBy(_ => 1)
+            .Select(g => new { Total = g.Count(), Earlier = g.Count(m => m.MessageID < firstId) })
+            .FirstOrDefaultAsync(cancellationToken);
+        var totalCount = counts?.Total ?? 0;
+        var earlierCount = counts?.Earlier ?? 0;
+        Response.Headers.Append("X-Pagination", JsonSerializer.Serialize(new
+        {
+            TotalCount = totalCount,
+            EarlierCount = earlierCount,
+            LaterCount = Math.Max(0, totalCount - earlierCount - rows.Count)
+        }));
+
+        var userIds = rows.Select(r => r.Message.ProfileID).Distinct().ToList();
 
         // 和評論一樣，標示作品所屬系列的核心讀者（Issue #340）
         var seriesId = await coreReaderService.GetSeriesIdOfCommentAsync(commentId, cancellationToken);
@@ -87,18 +130,16 @@ public class MessagesApiController(
             ? []
             : await coreReaderService.FilterCoreReadersAsync(seriesId!.Value, userIds, cancellationToken);
 
-        // 安價截止後不能編輯或刪除；抽選後替採用的安價編號（Issue #403）
-        var ankaDeadline = await context.Comments
-            .Where(c => c.CommentID == commentId)
-            .Select(c => c.AnkaDeadline)
-            .FirstOrDefaultAsync(cancellationToken);
-        var isAnkaClosed = ankaDeadline != null && ankaDeadline <= ankaService.Now;
-        var ankaNumbers = AnkaService.NumberAdopted(messages.Where(m => m.IsAnka));
+        // 抽選後替採用的安價編號：從全部採用的安價算，和目前取到哪一段無關
+        var ankaNumbers = comment.AnkaDrawnAt == null
+            ? []
+            : await ankaService.GetAdoptedNumbersAsync(commentId, cancellationToken);
 
         var result = new List<object>();
 
-        foreach (var message in messages)
+        foreach (var row in rows)
         {
+            var message = row.Message;
             var isLocked = message.IsAnka && isAnkaClosed;
             // 被封鎖的回覆不能編輯，本人也不能刪除，否則處理違規時沒有內容可以看
             var canUpdate = !isLocked && !isReadOnly && !message.Block && (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Update)).Succeeded;
@@ -114,12 +155,12 @@ public class MessagesApiController(
                 UpdateTimeRelative = TimePeriodHelper.Get(message.UpdateTime),
                 Profile = new
                 {
-                    message.Profile.UserName,
-                    ImageUrl = ImagePlaceholder.AvatarOrDefault(message.Profile.ImageUrl, message.ProfileID)
+                    row.UserName,
+                    ImageUrl = ImagePlaceholder.AvatarOrDefault(row.ImageUrl, message.ProfileID)
                 },
                 CoreReaderLabel = coreReaderIds.Contains(message.ProfileID) ? coreReaderLabel : null,
-                Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
-                IsAgreedByCurrentUser = currentUserId != null && message.Agrees.Any(a => a.ProfileID == currentUserId),
+                row.AgreesCount,
+                row.IsAgreedByCurrentUser,
                 CanUpdate = canUpdate,
                 CanDelete = canDelete,
                 CanBlock = canBlock,
@@ -133,6 +174,41 @@ public class MessagesApiController(
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// 找出一段回覆的 ID，最多 <paramref name="pageSize"/> 則
+    /// </summary>
+    /// <param name="query">評論底下的回覆</param>
+    /// <param name="beforeId">取這則回覆之前的回覆</param>
+    /// <param name="afterId">取這則回覆之後的回覆</param>
+    /// <param name="focusId">取這則回覆與它前後的回覆</param>
+    /// <param name="pageSize">最多幾則</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>回覆 ID，沒有照順序</returns>
+    private static async Task<List<int>> GetPageIdsAsync(IQueryable<Message> query, int? beforeId, int? afterId, int? focusId, int pageSize, CancellationToken cancellationToken)
+    {
+        var ids = query.Select(m => m.MessageID);
+
+        if (focusId != null && await ids.AnyAsync(id => id == focusId, cancellationToken))
+        {
+            // 前後各一半；後面不夠時由前面補滿
+            var later = await ids.Where(id => id > focusId).OrderBy(id => id).Take((pageSize - 1) / 2).ToListAsync(cancellationToken);
+            var earlier = await ids.Where(id => id <= focusId).OrderByDescending(id => id).Take(pageSize - later.Count).ToListAsync(cancellationToken);
+            return [.. earlier, .. later];
+        }
+
+        if (beforeId != null)
+        {
+            ids = ids.Where(id => id < beforeId);
+        }
+
+        if (afterId != null)
+        {
+            return await ids.Where(id => id > afterId).OrderBy(id => id).Take(pageSize).ToListAsync(cancellationToken);
+        }
+
+        return await ids.OrderByDescending(id => id).Take(pageSize).ToListAsync(cancellationToken);
     }
 
     /// <summary>
@@ -242,7 +318,6 @@ public class MessagesApiController(
         // Reload the message to include related entities for the response
         var createdMessage = await context.Messages
             .Include(m => m.Profile)
-            .Include(m => m.Agrees)
             .FirstOrDefaultAsync(m => m.MessageID == message.MessageID, CancellationToken.None);
 
         var result = new
@@ -258,7 +333,7 @@ public class MessagesApiController(
                 ImageUrl = ImagePlaceholder.AvatarOrDefault(createdMessage.Profile.ImageUrl, createdMessage.ProfileID)
             },
             CoreReaderLabel = await GetCoreReaderLabelAsync(createdMessage.CommentID, createdMessage.ProfileID, CancellationToken.None),
-            Agrees = createdMessage.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
+            AgreesCount = 0,
             IsAgreedByCurrentUser = false, // A newly created message won't be agreed by the creator yet
             CanUpdate = true, // Creator can always update
             CanDelete = true, // Creator can always delete
@@ -569,7 +644,6 @@ public class MessagesApiController(
     {
         var message = await context.Messages
             .Include(m => m.Profile)
-            .Include(m => m.Agrees)
             .FirstOrDefaultAsync(m => m.MessageID == id, cancellationToken);
 
         if (message == null)
@@ -584,7 +658,8 @@ public class MessagesApiController(
             return Forbid();
         }
 
-        if (!await CanReplyAsync(message.CommentID, userManager.GetUserId(User), cancellationToken))
+        var userId = userManager.GetUserId(User);
+        if (!await CanReplyAsync(message.CommentID, userId, cancellationToken))
         {
             return NotFound();
         }
@@ -627,8 +702,8 @@ public class MessagesApiController(
                 message.Profile.UserName,
                 ImageUrl = ImagePlaceholder.AvatarOrDefault(message.Profile.ImageUrl, message.ProfileID)
             },
-            Agrees = message.Agrees.Select(a => new { a.AgreeID, a.ProfileID }).ToList(),
-            IsAgreedByCurrentUser = userManager.GetUserId(User) != null && message.Agrees.Any(a => a.ProfileID == userManager.GetUserId(User)),
+            AgreesCount = await CountAgreesAsync(id),
+            IsAgreedByCurrentUser = await context.Agrees.AnyAsync(a => a.MessageID == id && a.ProfileID == userId, CancellationToken.None),
             CanUpdate = true, // If we got here, it's true
             CanDelete = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Delete)).Succeeded,
             CanBlock = (await authorizationService.AuthorizeAsync(User, message, MessageOperations.Block)).Succeeded,

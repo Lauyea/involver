@@ -4,6 +4,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -248,7 +249,7 @@ namespace InvolverTest.Controllers
             var controller = CreateController(context);
             controller.ControllerContext.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity());
 
-            var result = await controller.GetMessagesAsync(CommentId, CancellationToken.None);
+            var result = await controller.GetMessagesAsync(CommentId);
 
             Assert.That(result.Result is NotFoundResult, Is.EqualTo(!found));
         }
@@ -402,6 +403,252 @@ namespace InvolverTest.Controllers
             Assert.That(result.Result, Is.InstanceOf<CreatedAtRouteResult>());
             await using var check = _database.CreateContext();
             Assert.That((await check.Messages.SingleAsync()).Content, Is.EqualTo("新的回覆"));
+        }
+
+        [TestCase(0, 0, 0)]
+        [TestCase(20, 20, 0)]
+        [TestCase(21, 20, 1)]
+        [TestCase(45, 20, 25)]
+        public async Task GetMessagesAsync_WithoutCursor_ReturnsNewestPageInOrder(int count, int expectedCount, int expectedEarlier)
+        {
+            var ids = await AddMessagesAsync(count);
+
+            var page = await GetPageAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Ids, Is.EqualTo(ids.TakeLast(expectedCount)));
+                Assert.That(page.Counts, Is.EqualTo((count, expectedEarlier, 0)));
+            });
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_WithBeforeId_WalksToOldestWithoutGapOrDuplicate()
+        {
+            var ids = await AddMessagesAsync(45);
+            var loaded = new List<int>();
+            int? beforeId = null;
+            MessagePage page;
+
+            do
+            {
+                page = await GetPageAsync(beforeId: beforeId);
+                loaded.InsertRange(0, page.Ids);
+                beforeId = page.Ids[0];
+            }
+            while (page.Counts.Earlier > 0);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(loaded, Is.EqualTo(ids));
+                Assert.That(page.Ids, Has.Count.EqualTo(5));
+                Assert.That(page.Counts, Is.EqualTo((45, 0, 40)));
+            });
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_WithBeforeIdAfterDeletion_DoesNotSkipAny()
+        {
+            var ids = await AddMessagesAsync(45);
+            var newest = await GetPageAsync();
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Messages.Where(m => m.MessageID == newest.Ids[0] || m.MessageID == newest.Ids[5]).ExecuteDeleteAsync();
+            }
+
+            var page = await GetPageAsync(beforeId: newest.Ids[0]);
+
+            Assert.That(page.Ids, Is.EqualTo(ids.Skip(5).Take(20)));
+            Assert.That(page.Counts, Is.EqualTo((43, 5, 18)));
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_WithAfterId_ReturnsNextNewer()
+        {
+            var ids = await AddMessagesAsync(45);
+
+            var middle = await GetPageAsync(afterId: ids[9]);
+            var end = await GetPageAsync(afterId: ids[44]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(middle.Ids, Is.EqualTo(ids.Skip(10).Take(20)));
+                Assert.That(middle.Counts, Is.EqualTo((45, 10, 15)));
+                Assert.That(end.Ids, Is.Empty);
+                Assert.That(end.Counts, Is.EqualTo((45, 45, 0)));
+            });
+        }
+
+        [TestCase(0, 0, 10)]
+        [TestCase(20, 10, 20)]
+        [TestCase(44, 25, 20)]
+        public async Task GetMessagesAsync_WithFocusId_ReturnsPageAroundIt(int focusIndex, int expectedStart, int expectedCount)
+        {
+            var ids = await AddMessagesAsync(45);
+
+            var page = await GetPageAsync(focusId: ids[focusIndex]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Ids, Is.EqualTo(ids.Skip(expectedStart).Take(expectedCount)));
+                Assert.That(page.Counts, Is.EqualTo((45, expectedStart, 45 - expectedStart - expectedCount)));
+            });
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_WithMissingFocusId_ReturnsNewestPage()
+        {
+            var ids = await AddMessagesAsync(25);
+
+            var page = await GetPageAsync(focusId: 999_999);
+
+            Assert.That(page.Ids, Is.EqualTo(ids.TakeLast(20)));
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_ReturnsOwnAgreeAndCountWithoutAgreerIds()
+        {
+            await OpenAnkaAsync();
+            var ids = await AddMessagesAsync(2);
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Agrees.AddRange(
+                    new Agree { MessageID = ids[0], ProfileID = UserId, UpdateTime = DateTime.Now },
+                    new Agree { MessageID = ids[0], ProfileID = AnkaReaderId, UpdateTime = DateTime.Now },
+                    new Agree { MessageID = ids[1], ProfileID = AnkaReaderId, UpdateTime = DateTime.Now });
+                await setup.SaveChangesAsync();
+            }
+
+            var page = await GetPageAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(page.Items.Select(m => m.GetProperty("AgreesCount").GetInt32()), Is.EqualTo(new[] { 2, 1 }));
+                Assert.That(page.Items.Select(m => m.GetProperty("IsAgreedByCurrentUser").GetBoolean()), Is.EqualTo(new[] { true, false }));
+                Assert.That(page.Items[0].TryGetProperty("Agrees", out _), Is.False);
+            });
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_WhenAuthorReviewsAnkas_ReturnsLargerPagesOfAnkasOnly()
+        {
+            await OpenAnkaAsync();
+            await AddMessagesAsync(3);
+            var ankaIds = await AddMessagesAsync(130, isAnka: true);
+            await AddMessagesAsync(2);
+            await using (var setup = _database.CreateContext())
+            {
+                CloseAnka(setup);
+                await setup.SaveChangesAsync();
+            }
+
+            var latest = await GetPageAsync(ankaOnly: true);
+            var rest = await GetPageAsync(beforeId: latest.Ids[0], ankaOnly: true);
+            var reader = await GetPageAsync(userId: AnkaReaderId);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(latest.Ids, Has.Count.EqualTo(Parameters.AnkaReviewPageSize));
+                Assert.That(latest.Counts, Is.EqualTo((130, 30, 0)));
+                Assert.That(rest.Ids.Concat(latest.Ids), Is.EqualTo(ankaIds));
+                Assert.That(rest.Counts.Earlier, Is.Zero);
+                Assert.That(reader.Ids, Has.Count.EqualTo(Parameters.MessagePageSize));
+            });
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_AfterDraw_NumbersAnkasFromWholeListNotPage()
+        {
+            await OpenAnkaAsync();
+            var ankaIds = await AddMessagesAsync(50, isAnka: true);
+            await using (var setup = _database.CreateContext())
+            {
+                CloseAnka(setup);
+                setup.Comments.Single().AnkaDrawnAt = DateTime.Now;
+                // 每兩則採用一則：第 1、3、5… 則
+                foreach (var message in await setup.Messages.OrderBy(m => m.MessageID).ToListAsync())
+                {
+                    message.IsAnkaAdopted = ankaIds.IndexOf(message.MessageID) % 2 == 0;
+                    message.IsAnkaDrawn = message.MessageID == ankaIds[48];
+                }
+
+                await setup.SaveChangesAsync();
+            }
+
+            var page = await GetPageAsync();
+            var drawn = page.Items.Single(m => m.GetProperty("IsAnkaDrawn").GetBoolean());
+
+            Assert.Multiple(() =>
+            {
+                // 最新的 20 則是第 31～50 則，第 31 則是採用的第 16 則
+                Assert.That(page.Items[0].GetProperty("AnkaNumber").GetInt32(), Is.EqualTo(16));
+                Assert.That(page.Items[1].GetProperty("AnkaNumber").ValueKind, Is.EqualTo(JsonValueKind.Null));
+                Assert.That(drawn.GetProperty("AnkaNumber").GetInt32(), Is.EqualTo(25));
+            });
+        }
+
+        [Test]
+        public async Task GetMessagesAsync_WhenNovelDeleted_ReturnsNotFoundForOthers()
+        {
+            await AddMessagesAsync(1);
+            await using (var setup = _database.CreateContext())
+            {
+                await setup.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.IsDeleted, true));
+            }
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, "someone-else").GetMessagesAsync(CommentId);
+
+            Assert.That(result.Result, Is.InstanceOf<NotFoundResult>());
+        }
+
+        /// <summary>
+        /// 取得回覆列表的一段
+        /// </summary>
+        /// <param name="Items">回覆的 JSON</param>
+        /// <param name="Ids">回覆 ID，照回傳的順序</param>
+        /// <param name="Counts">X-Pagination 標頭的總數、前面與後面還有幾則</param>
+        private sealed record MessagePage(List<JsonElement> Items, List<int> Ids, (int Total, int Earlier, int Later) Counts);
+
+        /// <summary>
+        /// 呼叫 API 取得一段回覆
+        /// </summary>
+        /// <param name="beforeId">取這則之前的回覆</param>
+        /// <param name="afterId">取這則之後的回覆</param>
+        /// <param name="focusId">取這則與前後的回覆</param>
+        /// <param name="ankaOnly">只取安價</param>
+        /// <param name="userId">登入的使用者；預設是評論與作品的作者</param>
+        /// <returns>一段回覆</returns>
+        private async Task<MessagePage> GetPageAsync(int? beforeId = null, int? afterId = null, int? focusId = null, bool ankaOnly = false, string userId = UserId)
+        {
+            await using var context = _database.CreateContext();
+            var controller = CreateController(context, userId);
+
+            var result = await controller.GetMessagesAsync(CommentId, beforeId, afterId, focusId, ankaOnly);
+
+            var items = JsonSerializer.SerializeToElement(result.Value).EnumerateArray().ToList();
+            var counts = JsonDocument.Parse(controller.Response.Headers["X-Pagination"].ToString()).RootElement;
+            return new MessagePage(
+                items,
+                [.. items.Select(m => m.GetProperty("MessageID").GetInt32())],
+                (counts.GetProperty("TotalCount").GetInt32(), counts.GetProperty("EarlierCount").GetInt32(), counts.GetProperty("LaterCount").GetInt32()));
+        }
+
+        /// <summary>
+        /// 新增好幾則回覆
+        /// </summary>
+        /// <param name="count">則數</param>
+        /// <param name="isAnka">是不是安價；每人只能提一則，所以當成帳號已經刪除的讀者提出的</param>
+        /// <returns>回覆 ID，由舊到新</returns>
+        private async Task<List<int>> AddMessagesAsync(int count, bool isAnka = false)
+        {
+            await using var setup = _database.CreateContext();
+            var messages = Enumerable.Range(1, count)
+                .Select(i => new Message { CommentID = CommentId, ProfileID = isAnka ? null : UserId, Content = $"第 {i} 則", UpdateTime = DateTime.Now, IsAnka = isAnka })
+                .ToList();
+            setup.Messages.AddRange(messages);
+            await setup.SaveChangesAsync();
+            return [.. messages.Select(m => m.MessageID).Order()];
         }
 
         /// <summary>

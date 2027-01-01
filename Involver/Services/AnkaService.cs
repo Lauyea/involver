@@ -76,13 +76,22 @@ public interface IAnkaService
     Task<bool> IsCommentLockedAsync(Comment comment, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 作者過濾並抽選：依送出順序替採用的安價編號，擲一顆面數等於採用則數的骰子抽出一則。抽選後不能重抽或修改
+    /// 作者過濾並抽選：依送出順序替採用的安價編號，擲一顆面數等於採用則數的骰子抽出一則。抽選後不能重抽或修改。
+    /// 每則安價都要有過濾結果：畫面分批載入安價，名單不完整時拒絕，沒載入的安價才不會默默落選
     /// </summary>
     /// <param name="commentId">開放安價的留言</param>
     /// <param name="userId">目前的使用者</param>
-    /// <param name="reviews">每則安價的過濾結果；沒有列出的視為不採用</param>
+    /// <param name="reviews">每則安價的過濾結果，少了任何一則都不抽選</param>
     /// <param name="cancellationToken">取消權杖</param>
     Task<AnkaResult> DrawAsync(int commentId, string userId, IReadOnlyCollection<AnkaReviewDto> reviews, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// 抽選後採用的安價編號：依回覆 ID 排序，從 1 開始
+    /// </summary>
+    /// <param name="commentId">開放安價的留言</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>以回覆 ID 為鍵的編號；沒有採用的不在裡面</returns>
+    Task<Dictionary<int, int>> GetAdoptedNumbersAsync(int commentId, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 取得留言上要顯示的安價狀態
@@ -152,17 +161,6 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
     /// 章節的安價列表顯示留言開頭的幾個字
     /// </summary>
     private const int EpisodeAnkaPreviewLength = 40;
-
-    /// <summary>
-    /// 抽選後採用的安價編號：依回覆 ID 排序，從 1 開始
-    /// </summary>
-    /// <param name="ankas">同一則留言底下的安價回覆</param>
-    /// <returns>以回覆 ID 為鍵的編號；沒有採用的不在裡面</returns>
-    public static Dictionary<int, int> NumberAdopted(IEnumerable<Message> ankas) => ankas
-        .Where(m => m.IsAnkaAdopted == true)
-        .OrderBy(m => m.MessageID)
-        .Select((m, index) => (m.MessageID, Number: index + 1))
-        .ToDictionary(x => x.MessageID, x => x.Number);
 
     /// <inheritdoc />
     public DateTime Now => timeProvider.GetLocalNow().DateTime;
@@ -355,14 +353,19 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
 
         foreach (var anka in ankas)
         {
-            bool adopted = reviewById.TryGetValue(anka.MessageID, out var review) && review.Adopted;
+            if (!reviewById.TryGetValue(anka.MessageID, out var review))
+            {
+                return new AnkaResult(AnkaOutcome.Conflict, "有安價不在過濾結果裡，沒有抽選。請關閉視窗後再打開一次。");
+            }
+
+            bool adopted = review.Adopted;
             if (adopted && anka.Block)
             {
                 return new AnkaResult(AnkaOutcome.Invalid, "已封鎖的安價不能採用。");
             }
 
             anka.IsAnkaAdopted = adopted;
-            anka.AnkaReviewNote = string.IsNullOrWhiteSpace(review?.Note) ? null : review.Note.Trim();
+            anka.AnkaReviewNote = string.IsNullOrWhiteSpace(review.Note) ? null : review.Note.Trim();
         }
 
         var adoptedAnkas = ankas.Where(m => m.IsAnkaAdopted == true).ToList();
@@ -382,6 +385,20 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
     }
 
     /// <inheritdoc />
+    public async Task<Dictionary<int, int>> GetAdoptedNumbersAsync(int commentId, CancellationToken cancellationToken = default)
+    {
+        var adoptedIds = await context.Messages
+            .Where(m => m.CommentID == commentId && m.IsAnka && m.IsAnkaAdopted == true)
+            .OrderBy(m => m.MessageID)
+            .Select(m => m.MessageID)
+            .ToListAsync(cancellationToken);
+
+        return adoptedIds
+            .Select((id, index) => (Id: id, Number: index + 1))
+            .ToDictionary(x => x.Id, x => x.Number);
+    }
+
+    /// <inheritdoc />
     public async Task<Dictionary<int, AnkaSummaryDto>> GetSummariesAsync(IReadOnlyCollection<Comment> comments, string? currentUserId, CancellationToken cancellationToken = default)
     {
         var ankaComments = comments.Where(c => c.AnkaDeadline != null).ToList();
@@ -390,21 +407,30 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             return [];
         }
 
+        // 抽選之前只公開則數，在資料庫計數，不讀出回覆
+        // 未登入時用空字串比對（沒有這個會員）：和 null 比對時 EF 會把整個條件折疊成 NULL，SQL Server 不接受 MAX(NULL)
+        var viewerId = currentUserId ?? string.Empty;
         var commentIds = ankaComments.Select(c => c.CommentID).ToList();
-        var ankasByComment = (await context.Messages
-            .Include(m => m.Profile)
+        var countsByComment = await context.Messages
             .Where(m => commentIds.Contains(m.CommentID) && m.IsAnka)
-            .OrderBy(m => m.MessageID)
-            .AsNoTracking()
-            .ToListAsync(cancellationToken))
             .GroupBy(m => m.CommentID)
-            .ToDictionary(g => g.Key, g => g.ToList());
+            .Select(g => new
+            {
+                CommentId = g.Key,
+                Total = g.Count(),
+                // 每人最多一則
+                MineId = g.Max(m => m.ProfileID == viewerId ? (int?)m.MessageID : null)
+            })
+            .ToDictionaryAsync(x => x.CommentId, cancellationToken);
+
+        var drawnCommentIds = ankaComments.Where(c => c.AnkaDrawnAt != null).Select(c => c.CommentID).ToList();
+        var entriesByComment = await GetEntriesAsync(drawnCommentIds, cancellationToken);
 
         var now = Now;
         var summaries = new Dictionary<int, AnkaSummaryDto>();
         foreach (var comment in ankaComments)
         {
-            var ankas = ankasByComment.TryGetValue(comment.CommentID, out var list) ? list : [];
+            var counts = countsByComment.GetValueOrDefault(comment.CommentID);
             var deadline = comment.AnkaDeadline!.Value;
             var summary = new AnkaSummaryDto
             {
@@ -412,31 +438,20 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
                 DeadlineInput = deadline.ToString("yyyy-MM-ddTHH:mm"),
                 RemainingMilliseconds = CountdownHelper.GetRemainingMilliseconds(deadline, now),
                 IsOpen = deadline > now,
-                Count = ankas.Count,
-                HasCurrentUserAnka = currentUserId != null && ankas.Any(m => m.ProfileID == currentUserId),
+                Count = counts?.Total ?? 0,
+                HasCurrentUserAnka = counts?.MineId != null,
+                CurrentUserAnkaId = counts?.MineId,
                 CanManage = currentUserId != null && currentUserId == comment.ProfileID,
                 IsDrawn = comment.AnkaDrawnAt != null
             };
 
-            // 抽選之前只公開則數，抽選後才公開名單與擲骰結果
+            // 抽選後才公開名單與擲骰結果
             if (summary.IsDrawn)
             {
-                var numbers = NumberAdopted(ankas);
                 summary.DrawnAt = comment.AnkaDrawnAt!.Value.ToString(DisplayFormat);
-                summary.Sides = numbers.Count;
-                summary.RejectedCount = ankas.Count(m => m.IsAnkaAdopted != true);
-                summary.Entries = [.. ankas
-                    .Where(m => numbers.ContainsKey(m.MessageID))
-                    .Select(m => new AnkaEntryDto
-                    {
-                        Number = numbers[m.MessageID],
-                        MessageId = m.MessageID,
-                        UserName = m.Profile?.UserName,
-                        Content = m.Block ? null : m.Content,
-                        Note = m.AnkaReviewNote,
-                        IsBlocked = m.Block,
-                        IsDrawn = m.IsAnkaDrawn
-                    })];
+                summary.Entries = entriesByComment.GetValueOrDefault(comment.CommentID) ?? [];
+                summary.Sides = summary.Entries.Count;
+                summary.RejectedCount = summary.Count - summary.Sides;
                 summary.DrawnNumber = summary.Entries.FirstOrDefault(e => e.IsDrawn)?.Number ?? 0;
             }
 
@@ -497,6 +512,51 @@ public class AnkaService(ApplicationDbContext context, TimeProvider timeProvider
             })],
             LatestAuthorCommentId = latestAuthorCommentId
         };
+    }
+
+    /// <summary>
+    /// 取得抽選後公開的名單：採用的安價依回覆 ID 編號（和 <see cref="GetAdoptedNumbersAsync"/> 相同），只讀要顯示的欄位
+    /// </summary>
+    /// <param name="commentIds">已經抽選的留言</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>以留言 ID 為鍵的名單，依編號排列</returns>
+    private async Task<Dictionary<int, List<AnkaEntryDto>>> GetEntriesAsync(List<int> commentIds, CancellationToken cancellationToken)
+    {
+        if (commentIds.Count == 0)
+        {
+            return [];
+        }
+
+        var adopted = await context.Messages
+            .Where(m => commentIds.Contains(m.CommentID) && m.IsAnka && m.IsAnkaAdopted == true)
+            .OrderBy(m => m.MessageID)
+            .Select(m => new
+            {
+                m.CommentID,
+                m.MessageID,
+                UserName = m.Profile == null ? null : m.Profile.UserName,
+                Content = m.Block ? null : m.Content,
+                m.AnkaReviewNote,
+                m.Block,
+                m.IsAnkaDrawn
+            })
+            .AsNoTracking()
+            .ToListAsync(cancellationToken);
+
+        return adopted
+            .GroupBy(m => m.CommentID)
+            .ToDictionary(g => g.Key, g => g
+                .Select((m, index) => new AnkaEntryDto
+                {
+                    Number = index + 1,
+                    MessageId = m.MessageID,
+                    UserName = m.UserName,
+                    Content = m.Content,
+                    Note = m.AnkaReviewNote,
+                    IsBlocked = m.Block,
+                    IsDrawn = m.IsAnkaDrawn
+                })
+                .ToList());
     }
 
     /// <summary>

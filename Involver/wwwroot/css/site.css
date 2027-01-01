@@ -2348,6 +2348,17 @@ a.tag-badge {
     color: var(--md-primary);
 }
 
+/* 回覆視窗的「載入較早／較新的留言」 */
+.message-pager {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 16px;
+}
+
+.message-pager .btn {
+    min-height: 40px;
+}
+
 /* site.css 對 .container 裡的 nav 加了圓角，評論分頁不要 */
 nav.comment-pager {
     background-image: none;

@@ -106,7 +106,7 @@ public class AgreesModel(
 
                 if (targets.TryGetValue(agree.Message.CommentID, out var target))
                 {
-                    vm.Url = target.RepliesUrl(agree.Message.CommentID);
+                    vm.Url = target.RepliesUrl(agree.Message.CommentID, agree.Message.MessageID);
                 }
             }
 

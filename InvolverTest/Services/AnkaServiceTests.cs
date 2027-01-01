@@ -359,20 +359,20 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task DrawAsync_WithUnlistedAnka_TreatsItAsRejected()
+        public async Task DrawAsync_WithUnlistedAnka_ReturnsConflictAndDoesNotDraw()
         {
             int commentId = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
             int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
-            int second = await AddAnkaAsync(commentId, ReaderB, "往南走");
+            await AddAnkaAsync(commentId, ReaderB, "往南走");
             await using var context = _database.CreateContext();
 
-            await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
+            // 畫面只載入了一部分的安價就送出：不能把沒載入的當成不採用
+            var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
 
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
             await using var check = _database.CreateContext();
-            var unlisted = await check.Messages.SingleAsync(m => m.MessageID == second);
-            Assert.That(unlisted.IsAnkaAdopted, Is.False);
-            Assert.That(unlisted.IsAnkaDrawn, Is.False);
-            Assert.That((await check.Messages.SingleAsync(m => m.MessageID == first)).IsAnkaDrawn, Is.True);
+            Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.Null);
+            Assert.That(await check.Messages.AnyAsync(m => m.IsAnkaDrawn || m.IsAnkaAdopted != null), Is.False);
         }
 
         [Test]
@@ -383,7 +383,7 @@ namespace InvolverTest.Services
             int second = await AddAnkaAsync(commentId, ReaderB, "往南走");
             await using (var context = _database.CreateContext())
             {
-                await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
+                await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first), new AnkaReviewDto { MessageId = second, Adopted = false }]);
             }
             await using var again = _database.CreateContext();
 
@@ -433,7 +433,7 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task DrawAsync_WhenAnkaAddedMeanwhile_TreatsItAsRejected()
+        public async Task DrawAsync_WhenAnkaAddedMeanwhile_ReturnsConflictAndDoesNotDraw()
         {
             int commentId = await AddCommentAsync(AuthorId, Now);
             int first = await AddAnkaAsync(commentId, ReaderA, "往北走");
@@ -442,9 +442,9 @@ namespace InvolverTest.Services
 
             var result = await CreateService(context).DrawAsync(commentId, AuthorId, [Adopt(first)]);
 
-            Assert.That(result.Succeeded, Is.True);
+            Assert.That(result.Outcome, Is.EqualTo(AnkaOutcome.Conflict));
             await using var check = _database.CreateContext();
-            Assert.That((await check.Messages.SingleAsync(m => m.ProfileID == ReaderB)).IsAnkaAdopted, Is.False);
+            Assert.That((await check.Comments.SingleAsync()).AnkaDrawnAt, Is.Null);
         }
 
         [Test]
@@ -502,6 +502,65 @@ namespace InvolverTest.Services
             Assert.That(summary.HasCurrentUserAnka, Is.True);
             Assert.That(summary.CanManage, Is.False);
             Assert.That(summary.Entries, Is.Empty);
+        }
+
+        [Test]
+        public async Task GetSummariesAsync_WithSeveralComments_CountsEachCommentSeparately()
+        {
+            int busy = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            int empty = await AddCommentAsync(AuthorId, Now.AddDays(1));
+            await AddAnkaAsync(busy, ReaderA, "往北走");
+            await AddAnkaAsync(busy, ReaderB, "往南走", isBlocked: true);
+            await AddAnkaAsync(busy, null, "帳號已刪除");
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Messages.Add(new Message { CommentID = busy, ProfileID = ReaderC, Content = "一般留言", UpdateTime = Now });
+                await setup.SaveChangesAsync();
+            }
+            await using var context = _database.CreateContext();
+            var comments = await context.Comments.ToListAsync();
+
+            var reader = await CreateService(context).GetSummariesAsync(comments, ReaderB);
+            var other = await CreateService(context).GetSummariesAsync(comments, ReaderC);
+            var anonymous = await CreateService(context).GetSummariesAsync(comments, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((reader[busy].Count, reader[busy].HasCurrentUserAnka), Is.EqualTo((3, true)));
+                Assert.That((reader[empty].Count, reader[empty].HasCurrentUserAnka), Is.EqualTo((0, false)));
+                Assert.That(other[busy].HasCurrentUserAnka, Is.False);
+                Assert.That((anonymous[busy].Count, anonymous[busy].HasCurrentUserAnka), Is.EqualTo((3, false)));
+            });
+        }
+
+        [Test]
+        public async Task GetSummariesAsync_WithSeveralDrawnComments_NumbersEachCommentFromOne()
+        {
+            int first = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int second = await AddCommentAsync(AuthorId, Now.AddMinutes(-1));
+            int firstA = await AddAnkaAsync(first, ReaderA, "往北走");
+            int secondA = await AddAnkaAsync(second, ReaderA, "往東走");
+            int secondRejected = await AddAnkaAsync(second, ReaderB, "往西走");
+            int secondDeleted = await AddAnkaAsync(second, null, "往南走");
+            await using (var context = _database.CreateContext())
+            {
+                await CreateService(context).DrawAsync(first, AuthorId, [Adopt(firstA)]);
+                await CreateService(context).DrawAsync(second, AuthorId,
+                    [Adopt(secondA), new AnkaReviewDto { MessageId = secondRejected, Adopted = false }, Adopt(secondDeleted)]);
+            }
+            await using var check = _database.CreateContext();
+            var comments = await check.Comments.ToListAsync();
+
+            var summaries = await CreateService(check).GetSummariesAsync(comments, null);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(summaries[first].Entries.Select(e => (e.Number, e.MessageId)), Is.EqualTo(new[] { (1, firstA) }));
+                Assert.That(summaries[first].RejectedCount, Is.Zero);
+                Assert.That(summaries[second].Entries.Select(e => (e.Number, e.MessageId)), Is.EqualTo(new[] { (1, secondA), (2, secondDeleted) }));
+                Assert.That(summaries[second].Entries[1].UserName, Is.Null);
+                Assert.That((summaries[second].Count, summaries[second].Sides, summaries[second].RejectedCount), Is.EqualTo((3, 2, 1)));
+            });
         }
 
         [Test]
