@@ -7,6 +7,7 @@ using DataAccess.Data;
 using DataAccess.Services;
 using DataAccess.Services.Abuse;
 using DataAccess.Services.Recommendations;
+using DataAccess.Services.RoutineWork;
 
 using InvolverRoutineWork.Common;
 
@@ -41,45 +42,27 @@ namespace InvolverDailyWork
         [Function("InvolverDailyWork")]
         public async Task RunAsync([TimerTrigger("0 0 0 * * *")] TimerInfo myTimer, CancellationToken cancellationToken)
         {
-            // For use ef core to excute raw SQL
-            await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken: cancellationToken);
-
             // 刪除大量舊資料可能超過預設 30 秒
             _context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+
+            var clock = new RoutineClock(DateTime.UtcNow, TimeZoneInfo.Local);
 
             // 每個步驟各自執行，其中一步失敗不會讓後面的步驟被跳過
             var failedSteps = new List<string>();
 
-            // 快照的瀏覽數取自 DailyView，必須在歸零之前寫入
-            const string snapshotStep = "Write daily snapshot";
-            await RunStepAsync(snapshotStep, failedSteps, cancellationToken, async () =>
+            // 寫入快照的同時把瀏覽數從 DailyView 扣掉。失敗時兩者都不做：瀏覽數會併入明天，但不會遺失
+            await RunStepAsync("Write daily snapshot", failedSteps, cancellationToken, async () =>
             {
-                var date = SnapshotWindow.PreviousDay(DateTime.Now);
-                var result = await new DailySnapshotService(_context).WriteSnapshotAsync(date);
-                _logger.LogInformation($"Write daily snapshot of {date:yyyy-MM-dd}, {result.ContentCount} content rows were inserted.");
+                var result = await new DailySnapshotService(_context).WriteSnapshotAsync(clock.SnapshotDate, cancellationToken);
+                _logger.LogInformation(result is null
+                    ? $"Daily snapshot of {clock.SnapshotDate:yyyy-MM-dd} already exists, nothing was written."
+                    : $"Write daily snapshot of {clock.SnapshotDate:yyyy-MM-dd}, {result.ContentCount} content rows were inserted.");
             });
-
-            if (failedSteps.Contains(snapshotStep))
-            {
-                // 快照失敗時不歸零：今天的瀏覽數會併入明天，但不會遺失
-                failedSteps.Add("Reset daily views (skipped)");
-                _logger.LogWarning("Daily snapshot failed, daily views are not reset.");
-            }
-            else
-            {
-                await RunStepAsync("Reset daily views", failedSteps, cancellationToken, async () =>
-                {
-                    var resetViewsSql = "UPDATE [dbo].[Articles] SET [DailyView] = 0; UPDATE [dbo].[Novels] SET [DailyView] = 0;";
-                    int resetViewsRows = await _context.Database.ExecuteSqlRawAsync(resetViewsSql);
-                    _logger.LogInformation($"Reset daily views, {resetViewsRows} rows were updated (includes both articles and novels).");
-                });
-            }
 
             await RunStepAsync("Reset daily login mission", failedSteps, cancellationToken, async () =>
             {
-                var resetMissionSql = "UPDATE [dbo].[Missions] SET [DailyLogin] = 'False';";
-                int missionRows = await _context.Database.ExecuteSqlRawAsync(resetMissionSql);
-                _logger.LogInformation($"Update missions, {missionRows} rows were updated");
+                int missionRows = await new MissionResetService(_context).ResetDailyAsync(clock.TodayStartUtc, cancellationToken);
+                _logger.LogInformation($"Reset daily login mission, {missionRows} rows were updated");
             });
 
             await RunStepAsync("Delete old view records", failedSteps, cancellationToken, async () =>
@@ -97,9 +80,9 @@ namespace InvolverDailyWork
 
             await RunStepAsync("Delete expired unconfirmed users", failedSteps, cancellationToken, () => DeleteExpiredUnconfirmedUsersAsync(cancellationToken));
 
-            await RunStepAsync("Check unconfirmed ratio", failedSteps, cancellationToken, () => CheckUnconfirmedRatioAsync(cancellationToken));
+            await RunStepAsync("Check unconfirmed ratio", failedSteps, cancellationToken, () => CheckUnconfirmedRatioAsync(clock.TodayStartUtc, cancellationToken));
 
-            await RunStepAsync("Check abuse suspects", failedSteps, cancellationToken, () => CheckAbuseAsync(cancellationToken));
+            await RunStepAsync("Check abuse suspects", failedSteps, cancellationToken, () => CheckAbuseAsync(clock.TodayStartUtc, cancellationToken));
 
             await RunStepAsync("Delete handled important events", failedSteps, cancellationToken, async () =>
             {
@@ -216,10 +199,11 @@ namespace InvolverDailyWork
 
         /// <summary>
         /// 檢查可疑帳號與觀看集中的作品（Issue #327）。有未封鎖的可疑帳號或這類作品時寫一筆重要事件，讓管理員到後台「可疑帳號」確認。
-        /// 每天檢查，短時間大量領獎的觀察時數（預設 24 小時）才能涵蓋每一天；同一個事件會合併成發生次數
+        /// 每天檢查，短時間大量領獎的觀察時數（預設 24 小時）才能涵蓋每一天；同一個事件會合併成發生次數，同一天重跑不重複記錄
         /// </summary>
+        /// <param name="todayStartUtc">今天 00:00 的 UTC 時間</param>
         /// <param name="cancellationToken">取消權杖</param>
-        private async Task CheckAbuseAsync(CancellationToken cancellationToken)
+        private async Task CheckAbuseAsync(DateTime todayStartUtc, CancellationToken cancellationToken)
         {
             var settings = (await RecommendationEngine.LoadActiveSettingsAsync(_context, cancellationToken)).Settings;
             var report = await new AbuseAnomalyDetector(_context).DetectAsync(settings, DateTime.UtcNow, DateTime.Now, cancellationToken);
@@ -235,16 +219,17 @@ namespace InvolverDailyWork
                 + $"新帳號集中投票 {report.VoteConcentrations.Count} 個選項）、未登入觀看集中的作品 {viewConcentrations} 部，請到後台「可疑帳號」確認。";
             await RoutineImportantEvents.TryRecordAsync(
                 _context, _logger, nameof(InvolverDailyWork), LogLevel.Warning, RoutineLogEventIds.AbuseSuspectsFound,
-                message, cancellationToken: cancellationToken);
+                message, periodStartUtc: todayStartUtc, cancellationToken: cancellationToken);
         }
 
         /// <summary>
         /// Issue #259：檢查近 7 天新帳號的未驗證比例，偏高時寫 Warning 並記錄重要事件。
         /// 比例偏高通常代表驗證信寄不出去或被擋下（SendGrid 帳號審查期間 API 照樣回 202）。
-        /// 最近一小時註冊的帳號可能還沒收信，不列入計算。
+        /// 最近一小時註冊的帳號可能還沒收信，不列入計算。同一天重跑不重複記錄重要事件。
         /// </summary>
+        /// <param name="todayStartUtc">今天 00:00 的 UTC 時間</param>
         /// <param name="cancellationToken">取消權杖</param>
-        private async Task CheckUnconfirmedRatioAsync(CancellationToken cancellationToken)
+        private async Task CheckUnconfirmedRatioAsync(DateTime todayStartUtc, CancellationToken cancellationToken)
         {
             var to = DateTime.UtcNow.AddHours(-1);
             var from = to.AddDays(-DataAccess.Common.Parameters.UnconfirmedRatioWindowDays);
@@ -266,7 +251,7 @@ namespace InvolverDailyWork
             _logger.LogWarning(RoutineLogEventIds.UnconfirmedRatioHigh, message);
             await RoutineImportantEvents.TryRecordAsync(
                 _context, _logger, nameof(InvolverDailyWork), LogLevel.Warning, RoutineLogEventIds.UnconfirmedRatioHigh, message,
-                cancellationToken: cancellationToken);
+                periodStartUtc: todayStartUtc, cancellationToken: cancellationToken);
         }
 
         /// <summary>
@@ -288,7 +273,7 @@ namespace InvolverDailyWork
                 _logger.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverDailyWork step failed: {StepName}", stepName);
                 await RoutineImportantEvents.TryRecordAsync(
                     _context, _logger, nameof(InvolverDailyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
-                    $"InvolverDailyWork step failed: {stepName}", ex, stepName, cancellationToken);
+                    $"InvolverDailyWork step failed: {stepName}", ex, stepName, cancellationToken: cancellationToken);
             }
         }
     }

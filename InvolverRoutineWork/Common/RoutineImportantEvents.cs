@@ -28,6 +28,7 @@ namespace InvolverRoutineWork.Common
         /// <param name="message">訊息</param>
         /// <param name="exception">例外</param>
         /// <param name="detail">指紋的額外資訊（例如步驟名稱），讓不同步驟分開記錄</param>
+        /// <param name="periodStartUtc">定期檢查的結果才設定：這個時間（UTC）之後已經記錄過同一個事件就略過，重跑時不重複記錄</param>
         /// <param name="cancellationToken">取消權杖</param>
         public static async Task TryRecordAsync(
             ApplicationDbContext context,
@@ -38,6 +39,7 @@ namespace InvolverRoutineWork.Common
             string message,
             Exception exception = null,
             string detail = null,
+            DateTime? periodStartUtc = null,
             CancellationToken cancellationToken = default)
         {
             try
@@ -57,7 +59,15 @@ namespace InvolverRoutineWork.Common
                     TraceId = Activity.Current?.TraceId.ToHexString(),
                     FingerprintDetail = detail,
                 };
-                await new ImportantEventRecorder(context).RecordAsync([entry], cancellationToken);
+                var recorder = new ImportantEventRecorder(context);
+                if (periodStartUtc is { } start)
+                {
+                    await recorder.RecordOncePerPeriodAsync(entry, start, cancellationToken);
+                }
+                else
+                {
+                    await recorder.RecordAsync([entry], cancellationToken);
+                }
             }
             catch (Exception ex)
             {

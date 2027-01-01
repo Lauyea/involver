@@ -1341,6 +1341,33 @@ namespace DataAccess.Migrations
                     b.ToTable("ImportantEvents");
                 });
 
+            modelBuilder.Entity("DataAccess.Models.Monitoring.RoutineWorkRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CompletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateOnly>("Period")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Step")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Step", "Period")
+                        .IsUnique();
+
+                    b.ToTable("RoutineWorkRuns");
+                });
+
             modelBuilder.Entity("DataAccess.Models.Notification", b =>
                 {
                     b.Property<int>("Id")

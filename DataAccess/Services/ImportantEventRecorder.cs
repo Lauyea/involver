@@ -147,6 +147,25 @@ namespace DataAccess.Services
         }
 
         /// <summary>
+        /// 寫入一筆定期檢查的結果，同一個週期只記一次：重跑檢查時不累加次數，也不把已確認的事件改回未處理
+        /// </summary>
+        /// <param name="entry">事件</param>
+        /// <param name="periodStartUtc">這個週期的開始時間（UTC）；相同指紋在這之後已經記錄過就略過</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>有寫入時為 true</returns>
+        public async Task<bool> RecordOncePerPeriodAsync(ImportantEventEntry entry, DateTime periodStartUtc, CancellationToken cancellationToken = default)
+        {
+            var fingerprint = ComputeFingerprint(entry);
+            if (await context.ImportantEvents.AnyAsync(e => e.Fingerprint == fingerprint && e.LastOccurredAt >= periodStartUtc, cancellationToken))
+            {
+                return false;
+            }
+
+            await RecordAsync([entry], cancellationToken);
+            return true;
+        }
+
+        /// <summary>
         /// 刪除最後發生時間早於 <paramref name="cutoffUtc"/> 且已處理（已確認或已忽略）的事件
         /// </summary>
         /// <param name="cutoffUtc">期限（UTC）</param>

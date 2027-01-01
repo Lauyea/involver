@@ -148,7 +148,7 @@ namespace InvolverTest.Services
         private async Task<DailySnapshotResult> WriteSnapshotAsync()
         {
             using var context = _database.CreateContext();
-            return await new DailySnapshotService(context, TimeZoneInfo.Utc).WriteSnapshotAsync(Day);
+            return (await new DailySnapshotService(context, TimeZoneInfo.Utc).WriteSnapshotAsync(Day))!;
         }
 
         [Test]
@@ -233,25 +233,40 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task WriteSnapshotAsync_WhenRunTwice_ReplacesExistingRows()
+        public async Task WriteSnapshotAsync_WhenRunAgainAfterNewViews_KeepsFirstSnapshotAndNewViews()
         {
             await WriteSnapshotAsync();
-            await WriteSnapshotAsync();
+            using (var context = _database.CreateContext())
+            {
+                // 隔天又有人看，然後同一個週期重跑
+                await context.Novels.Where(n => n.NovelID == 1).ExecuteUpdateAsync(s => s.SetProperty(n => n.DailyView, 2));
+            }
 
-            using var context = _database.CreateContext();
+            var second = await WriteSnapshotAsync();
 
-            Assert.That(await context.DailySiteStats.CountAsync(), Is.EqualTo(1));
-            Assert.That(await context.DailyContentStats.CountAsync(), Is.EqualTo(3));
+            using var verify = _database.CreateContext();
+            var site = await verify.DailySiteStats.SingleAsync();
+            Assert.Multiple(() =>
+            {
+                Assert.That(second, Is.Null);
+                Assert.That(site.Views, Is.EqualTo(10), "前一天的瀏覽數不能被重跑蓋掉");
+                Assert.That(verify.DailyContentStats.Count(), Is.EqualTo(3));
+                Assert.That(verify.Novels.Single(n => n.NovelID == 1).DailyView, Is.EqualTo(2), "新的瀏覽數留給下一天");
+            });
         }
 
         [Test]
-        public async Task WriteSnapshotAsync_WithSeededDay_DoesNotResetDailyViews()
+        public async Task WriteSnapshotAsync_WithSeededDay_SubtractsRecordedViews()
         {
             await WriteSnapshotAsync();
 
             using var context = _database.CreateContext();
 
-            Assert.That(await context.Novels.SumAsync(n => n.DailyView), Is.EqualTo(5), "歸零由排程在快照之後另外執行");
+            Assert.Multiple(() =>
+            {
+                Assert.That(context.Novels.Sum(n => n.DailyView), Is.Zero);
+                Assert.That(context.Articles.Sum(a => a.DailyView), Is.Zero);
+            });
         }
 
         [Test]

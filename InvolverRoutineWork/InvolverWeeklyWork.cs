@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 using DataAccess.Data;
+using DataAccess.Services.RoutineWork;
 
 using InvolverRoutineWork.Common;
 
@@ -58,21 +59,11 @@ namespace InvolverWeeklyWork
         /// <param name="cancellationToken">取消權杖</param>
         private async Task ResetWeeklyMissionsAsync(CancellationToken cancellationToken)
         {
-            // For use ef core to excute raw SQL
-            await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken);
+            _context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
 
-            var text = "UPDATE [dbo].[Missions] " +
-                        "SET [WatchArticle] = 'False'" +
-                        ",[Vote] = 'False'" +
-                        ",[LeaveComment] = 'False'" +
-                        ",[ViewAnnouncement] = 'False'" +
-                        ",[ShareCreation] = 'False'" +
-                        ",[BeAgreed] = 'False'" +
-                        ",[CompleteOtherMissions] = 'False';";
-
-            int rows = await _context.Database.ExecuteSqlRawAsync(text, cancellationToken);
-
-            _logger.LogInformation($"Reset weekly missions, {rows} rows were updated");
+            var clock = new RoutineClock(DateTime.UtcNow, TimeZoneInfo.Local);
+            int rows = await new MissionResetService(_context).ResetWeeklyAsync(clock.WeekStartUtc, cancellationToken);
+            _logger.LogInformation($"Reset weekly missions of {clock.WeekStart:yyyy-MM-dd}, {rows} flags were reset");
         }
     }
 }
