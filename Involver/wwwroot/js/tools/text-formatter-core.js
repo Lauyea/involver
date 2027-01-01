@@ -380,3 +380,17 @@ export const countText = (text) => {
     readingMinutes: cjk / CJK_CHARS_PER_MINUTE + words / WORDS_PER_MINUTE
   };
 };
+
+/**
+ * 換掉原文時的復原資料。連續按「填入範例」「清除」「取代原文」而中間沒有打字時，保留最初的原文，
+ * 否則第二次會把自己打的草稿換成範例，再也找不回來。
+ * @param {{text: string, after: string, message: string}|null} undo - 目前的復原資料
+ * @param {string} source - 目前的原文
+ * @param {string} text - 新的原文
+ * @param {string} message - 顯示在復原按鈕旁的說明
+ * @returns {{text: string, after: string, message: string}|null} 新的復原資料；沒有東西可以復原時為 null
+ */
+export const createUndo = (undo, source, text, message) => {
+  const original = undo && undo.after === source ? undo.text : source;
+  return original && original !== text ? { text: original, after: text, message } : null;
+};

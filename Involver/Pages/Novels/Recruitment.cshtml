@@ -62,9 +62,10 @@
                     <form method="post" asp-route-id="@view.NovelId" class="recruitment-card" data-recruitment-card
                           data-novel-id="@view.NovelId"
                           data-fields-version="@view.FieldsVersion"
-                          data-restore="@(Model.IsPostBack ? "false" : "true")">
+                          data-restore="@(Model.IsPostBack && !Model.IsLayoutChanged ? "false" : "true")">
                         <div asp-validation-summary="ModelOnly" class="alert alert-danger"></div>
                         <input type="hidden" asp-for="FieldsVersion" value="@view.FieldsVersion" />
+                        <input type="hidden" name="@nameof(Model.FieldLayout)" value="@RecruitmentModel.ToLayout(view.Fields)" />
                         <p class="recruitment-card__draft-status small text-body-secondary" aria-live="polite" data-draft-status></p>
                         <div class="mb-3">
                             <label asp-for="CharacterName" class="form-label">角色名稱 <span class="text-danger small">必填</span></label>

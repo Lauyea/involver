@@ -15,6 +15,7 @@ import {
   parseTournament,
   redrawTournament,
   renameParticipant,
+  restoreResults,
   setScore,
   setWinner
 } from '/js/tools/bracket-core.js';
@@ -110,6 +111,10 @@ const app = createApp({
         this.form.thirdPlace = false;
       }
     }
+  },
+  created() {
+    // 這次打開頁面後登錄過的賽果，不需要響應式；勝者改回來時用它補回後面的賽果
+    this.savedResults = {};
   },
   computed: {
     names() {
@@ -209,13 +214,13 @@ const app = createApp({
       if (this.hasResults() && !window.confirm('重新產生賽程會清除目前已登錄的賽果，確定要繼續嗎？')) {
         return;
       }
-      this.tournament = createTournament({
+      this.replaceTournament(createTournament({
         title: this.form.title,
         names: this.names,
         seededCount: this.seededCount,
         scoring: this.form.scoring,
         thirdPlace: this.form.thirdPlace
-      });
+      }));
       this.isEditingNames = false;
       this.notice = null;
       this.step = 'bracket';
@@ -228,7 +233,7 @@ const app = createApp({
       if (this.hasResults() && !window.confirm('重新抽籤會清除目前已登錄的賽果，確定要繼續嗎？')) {
         return;
       }
-      this.tournament = redrawTournament(this.tournament);
+      this.replaceTournament(redrawTournament(this.tournament));
     },
     editSettings() {
       this.fillFormFrom(this.tournament);
@@ -238,8 +243,29 @@ const app = createApp({
       if (!window.confirm('確定要清除這個賽程嗎？清除後無法復原（已下載的進度檔不受影響）。')) {
         return;
       }
-      this.tournament = null;
+      this.replaceTournament(null);
       this.step = 'setup';
+    },
+    /**
+     * 換成另一個賽程。參賽者 id 會重複，不能拿上一個賽程的賽果來補。
+     * @param {Object|null} tournament - 新的賽程狀態；清除時為 null
+     */
+    replaceTournament(tournament) {
+      this.savedResults = {};
+      this.tournament = tournament;
+    },
+    /**
+     * 套用一場比賽的新賽果，並補回勝者沒有真的改變的後續賽果。
+     * @param {string} key - 修改的賽果 key
+     * @param {Object} next - 修改後的賽程狀態
+     */
+    applyResult(key, next) {
+      if (next === this.tournament) {
+        return;
+      }
+      const { [key]: _changed, ...saved } = { ...this.savedResults, ...this.tournament.results };
+      this.savedResults = saved;
+      this.tournament = restoreResults(next, saved);
     },
     /**
      * 點選勝者；再點一次取消。
@@ -247,7 +273,7 @@ const app = createApp({
      * @param {string} id - 參賽者 id
      */
     pickWinner(key, id) {
-      this.tournament = setWinner(this.tournament, key, id);
+      this.applyResult(key, setWinner(this.tournament, key, id));
     },
     /**
      * 登錄比分。
@@ -260,7 +286,7 @@ const app = createApp({
       const result = next.results[key];
       // 兩邊比分都清空、也沒指定勝者時，整場視為未登錄
       const isEmpty = result && result.scoreA === null && result.scoreB === null && result.winnerId === null;
-      this.tournament = isEmpty ? clearResult(next, key) : next;
+      this.applyResult(key, isEmpty ? clearResult(next, key) : next);
     },
     /**
      * 修改參賽者名稱；清空時還原為原名稱（名稱不可為空）。
@@ -307,7 +333,7 @@ const app = createApp({
         return;
       }
       try {
-        this.tournament = parseTournament(JSON.parse(await file.text()));
+        this.replaceTournament(parseTournament(JSON.parse(await file.text())));
         this.isEditingNames = false;
         this.notice = { text: `已載入「${this.tournament.title || '賽程表'}」。`, isError: false };
         this.step = 'bracket';

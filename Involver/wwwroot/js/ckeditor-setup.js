@@ -290,7 +290,9 @@ export async function createClassicEditorAsync(element, { maxLength, onLimitExce
       ]
     },
     mediaEmbed: {
-      previewsInData: true
+      previewsInData: true,
+      // 伺服器消毒後只保留 YouTube 的 iframe（CustomHtmlSanitizer）。其他平台在編輯器看得到預覽，發布後卻會消失，所以不支援
+      removeProviders: ['dailymotion', 'spotify', 'vimeo', 'instagram', 'twitter', 'googleMaps', 'flickr', 'facebook']
     },
     wordCount: {
       displayWords: false,

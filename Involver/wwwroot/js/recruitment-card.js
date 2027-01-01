@@ -61,6 +61,11 @@ class RecruitmentCardForm {
         this.lastInput = event.target;
       }
     });
+    // 送出前馬上暫存，最後打的字才不會因為還沒到暫存的時間而漏掉
+    this.element.addEventListener('submit', () => {
+      clearTimeout(this.saveTimer);
+      this.saveDraft();
+    });
     this.nextButton?.addEventListener('click', () => this.focusNextEmpty());
     if (this.nextButton && this.featured.length === 0) {
       this.element.querySelector('[data-next-label]').textContent = '下一個未填的欄位';
@@ -236,8 +241,11 @@ class RecruitmentCardForm {
     this.fields.forEach((field) => {
       const value = draft.values[fieldKey(field)];
       const input = RecruitmentCardForm.inputOf(field);
-      if (typeof value === 'string' && value && !input.value) {
-        input.value = value.slice(0, input.maxLength > 0 ? input.maxLength : value.length);
+      if (typeof value === 'string' && value) {
+        // 送出時格式剛好變動的話，伺服器已經依欄位名稱填好對得上的欄位
+        if (!input.value) {
+          input.value = value.slice(0, input.maxLength > 0 ? input.maxLength : value.length);
+        }
         RecruitmentCardForm.reveal(field);
         restored += 1;
       }
