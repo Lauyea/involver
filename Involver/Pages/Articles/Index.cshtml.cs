@@ -49,12 +49,6 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
     public PaginatedList<ArticleListRow> Articles { get; private set; }
 
     /// <summary>
-    /// 做預覽時從內文開頭取多少字。預覽只顯示 <see cref="Parameters.ContentLength"/> 個字，
-    /// 但內文開頭可能是很長的標籤（例如圖片），所以多取一些再去掉標籤
-    /// </summary>
-    public const int PreviewSourceLength = 2000;
-
-    /// <summary>
     /// 目前的搜尋文字
     /// </summary>
     public string CurrentFilter { get; set; }
@@ -208,7 +202,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
                 UpdateTime = a.UpdateTime,
                 Views = a.TotalViews,
                 CommentCount = a.Comments.Count(),
-                ContentHead = a.Content.Substring(0, PreviewSourceLength),
+                ContentHead = a.Content.Substring(0, ArticlePreviewHelper.SourceLength),
                 Blocked = a.Block,
             })
             .AsNoTracking();
@@ -221,7 +215,8 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
             Articles.Select(a => a.Id),
             cancellationToken);
 
-        _previews = await BuildPreviewsAsync(cancellationToken);
+        _previews = await ArticlePreviewHelper.BuildAsync(
+            Context.Articles, Articles.ToDictionary(a => a.Id, a => a.ContentHead), Parameters.ContentLength, cancellationToken);
 
         BuildListView();
     }
@@ -230,40 +225,6 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
     /// 本頁各文章的純文字預覽（文章 ID → 預覽）
     /// </summary>
     private Dictionary<int, string> _previews = [];
-
-    /// <summary>
-    /// 用內文開頭一段產生預覽。開頭一段幾乎都是標籤、湊不滿預覽字數時（很少見），只為這幾篇再讀一次整篇內文
-    /// </summary>
-    /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>文章 ID → 預覽</returns>
-    private async Task<Dictionary<int, string>> BuildPreviewsAsync(CancellationToken cancellationToken)
-    {
-        var previews = Articles.ToDictionary(
-            a => a.Id,
-            a => a.ContentHead.ToPlainTextPreview(Parameters.ContentLength));
-
-        var needFullContent = Articles
-            .Where(a => a.ContentHead?.Length == PreviewSourceLength
-                && previews[a.Id].Length < Parameters.ContentLength)
-            .Select(a => a.Id)
-            .ToList();
-        if (needFullContent.Count == 0)
-        {
-            return previews;
-        }
-
-        var contents = await Context.Articles
-            .Where(a => needFullContent.Contains(a.ArticleID))
-            .Select(a => new { a.ArticleID, a.Content })
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
-        foreach (var item in contents)
-        {
-            previews[item.ArticleID] = item.Content.ToPlainTextPreview(Parameters.ContentLength);
-        }
-
-        return previews;
-    }
 
     /// <summary>
     /// 建立列表項目、分類與排序 chip、分頁

@@ -38,7 +38,8 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 IMissionService missionService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+ISeriesService seriesService,
+RenderedContentCache contentCache) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     /// <summary>
     /// 分享預覽卡與搜尋引擎用的資訊（Issue #297）
@@ -52,7 +53,7 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
     /// </summary>
     public bool IsAuthor { get; private set; }
 
-    public List<TocItem> Toc { get; set; }
+    public IReadOnlyList<TocItem> Toc { get; private set; }
 
     /// <summary>
     /// 消毒過、標題帶有錨點的內文，頁面輸出這份而不是原始的 Content
@@ -122,14 +123,11 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
                 CanonicalPath = Url.Page("/Articles/Details", new { id = Article.ArticleID }),
             };
 
-        //TOC
-        string content = Article.Content;
-        if (content != null)
-        {
-            content = content.Replace("\r\n", "<br />");
-        }
-        Toc = TableOfContentsHelper.Generate(content, out var processedContent);
-        ProcessedContent = processedContent;
+        // 消毒、目錄與閱讀時間。已經通過上面的可見性檢查，才取算好的內文
+        var rendered = contentCache.GetArticle(Article.Content);
+        Toc = rendered.Toc;
+        ProcessedContent = rendered.Html;
+        ReadingMinutes = rendered.ReadingMinutes;
 
         // 觀看數與觀看紀錄由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         if (currentUserId != null)
@@ -158,7 +156,6 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Article, Article.ArticleID, cancellationToken);
 
         await BuildToolbarAsync(cancellationToken);
-        ReadingMinutes = ReadingTimeHelper.GetMinutes(Article.Content);
 
         // 「讀過的文章」指標依上面存的瀏覽紀錄計算，由回報觀看的 API 檢查
         return Page();

@@ -166,10 +166,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
                 break;
             case "Incoin_desc":
             case "Incoin":
-                // 先比月收入，同分再比總收入；不計目前不可信帳號的虛擬 In 幣票（Issue #327）
-                var trustDays = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings.TrustMinAccountAgeDays;
-                novels = novels.OrderByTrustedCoins(
-                    Context, trustDays, DateTime.UtcNow, DateTime.Now, descending: sortOrder == "Incoin_desc");
+                // 依快取的名次排序，不在這個查詢裡加總每部作品的票，見下面的 GetCoinSortedPageAsync
                 break;
             case "View_desc":
                 novels = novels.OrderByDescending(s => s.TotalViews);
@@ -194,12 +191,65 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
         // 不顯示軟刪除的資料
         novels = novels.Where(n => n.IsDeleted == false);
 
-        // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的作品）時每次重算
-        var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, viewer.CanModerateNovels, currentUserId);
-        var count = await ListCountCache.GetOrCountAsync(cache, countKey, novels, cancellationToken);
+        if (sortOrder is "Incoin_desc" or "Incoin")
+        {
+            Novels = await GetCoinSortedPageAsync(novels, pageIndex ?? 1, descending: sortOrder == "Incoin_desc", cancellationToken);
+        }
+        else
+        {
+            // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的作品）時每次重算
+            var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, viewer.CanModerateNovels, currentUserId);
+            var count = await ListCountCache.GetOrCountAsync(cache, countKey, novels, cancellationToken);
+            Novels = await PaginatedList<NovelListRow>.CreateAsync(
+                SelectRows(novels), count, pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
+        }
 
-        // 只取列表要顯示的欄位，不讀簡介與作者的完整資料
-        var rows = novels
+        SequelPositions = await seriesService.GetChainPositionsAsync(
+            DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.Id), cancellationToken);
+
+        BuildListView();
+    }
+
+    /// <summary>
+    /// 依 In 幣排序的一頁：先比本月，同分再比總累積，不計目前不可信帳號的虛擬 In 幣票（Issue #327）。
+    /// 名次是快取的，看不看得到每次都重新查詢，所以剛被封鎖或刪除的作品不會出現
+    /// </summary>
+    /// <param name="novels">觀看者看得到、符合搜尋與分類的作品</param>
+    /// <param name="pageIndex">頁碼（從 1 開始）；超出範圍時改成最接近的有效頁碼</param>
+    /// <param name="descending">由多到少</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>這一頁的作品與分頁資訊</returns>
+    private async Task<PaginatedList<NovelListRow>> GetCoinSortedPageAsync(
+        IQueryable<Novel> novels,
+        int pageIndex,
+        bool descending,
+        CancellationToken cancellationToken)
+    {
+        var trustDays = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings.TrustMinAccountAgeDays;
+        var ranks = await NovelCoinRanking.GetRanksAsync(Context, cache, trustDays, cancellationToken);
+        var ids = await novels
+            .Select(n => n.NovelID)
+            .ToListAsync(cancellationToken);
+
+        pageIndex = Math.Clamp(pageIndex, 1, Math.Max(1, (int)Math.Ceiling(ids.Count / (double)Parameters.ArticlePageSize)));
+        var pageIds = NovelCoinRanking.SortByRank(ids, ranks, descending)
+            .Skip((pageIndex - 1) * Parameters.ArticlePageSize)
+            .Take(Parameters.ArticlePageSize)
+            .ToList();
+        var rows = await SelectRows(novels.Where(n => pageIds.Contains(n.NovelID)))
+            .ToListAsync(cancellationToken);
+
+        return new PaginatedList<NovelListRow>(
+            rows.OrderBy(r => pageIds.IndexOf(r.Id)).ToList(), ids.Count, pageIndex, Parameters.ArticlePageSize);
+    }
+
+    /// <summary>
+    /// 只取列表要顯示的欄位，不讀簡介與作者的完整資料
+    /// </summary>
+    /// <param name="novels">作品查詢</param>
+    /// <returns>列表的資料列</returns>
+    private static IQueryable<NovelListRow> SelectRows(IQueryable<Novel> novels) =>
+        novels
             .Select(n => new NovelListRow
             {
                 Id = n.NovelID,
@@ -216,14 +266,6 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
                 Blocked = n.Block,
             })
             .AsNoTracking();
-
-        Novels = await PaginatedList<NovelListRow>.CreateAsync(
-            rows, count, pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
-        SequelPositions = await seriesService.GetChainPositionsAsync(
-            DataAccess.Models.Recommendation.RecommendationContentType.Novel, Novels.Select(n => n.Id), cancellationToken);
-
-        BuildListView();
-    }
 
     /// <summary>
     /// 建立列表項目、分類與排序 chip、分頁

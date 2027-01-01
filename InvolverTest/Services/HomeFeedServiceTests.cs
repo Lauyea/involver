@@ -7,7 +7,10 @@ using System.Threading.Tasks;
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
+using DataAccess.Models.ArticleModel;
+using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
 using DataAccess.Services.Recommendations;
 
 using Involver.Services;
@@ -157,6 +160,83 @@ namespace InvolverTest.Services
             Assert.That(cards[1].Badge, Is.EqualTo("第 1 部"));
             Assert.That(cards[3].Badge, Is.EqualTo("第 2 部"));
             Assert.That(cards[2].Badge, Is.Null);
+        }
+
+        [Test]
+        public async Task BuildAsync_WithUnreadEpisodes_LinksToEarliestUnread()
+        {
+            var now = DateTime.Now;
+            await using (var setup = _database.CreateContext())
+            {
+                for (var id = 11; id <= 13; id++)
+                {
+                    setup.Episodes.Add(new Episode { EpisodeID = id, Title = $"第 {id} 章", Content = "內容", NovelID = 1, OwnerID = "author", UpdateTime = now.AddHours(id - 20) });
+                }
+
+                setup.Follows.Add(new Follow { FollowerID = "old1", NovelID = 1, UpdateTime = now.AddHours(-20) });
+                setup.EpisodeReads.Add(new EpisodeRead { ProfileId = "old1", EpisodeId = 11, FirstReadAt = now.AddHours(-9), LastReadAt = now.AddHours(-9) });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old1");
+
+            var card = feed.ContinueReading.Single();
+            Assert.That(feed.HasFollowedNovels, Is.True);
+            Assert.That((card.ContentId, card.Title, card.Badge, card.EpisodeId, card.EpisodeTitle), Is.EqualTo((1, "真的熱門", "2 集未讀", (int?)12, "第 12 章")));
+            Assert.That(card.UpdatedAt, Is.EqualTo(now.AddHours(-7)));
+        }
+
+        [Test]
+        public async Task BuildAsync_WithRecommendations_ExcludesSeenAndUnreadableInRankOrder()
+        {
+            var now = DateTime.Now;
+            await using (var setup = _database.CreateContext())
+            {
+                for (var id = 11; id <= 19; id++)
+                {
+                    AddNovel(setup, id, $"小說 {id}", now);
+                    setup.Articles.Add(new Article { ArticleID = id, Title = $"文章 {id}", Content = "內容", ProfileID = "author", Type = ArticleType.General });
+                }
+
+                await setup.SaveChangesAsync();
+
+                // 小說：11 看過、12 追蹤中、13 稍後觀看、14 不感興趣、15 之後被封鎖、16 自己的；文章同樣的 ID 不受影響
+                setup.Set<NovelViewer>().Add(new NovelViewer { SeqNo = 1, ProfileID = "old1", NovelID = 11, ViewDate = now });
+                setup.Follows.Add(new Follow { FollowerID = "old1", NovelID = 12, UpdateTime = now });
+                setup.ContentLists.Add(new ContentList
+                {
+                    ProfileId = "old1",
+                    Title = "稍後觀看",
+                    Kind = ContentListKind.WatchLater,
+                    Items = [new ContentListItem { NovelId = 13 }, new ContentListItem { ArticleId = 17 }],
+                });
+                setup.RecommendationFeedbacks.Add(new RecommendationFeedback { ProfileId = "old1", ContentType = RecommendationContentType.Novel, ContentId = 14 });
+                (await setup.Novels.FindAsync(15))!.Block = true;
+                (await setup.Novels.FindAsync(16))!.ProfileID = "old1";
+
+                // 文章：17 稍後觀看、18 看過
+                setup.Set<ArticleViewer>().Add(new ArticleViewer { SeqNo = 1, ProfileID = "old1", ArticleID = 18, ViewDate = now });
+
+                var rank = 0;
+                foreach (var id in Enumerable.Range(11, 9).Reverse())
+                {
+                    setup.UserRecommendations.Add(new UserRecommendation { ProfileId = "old1", ContentType = RecommendationContentType.Article, ContentId = id, Rank = rank++, Reason = $"文章理由 {id}", SettingVersion = 3 });
+                    setup.UserRecommendations.Add(new UserRecommendation { ProfileId = "old1", ContentType = RecommendationContentType.Novel, ContentId = id, Rank = rank++, Reason = $"小說理由 {id}" });
+                }
+
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old1");
+
+            Assert.That(
+                feed.Recommended.Select(c => $"{c.ContentType}{c.ContentId}"),
+                Is.EqualTo(new[] { "Article19", "Novel19", "Novel18", "Novel17", "Article16", "Article15", "Article14", "Article13", "Article12", "Article11" }));
+            Assert.That(feed.Recommended[0].Reason, Is.EqualTo("文章理由 19"));
+            Assert.That(feed.Recommended[0].SettingVersion, Is.EqualTo(3));
+            Assert.That(feed.Recommended.Select(c => c.Position), Is.EqualTo(Enumerable.Range(0, 10)));
         }
 
         /// <summary>

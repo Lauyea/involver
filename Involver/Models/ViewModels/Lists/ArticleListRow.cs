@@ -34,7 +34,7 @@ public sealed class ArticleListRow
     /// <summary>留言數</summary>
     public int CommentCount { get; init; }
 
-    /// <summary>內文開頭一段（長度見 Articles 列表的 PreviewSourceLength，可能在標籤中間截斷）</summary>
+    /// <summary>內文開頭一段（長度見 ArticlePreviewHelper.SourceLength，可能在標籤中間截斷）</summary>
     public string ContentHead { get; init; }
 
     /// <summary>是否被封鎖</summary>

@@ -13,6 +13,8 @@ using DataAccess.Models.NovelModel;
 using DataAccess.Services;
 
 using Involver.Common;
+using Involver.Helpers;
+using Involver.Models.ViewModels;
 using Involver.Pages.Episodes;
 using Involver.Services;
 using Involver.Services.Recommendations;
@@ -46,10 +48,12 @@ namespace InvolverTest.Pages.Episodes
         private SqliteTestDatabase _database = null!;
         private UserManager<InvolverUser> _userManager = null!;
         private IAchievementService _achievementService = null!;
+        private RenderedContentCache _contentCache = null!;
 
         [SetUp]
         public void SetUp()
         {
+            _contentCache = new RenderedContentCache();
             _database = new SqliteTestDatabase();
             using (var context = _database.CreateContext())
             {
@@ -72,6 +76,7 @@ namespace InvolverTest.Pages.Episodes
         public void TearDown()
         {
             _database.Dispose();
+            _contentCache.Dispose();
         }
 
         [Test]
@@ -84,8 +89,8 @@ namespace InvolverTest.Pages.Episodes
             var result = await page.OnGetAsync(3, null, CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
-            Assert.That(page.PreviousEpisode?.EpisodeID, Is.EqualTo(1));
-            Assert.That(page.NextEpisode?.EpisodeID, Is.EqualTo(5));
+            Assert.That(page.PreviousEpisode?.EpisodeId, Is.EqualTo(1));
+            Assert.That(page.NextEpisode?.EpisodeId, Is.EqualTo(5));
         }
 
         [Test]
@@ -112,8 +117,76 @@ namespace InvolverTest.Pages.Episodes
             var result = await page.OnGetAsync(2, null, CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
-            Assert.That(page.PreviousEpisode?.EpisodeID, Is.EqualTo(1));
-            Assert.That(page.NextEpisode?.EpisodeID, Is.EqualTo(3));
+            Assert.That(page.PreviousEpisode?.EpisodeId, Is.EqualTo(1));
+            Assert.That(page.NextEpisode?.EpisodeId, Is.EqualTo(3));
+        }
+
+        [Test]
+        public async Task OnGetAsync_WithDeletedAndScheduledEpisodes_CountsOnlyVisibleEpisodes()
+        {
+            SeedEpisodes((1, false), (2, true), (3, false), (4, false), (5, false));
+            using (var setup = _database.CreateContext())
+            {
+                setup.Episodes.Single(e => e.EpisodeID == 5).PublishAt = DateTime.UtcNow.AddDays(1);
+                setup.SaveChanges();
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context);
+
+            await page.OnGetAsync(3, null, CancellationToken.None);
+
+            Assert.That((page.EpisodeNumber, page.EpisodeCount), Is.EqualTo((2, 3)));
+            Assert.That(page.GetReaderNav("章節導覽").Next, Is.EqualTo(new ReaderNavViewModel.EpisodeLink(4, "第 4 章")));
+        }
+
+        [Test]
+        public async Task OnGetAsync_WhenContentIsEdited_ReturnsNewSanitizedContent()
+        {
+            SeedEpisodes((1, false));
+            var first = await GetContentAsync("<p>舊的內文</p><script>a()</script>");
+            var second = await GetContentAsync("<p>新的內文</p>");
+
+            Assert.That(first, Is.EqualTo("<p>舊的內文</p>"));
+            Assert.That(second, Is.EqualTo("<p>新的內文</p>"));
+        }
+
+        [Test]
+        public async Task OnGetAsync_WhenNovelIsBlockedAfterContentIsCached_ReturnsNotFound()
+        {
+            SeedEpisodes((1, false));
+            await GetContentAsync("<p>內文</p>");
+            using (var setup = _database.CreateContext())
+            {
+                setup.Novels.Single().Block = true;
+                setup.SaveChanges();
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context);
+            var result = await page.OnGetAsync(1, null, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<NotFoundResult>());
+            Assert.That(page.ProcessedContent, Is.Null);
+        }
+
+        /// <summary>
+        /// 改寫第 1 章的內文，再以訪客打開，取得頁面要輸出的內文
+        /// </summary>
+        /// <param name="content">存進資料庫的內文</param>
+        /// <returns>頁面輸出的 HTML</returns>
+        private async Task<string?> GetContentAsync(string content)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                setup.Episodes.Single(e => e.EpisodeID == 1).Content = content;
+                setup.SaveChanges();
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context);
+            await page.OnGetAsync(1, null, CancellationToken.None);
+            return page.ProcessedContent.ToString();
         }
 
         [TestCase(AuthorId, true)]
@@ -404,7 +477,8 @@ namespace InvolverTest.Pages.Episodes
                 Substitute.For<ICharacterRecruitmentService>(),
                 Substitute.For<IResultCitationService>(),
                 new AnkaService(context, TimeProvider.System),
-                new VotingEndService(context, TimeZoneInfo.Local))
+                new VotingEndService(context, TimeZoneInfo.Local),
+                _contentCache)
             {
                 PageContext = new PageContext(actionContext),
                 Url = urlHelper,

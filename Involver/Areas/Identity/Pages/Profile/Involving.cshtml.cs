@@ -70,9 +70,6 @@ public class InvolvingModel(
     {
         var viewer = User.ToContentViewer(UserManager.GetUserId(User));
         IQueryable<Involving> query = Context.Involvings
-            .Include(i => i.Profile)
-            .Include(i => i.Novel)
-            .Include(i => i.Article)
             .Where(i => i.InvolverID == id);
 
         if (viewer.ProfileId != id)
@@ -93,9 +90,25 @@ public class InvolvingModel(
             query = query.OrderByDescending(i => i.LastTime);
         }
 
+        // 對象只取名稱，不讀作品的內文與簡介
         var involvings = await query
             .Skip((page - 1) * Parameters.PageSize)
             .Take(Parameters.PageSize)
+            .Select(i => new
+            {
+                i.InvolvingID,
+                i.Value,
+                i.MonthlyValue,
+                i.TotalValue,
+                i.LastTime,
+                i.ProfileID,
+                ProfileName = i.Profile.UserName,
+                ProfileImageUrl = i.Profile.ImageUrl,
+                i.NovelID,
+                NovelTitle = i.Novel.Title,
+                i.ArticleID,
+                ArticleTitle = i.Article.Title,
+            })
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
@@ -130,25 +143,25 @@ public class InvolvingModel(
                 LastTime = involving.LastTime
             };
 
-            if (involving.ProfileID != null && involving.Profile != null)
+            if (involving.ProfileID != null)
             {
                 vm.Type = "創作者";
-                vm.Title = involving.Profile.UserName;
+                vm.Title = involving.ProfileName;
                 vm.LinkPage = "./Index";
                 vm.LinkID = involving.ProfileID;
-                vm.ImageUrl = ImagePlaceholder.AvatarOrDefault(involving.Profile.ImageUrl, involving.ProfileID);
+                vm.ImageUrl = ImagePlaceholder.AvatarOrDefault(involving.ProfileImageUrl, involving.ProfileID);
             }
-            else if (involving.NovelID != null && involving.Novel != null)
+            else if (involving.NovelID != null)
             {
                 vm.Type = "創作";
-                vm.Title = involving.Novel.Title;
+                vm.Title = involving.NovelTitle;
                 vm.LinkPage = "/Novels/Details";
                 vm.LinkID = involving.NovelID.ToString();
             }
-            else if (involving.ArticleID != null && involving.Article != null)
+            else if (involving.ArticleID != null)
             {
                 vm.Type = "文章";
-                vm.Title = involving.Article.Title;
+                vm.Title = involving.ArticleTitle;
                 vm.LinkPage = "/Articles/Details";
                 vm.LinkID = involving.ArticleID.ToString();
             }

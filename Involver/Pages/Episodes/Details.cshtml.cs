@@ -25,6 +25,7 @@ using Involver.Services;
 using Involver.Services.Recommendations;
 
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Html;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -47,7 +48,8 @@ ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
 IResultCitationService citationService,
 IAnkaService ankaService,
-VotingEndService votingEndService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+VotingEndService votingEndService,
+RenderedContentCache contentCache) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Episode Episode { get; set; }
 
@@ -56,20 +58,22 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     /// </summary>
     public PageMeta PageMeta { get; private set; }
 
-    public Episode PreviousEpisode { get; set; }
+    /// <summary>
+    /// 上一章；這是第一章時為 null。只取導覽要用的 ID 與標題，不讀內文
+    /// </summary>
+    public ReaderNavViewModel.EpisodeLink PreviousEpisode { get; private set; }
 
-    public Episode NextEpisode { get; set; }
+    /// <summary>
+    /// 下一章；這是最新一章時為 null。只取導覽要用的 ID 與標題，不讀內文
+    /// </summary>
+    public ReaderNavViewModel.EpisodeLink NextEpisode { get; private set; }
 
     /// <summary>
     /// 章節導覽（上一章、目錄、下一章）的資料；正文結尾與留言區後面共用（Issue #403）
     /// </summary>
     /// <param name="ariaLabel">導覽的無障礙名稱</param>
     /// <returns>章節導覽的資料</returns>
-    public ReaderNavViewModel GetReaderNav(string ariaLabel) => new(
-        Novel.NovelID,
-        PreviousEpisode == null ? null : new ReaderNavViewModel.EpisodeLink(PreviousEpisode.EpisodeID, PreviousEpisode.Title),
-        NextEpisode == null ? null : new ReaderNavViewModel.EpisodeLink(NextEpisode.EpisodeID, NextEpisode.Title),
-        ariaLabel);
+    public ReaderNavViewModel GetReaderNav(string ariaLabel) => new(Novel.NovelID, PreviousEpisode, NextEpisode, ariaLabel);
 
     /// <summary>
     /// 這一篇依哪次投票的結果寫成（作者標記）；沒有標記或讀者看不到那場投票時為 null
@@ -154,6 +158,11 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
     public int EpisodeCount { get; private set; }
 
     /// <summary>
+    /// 消毒過的內文，頁面輸出這份而不是原始的 Content
+    /// </summary>
+    public IHtmlContent ProcessedContent { get; private set; }
+
+    /// <summary>
     /// 估計的閱讀時間（分鐘）；沒有內容時為 0
     /// </summary>
     public int ReadingMinutes { get; private set; }
@@ -198,20 +207,20 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             ScheduledAtTaiwan = EpisodePublishing.UtcToTaiwan(Episode.PublishAt!.Value);
         }
 
-        PreviousEpisode = await Context.Episodes
+        var visibleEpisodes = Context.Episodes
             .WhereVisible(nowUtc, canSeeScheduled)
-            .Where(e => e.NovelID == Novel.NovelID)
+            .Where(e => e.NovelID == Novel.NovelID && !e.IsDeleted);
+
+        PreviousEpisode = await visibleEpisodes
             .Where(e => e.EpisodeID < id)
-            .Where(e => !e.IsDeleted)
             .OrderByDescending(e => e.EpisodeID)
+            .Select(e => new ReaderNavViewModel.EpisodeLink(e.EpisodeID, e.Title))
             .FirstOrDefaultAsync(cancellationToken);
 
-        NextEpisode = await Context.Episodes
-            .WhereVisible(nowUtc, canSeeScheduled)
-            .Where(e => e.NovelID == Novel.NovelID)
+        NextEpisode = await visibleEpisodes
             .Where(e => e.EpisodeID > id)
-            .Where(e => !e.IsDeleted)
             .OrderBy(e => e.EpisodeID)
+            .Select(e => new ReaderNavViewModel.EpisodeLink(e.EpisodeID, e.Title))
             .FirstOrDefaultAsync(cancellationToken);
 
         // 作者標記了這一篇依哪次投票寫成時，在章節開頭連回那場投票；投票所在的章節被刪除、還沒發布，或所在的評論被封鎖時不顯示
@@ -226,12 +235,18 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
-        var visibleEpisodes = Context.Episodes
-            .WhereVisible(nowUtc, canSeeScheduled)
-            .Where(e => e.NovelID == Novel.NovelID && !e.IsDeleted);
-        EpisodeCount = await visibleEpisodes.CountAsync(cancellationToken);
-        EpisodeNumber = await visibleEpisodes.CountAsync(e => e.EpisodeID <= id, cancellationToken);
-        ReadingMinutes = ReadingTimeHelper.GetMinutes(Episode.Content);
+        // 沒有看得到的章節時（管理者看唯一一章、而且已經刪除）沒有分組，兩個數字都是 0
+        var counts = await visibleEpisodes
+            .GroupBy(_ => 1)
+            .Select(g => new { Total = g.Count(), Number = g.Count(e => e.EpisodeID <= id) })
+            .FirstOrDefaultAsync(cancellationToken);
+        EpisodeCount = counts?.Total ?? 0;
+        EpisodeNumber = counts?.Number ?? 0;
+
+        // 已經通過上面的可見性檢查，才取算好的內文
+        var rendered = contentCache.GetEpisode(Episode.Content);
+        ProcessedContent = rendered.Html;
+        ReadingMinutes = rendered.ReadingMinutes;
         await BuildToolbarAsync(canSeeScheduled, cancellationToken);
 
         SideStories = await sideStoryService.GetEpisodeSideStoriesAsync(Episode.EpisodeID, cancellationToken);

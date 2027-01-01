@@ -84,7 +84,7 @@
     <div class="content-body ck-content reader__body">
         @if (Model.Episode.Content != null)
         {
-            @Html.AntiXssRaw(Model.Episode.Content.Replace("\r\n", "<br />"))
+            @Model.ProcessedContent
         }
     </div>
     @if (Model.UserID != null)

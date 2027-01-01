@@ -353,6 +353,12 @@ namespace Involver.Helpers
 
         private static string ParseImage(string pHtml)
         {
+            // 大部分的內容沒有圖片，不必為了找圖片再解析一次
+            if (!pHtml.Contains("<img", StringComparison.OrdinalIgnoreCase))
+            {
+                return pHtml;
+            }
+
             HtmlDocument doc = new HtmlDocument();
             doc.LoadHtml(pHtml);
             var imgs = doc.DocumentNode.SelectNodes("//img");

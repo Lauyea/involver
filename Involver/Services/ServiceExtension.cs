@@ -9,6 +9,7 @@ using Involver.Authorization.Payment;
 using Involver.Authorization.Profile;
 using Involver.Authorization.ProfitSharing;
 using Involver.Authorization.Voting;
+using Involver.Helpers;
 using Involver.Services.NotificationSetterService;
 
 using Microsoft.AspNetCore.Authorization;
@@ -100,6 +101,9 @@ namespace Involver.Services
 
             // 結束投票並通知投票者（Issue #295）；投票期限是伺服器時間（正式環境是台灣時間）
             services.AddScoped(sp => new VotingEndService(sp.GetRequiredService<ApplicationDbContext>(), TimeZoneInfo.Local));
+
+            // 章節與文章算好的內文，所有請求共用一份
+            services.AddSingleton<RenderedContentCache>();
         }
     }
 }
