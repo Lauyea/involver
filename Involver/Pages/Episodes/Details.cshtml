@@ -106,7 +106,11 @@
     @if (!Model.IsPrivate)
     {
         <div class="reader__share">
-            <div class="fb-share-button" data-href="https://involver.tw/Episodes/Details?id=@Model.Episode.EpisodeID" data-layout="button_count"></div>
+            @* 一般連結，按下才連到 Facebook；不載入它的 SDK *@
+            <a class="btn btn-outline-secondary reader__share-link" target="_blank" rel="noopener"
+               href="https://www.facebook.com/sharer/sharer.php?u=@Uri.EscapeDataString($"https://involver.tw/Episodes/Details?id={Model.Episode.EpisodeID}")">
+                <i class="fa-brands fa-facebook me-1" aria-hidden="true"></i>分享到 Facebook
+            </a>
         </div>
     }
 </article>
@@ -135,22 +139,12 @@
 
 </div>
 
-<div id="fb-root"></div>
-
 @section Scripts{
     <script type="module" src="~/js/episode-reader.js" asp-append-version="true"></script>
     @if (Model.UserID != null && !Model.IsSchedulePending && !Model.StatusNotice.IsHidden && !Model.IsPrivate)
     {
         <script type="module" src="~/js/recommendations/episode-read.js" asp-append-version="true"></script>
     }
-    <script>(function(d, s, id) {
-        var js, fjs = d.getElementsByTagName(s)[0];
-        if (d.getElementById(id)) return;
-        js = d.createElement(s); js.id = id;
-        js.src = "https://connect.facebook.net/en_US/sdk.js#xfbml=1&version=v3.2";
-        fjs.parentNode.insertBefore(js, fjs);
-    }(document, 'script', 'facebook-jssdk'));</script>
-
     <script>
         /**
         * 複製 Markdown 內容

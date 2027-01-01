@@ -6714,6 +6714,13 @@ html:has(.recruitment-card__actions) {
     min-height: 40px;
 }
 
+/* 章節頁的「分享到 Facebook」：手機的按鈕字比較小，高度仍要夠按 */
+.reader__share-link {
+    align-items: center;
+    display: inline-flex;
+    min-height: 40px;
+}
+
 .content-list__description {
     overflow-wrap: anywhere;
     white-space: pre-line;

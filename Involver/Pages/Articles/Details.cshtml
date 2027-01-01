@@ -92,7 +92,11 @@
                             <li><a class="dropdown-item" asp-page="/Involvings/ArticleInvolvers" asp-route-id="@Model.Article.ArticleID" asp-route-TimeSpan="TotalTime">全部</a></li>
                         </ul>
                     </div>
-                    <div class="fb-share-button d-none d-md-inline-block" data-href="@shareUrl" data-layout="button_count"></div>
+                    @* 一般連結，按下才連到 Facebook；不載入它的 SDK *@
+                    <a class="btn btn-sm btn-outline-secondary d-none d-md-inline-flex" target="_blank" rel="noopener"
+                       href="https://www.facebook.com/sharer/sharer.php?u=@Uri.EscapeDataString(shareUrl)">
+                        <i class="fa-brands fa-facebook me-1" aria-hidden="true"></i>分享到 Facebook
+                    </a>
                 </div>
             </footer>
         </article>
@@ -115,15 +119,4 @@
 {
     <partial name="_ViewTrackerPartial" model="new Involver.Models.ViewModels.ViewTrackerViewModel(Involver.Services.ViewTargetType.Article, Model.Article.ArticleID.ToString())" />
 }
-<div id="fb-root"></div>
 
-@section Scripts{
-    <script>(function (d, s, id) {
-            var js, fjs = d.getElementsByTagName(s)[0];
-            if (d.getElementById(id)) return;
-            js = d.createElement(s); js.id = id;
-            js.src = "https://connect.facebook.net/en_US/sdk.js#xfbml=1&version=v3.2";
-            fjs.parentNode.insertBefore(js, fjs);
-        }(document, 'script', 'facebook-jssdk'));
-    </script>
-}
