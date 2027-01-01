@@ -12,6 +12,7 @@ using Involver.Services.Profiles;
 
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -193,6 +194,7 @@ namespace InvolverTest.Infrastructure
             page.TempData = new TempDataDictionary(httpContext, Substitute.For<ITempDataProvider>());
             page.Url = Substitute.For<IUrlHelper>();
             page.Url.Content("~/").Returns("/");
+            page.Url.IsLocalUrl(default).ReturnsForAnyArgs(call => RedirectHttpResult.IsLocalUrl(call.Arg<string?>()));
             return page;
         }
 

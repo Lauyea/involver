@@ -311,7 +311,7 @@ services.ConfigureApplicationCookie(options =>
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return Task.CompletedTask;
         }
-        context.Response.Redirect("/Identity/Account/Login");
+        context.Response.Redirect(LoginRedirect.GetLoginUrl(context.Request));
         return Task.CompletedTask;
     };
 

@@ -62,8 +62,18 @@ namespace Involver.Areas.Identity.Pages.Account
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync(string returnUrl = null)
+        /// <summary>
+        /// 送出復原碼
+        /// </summary>
+        /// <param name="returnUrl">登入後導回的網址</param>
+        /// <param name="cancellationToken">取消權杖。只在開始前檢查，<see cref="SignInManager{TUser}"/> 的方法不接受參數</param>
+        /// <returns>登入成功時導回原本的頁面；失敗時留在這一頁或轉到鎖定說明</returns>
+        public async Task<IActionResult> OnPostAsync(string returnUrl = null, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            ReturnUrl = returnUrl;
+
             if (!ModelState.IsValid)
             {
                 return Page();

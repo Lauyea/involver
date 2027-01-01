@@ -27,7 +27,7 @@ public interface ISignInCompletion
     /// </summary>
     /// <param name="page">登入的頁面，用來放下一頁要顯示的訊息</param>
     /// <param name="user">登入的帳號</param>
-    /// <param name="returnUrl">登入前的頁面</param>
+    /// <param name="returnUrl">登入前的頁面。不是站內的網址時回首頁</param>
     /// <param name="cancellationToken">取消權杖；已經登入成功，呼叫端傳 <see cref="CancellationToken.None"/>，不因使用者離開而中斷</param>
     /// <returns>導回登入前的頁面；沒有 Profile 而且建立失敗時回首頁並說明</returns>
     Task<IActionResult> CompleteAsync(PageModel page, InvolverUser user, string? returnUrl, CancellationToken cancellationToken = default);
@@ -86,7 +86,8 @@ public class SignInCompletion(
             }
         }, cancellationToken);
 
-        return page.LocalRedirect(returnUrl ?? page.Url.Content(HomeUrl));
+        // returnUrl 來自網址，只回到站內的頁面
+        return page.LocalRedirect(page.Url.IsLocalUrl(returnUrl) ? returnUrl! : page.Url.Content(HomeUrl));
     }
 
     /// <summary>

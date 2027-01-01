@@ -105,6 +105,8 @@ public class LoginModel(SignInManager<InvolverUser> signInManager,
     public async Task<IActionResult> OnPostAsync(string returnUrl = null, CancellationToken cancellationToken = default)
     {
         returnUrl ??= Url.Content("~/");
+        // 登入失敗時留在這一頁，改用外部登入或註冊也要回到原本的頁面
+        ReturnUrl = returnUrl;
 
         if (ModelState.IsValid)
         {

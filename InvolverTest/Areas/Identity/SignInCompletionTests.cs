@@ -122,13 +122,13 @@ namespace InvolverTest.Areas.Identity
         [Test]
         public async Task ExternalRegister_WithEmailVerifiedByProvider_CreatesProfileAndSignsIn()
         {
-            const string NewEmail = "new@example.test";
-            _browser.ReturnFromExternalLogin(Provider, "new-key", NewEmail);
+            const string newEmail = "new@example.test";
+            _browser.ReturnFromExternalLogin(Provider, "new-key", newEmail);
 
             var result = await _browser.SendAsync(r =>
             {
                 var page = CreateExternalLoginPage(r);
-                page.Input = new ExternalLoginModel.InputModel { Email = NewEmail };
+                page.Input = new ExternalLoginModel.InputModel { Email = newEmail };
                 return page.OnPostConfirmationAsync(ReturnUrl);
             });
 
@@ -191,15 +191,61 @@ namespace InvolverTest.Areas.Identity
             await achievementService.Received(1).EvaluateAsync(UserId, AchievementTriggers.Login, Arg.Any<CancellationToken>());
         }
 
+        [TestCase("https://example.test/")]
+        [TestCase("//example.test/")]
+        [TestCase("/\\example.test/")]
+        [TestCase(null)]
+        public async Task CompleteAsync_WithoutLocalReturnUrl_ReturnsHome(string? returnUrl)
+        {
+            await AddProfileAsync();
+
+            var (url, _) = await CompleteAsync(r => r.CreateSignInCompletion(), returnUrl);
+
+            Assert.That(url, Is.EqualTo("/"));
+        }
+
+        [Test]
+        public async Task PasswordLogin_WhenFailed_KeepsReturnUrl()
+        {
+            var returnUrl = await _browser.SendAsync(async r =>
+            {
+                var page = CreateLoginPage(r);
+                page.Input = new LoginModel.InputModel { Username = UserName, Password = "wrong" };
+                await page.OnPostAsync(ReturnUrl);
+                return page.ReturnUrl;
+            });
+
+            Assert.That(returnUrl, Is.EqualTo(ReturnUrl));
+        }
+
+        [Test]
+        public async Task AuthenticatorLogin_WhenFailed_KeepsReturnUrlAndRememberMe()
+        {
+            await EnableTwoFactorAsync();
+            await LoginWithPasswordAsync();
+
+            var (returnUrl, rememberMe) = await _browser.SendAsync(async r =>
+            {
+                var page = r.Attach(new LoginWith2faModel(r.SignInManager, NullLogger<LoginWith2faModel>.Instance, r.CreateSignInCompletion()));
+                page.Input = new LoginWith2faModel.InputModel { TwoFactorCode = "invalid" };
+                await page.OnPostAsync(rememberMe: true, ReturnUrl);
+                return (page.ReturnUrl, page.RememberMe);
+            });
+
+            Assert.That(returnUrl, Is.EqualTo(ReturnUrl));
+            Assert.That(rememberMe, Is.True);
+        }
+
         /// <summary>
         /// 直接執行登入後的處理
         /// </summary>
         /// <param name="create">建立登入後的處理</param>
+        /// <param name="returnUrl">登入前的頁面</param>
         /// <returns>導向的網址，以及下一頁顯示的訊息</returns>
-        private Task<(string Url, string? Message)> CompleteAsync(Func<IdentityTestRequest, SignInCompletion> create) => _browser.SendAsync(async r =>
+        private Task<(string Url, string? Message)> CompleteAsync(Func<IdentityTestRequest, SignInCompletion> create, string? returnUrl = ReturnUrl) => _browser.SendAsync(async r =>
         {
             var page = r.Attach(new LoginWith2faModel(r.SignInManager, NullLogger<LoginWith2faModel>.Instance, Substitute.For<ISignInCompletion>()));
-            var result = await create(r).CompleteAsync(page, await r.FindUserAsync(UserId), ReturnUrl);
+            var result = await create(r).CompleteAsync(page, await r.FindUserAsync(UserId), returnUrl);
             return (((LocalRedirectResult)result).Url, page.TempData["StatusMessage"] as string);
         });
 
@@ -248,11 +294,18 @@ namespace InvolverTest.Areas.Identity
         /// <returns>登入頁的回應</returns>
         private Task<IActionResult> LoginWithPasswordAsync() => _browser.SendAsync(r =>
         {
-            var page = r.Attach(new LoginModel(
-                r.SignInManager, NullLogger<LoginModel>.Instance, r.CreateSignInCompletion(), Substitute.For<IWebHostEnvironment>()));
+            var page = CreateLoginPage(r);
             page.Input = new LoginModel.InputModel { Username = UserName, Password = _password };
             return page.OnPostAsync(ReturnUrl);
         });
+
+        /// <summary>
+        /// 建立登入頁
+        /// </summary>
+        /// <param name="request">請求</param>
+        /// <returns>頁面</returns>
+        private static LoginModel CreateLoginPage(IdentityTestRequest request) => request.Attach(new LoginModel(
+            request.SignInManager, NullLogger<LoginModel>.Instance, request.CreateSignInCompletion(), Substitute.For<IWebHostEnvironment>()));
 
         /// <summary>
         /// 開啟兩步驟驗證
@@ -274,8 +327,8 @@ namespace InvolverTest.Areas.Identity
         /// <returns>驗證碼</returns>
         private static string CreateAuthenticatorCode(string authenticatorKey)
         {
-            const string Base32Characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-            var bits = string.Concat(authenticatorKey.Select(c => Convert.ToString(Base32Characters.IndexOf(c), 2).PadLeft(5, '0')));
+            const string base32Characters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+            var bits = string.Concat(authenticatorKey.Select(c => Convert.ToString(base32Characters.IndexOf(c), 2).PadLeft(5, '0')));
             var key = Enumerable.Range(0, bits.Length / 8).Select(i => Convert.ToByte(bits.Substring(i * 8, 8), 2)).ToArray();
 
             var counter = new byte[sizeof(long)];
