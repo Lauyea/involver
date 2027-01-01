@@ -278,7 +278,11 @@ namespace DataAccess.Data
                     j.HasIndex(v => v.SeqNo).IsUnique().IsClustered();
                 });
 
-            modelBuilder.Entity<Article>().Property(a => a.CreateTime).HasDefaultValueSql("getdate()");
+            // 建立文章、公告與意見回饋時程式不填 CreateTime，由資料庫填入。讀取的地方都把它當成伺服器本地時間（台灣），
+            // 而 Azure SQL 的 getdate() 一律是 UTC，會少 8 小時，所以明確換算成台灣時間
+            modelBuilder.Entity<Article>()
+                .Property(a => a.CreateTime)
+                .HasDefaultValueSql("CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'Taipei Standard Time' AS datetime2)");
 
             modelBuilder.Entity<Article>()
             .HasMany(a => a.Viewers)

@@ -7,10 +7,11 @@ using DataAccess.Models;
 
 using Involver.Controllers;
 
+using InvolverTest.Infrastructure;
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 using NUnit.Framework;
@@ -20,22 +21,13 @@ namespace InvolverTest.Controllers
     [TestFixture]
     public class PreviewsApiControllerTests
     {
-        private SqliteConnection _connection = null!;
-        private DbContextOptions<ApplicationDbContext> _options = null!;
+        private SqliteTestDatabase _database = null!;
         private PasswordHasher<Preview> _passwordHasher = null!;
 
         [SetUp]
         public void SetUp()
         {
-            _connection = new SqliteConnection("DataSource=:memory:");
-            _connection.Open();
-
-            _options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseSqlite(_connection)
-                .Options;
-
-            using var context = new ApplicationDbContext(_options);
-            context.Database.EnsureCreated();
+            _database = new SqliteTestDatabase();
 
             _passwordHasher = new PasswordHasher<Preview>();
         }
@@ -43,10 +35,10 @@ namespace InvolverTest.Controllers
         [TearDown]
         public void TearDown()
         {
-            _connection?.Dispose();
+            _database?.Dispose();
         }
 
-        private ApplicationDbContext CreateContext() => new ApplicationDbContext(_options);
+        private ApplicationDbContext CreateContext() => _database.CreateContext();
 
         private Preview CreateSamplePreview(
             string token = "test-token-123",

@@ -13,6 +13,8 @@ using Involver.Pages.Functions;
 using Involver.Pages.Preview;
 using Involver.Services;
 
+using InvolverTest.Infrastructure;
+
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +22,6 @@ using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.Routing;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -35,24 +36,13 @@ namespace InvolverTest.Pages
     [TestFixture]
     public class PreviewPagesTests
     {
-        private SqliteConnection _connection = null!;
-        private DbContextOptions<ApplicationDbContext> _options = null!;
+        private SqliteTestDatabase _database = null!;
         private PasswordHasher<Preview> _passwordHasher = null!;
 
         [SetUp]
         public void SetUp()
         {
-            _connection = new SqliteConnection("DataSource=:memory:");
-            _connection.Open();
-            // SQL Server 的函式，SQLite 沒有：nvarchar 每個字元 2 個位元組
-            _connection.CreateFunction("DATALENGTH", (string? text) => text == null ? (long?)null : text.Length * 2L);
-
-            _options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseSqlite(_connection)
-                .Options;
-
-            using var context = new ApplicationDbContext(_options);
-            context.Database.EnsureCreated();
+            _database = new SqliteTestDatabase();
 
             _passwordHasher = new PasswordHasher<Preview>();
         }
@@ -60,10 +50,10 @@ namespace InvolverTest.Pages
         [TearDown]
         public void TearDown()
         {
-            _connection?.Dispose();
+            _database?.Dispose();
         }
 
-        private ApplicationDbContext CreateContext() => new ApplicationDbContext(_options);
+        private ApplicationDbContext CreateContext() => _database.CreateContext();
 
         /// <summary>
         /// 建立試閱的總量上限
