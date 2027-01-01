@@ -170,7 +170,8 @@ namespace InvolverTest.Areas.Identity
             return _browser.SendAsync(async r =>
             {
                 var page = r.Attach(new ExternalLoginModel(
-                    r.SignInManager, r.UserManager, NullLogger<ExternalLoginModel>.Instance, _accountEmails, Substitute.For<IProfileSetupService>(), CreateConfiguration()));
+                    r.SignInManager, r.UserManager, NullLogger<ExternalLoginModel>.Instance, _accountEmails, Substitute.For<IProfileSetupService>(),
+                    new UserAccountService(r.Context, r.UserManager), CreateConfiguration()));
                 page.Input = new ExternalLoginModel.InputModel { Email = email };
                 return (await page.OnPostConfirmationAsync("/", CancellationToken.None), GetErrors(page));
             });

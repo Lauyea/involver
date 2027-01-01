@@ -127,6 +127,7 @@ namespace InvolverTest.Areas.Identity
             NullLogger<ExternalLoginModel>.Instance,
             Substitute.For<IAccountEmailService>(),
             Substitute.For<IProfileSetupService>(),
+            new UserAccountService(request.Context, request.UserManager),
             new ConfigurationBuilder().AddInMemoryCollection([new(RegistrationSettings.EnabledKey, "true")]).Build()));
     }
 }

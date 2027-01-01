@@ -49,6 +49,7 @@ namespace InvolverTest.Areas.Identity
 
         [TestCase("deleted-abc@example.test")]
         [TestCase("Deleted-abc@example.test")]
+        [TestCase("'deleted-abc@example.test")]
         public async Task OnPostConfirmationAsync_WithReservedUserName_ReturnsErrorAndCreatesNoAccount(string email)
         {
             _browser.ReturnFromExternalLogin(Provider, "google-key");
@@ -72,6 +73,49 @@ namespace InvolverTest.Areas.Identity
             var userName = await RegisterAsync($"{new string('a', 64)}@example.test");
 
             Assert.That(userName, Is.EqualTo(new string('a', Parameters.UserNameLength)));
+        }
+
+        [Test]
+        public async Task OnPostConfirmationAsync_WhenUserNameIsTaken_AddsNumber()
+        {
+            await RegisterAsync("amy@example.test");
+
+            var userName = await RegisterAsync("AMY@other.test");
+
+            Assert.That(userName, Does.Match("^AMY[0-9]{4,}$"));
+        }
+
+        /// <summary>
+        /// 加上數字後不能變成系統保留的開頭，否則會員無法註冊
+        /// </summary>
+        [Test]
+        public async Task OnPostConfirmationAsync_WhenNameBeforeReservedPrefixIsTaken_CreatesAccount()
+        {
+            await RegisterAsync("deleted@example.test");
+
+            var userName = await RegisterAsync("deleted@other.test");
+
+            Assert.That(userName, Does.Match("^deleted[0-9]{4,}$"));
+        }
+
+        [Test]
+        public async Task OnPostConfirmationAsync_WhenLongUserNameIsTaken_StaysWithinLimit()
+        {
+            var name = new string('a', 64);
+            await RegisterAsync($"{name}@example.test");
+
+            var userName = await RegisterAsync($"{name}@other.test");
+
+            Assert.That(userName, Does.Match("^a+[0-9]{4,}$"));
+            Assert.That(userName, Has.Length.EqualTo(Parameters.UserNameLength));
+        }
+
+        [TestCase("o'brien@example.test", "obrien")]
+        [TestCase("amy+tag@example.test", "amy+tag")]
+        [TestCase("'!#@example.test", "user")]
+        public async Task OnPostConfirmationAsync_WithSpecialCharacters_KeepsOnlyAllowedCharacters(string email, string expected)
+        {
+            Assert.That(await RegisterAsync(email), Is.EqualTo(expected));
         }
 
         /// <summary>
@@ -104,6 +148,7 @@ namespace InvolverTest.Areas.Identity
             NullLogger<ExternalLoginModel>.Instance,
             Substitute.For<IAccountEmailService>(),
             Substitute.For<IProfileSetupService>(),
+            new UserAccountService(request.Context, request.UserManager),
             new ConfigurationBuilder().AddInMemoryCollection([new(RegistrationSettings.EnabledKey, "true")]).Build()));
     }
 }

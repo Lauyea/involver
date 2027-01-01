@@ -5,7 +5,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
@@ -36,6 +35,7 @@ namespace Involver.Areas.Identity.Pages.Account
         private readonly UserManager<InvolverUser> _userManager;
         private readonly IAccountEmailService _accountEmails;
         private readonly IProfileSetupService _profileSetup;
+        private readonly IUserAccountService _userAccountService;
         private readonly ILogger<ExternalLoginModel> _logger;
         private readonly IConfiguration _configuration;
 
@@ -45,6 +45,7 @@ namespace Involver.Areas.Identity.Pages.Account
             ILogger<ExternalLoginModel> logger,
             IAccountEmailService accountEmails,
             IProfileSetupService profileSetup,
+            IUserAccountService userAccountService,
             IConfiguration configuration)
         {
             _signInManager = signInManager;
@@ -52,6 +53,7 @@ namespace Involver.Areas.Identity.Pages.Account
             _logger = logger;
             _accountEmails = accountEmails;
             _profileSetup = profileSetup;
+            _userAccountService = userAccountService;
             _configuration = configuration;
         }
 
@@ -168,15 +170,9 @@ namespace Involver.Areas.Identity.Pages.Account
 
             if (ModelState.IsValid)
             {
-                //只取@前字串的作為用戶名
-                string pattern = @"@\S+$";
-                string userNameWithoutAddress = Regex.Replace(Input.Email, pattern, String.Empty);
-                // 使用者在這一頁不能改用戶名，超過上限時截短，不當成錯誤
-                if (userNameWithoutAddress.Length > Parameters.UserNameLength)
-                {
-                    userNameWithoutAddress = userNameWithoutAddress[..Parameters.UserNameLength];
-                }
-                if (UserAccountService.IsReservedUserName(userNameWithoutAddress))
+                // 使用者在這一頁不能改用戶名，所以撞名或太長時自動調整，不當成錯誤
+                var userName = await _userAccountService.CreateUserNameFromEmailAsync(Input.Email, cancellationToken);
+                if (UserAccountService.GetNewUserNameError(userName) != null)
                 {
                     ModelState.AddModelError("Input.Email", $"用戶名取自 Email 的 @ 前面，「{UserAccountService.DeletedUserNamePrefix}」開頭的用戶名由系統保留。請改用其他 Email，或到註冊頁自己取用戶名。");
                     LoginProvider = info.LoginProvider;
@@ -186,7 +182,7 @@ namespace Involver.Areas.Identity.Pages.Account
 
                 // Google 已經驗證過、而且跟填寫的相同的 Email，直接視為已驗證，不用再寄驗證信
                 var emailVerifiedByProvider = ExternalLoginClaims.IsVerifiedEmail(info.Principal, Input.Email);
-                var user = new InvolverUser { UserName = userNameWithoutAddress, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider, CreatedAt = DateTime.UtcNow };
+                var user = new InvolverUser { UserName = userName, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider, CreatedAt = DateTime.UtcNow };
                 var result = await _userManager.CreateAsync(user);
                 if (result.Succeeded)
                 {
