@@ -458,16 +458,7 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
         await votingEndService.EndDueInNovelAsync(episode.NovelID, DateTime.UtcNow, cancellationToken);
         var votings = await Context.Votings
             .Where(v => v.EpisodeID == id)
-            .OrderBy(v => v.VotingID)
-            .Select(v => new
-            {
-                Voting = v,
-                // 被撤銷的票不算票數
-                Options = v.NormalOptions
-                    .OrderBy(o => o.NormalOptionID)
-                    .Select(o => new OptionTally(o.NormalOptionID, o.Content, o.Votes.Count(x => x.RevokedAt == null), o.TotalCoins))
-                    .ToList()
-            })
+            .SelectExport()
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
@@ -507,42 +498,13 @@ VotingEndService votingEndService) : DI_BasePageModel(context, authorizationServ
             sb.AppendLine();
 
             // 一則評論最多一場投票
-            if (votings.FirstOrDefault(v => v.Voting.CommentID == comment.CommentID) is { } commentVoting)
-            {
-                sb.AppendLine("#### 投票");
-                sb.AppendLine();
-                sb.AppendLine(MarkdownExportHelper.FormatVoting(converter, commentVoting.Voting, commentVoting.Options));
-                sb.AppendLine();
-            }
-
-            // 安價另外列出（Issue #403），不和一般回覆混在一起
-            var hasAnka = ankaSummaries.TryGetValue(comment.CommentID, out var ankaSummary);
-            if (hasAnka)
-            {
-                var ankas = messages.Where(m => m.CommentID == comment.CommentID && m.IsAnka);
-                sb.AppendLine("#### 安價");
-                sb.AppendLine();
-                sb.AppendLine(MarkdownExportHelper.FormatAnka(converter, ankaSummary, ankas));
-                sb.AppendLine();
-            }
-
-            // 找出屬於此 comment 的 messages
-            var relatedMessages = messages
-                .Where(m => m.CommentID == comment.CommentID && !(hasAnka && m.IsAnka))
-                .OrderBy(m => m.UpdateTime)
-                .ToList();
-
-            if (relatedMessages.Count != 0)
-            {
-                sb.AppendLine("#### 回覆");
-                sb.AppendLine();
-                foreach (var message in relatedMessages)
-                {
-                    sb.AppendLine($"- {MarkdownExportHelper.FormatReply(converter, message)}");
-                }
-
-                sb.AppendLine();
-            }
+            MarkdownExportHelper.AppendCommentDetails(
+                sb,
+                converter,
+                headingLevel: 4,
+                votings.FirstOrDefault(v => v.Voting.CommentID == comment.CommentID),
+                ankaSummaries.GetValueOrDefault(comment.CommentID),
+                [.. messages.Where(m => m.CommentID == comment.CommentID)]);
 
             sb.AppendLine("---");
             sb.AppendLine();

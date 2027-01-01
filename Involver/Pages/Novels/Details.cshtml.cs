@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -39,7 +40,8 @@ ISeriesService seriesService,
 ISideStoryService sideStoryService,
 ICharacterRecruitmentService recruitmentService,
 IRelatedContentService relatedContentService,
-INovelMemberService memberService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
+INovelMemberService memberService,
+INovelExportService exportService) : DI_BasePageModel(context, authorizationService, userManager, achievementService), IHasPageMeta
 {
     public Novel Novel { get; set; }
 
@@ -406,6 +408,12 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
             menu.Add(ContentMenuItem.Edit(Url.Page("./Edit", new { id = Novel.NovelID })));
         }
 
+        // OnGetMarkdownAsync 只允許作者本人，管理者看不到這個項目
+        if (UserId != null && Novel.ProfileID == UserId && !StatusNotice.IsDeleted)
+        {
+            menu.Add(new ContentMenuItem { Label = "匯出 Markdown", Icon = "fa-file-arrow-down", Url = Url.Page("./Details", "Markdown", new { id = Novel.NovelID }) });
+        }
+
         // 沒有用到成員的公開作品不顯示成員按鈕，作者從選單邀請第一位成員
         var memberCount = await memberService.GetMemberCountAsync(Novel.NovelID, UserId, cancellationToken);
         CanViewMembers = memberCount != null;
@@ -489,6 +497,37 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
         await Context.SaveChangesAsync(cancellationToken);
 
         return RedirectToPage("./Index");
+    }
+
+    /// <summary>
+    /// 作者把整部作品匯出成一個 Markdown 檔，包含所有人的評論（Issue #396）
+    /// </summary>
+    /// <param name="id">小說 ID</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>檔案；看不到作品時 404，不是作者本人時 403</returns>
+    public async Task<IActionResult> OnGetMarkdownAsync(int id, CancellationToken cancellationToken)
+    {
+        var userId = UserManager.GetUserId(User);
+        var novel = await Context.Novels
+            .WhereReadable(User.ToContentViewer(userId))
+            .Where(n => n.NovelID == id)
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (novel == null)
+        {
+            return NotFound();
+        }
+
+        if (userId == null || novel.ProfileID != userId)
+        {
+            return Forbid();
+        }
+
+        var markdown = await exportService.ExportAsync(novel, cancellationToken);
+        return File(
+            Encoding.UTF8.GetBytes(markdown),
+            "text/markdown; charset=utf-8",
+            CharacterCardFormat.FileName($"{novel.Title}-匯出", "md"));
     }
 
     public IActionResult OnGetEpisodes(int novelId, int pageIndex)
