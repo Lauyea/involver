@@ -1,48 +1,35 @@
-using System.Linq;
-using System.Security.Claims;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
-using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
 
 using Involver.Authorization.Article;
 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authorization.Infrastructure;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
-
-using NSubstitute;
 
 using NUnit.Framework;
 
 namespace InvolverTest.Authorization
 {
     /// <summary>
-    /// 文章、公告與意見回饋的編輯與刪除授權。三個 handler 一起註冊，和網站實際的判斷一致
+    /// 文章的擁有者。共用規則用一般文章檢查擁有者 handler 單獨的判斷；
+    /// 公告與意見回饋的編輯與刪除把三個 handler 一起註冊，和網站實際的判斷一致
     /// </summary>
     [TestFixture]
-    public class ArticleIsOwnerAuthorizationHandlerTests
+    public class ArticleIsOwnerAuthorizationHandlerTests : OwnerAuthorizationHandlerTestsBase<Article>
     {
-        private const string OwnerId = "owner";
-        private const string OtherId = "other";
-
         private ServiceProvider _provider = null!;
         private IAuthorizationService _authorizationService = null!;
 
         [SetUp]
         public void SetUp()
         {
-            var userManager = Substitute.For<UserManager<InvolverUser>>(
-                Substitute.For<IUserStore<InvolverUser>>(), null, null, null, null, null, null, null, null);
-            userManager.GetUserId(Arg.Any<ClaimsPrincipal>())
-                .Returns(call => call.Arg<ClaimsPrincipal>().FindFirstValue(ClaimTypes.NameIdentifier));
-
             var services = new ServiceCollection();
             services.AddLogging();
             services.AddAuthorization();
-            services.AddSingleton<IAuthorizationHandler>(new ArticleIsOwnerAuthorizationHandler(userManager));
+            services.AddSingleton<IAuthorizationHandler>(CreateHandler());
             services.AddSingleton<IAuthorizationHandler, ArticleAdministratorsAuthorizationHandler>();
             services.AddSingleton<IAuthorizationHandler, ArticleManagerAuthorizationHandler>();
             _provider = services.BuildServiceProvider();
@@ -54,6 +41,12 @@ namespace InvolverTest.Authorization
         {
             _provider.Dispose();
         }
+
+        protected override IAuthorizationHandler CreateHandler() => new ArticleIsOwnerAuthorizationHandler(CreateUserManager());
+
+        protected override Article CreateResource(string ownerId) => new Article { Title = "標題", Content = "內容", ProfileID = ownerId };
+
+        protected override Article CreateResourceOfBannedOwner() => new Article { Title = "標題", Content = "內容", ProfileID = OwnerId, Profile = CreateBannedOwner() };
 
         // 發布者目前要有文章管理角色；文章管理員可以管理所有公告；其他管理角色不算
         [TestCase(OwnerId, null, false)]
@@ -90,9 +83,7 @@ namespace InvolverTest.Authorization
         private async Task AssertUpdateAndDeleteAsync(ArticleType type, string userId, string? role, bool expected)
         {
             var article = new Article { Title = "標題", Content = "內容", ProfileID = OwnerId, Type = type };
-            var claims = new[] { new Claim(ClaimTypes.NameIdentifier, userId) }
-                .Concat(role == null ? [] : [new Claim(ClaimTypes.Role, role)]);
-            var user = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test"));
+            var user = CreateUser(userId, role);
 
             foreach (OperationAuthorizationRequirement operation in new[] { ArticleOperations.Update, ArticleOperations.Delete })
             {
