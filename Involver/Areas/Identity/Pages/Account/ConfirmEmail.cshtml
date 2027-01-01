@@ -9,7 +9,7 @@
     <div class="feed-empty">
         <div class="feed-empty__icon"><i class="fas fa-circle-check" aria-hidden="true"></i></div>
         <h1 class="feed-empty__title">@(Model.WasAlreadyConfirmed ? "這個 Email 已經驗證過了" : "Email 驗證完成")</h1>
-        <p class="feed-empty__text">現在可以登入 Involver，開始閱讀與創作。</p>
+        <p class="feed-empty__text">@(Model.IsProfileMissing ? "不過你的個人資料還沒有建立完成。請先登入，系統會再建立一次。" : "現在可以登入 Involver，開始閱讀與創作。")</p>
         <div class="d-flex flex-wrap justify-content-center gap-2">
             <a asp-page="./Login" class="btn btn-primary btn-lg px-4">登入</a>
         </div>

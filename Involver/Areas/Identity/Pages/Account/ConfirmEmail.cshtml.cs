@@ -17,10 +17,12 @@ namespace Involver.Areas.Identity.Pages.Account;
 /// </summary>
 /// <param name="userManager">驗證 Email</param>
 /// <param name="profileSetup">建立 Profile（已經有就不重複建立）</param>
+/// <param name="logger">記錄建立 Profile 失敗</param>
 [AllowAnonymous]
 public class ConfirmEmailModel(
     UserManager<InvolverUser> userManager,
-    IProfileSetupService profileSetup) : PageModel
+    IProfileSetupService profileSetup,
+    ILogger<ConfirmEmailModel> logger) : PageModel
 {
     /// <summary>
     /// Email 是否已經完成驗證（這次驗證成功，或之前就驗證過）。
@@ -33,14 +35,21 @@ public class ConfirmEmailModel(
     public bool WasAlreadyConfirmed { get; private set; }
 
     /// <summary>
+    /// Email 驗證成功，但是 Profile 沒有建立。登入時會再建立一次
+    /// </summary>
+    public bool IsProfileMissing { get; private set; }
+
+    /// <summary>
     /// 驗證 Email。
     /// </summary>
     /// <param name="userId">帳號 ID</param>
     /// <param name="code">Base64Url 編碼的驗證碼</param>
-    /// <param name="cancellationToken">取消權杖</param>
+    /// <param name="cancellationToken">取消權杖。只在開始前檢查，驗證之後的步驟要做完</param>
     /// <returns>驗證結果頁面</returns>
     public async Task<IActionResult> OnGetAsync(string userId, string code, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (userId == null || code == null)
         {
             return RedirectToPage("/Index");
@@ -77,8 +86,19 @@ public class ConfirmEmailModel(
             return Page();
         }
 
-        await profileSetup.EnsureProfileAsync(user, cancellationToken);
         IsConfirmed = true;
+        try
+        {
+            // 驗證結果已經存檔，使用者離開頁面也要把 Profile 建立完，所以不跟著 request 取消
+            await profileSetup.EnsureProfileAsync(user, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            // 連結不能再用一次，顯示錯誤頁會讓使用者以為驗證失敗
+            logger.LogError(ex, "Failed to create the profile for user {UserId} after email confirmation.", user.Id);
+            IsProfileMissing = true;
+        }
+
         return Page();
     }
 }

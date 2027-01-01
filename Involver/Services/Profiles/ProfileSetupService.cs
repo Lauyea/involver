@@ -14,10 +14,11 @@ public interface IProfileSetupService
     /// <summary>
     /// 帳號還沒有 Profile 時建立 Profile，並發 <see cref="ProfileSetupService.SignUpBonus"/> 虛擬 In 幣；已經有 Profile 時不做任何事。
     /// 驗證連結被點兩次、外部登入註冊都會呼叫，所以不能重複建立或重複發獎勵。
+    /// 建立失敗時丟出例外，由呼叫端記錄並告訴使用者
     /// </summary>
     /// <param name="user">已完成 Email 驗證的帳號</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>這次有建立 Profile 時為 <c>true</c></returns>
+    /// <returns>這次有建立 Profile 時為 <c>true</c>；之前或另一個請求已經建立時為 <c>false</c></returns>
     Task<bool> EnsureProfileAsync(InvolverUser user, CancellationToken cancellationToken = default);
 }
 
@@ -76,11 +77,18 @@ public class ProfileSetupService(
         }
         catch (DbUpdateException ex)
         {
-            // 驗證連結幾乎同時被點兩次時，另一個 request 已經建立了 Profile
-            logger.LogWarning(ex, "Profile for user {UserId} was not created; it may have been created by another request.", user.Id);
             // 只移除這次加入的實體，不影響同一個 request 裡 UserManager 追蹤的帳號
             context.Entry(profile.Missions).State = EntityState.Detached;
             context.Entry(profile).State = EntityState.Detached;
+
+            // 驗證連結幾乎同時被點兩次時，另一個 request 已經建立了 Profile。
+            // 用查詢確認，不看資料庫的錯誤代碼：用戶名和別人重複也是唯一鍵衝突，但這個帳號還是沒有 Profile
+            if (!await context.Profiles.AnyAsync(p => p.ProfileID == user.Id, cancellationToken))
+            {
+                throw;
+            }
+
+            logger.LogInformation(ex, "Profile for user {UserId} was already created by another request.", user.Id);
             return false;
         }
     }
