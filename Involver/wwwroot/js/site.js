@@ -264,8 +264,6 @@ const initAchievementGiveaway = () => {
 
 document.addEventListener('DOMContentLoaded', initAchievementGiveaway);
 
-// Facebook SDK 只在有分享按鈕（.fb-share-button）的頁面由該頁自行載入，不在每一頁都下載
-
 /**
  * 頁首的搜尋選單：Google 自訂搜尋的腳本約 200 KB，滑鼠移到搜尋按鈕、取得焦點或打開選單時才載入。
  * 腳本載入後會把選單裡的 .gcse-search 換成搜尋框，完成後把焦點移到輸入框
@@ -508,15 +506,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // 從分享連結進來的讀者（Issue #298）
     createShareVisitAsync();
 
-    // --- 3. UI 通用邏輯 (Loading, Nav, GoTop) ---
-    const loadingElement = document.getElementById('loading');
+    // --- 3. UI 通用邏輯 (Nav, GoTop) ---
     const goTopButton = document.getElementById('gotop');
     const topHeadNav = document.querySelector('#TopHead nav');
-
-    // 隱藏載入畫面
-    if (loadingElement) {
-        loadingElement.style.display = 'none';
-    }
 
     // 啟用通用 Bootstrap Tooltips
     const commonTooltips = document.querySelectorAll('[data-bs-toggle="tooltip"]');
