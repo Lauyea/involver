@@ -6,6 +6,7 @@ namespace DataAccess.Services.RoutineWork
 {
     /// <summary>
     /// 排程步驟用的交易：同名的步驟一次只有一個在執行。
+    /// 整個交易是一個重試單位：排程的連線設定了暫時性錯誤的重試，EF Core 不允許在執行策略之外自己開交易。
     /// 每日排程會補做每週、每月排程漏掉的步驟，兩邊可能在同一時間開始；手動重跑也可能遇到計時器觸發。
     /// </summary>
     public static class RoutineTransaction
@@ -16,26 +17,32 @@ namespace DataAccess.Services.RoutineWork
         private const int LockTimeoutMilliseconds = 60_000;
 
         /// <summary>
-        /// 在交易中執行步驟。取得鎖之後才執行，所以步驟裡「做過了嗎」的判斷看得到另一次執行的結果
+        /// 在交易中執行步驟。取得鎖之後才執行，所以步驟裡「做過了嗎」的判斷看得到另一次執行的結果。
+        /// 遇到暫時性錯誤時整個步驟從頭再做一次；提交時斷線、不知道有沒有成功時也會再做，靠同一個判斷避免重複
         /// </summary>
         /// <typeparam name="TResult">步驟的結果</typeparam>
         /// <param name="context">資料庫內容（步驟開始前會清掉追蹤中的實體）</param>
         /// <param name="lockName">鎖的名稱，相同名稱的步驟不會同時執行</param>
-        /// <param name="operation">步驟內容</param>
+        /// <param name="operation">步驟內容，可能執行不只一次</param>
         /// <param name="cancellationToken">取消權杖</param>
         /// <returns>步驟的結果</returns>
-        public static async Task<TResult> ExecuteAsync<TResult>(
+        public static Task<TResult> ExecuteAsync<TResult>(
             ApplicationDbContext context,
             string lockName,
             Func<CancellationToken, Task<TResult>> operation,
             CancellationToken cancellationToken = default)
         {
-            context.ChangeTracker.Clear();
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            await AcquireLockAsync(context, lockName, cancellationToken);
-            var result = await operation(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return result;
+            return context.Database.CreateExecutionStrategy().ExecuteAsync(
+                async token =>
+                {
+                    context.ChangeTracker.Clear();
+                    await using var transaction = await context.Database.BeginTransactionAsync(token);
+                    await AcquireLockAsync(context, lockName, token);
+                    var result = await operation(token);
+                    await transaction.CommitAsync(token);
+                    return result;
+                },
+                cancellationToken);
         }
 
         /// <summary>

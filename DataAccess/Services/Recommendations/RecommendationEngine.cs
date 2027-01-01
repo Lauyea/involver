@@ -129,13 +129,21 @@ namespace DataAccess.Services.Recommendations
 
             var relatedRows = BuildRelatedRows(corpus, active.Version, computedAt);
 
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            await context.UserRecommendations.ExecuteDeleteAsync(cancellationToken);
-            await context.RelatedContents.ExecuteDeleteAsync(cancellationToken);
-            context.UserRecommendations.AddRange(rows);
-            context.RelatedContents.AddRange(relatedRows);
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            // 排程的連線有重試：遇到暫時性錯誤時，刪除與寫入整段重做
+            await context.Database.CreateExecutionStrategy().ExecuteAsync(
+                async token =>
+                {
+                    context.ChangeTracker.Clear();
+                    await using var transaction = await context.Database.BeginTransactionAsync(token);
+                    await context.UserRecommendations.ExecuteDeleteAsync(token);
+                    await context.RelatedContents.ExecuteDeleteAsync(token);
+                    context.UserRecommendations.AddRange(rows);
+                    context.RelatedContents.AddRange(relatedRows);
+                    // 不把資料庫產生的 ID 寫回物件，重做時才能再新增一次
+                    await context.SaveChangesAsync(acceptAllChangesOnSuccess: false, token);
+                    await transaction.CommitAsync(token);
+                },
+                cancellationToken);
             context.ChangeTracker.Clear();
 
             return new RecommendationRunResult(users, rows.Count, active.Version, computedAt, relatedRows.Count);

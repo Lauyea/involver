@@ -12,6 +12,7 @@ using DataAccess.Models.NovelModel;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace InvolverTest.Infrastructure
 {
@@ -65,10 +66,82 @@ namespace InvolverTest.Infrastructure
             return new TestDbContext(options);
         }
 
+        /// <summary>
+        /// 建立有重試的 DbContext，和排程的連線一樣不允許在執行策略之外自己開交易。第一次提交時模擬暫時性錯誤
+        /// </summary>
+        /// <param name="committed">true：資料已經提交才斷線；false：提交前斷線，交易會回復</param>
+        /// <returns>DbContext</returns>
+        public ApplicationDbContext CreateContextWithTransientCommitFailure(bool committed)
+        {
+            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseSqlite(_connection, sqlite => sqlite.ExecutionStrategy(dependencies => new TransientRetryStrategy(dependencies)))
+                .AddInterceptors(new FailFirstCommitInterceptor(committed))
+                .Options;
+            return new TestDbContext(options);
+        }
+
         /// <inheritdoc />
         public void Dispose()
         {
             _connection.Dispose();
+        }
+
+        /// <summary>
+        /// 模擬的暫時性錯誤
+        /// </summary>
+        private sealed class TransientException() : Exception("模擬的暫時性錯誤");
+
+        /// <summary>
+        /// 遇到模擬的暫時性錯誤時立即重試
+        /// </summary>
+        /// <param name="dependencies">執行策略的相依物件</param>
+        private sealed class TransientRetryStrategy(ExecutionStrategyDependencies dependencies)
+            : ExecutionStrategy(dependencies, maxRetryCount: 2, maxRetryDelay: TimeSpan.FromMilliseconds(1))
+        {
+            /// <inheritdoc />
+            protected override bool ShouldRetryOn(Exception exception) => exception is TransientException;
+        }
+
+        /// <summary>
+        /// 第一次提交時丟出暫時性錯誤
+        /// </summary>
+        /// <param name="committed">是否在提交之後才丟</param>
+        private sealed class FailFirstCommitInterceptor(bool committed) : DbTransactionInterceptor
+        {
+            private bool _failed;
+
+            /// <inheritdoc />
+            public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+                DbTransaction transaction,
+                TransactionEventData eventData,
+                InterceptionResult result,
+                CancellationToken cancellationToken = default)
+            {
+                FailOnce(when: !committed);
+                return base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
+            }
+
+            /// <inheritdoc />
+            public override Task TransactionCommittedAsync(
+                DbTransaction transaction,
+                TransactionEndEventData eventData,
+                CancellationToken cancellationToken = default)
+            {
+                FailOnce(when: committed);
+                return base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+            }
+
+            /// <summary>
+            /// 只在第一次丟出暫時性錯誤
+            /// </summary>
+            private void FailOnce(bool when)
+            {
+                if (when && !_failed)
+                {
+                    _failed = true;
+                    throw new TransientException();
+                }
+            }
         }
 
         /// <summary>

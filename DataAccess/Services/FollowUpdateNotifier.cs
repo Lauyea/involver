@@ -109,62 +109,69 @@ namespace DataAccess.Services
             var createdLocal = ToLocal(nowUtc);
             var freshIds = fresh.Select(x => x.Episode.EpisodeID).ToHashSet();
             var characters = await LoadScheduledCharactersAsync(freshIds, cancellationToken);
-            var notifications = 0;
 
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            foreach (var item in items)
-            {
-                var episode = item.Episode;
-                if (!await TryMarkEpisodeAsync(episode.EpisodeID, nowUtc, cancellationToken) || !freshIds.Contains(episode.EpisodeID))
+            // 排程的連線有重試：遇到暫時性錯誤時整個交易重做。上一次其實已經提交時，條件式更新改不到資料，不會再通知
+            return await context.Database.CreateExecutionStrategy().ExecuteAsync(
+                async token =>
                 {
-                    continue;
-                }
-
-                var url = $"/Episodes/Details?id={episode.EpisodeID}";
-                var novelTitle = NotificationBuilder.Encode(episode.NovelTitle);
-                var sent = new HashSet<string> { episode.AuthorId };
-
-                // 私人房間只通知成員：追蹤作者的人與離開的成員看不到（Issue #396）
-                bool CanReceive(string profileId) => audience.Includes(episode.NovelID, profileId);
-
-                // 投票者優先：收到的是「依投票結果寫成」，不是一般的新章節通知
-                if (bases.TryGetValue(episode.EpisodeID, out var basis))
-                {
-                    foreach (var voterId in basis.VoterIds.Where(CanReceive).Where(sent.Add))
+                    DetachPendingNotifications();
+                    var notifications = 0;
+                    await using var transaction = await context.Database.BeginTransactionAsync(token);
+                    foreach (var item in items)
                     {
-                        context.Notifications.Add(NotificationBuilder.Create(
-                            voterId, NotificationType.NewEpisode, $"依你參與的投票結果，寫成了《{novelTitle}》的下一集", episode.Title, url, episode.AuthorId, createdLocal));
-                        notifications++;
+                        var episode = item.Episode;
+                        if (!await TryMarkEpisodeAsync(episode.EpisodeID, nowUtc, token) || !freshIds.Contains(episode.EpisodeID))
+                        {
+                            continue;
+                        }
+
+                        var url = $"/Episodes/Details?id={episode.EpisodeID}";
+                        var novelTitle = NotificationBuilder.Encode(episode.NovelTitle);
+                        var sent = new HashSet<string> { episode.AuthorId };
+
+                        // 私人房間只通知成員：追蹤作者的人與離開的成員看不到（Issue #396）
+                        bool CanReceive(string profileId) => audience.Includes(episode.NovelID, profileId);
+
+                        // 投票者優先：收到的是「依投票結果寫成」，不是一般的新章節通知
+                        if (bases.TryGetValue(episode.EpisodeID, out var basis))
+                        {
+                            foreach (var voterId in basis.VoterIds.Where(CanReceive).Where(sent.Add))
+                            {
+                                context.Notifications.Add(NotificationBuilder.Create(
+                                    voterId, NotificationType.NewEpisode, $"依你參與的投票結果，寫成了《{novelTitle}》的下一集", episode.Title, url, episode.AuthorId, createdLocal));
+                                notifications++;
+                            }
+                        }
+
+                        var followers = novelFollowers.GetValueOrDefault(episode.NovelID, [])
+                            .Concat(authorFollowers.GetValueOrDefault(episode.AuthorId, []));
+                        foreach (var followerId in followers.Where(CanReceive).Where(sent.Add))
+                        {
+                            context.Notifications.Add(NotificationBuilder.Create(
+                                followerId, NotificationType.NewEpisode, $"發布了《{novelTitle}》的新章節", episode.Title, url, episode.AuthorId, createdLocal));
+                            notifications++;
+                        }
+
+                        // 原創角色出場是另一件事，追蹤者同時是原創者時兩則都收。文字和網站端的 NotificationSetter.ForCharacterAppearedAsync 相同
+                        foreach (var character in characters[episode.EpisodeID].Where(c => c.CreatorId != episode.AuthorId && CanReceive(c.CreatorId)))
+                        {
+                            context.Notifications.Add(NotificationBuilder.Create(
+                                character.CreatorId,
+                                NotificationType.CharacterSubmission,
+                                $"你原創的角色〈{NotificationBuilder.Encode(character.Name)}〉在〈{NotificationBuilder.Encode(episode.Title)}〉出場了。",
+                                null,
+                                url,
+                                episode.AuthorId,
+                                createdLocal));
+                            notifications++;
+                        }
                     }
-                }
 
-                var followers = novelFollowers.GetValueOrDefault(episode.NovelID, [])
-                    .Concat(authorFollowers.GetValueOrDefault(episode.AuthorId, []));
-                foreach (var followerId in followers.Where(CanReceive).Where(sent.Add))
-                {
-                    context.Notifications.Add(NotificationBuilder.Create(
-                        followerId, NotificationType.NewEpisode, $"發布了《{novelTitle}》的新章節", episode.Title, url, episode.AuthorId, createdLocal));
-                    notifications++;
-                }
-
-                // 原創角色出場是另一件事，追蹤者同時是原創者時兩則都收。文字和網站端的 NotificationSetter.ForCharacterAppearedAsync 相同
-                foreach (var character in characters[episode.EpisodeID].Where(c => c.CreatorId != episode.AuthorId && CanReceive(c.CreatorId)))
-                {
-                    context.Notifications.Add(NotificationBuilder.Create(
-                        character.CreatorId,
-                        NotificationType.CharacterSubmission,
-                        $"你原創的角色〈{NotificationBuilder.Encode(character.Name)}〉在〈{NotificationBuilder.Encode(episode.Title)}〉出場了。",
-                        null,
-                        url,
-                        episode.AuthorId,
-                        createdLocal));
-                    notifications++;
-                }
-            }
-
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return (pending.Count, notifications);
+                    await context.SaveChangesAsync(token);
+                    await transaction.CommitAsync(token);
+                    return (pending.Count, notifications);
+                },
+                cancellationToken);
         }
 
         /// <summary>
@@ -221,38 +228,57 @@ namespace DataAccess.Services
 
             var createdLocal = ToLocal(nowUtc);
             var freshIds = fresh.Select(a => a.ArticleID).ToHashSet();
-            var marked = new List<(int ArticleId, string Title, string AuthorId)>();
-            var notifications = 0;
 
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-            foreach (var article in pending)
-            {
-                if (await TryMarkArticleAsync(article.ArticleID, nowUtc, cancellationToken) && freshIds.Contains(article.ArticleID))
+            // 排程的連線有重試：遇到暫時性錯誤時整個交易重做。上一次其實已經提交時，條件式更新改不到資料，不會再通知
+            return await context.Database.CreateExecutionStrategy().ExecuteAsync(
+                async token =>
                 {
-                    marked.Add((article.ArticleID, article.Title, article.ProfileID));
-                }
-            }
+                    DetachPendingNotifications();
+                    var notifications = 0;
+                    var marked = new List<(int ArticleId, string Title, string AuthorId)>();
 
-            foreach (var group in marked.GroupBy(a => a.AuthorId))
+                    await using var transaction = await context.Database.BeginTransactionAsync(token);
+                    foreach (var article in pending)
+                    {
+                        if (await TryMarkArticleAsync(article.ArticleID, nowUtc, token) && freshIds.Contains(article.ArticleID))
+                        {
+                            marked.Add((article.ArticleID, article.Title, article.ProfileID));
+                        }
+                    }
+
+                    foreach (var group in marked.GroupBy(a => a.AuthorId))
+                    {
+                        var articles = group.ToList();
+                        var (title, excerpt, url) = articles.Count == 1
+                            ? ($"發表了新文章《{NotificationBuilder.Encode(articles[0].Title)}》", (string?)null, $"/Articles/Details?id={articles[0].ArticleId}")
+                            : ($"發表了 {articles.Count} 篇新文章",
+                                string.Join("、", articles.Select(a => $"《{a.Title}》")),
+                                $"/Identity/Profile/Articles?id={Uri.EscapeDataString(group.Key)}");
+
+                        foreach (var followerId in authorFollowers.GetValueOrDefault(group.Key, []).Where(id => id != group.Key))
+                        {
+                            context.Notifications.Add(NotificationBuilder.Create(
+                                followerId, NotificationType.NewArticle, title, excerpt, url, group.Key, createdLocal));
+                            notifications++;
+                        }
+                    }
+
+                    await context.SaveChangesAsync(token);
+                    await transaction.CommitAsync(token);
+                    return (pending.Count, notifications);
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// 重做交易之前，丟掉上一次還沒寫入的通知，以及寫入後因為交易回復而不存在的通知，否則會和這次的一起寫進去或互相衝突
+        /// </summary>
+        private void DetachPendingNotifications()
+        {
+            foreach (var entry in context.ChangeTracker.Entries<Notification>().Where(e => e.State is EntityState.Added or EntityState.Unchanged).ToList())
             {
-                var articles = group.ToList();
-                var (title, excerpt, url) = articles.Count == 1
-                    ? ($"發表了新文章《{NotificationBuilder.Encode(articles[0].Title)}》", (string?)null, $"/Articles/Details?id={articles[0].ArticleId}")
-                    : ($"發表了 {articles.Count} 篇新文章",
-                        string.Join("、", articles.Select(a => $"《{a.Title}》")),
-                        $"/Identity/Profile/Articles?id={Uri.EscapeDataString(group.Key)}");
-
-                foreach (var followerId in authorFollowers.GetValueOrDefault(group.Key, []).Where(id => id != group.Key))
-                {
-                    context.Notifications.Add(NotificationBuilder.Create(
-                        followerId, NotificationType.NewArticle, title, excerpt, url, group.Key, createdLocal));
-                    notifications++;
-                }
+                entry.State = EntityState.Detached;
             }
-
-            await context.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return (pending.Count, notifications);
         }
 
         /// <summary>

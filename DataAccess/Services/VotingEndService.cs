@@ -4,6 +4,7 @@ using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace DataAccess.Services
 {
@@ -153,10 +154,33 @@ namespace DataAccess.Services
         /// <returns>這次呼叫結束了投票時為 true；已經被別的地方結束時為 false</returns>
         public async Task<bool> TryEndAsync(int votingId, DateTime endedAtUtc, DateTime nowUtc, CancellationToken cancellationToken = default)
         {
-            await using var ownTransaction = context.Database.CurrentTransaction == null
-                ? await context.Database.BeginTransactionAsync(cancellationToken)
-                : null;
+            if (context.Database.CurrentTransaction != null)
+            {
+                return await EndAndNotifyAsync(votingId, endedAtUtc, nowUtc, null, cancellationToken);
+            }
 
+            // 排程的連線有重試：遇到暫時性錯誤時整個交易重做。上一次其實已經提交時，條件式更新改不到資料，不會再通知
+            return await context.Database.CreateExecutionStrategy().ExecuteAsync(
+                async token =>
+                {
+                    await using var transaction = await context.Database.BeginTransactionAsync(token);
+                    return await EndAndNotifyAsync(votingId, endedAtUtc, nowUtc, transaction, token);
+                },
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// 在交易中結束投票並通知（見 <see cref="TryEndAsync"/>）
+        /// </summary>
+        /// <param name="votingId">投票 ID</param>
+        /// <param name="endedAtUtc">結束時間（UTC）</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="ownTransaction">自己開的交易，成功時由這裡提交；沿用呼叫端的交易時為 null</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>這次呼叫結束了投票時為 true</returns>
+        private async Task<bool> EndAndNotifyAsync(
+            int votingId, DateTime endedAtUtc, DateTime nowUtc, IDbContextTransaction? ownTransaction, CancellationToken cancellationToken)
+        {
             try
             {
                 var affected = await context.Votings
@@ -191,11 +215,11 @@ namespace DataAccess.Services
         }
 
         /// <summary>
-        /// 結束投票失敗時，丟掉還沒寫入的通知
+        /// 結束投票失敗時，丟掉還沒寫入的通知，以及寫入後因為交易回復而不存在的通知（提交時斷線），重做時才不會和新的衝突
         /// </summary>
         private void DetachPendingNotifications()
         {
-            foreach (var entry in context.ChangeTracker.Entries<Notification>().Where(e => e.State == EntityState.Added).ToList())
+            foreach (var entry in context.ChangeTracker.Entries<Notification>().Where(e => e.State is EntityState.Added or EntityState.Unchanged).ToList())
             {
                 entry.State = EntityState.Detached;
             }
