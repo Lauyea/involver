@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -48,69 +47,76 @@ namespace InvolverDailyWork
             var clock = new RoutineClock(DateTime.UtcNow, TimeZoneInfo.Local);
 
             // 每個步驟各自執行，其中一步失敗不會讓後面的步驟被跳過
-            var failedSteps = new List<string>();
+            var runner = new RoutineStepRunner(
+                nameof(InvolverDailyWork),
+                (stepName, exception) => RecordStepFailureAsync(stepName, exception, cancellationToken));
 
             // 寫入快照的同時把瀏覽數從 DailyView 扣掉。失敗時兩者都不做：瀏覽數會併入明天，但不會遺失
-            await RunStepAsync("Write daily snapshot", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Write daily snapshot", async token =>
             {
-                var result = await new DailySnapshotService(_context).WriteSnapshotAsync(clock.SnapshotDate, cancellationToken);
+                var result = await new DailySnapshotService(_context).WriteSnapshotAsync(clock.SnapshotDate, token);
                 _logger.LogInformation(result is null
-                    ? $"Daily snapshot of {clock.SnapshotDate:yyyy-MM-dd} already exists, nothing was written."
+                    ? $"Daily snapshot of {clock.SnapshotDate:yyyy-MM-dd} already exists."
                     : $"Write daily snapshot of {clock.SnapshotDate:yyyy-MM-dd}, {result.ContentCount} content rows were inserted.");
-            });
+            }, cancellationToken);
 
-            await RunStepAsync("Reset daily login mission", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Reset daily login mission", async token =>
             {
-                int missionRows = await new MissionResetService(_context).ResetDailyAsync(clock.TodayStartUtc, cancellationToken);
+                int missionRows = await new MissionResetService(_context).ResetDailyAsync(clock.TodayStartUtc, token);
                 _logger.LogInformation($"Reset daily login mission, {missionRows} rows were updated");
-            });
+            }, cancellationToken);
 
-            await RunStepAsync("Delete old view records", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Delete old view records", async token =>
             {
                 int deletedViewRows = await DeleteOldViewRecordsAsync(DateTime.Now.AddDays(Parameters.ViewRecordDays));
                 _logger.LogInformation($"Delete old view records, {deletedViewRows} rows were deleted.");
-            });
+            }, cancellationToken);
 
-            await RunStepAsync("Delete old recommendation impressions", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Delete old recommendation impressions", async token =>
             {
                 var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.RecommendationImpressionRetentionDays);
                 int deletedImpressionRows = await DeleteOldImpressionsAsync(cutoff);
                 _logger.LogInformation($"Delete old recommendation impressions, {deletedImpressionRows} rows were deleted.");
-            });
+            }, cancellationToken);
 
-            await RunStepAsync("Delete expired unconfirmed users", failedSteps, cancellationToken, () => DeleteExpiredUnconfirmedUsersAsync(cancellationToken));
+            await runner.RunAsync("Delete expired unconfirmed users", token => DeleteExpiredUnconfirmedUsersAsync(token), cancellationToken);
 
-            await RunStepAsync("Check unconfirmed ratio", failedSteps, cancellationToken, () => CheckUnconfirmedRatioAsync(clock.TodayStartUtc, cancellationToken));
+            await runner.RunAsync("Check unconfirmed ratio", token => CheckUnconfirmedRatioAsync(clock.TodayStartUtc, token), cancellationToken);
 
-            await RunStepAsync("Check abuse suspects", failedSteps, cancellationToken, () => CheckAbuseAsync(clock.TodayStartUtc, cancellationToken));
+            await runner.RunAsync("Check abuse suspects", token => CheckAbuseAsync(clock.TodayStartUtc, token), cancellationToken);
 
-            await RunStepAsync("Delete handled important events", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Delete handled important events", async token =>
             {
                 var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.ImportantEventRetentionDays);
-                int deleted = await new ImportantEventRecorder(_context).DeleteHandledBeforeAsync(cutoff, cancellationToken);
+                int deleted = await new ImportantEventRecorder(_context).DeleteHandledBeforeAsync(cutoff, token);
                 _logger.LogInformation(
                     RoutineLogEventIds.ImportantEventsPurged,
                     "Delete handled important events last occurred before {Cutoff:u}, {DeletedCount} rows were deleted.",
                     cutoff,
                     deleted);
-            });
+            }, cancellationToken);
 
-            await RunStepAsync("Delete expired previews", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Delete expired previews", async token =>
             {
                 var cutoff = DateTime.UtcNow.AddDays(-DataAccess.Common.Parameters.PreviewRetentionDays);
-                int deleted = await new PreviewPurgeService(_context).PurgeAsync(cutoff, cancellationToken);
+                int deleted = await new PreviewPurgeService(_context).PurgeAsync(cutoff, token);
                 _logger.LogInformation(
                     RoutineLogEventIds.PreviewsPurged,
                     "Delete previews expired or revoked before {Cutoff:u}, {DeletedCount} rows were deleted.",
                     cutoff,
                     deleted);
-            });
+            }, cancellationToken);
 
-            if (failedSteps.Count > 0)
+            // 每週、每月排程失敗時由這裡在隔天補上；已經做過的步驟不會有任何寫入
+            await runner.RunAsync("Catch up weekly missions", async token =>
             {
-                // 讓這次執行在 Azure 上標記為失敗，才看得到問題
-                throw new InvalidOperationException($"InvolverDailyWork failed steps: {string.Join(", ", failedSteps)}");
-            }
+                int rows = await new MissionResetService(_context).ResetWeeklyAsync(clock.WeekStartUtc, token);
+                _logger.LogInformation($"Catch up weekly missions of {clock.WeekStart:yyyy-MM-dd}, {rows} flags were reset");
+            }, cancellationToken);
+
+            await MonthlyCloseSteps.RunAsync(runner, _context, clock, _logger, cancellationToken);
+
+            runner.ThrowIfFailed();
         }
 
         /// <summary>
@@ -255,26 +261,17 @@ namespace InvolverDailyWork
         }
 
         /// <summary>
-        /// 執行單一步驟，失敗時記錄錯誤與重要事件並記下步驟名稱，不中斷後續步驟。
+        /// 步驟失敗時記錄錯誤與重要事件
         /// </summary>
         /// <param name="stepName">步驟名稱</param>
-        /// <param name="failedSteps">失敗步驟清單</param>
+        /// <param name="exception">例外</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <param name="step">步驟內容</param>
-        private async Task RunStepAsync(string stepName, List<string> failedSteps, CancellationToken cancellationToken, Func<Task> step)
+        private async Task RecordStepFailureAsync(string stepName, Exception exception, CancellationToken cancellationToken)
         {
-            try
-            {
-                await step();
-            }
-            catch (Exception ex)
-            {
-                failedSteps.Add(stepName);
-                _logger.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverDailyWork step failed: {StepName}", stepName);
-                await RoutineImportantEvents.TryRecordAsync(
-                    _context, _logger, nameof(InvolverDailyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
-                    $"InvolverDailyWork step failed: {stepName}", ex, stepName, cancellationToken: cancellationToken);
-            }
+            _logger.LogError(RoutineLogEventIds.StepFailed, exception, "InvolverDailyWork step failed: {StepName}", stepName);
+            await RoutineImportantEvents.TryRecordAsync(
+                _context, _logger, nameof(InvolverDailyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
+                $"InvolverDailyWork step failed: {stepName}", exception, stepName, cancellationToken: cancellationToken);
         }
     }
 }

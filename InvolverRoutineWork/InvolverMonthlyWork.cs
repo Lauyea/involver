@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -47,76 +46,34 @@ namespace InvolverMonthlyWork
             _context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
 
             var clock = new RoutineClock(DateTime.UtcNow, TimeZoneInfo.Local);
-            var service = new MonthlyCloseService(_context);
-            var failedSteps = new List<string>();
+            var runner = new RoutineStepRunner(
+                nameof(InvolverMonthlyWork),
+                (stepName, exception) => RecordStepFailureAsync(stepName, exception, cancellationToken));
 
-            // 先彙總上個月的流水帳，再結算創作者收入；結算紀錄的時間落在本月，不影響上個月的月結
-            await RunStepAsync("Summarize coin monthly balances", failedSteps, cancellationToken, async () =>
-            {
-                var month = clock.Month.AddMonths(-1);
-                int rows = await service.SummarizeMonthAsync(month, cancellationToken);
-                _logger.LogInformation($"Summarize coin monthly balances of {month:yyyy-MM}, {rows} rows were inserted");
-            });
+            await MonthlyCloseSteps.RunAsync(runner, _context, clock, _logger, cancellationToken);
 
-            await RunStepAsync("Reset article monthly coins", failedSteps, cancellationToken, async () =>
-            {
-                int rows = await service.ResetArticleCoinsAsync(clock.Month, cancellationToken);
-                _logger.LogInformation($"Update article monthly coins, {rows} rows were updated");
-            });
-
-            await RunStepAsync("Reset involving monthly value", failedSteps, cancellationToken, async () =>
-            {
-                int rows = await service.ResetInvolvingValuesAsync(clock.Month, cancellationToken);
-                _logger.LogInformation($"Update involving monthly value, {rows} rows were updated");
-            });
-
-            await RunStepAsync("Reset novel monthly coins", failedSteps, cancellationToken, async () =>
-            {
-                int rows = await service.ResetNovelCoinsAsync(clock.Month, cancellationToken);
-                _logger.LogInformation($"Update novel monthly coins, {rows} rows were updated");
-            });
-
-            await RunStepAsync("Settle profile monthly coins", failedSteps, cancellationToken, async () =>
-            {
-                int rows = await service.SettleCreatorIncomeAsync(clock.Month, cancellationToken);
-                _logger.LogInformation($"Settle profile monthly coins, {rows} rows were updated");
-            });
-
-            await RunStepAsync("Delete old notifications", failedSteps, cancellationToken, async () =>
+            await runner.RunAsync("Delete old notifications", async token =>
             {
                 int rows = await _context.Database.ExecuteSqlRawAsync(
                     "DELETE FROM [dbo].[Notifications] WHERE [CreatedDate] < DATEADD(month, -1, GETDATE());");
                 _logger.LogInformation($"Delete notifications that pass a month ago, {rows} rows were deleted");
-            });
+            }, cancellationToken);
 
-            if (failedSteps.Count > 0)
-            {
-                // 讓這次執行在 Azure 上標記為失敗，才看得到問題
-                throw new InvalidOperationException($"InvolverMonthlyWork failed steps: {string.Join(", ", failedSteps)}");
-            }
+            runner.ThrowIfFailed();
         }
 
         /// <summary>
-        /// 執行單一步驟，失敗時記錄錯誤與重要事件並記下步驟名稱，不中斷後續步驟。
+        /// 步驟失敗時記錄錯誤與重要事件
         /// </summary>
         /// <param name="stepName">步驟名稱</param>
-        /// <param name="failedSteps">失敗步驟清單</param>
+        /// <param name="exception">例外</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <param name="step">步驟內容</param>
-        private async Task RunStepAsync(string stepName, List<string> failedSteps, CancellationToken cancellationToken, Func<Task> step)
+        private async Task RecordStepFailureAsync(string stepName, Exception exception, CancellationToken cancellationToken)
         {
-            try
-            {
-                await step();
-            }
-            catch (Exception ex)
-            {
-                failedSteps.Add(stepName);
-                _logger.LogError(RoutineLogEventIds.StepFailed, ex, "InvolverMonthlyWork step failed: {StepName}", stepName);
-                await RoutineImportantEvents.TryRecordAsync(
-                    _context, _logger, nameof(InvolverMonthlyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
-                    $"InvolverMonthlyWork step failed: {stepName}", ex, stepName, cancellationToken: cancellationToken);
-            }
+            _logger.LogError(RoutineLogEventIds.StepFailed, exception, "InvolverMonthlyWork step failed: {StepName}", stepName);
+            await RoutineImportantEvents.TryRecordAsync(
+                _context, _logger, nameof(InvolverMonthlyWork), LogLevel.Error, RoutineLogEventIds.StepFailed,
+                $"InvolverMonthlyWork step failed: {stepName}", exception, stepName, cancellationToken: cancellationToken);
         }
     }
 }

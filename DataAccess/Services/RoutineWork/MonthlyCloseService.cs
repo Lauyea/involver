@@ -38,6 +38,53 @@ namespace DataAccess.Services.RoutineWork
             month.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc).AddHours(-TaiwanUtcOffsetHours);
 
         /// <summary>
+        /// 彙總這個月之前所有還沒有月結的月份，排程失敗漏掉的月份由之後的執行補上。
+        /// 上個月每次都檢查有沒有漏掉的交易，更早的月份只補沒有月結的
+        /// </summary>
+        /// <param name="currentMonth">這個月（1 日），還沒結束，不彙總</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>寫入的月結筆數</returns>
+        public async Task<int> SummarizePendingMonthsAsync(DateOnly currentMonth, CancellationToken cancellationToken = default)
+        {
+            var firstTransactionAt = await context.CoinTransactions.MinAsync(t => (DateTime?)t.CreatedAt, cancellationToken);
+            if (firstTransactionAt == null)
+            {
+                return 0;
+            }
+
+            var summarizedMonths = (await context.CoinMonthlyBalances
+                    .Select(b => b.Month)
+                    .Distinct()
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
+
+            // 一個月失敗不擋住其他月份，全部試過再丟例外
+            var rows = 0;
+            var failures = new List<Exception>();
+            var previousMonth = currentMonth.AddMonths(-1);
+            for (var month = ToTaiwanMonth(firstTransactionAt.Value); month <= previousMonth; month = month.AddMonths(1))
+            {
+                if (month != previousMonth && summarizedMonths.Contains(month))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    rows += await SummarizeMonthAsync(month, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failures.Add(new InvalidOperationException($"彙總 {month:yyyy-MM} 的月結失敗。", ex));
+                }
+            }
+
+            return failures.Count == 0
+                ? rows
+                : throw new AggregateException($"寫入 {rows} 筆月結，{failures.Count} 個月失敗。", failures);
+        }
+
+        /// <summary>
         /// 彙總指定月份的月結。已經有月結時不重寫，除非流水帳的筆數比月結多：
         /// 月底最後一刻的交易可能在彙總之後才提交，重跑時要補進去。
         /// 流水帳比月結少時不動，舊的明細歸檔後月結仍要留著

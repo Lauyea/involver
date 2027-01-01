@@ -177,6 +177,27 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task SummarizePendingMonthsAsync_WhenEarlierMonthWasMissed_FillsEveryEndedMonth()
+        {
+            await AddIncomeAsync(30, TaiwanNoon(new DateOnly(2026, 9, 1), 3));
+            await RunAsync(s => s.SummarizeMonthAsync(new DateOnly(2026, 9, 1)));
+            await AddIncomeAsync(100, TaiwanNoon(November, 10));
+            await AddIncomeAsync(50, TaiwanNoon(December, 10));
+            await AddIncomeAsync(7, TaiwanNoon(January, 1));
+
+            await RunAsync(s => s.SummarizePendingMonthsAsync(January));
+
+            using var context = _database.CreateContext();
+            var credits = (await context.CoinMonthlyBalances.ToListAsync()).ToDictionary(b => b.Month, b => b.Credits);
+            Assert.That(credits, Is.EquivalentTo(new System.Collections.Generic.Dictionary<DateOnly, decimal>
+            {
+                [new DateOnly(2026, 9, 1)] = 30m,
+                [November] = 100m,
+                [December] = 50m,
+            }), "十月沒有交易、一月還沒結束，都不寫");
+        }
+
+        [Test]
         public async Task SettleCreatorIncomeAsync_OnTime_ResetsToZeroAndWritesSettlement()
         {
             await AddIncomeAsync(100, TaiwanNoon(December, 10));
