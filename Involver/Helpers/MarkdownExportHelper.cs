@@ -15,7 +15,14 @@ using ReverseMarkdown;
 namespace Involver.Helpers;
 
 /// <summary>
-/// 把章節、評論等存在資料庫的內容轉成 Markdown（章節頁的「複製 Markdown」）
+/// 匯出用的投票
+/// </summary>
+/// <param name="Voting">投票</param>
+/// <param name="Options">各選項的得票，不含撤銷的票，依選項的順序</param>
+public sealed record VotingExport(Voting Voting, List<OptionTally> Options);
+
+/// <summary>
+/// 把章節、評論等存在資料庫的內容轉成 Markdown（章節頁的「複製 Markdown」與作品頁的「匯出 Markdown」）
 /// </summary>
 public static class MarkdownExportHelper
 {
@@ -52,6 +59,120 @@ public static class MarkdownExportHelper
     }
 
     /// <summary>
+    /// 顯示的名稱；帳號已刪除的用固定名稱代替
+    /// </summary>
+    /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
+    /// <param name="profile">評論或回覆的人；帳號已刪除時為 null</param>
+    /// <returns>Markdown</returns>
+    public static string FormatUserName(Converter converter, Profile? profile) =>
+        profile == null ? DeletedUserName : FromPlainText(converter, profile.UserName);
+
+    /// <summary>
+    /// 把一則評論的內容與介面擲骰的點數轉成 Markdown。已封鎖的只輸出固定的說明
+    /// </summary>
+    /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
+    /// <param name="comment">評論，要先載入 Dices</param>
+    /// <returns>Markdown，前後沒有空白行</returns>
+    public static string FormatComment(Converter converter, Comment comment)
+    {
+        ArgumentNullException.ThrowIfNull(comment);
+        if (comment.Block)
+        {
+            return BlockedContent;
+        }
+
+        var content = FromStoredContent(converter, comment.Content);
+        var dice = FormatDice(comment.Dices);
+        return dice.Length == 0 ? content : $"{content}{Environment.NewLine}{Environment.NewLine}{dice}";
+    }
+
+    /// <summary>
+    /// 介面擲骰的點數，例如「🎲 2D20：3、15（合計 18）」。寫在文字裡的指令骰，結果已經在評論內容裡
+    /// </summary>
+    /// <param name="dices">一則評論的骰子；可以是 null</param>
+    /// <returns>一種面數一行；沒有骰子時是空字串</returns>
+    private static string FormatDice(IEnumerable<Dice>? dices)
+    {
+        // 面數 0 的是舊版指令骰留下的空骰，不是真的擲出的骰子
+        var lines = (dices ?? [])
+            .Where(d => d.Sides > 0)
+            .OrderBy(d => d.DiceID)
+            .GroupBy(d => d.Sides)
+            .Select(g =>
+            {
+                var total = g.Count() > 1 ? $"（合計 {g.Sum(d => d.Value)}）" : string.Empty;
+                return $"🎲 {g.Count()}D{g.Key}：{string.Join('、', g.Select(d => d.Value))}{total}";
+            });
+        return string.Join(Environment.NewLine + Environment.NewLine, lines);
+    }
+
+    /// <summary>
+    /// 輸出一則評論底下的投票、安價與回覆，沒有的段落不輸出
+    /// </summary>
+    /// <param name="sb">輸出的位置</param>
+    /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
+    /// <param name="headingLevel">段落標題的層級，例如 4 是「#### 投票」</param>
+    /// <param name="voting">評論裡的投票；沒有時為 null</param>
+    /// <param name="anka">安價狀態；沒有開放安價時為 null</param>
+    /// <param name="messages">這則評論底下的所有回覆（包含安價），依要輸出的順序，要先載入 Profile</param>
+    public static void AppendCommentDetails(
+        StringBuilder sb,
+        Converter converter,
+        int headingLevel,
+        VotingExport? voting,
+        AnkaSummaryDto? anka,
+        IReadOnlyCollection<Message> messages)
+    {
+        ArgumentNullException.ThrowIfNull(sb);
+        ArgumentNullException.ThrowIfNull(messages);
+
+        var heading = new string('#', headingLevel);
+        if (voting != null)
+        {
+            sb.AppendLine($"{heading} 投票");
+            sb.AppendLine();
+            sb.AppendLine(FormatVoting(converter, voting.Voting, voting.Options));
+            sb.AppendLine();
+        }
+
+        // 安價另外列出（Issue #403），不和一般回覆混在一起
+        if (anka != null)
+        {
+            sb.AppendLine($"{heading} 安價");
+            sb.AppendLine();
+            sb.AppendLine(FormatAnka(converter, anka, messages.Where(m => m.IsAnka)));
+            sb.AppendLine();
+        }
+
+        var replies = messages.Where(m => anka == null || !m.IsAnka).ToList();
+        if (replies.Count != 0)
+        {
+            sb.AppendLine($"{heading} 回覆");
+            sb.AppendLine();
+            foreach (var reply in replies)
+            {
+                sb.AppendLine($"- {FormatReply(converter, reply)}");
+            }
+
+            sb.AppendLine();
+        }
+    }
+
+    /// <summary>
+    /// 取出匯出需要的投票與各選項的得票
+    /// </summary>
+    /// <param name="query">投票查詢</param>
+    /// <returns>依建立順序排列的投票；被撤銷的票不算票數</returns>
+    public static IQueryable<VotingExport> SelectExport(this IQueryable<Voting> query) => query
+        .OrderBy(v => v.VotingID)
+        .Select(v => new VotingExport(
+            v,
+            v.NormalOptions!
+                .OrderBy(o => o.NormalOptionID)
+                .Select(o => new OptionTally(o.NormalOptionID, o.Content, o.Votes!.Count(x => x.RevokedAt == null), o.TotalCoins))
+                .ToList()));
+
+    /// <summary>
     /// 把一則回覆轉成清單項目的文字「名稱：內容」。已封鎖的不輸出內容，帳號已刪除的用固定名稱代替
     /// </summary>
     /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
@@ -61,7 +182,7 @@ public static class MarkdownExportHelper
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var userName = message.Profile == null ? DeletedUserName : FromPlainText(converter, message.Profile.UserName);
+        var userName = FormatUserName(converter, message.Profile);
 
         // 回覆在頁面上會保留換行（pre-wrap），瀏覽器送出的換行是 LF，先統一成 CRLF 才會轉成換行
         var content = message.Block
@@ -192,7 +313,7 @@ public static class MarkdownExportHelper
     /// <param name="converter">HTML 轉 Markdown 的轉換器</param>
     /// <param name="text">純文字</param>
     /// <returns>Markdown</returns>
-    private static string FromPlainText(Converter converter, string text) =>
+    public static string FromPlainText(Converter converter, string text) =>
         FromStoredContent(converter, WebUtility.HtmlEncode(text));
 
     /// <summary>

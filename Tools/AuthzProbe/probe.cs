@@ -1449,6 +1449,7 @@ static class VisibilityTable
     [
         new("/Novels/Details/{id}", HiddenKind.Novel, "/Novels/Details/{0}", IsDetail: true),
         new("/Novels/Details/{id}", HiddenKind.Novel, "/Novels/Details/{0}?handler=Episodes&novelId={0}&pageIndex=1"),
+        new("/Novels/Details/{id}", HiddenKind.Novel, "/Novels/Details/{0}?handler=Markdown"),
         new("/Novels/Edit/{id}", HiddenKind.Novel, "/Novels/Edit/{0}"),
         new("/Novels/Delete/{id}", HiddenKind.Novel, "/Novels/Delete/{0}"),
         new("/Novels/Recruitment/{id:int}", HiddenKind.Novel, "/Novels/Recruitment/{0}"),
