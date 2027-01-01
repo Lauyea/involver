@@ -76,7 +76,7 @@ namespace InvolverTest.Services
         /// <summary>
         /// 讓使用者取得成就
         /// </summary>
-        private void Unlock(string profileId, Achievement achievement, DateTime unlockedAt, decimal rewardedCoins = 10)
+        private void Unlock(string profileId, Achievement achievement, DateTime unlockedAt, decimal rewardedCoins = 10, DateTime? revokedAt = null)
         {
             using var context = _database.CreateContext();
             context.Set<ProfileAchievement>().Add(new ProfileAchievement
@@ -85,6 +85,7 @@ namespace InvolverTest.Services
                 AchievementID = achievement.AchievementID,
                 AchieveDate = unlockedAt,
                 RewardedCoins = rewardedCoins,
+                RevokedAt = revokedAt,
                 SeqNo = _nextSeqNo++,
             });
             context.SaveChanges();
@@ -111,6 +112,25 @@ namespace InvolverTest.Services
         /// 建立待測的服務
         /// </summary>
         private static AchievementProfileService CreateService(ApplicationDbContext context) => new(context);
+
+        [Test]
+        public async Task GetUnlockedAsync_WhenRevoked_ExcludesFromListTotalsAndRarity()
+        {
+            var shared = AddAchievement("Shared", AchievementCategory.Reader);
+            var revoked = AddAchievement("Revoked", AchievementCategory.Creator);
+            Unlock(UserId, shared, new DateTime(2026, 1, 1));
+            Unlock(OtherId, shared, new DateTime(2026, 1, 1), revokedAt: new DateTime(2026, 2, 1));
+            Unlock(UserId, revoked, new DateTime(2026, 1, 1), revokedAt: new DateTime(2026, 2, 1));
+
+            using var context = _database.CreateContext();
+            var result = await CreateService(context).GetUnlockedAsync(UserId, null, AchievementSort.Recent);
+
+            Assert.That(result.Items.Select(i => i.Title), Is.EqualTo(new[] { shared.Title }));
+            Assert.That(result.UnlockedCount, Is.EqualTo(1));
+            Assert.That(result.TotalRewarded, Is.EqualTo(10));
+            var userCount = await context.Profiles.CountAsync();
+            Assert.That(result.Items.Single().RarityPercent, Is.EqualTo(100.0 / userCount).Within(0.01));
+        }
 
         [Test]
         public async Task GetUnlockedAsync_WithLockedAchievements_ReturnsOnlyUnlocked()

@@ -79,7 +79,7 @@ public interface IAchievementCatalogService
     Task<string?> GrantAsync(int achievementId, string user, bool withReward, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 撤回使用者的成就。已發放的虛擬 In 幣不收回
+    /// 撤回使用者的成就：保留紀錄並標記撤回時間，之後不再自動解鎖，管理者可以用頒發恢復。已發放的虛擬 In 幣不收回
     /// </summary>
     /// <param name="achievementId">成就 ID</param>
     /// <param name="profileId">使用者 ID</param>
@@ -370,6 +370,7 @@ public partial class AchievementCatalogService(
             return "找不到這個成就";
         }
 
+        // 只剩撤回的紀錄時可以刪除，撤回的紀錄會跟著外鍵一起刪除：成就不在了，也不會再解鎖
         if (await context.Set<ProfileAchievement>().AnyAsync(pa => pa.AchievementID == achievementId, cancellationToken))
         {
             return "已經有人擁有這個成就，不能刪除，只能停發";
@@ -433,10 +434,15 @@ public partial class AchievementCatalogService(
         }
 
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        await context.Set<ProfileAchievement>()
+        var revoked = await context.Set<ProfileAchievement>()
             .Where(pa => pa.AchievementID == achievementId && pa.ProfileID == profileId)
-            .ExecuteDeleteAsync(cancellationToken);
-        await auditService.AddAsync(AdminAuditAction.AchievementRevoked, AuditTarget, achievementId.ToString(), before: $"{owned.Code}：{profileId}（當時發放 {owned.RewardedCoins:0}）", after: "撤回，虛擬 In 幣不收回", cancellationToken: cancellationToken);
+            .ExecuteUpdateAsync(s => s.SetProperty(pa => pa.RevokedAt, DateTime.UtcNow), cancellationToken);
+        if (revoked == 0)
+        {
+            return false;
+        }
+
+        await auditService.AddAsync(AdminAuditAction.AchievementRevoked, AuditTarget, achievementId.ToString(), before: $"{owned.Code}：{profileId}（當時發放 {owned.RewardedCoins:0}）", after: "撤回，不再自動解鎖，虛擬 In 幣不收回", cancellationToken: cancellationToken);
         await context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;

@@ -13,7 +13,7 @@ namespace Involver.Services
     {
         /// <summary>
         /// 評估指定指標的成就：解鎖啟用中、尚未取得、指標數值已達門檻的成就，並發放獎勵。
-        /// 解鎖了新手成就時，會接著評估全收集成就。
+        /// 解鎖了新手成就時，會接著評估全收集成就。管理者撤回過的成就不再解鎖。
         /// </summary>
         /// <param name="profileId">使用者 ID；未登入時為 null（不做任何事）</param>
         /// <param name="metrics">這次有變動、需要評估的指標</param>
@@ -22,7 +22,7 @@ namespace Involver.Services
         Task<List<Toast>> EvaluateAsync(string? profileId, IReadOnlyCollection<AchievementMetric> metrics, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 管理員手動頒發成就（不看條件，停發的成就也可以頒發）
+        /// 管理員手動頒發成就（不看條件，停發的成就也可以頒發）。撤回過的成就會恢復原本的紀錄；領過的虛擬 In 幣不重複發放
         /// </summary>
         /// <param name="profileId">使用者 ID</param>
         /// <param name="achievementId">成就 ID</param>
@@ -32,7 +32,7 @@ namespace Involver.Services
         Task<Toast?> GrantAsync(string profileId, int achievementId, bool withReward, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 補發：評估所有可以補發的指標（不含管理員頒發與登入當下的指標），解鎖已經符合條件、還沒取得的成就。
+        /// 補發：評估所有可以補發的指標（不含管理員頒發與登入當下的指標），解鎖已經符合條件、還沒取得的成就。管理者撤回過的不補發。
         /// 新增成就、調整門檻或改版重新評估時使用
         /// </summary>
         /// <param name="profileId">使用者 ID</param>

@@ -59,13 +59,29 @@ public class AchievementService(
             .AsNoTracking()
             .FirstOrDefaultAsync(cancellationToken);
         if (achievement is null
-            || !await context.Profiles.AnyAsync(p => p.ProfileID == profileId, cancellationToken)
-            || await context.Set<ProfileAchievement>().AnyAsync(pa => pa.ProfileID == profileId && pa.AchievementID == achievementId, cancellationToken))
+            || !await context.Profiles.AnyAsync(p => p.ProfileID == profileId, cancellationToken))
         {
             return null;
         }
 
-        return await UnlockAsync(profileId, achievement, withReward, byAdmin: true, cancellationToken);
+        var existing = await context.Set<ProfileAchievement>()
+            .IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter])
+            .Where(pa => pa.ProfileID == profileId && pa.AchievementID == achievementId)
+            .Select(pa => new { pa.RevokedAt, pa.RewardedCoins })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (existing is { RevokedAt: null })
+        {
+            return null;
+        }
+
+        // 撤回時不收回虛擬 In 幣，所以領過的不再發放
+        var shouldReward = withReward
+            && existing is not { RewardedCoins: > 0 }
+            && (await GetRewardedIdsAsync(profileId, [achievement], cancellationToken)).Count == 0;
+
+        return existing is null
+            ? await UnlockAsync(profileId, achievement, shouldReward, byAdmin: true, cancellationToken)
+            : await RestoreAsync(profileId, achievement, shouldReward, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -82,7 +98,7 @@ public class AchievementService(
     }
 
     /// <summary>
-    /// 找出指定指標中啟用、尚未取得的成就，計算指標數值，解鎖達到門檻的成就
+    /// 找出指定指標中啟用、尚未取得的成就，計算指標數值，解鎖達到門檻的成就。管理者撤回過的不再解鎖
     /// </summary>
     /// <param name="profileId">使用者 ID</param>
     /// <param name="metrics">要評估的指標（依呼叫端的順序發放）</param>
@@ -101,8 +117,10 @@ public class AchievementService(
     {
         List<(Achievement, Toast)> unlocked = [];
 
-        // 大部分呼叫時成就都已經取得過，先只查還沒取得的，沒有就不必計算指標
+        // 大部分呼叫時成就都已經取得過，先只查還沒取得的，沒有就不必計算指標。
+        // 撤回的紀錄也算取得過：管理者撤回後，即使仍符合條件也不再解鎖
         var query = context.Achievements
+            .IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter])
             .Where(a => a.IsActive && metrics.Contains(a.Metric))
             .Where(a => !a.ProfileAchievements!.Any(pa => pa.ProfileID == profileId));
         if (achievementIds is not null)
@@ -156,7 +174,7 @@ public class AchievementService(
     }
 
     /// <summary>
-    /// 找出已經領過獎勵的成就。撤回成就時不收回虛擬 In 幣，之後再解鎖同一個成就就不重複發放；以流水帳為準，因為撤回會刪除取得紀錄
+    /// 找出已經領過獎勵的成就，再取得同一個成就時不重複發放。以流水帳為準，因為取得紀錄可能已經刪除（成就重置，或改成只標記之前的撤回）
     /// </summary>
     /// <param name="profileId">使用者 ID</param>
     /// <param name="achievements">準備解鎖的成就</param>
@@ -193,7 +211,7 @@ public class AchievementService(
     private async Task<Toast?> UnlockAsync(string profileId, Achievement achievement, bool withReward, bool byAdmin, CancellationToken cancellationToken)
     {
         // 獎勵依成就設定決定，通知上顯示的金額與實際發放的金額必須一致
-        var award = withReward ? Parameters.GetAchievementAward(achievement.Tier, achievement.Reward) : 0;
+        var award = GetAward(achievement, withReward);
 
         await using var transaction = context.Database.CurrentTransaction is null
             ? await context.Database.BeginTransactionAsync(cancellationToken)
@@ -221,6 +239,7 @@ public class AchievementService(
             }
 
             var alreadyUnlocked = await context.Set<ProfileAchievement>()
+                .IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter])
                 .AnyAsync(pa => pa.ProfileID == profileId && pa.AchievementID == achievement.AchievementID, cancellationToken);
             if (alreadyUnlocked)
             {
@@ -230,32 +249,103 @@ public class AchievementService(
             throw;
         }
 
-        if (award > 0)
-        {
-            // 獎勵經過 CoinService 原子加值並寫入流水帳，不改動追蹤中的 profile 餘額
-            await coinService.AddVirtualCoinsAsync(
-                profileId,
-                award,
-                new CoinTransactionInfo(
-                    byAdmin ? CoinTransactionType.AchievementGrantReward : CoinTransactionType.AchievementReward,
-                    CoinReferenceType.Achievement,
-                    achievement.AchievementID.ToString(),
-                    Note: achievement.Title),
-                cancellationToken);
-        }
+        await PayAwardAsync(profileId, achievement, award, byAdmin, cancellationToken);
 
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
         }
 
-        return new Toast
-        {
-            Header = achievement.Title,
-            Body = achievement.Content ?? string.Empty,
-            Award = award,
-            Tier = achievement.Tier.ToString().ToLowerInvariant(),
-            Icon = achievement.Icon,
-        };
+        return CreateToast(achievement, award);
     }
+
+    /// <summary>
+    /// 恢復管理者撤回的成就：清掉撤回時間，保留原本的取得日期。恢復與發獎勵要一起成功或失敗
+    /// </summary>
+    /// <param name="profileId">使用者 ID</param>
+    /// <param name="achievement">成就</param>
+    /// <param name="withReward">是否發放虛擬 In 幣；已經領過時由呼叫端傳入 false</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>解鎖通知；同時被別人恢復時為 null</returns>
+    private async Task<Toast?> RestoreAsync(string profileId, Achievement achievement, bool withReward, CancellationToken cancellationToken)
+    {
+        var award = GetAward(achievement, withReward);
+
+        await using var transaction = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+
+        // 條件包含「還在撤回狀態」：兩位管理者同時頒發時只有一個會更新到，獎勵不會發兩次
+        var restored = await context.Set<ProfileAchievement>()
+            .IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter])
+            .Where(pa => pa.ProfileID == profileId && pa.AchievementID == achievement.AchievementID && pa.RevokedAt != null)
+            .ExecuteUpdateAsync(
+                s => s
+                    .SetProperty(pa => pa.RevokedAt, (DateTime?)null)
+                    .SetProperty(pa => pa.RewardedCoins, pa => pa.RewardedCoins + award),
+                cancellationToken);
+        if (restored == 0)
+        {
+            return null;
+        }
+
+        await PayAwardAsync(profileId, achievement, award, byAdmin: true, cancellationToken);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+
+        return CreateToast(achievement, award);
+    }
+
+    /// <summary>
+    /// 這次要發放的虛擬 In 幣
+    /// </summary>
+    /// <param name="achievement">成就</param>
+    /// <param name="withReward">是否發放</param>
+    /// <returns>金額；不發放時為 0</returns>
+    private static decimal GetAward(Achievement achievement, bool withReward) =>
+        withReward ? Parameters.GetAchievementAward(achievement.Tier, achievement.Reward) : 0;
+
+    /// <summary>
+    /// 發放獎勵。經過 CoinService 原子加值並寫入流水帳，不改動追蹤中的 profile 餘額
+    /// </summary>
+    /// <param name="profileId">使用者 ID</param>
+    /// <param name="achievement">成就</param>
+    /// <param name="award">金額；0 時不做任何事</param>
+    /// <param name="byAdmin">是否為管理員補發或頒發</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task PayAwardAsync(string profileId, Achievement achievement, decimal award, bool byAdmin, CancellationToken cancellationToken)
+    {
+        if (award <= 0)
+        {
+            return;
+        }
+
+        await coinService.AddVirtualCoinsAsync(
+            profileId,
+            award,
+            new CoinTransactionInfo(
+                byAdmin ? CoinTransactionType.AchievementGrantReward : CoinTransactionType.AchievementReward,
+                CoinReferenceType.Achievement,
+                achievement.AchievementID.ToString(),
+                Note: achievement.Title),
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// 解鎖通知的內容
+    /// </summary>
+    /// <param name="achievement">成就</param>
+    /// <param name="award">實際發放的虛擬 In 幣</param>
+    /// <returns>通知</returns>
+    private static Toast CreateToast(Achievement achievement, decimal award) => new()
+    {
+        Header = achievement.Title,
+        Body = achievement.Content ?? string.Empty,
+        Award = award,
+        Tier = achievement.Tier.ToString().ToLowerInvariant(),
+        Icon = achievement.Icon,
+    };
 }

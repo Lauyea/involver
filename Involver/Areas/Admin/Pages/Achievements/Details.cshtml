@@ -68,7 +68,7 @@
     <div class="col-lg-6">
         <form method="post" asp-page-handler="Grant" asp-route-id="@achievement.AchievementID" class="dashboard__card p-3 h-100">
             <h2 class="h6">手動頒發</h2>
-            <p class="small text-body-secondary">不看條件直接頒發，並通知使用者。</p>
+            <p class="small text-body-secondary">不看條件直接頒發，並通知使用者。撤回過的會恢復原本的紀錄；領過的虛擬 In 幣不重複發放。</p>
             <label for="grant-user" class="form-label small">使用者 ID 或用戶名</label>
             <input id="grant-user" name="user" class="form-control mb-2" required autocomplete="off" />
             <div class="form-check mb-3">
@@ -135,7 +135,7 @@
                         <td class="text-end">@owner.RewardedCoins.ToString("0")</td>
                         <td class="text-end">
                             <form method="post" asp-page-handler="Revoke" asp-route-id="@achievement.AchievementID" asp-route-pageIndex="@Model.PageIndex" class="d-inline"
-                                  data-confirm="要撤回「@(owner.UserName ?? owner.ProfileId)」的這個成就嗎？已發放的虛擬 In 幣不會收回。">
+                                  data-confirm="要撤回「@(owner.UserName ?? owner.ProfileId)」的這個成就嗎？撤回後不會再自動解鎖，要恢復請手動頒發。已發放的虛擬 In 幣不會收回。">
                                 <input type="hidden" name="profileId" value="@owner.ProfileId" />
                                 <button type="submit" class="btn btn-sm btn-outline-danger">撤回</button>
                             </form>

@@ -242,6 +242,8 @@ namespace DataAccess.Data
                     j.Property(pa => pa.AchieveDate).HasDefaultValueSql("CURRENT_TIMESTAMP");
                     j.HasKey(a => new { a.ProfileID, a.AchievementID }).IsClustered(false);
                     j.HasIndex(a => a.SeqNo).IsUnique().IsClustered();
+                    // 已撤回的成就預設當作沒有，顯示與計數的查詢（包含 Profile.Achievements）不必各自排除
+                    j.HasQueryFilter(ProfileAchievement.NotRevokedFilter, pa => pa.RevokedAt == null);
                 });
 
             modelBuilder.Entity<Achievement>(a =>

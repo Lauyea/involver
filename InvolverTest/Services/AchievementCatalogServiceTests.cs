@@ -271,7 +271,7 @@ namespace InvolverTest.Services
         }
 
         [Test]
-        public async Task RevokeAsync_WhenOwned_RemovesAchievement()
+        public async Task RevokeAsync_WhenOwned_MarksRevokedAndKeepsRecord()
         {
             var owned = AddAchievement("TestBronze1");
             Own(owned);
@@ -282,6 +282,29 @@ namespace InvolverTest.Services
             Assert.That(await service.RevokeAsync(owned.AchievementID, UserId), Is.True);
             Assert.That(await service.RevokeAsync(owned.AchievementID, UserId), Is.False);
             Assert.That(await context.Set<ProfileAchievement>().CountAsync(), Is.Zero);
+
+            var record = await context.Set<ProfileAchievement>()
+                .IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter])
+                .AsNoTracking()
+                .SingleAsync();
+            Assert.That(record.RevokedAt, Is.EqualTo(DateTime.UtcNow).Within(TimeSpan.FromMinutes(1)));
+            Assert.That(record.RewardedCoins, Is.EqualTo(10));
+            Assert.That((await service.GetListAsync(null, AchievementStatusFilter.All, null)).Single().OwnerCount, Is.Zero);
+        }
+
+        [Test]
+        public async Task DeleteAsync_WhenOnlyRevokedRecords_DeletesAchievementAndRecords()
+        {
+            var achievement = AddAchievement("TestBronze1");
+            Own(achievement);
+
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            await service.RevokeAsync(achievement.AchievementID, UserId);
+
+            Assert.That(await service.DeleteAsync(achievement.AchievementID), Is.Null);
+            Assert.That(await context.Achievements.CountAsync(), Is.Zero);
+            Assert.That(await context.Set<ProfileAchievement>().IgnoreQueryFilters([ProfileAchievement.NotRevokedFilter]).CountAsync(), Is.Zero);
         }
 
         [Test]
