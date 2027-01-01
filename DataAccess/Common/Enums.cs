@@ -83,7 +83,7 @@ public enum NotificationType
     [Display(Name = "成就大放送")]
     AchievementGiveaway = 7,
 
-    /// <summary>你投過的投票結束了（Issue #295）</summary>
+    /// <summary>你投過的投票結束了（Issue #295），或你的作品有投票結束，提醒你標記排定的下一集</summary>
     [Display(Name = "投票結果")]
     VotingResult = 8,
 

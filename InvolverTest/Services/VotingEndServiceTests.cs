@@ -333,6 +333,155 @@ namespace InvolverTest.Services
             Assert.That(endedIds, Is.EqualTo(new[] { VotingId }));
         }
 
+        [Test]
+        public async Task EndIfDueAsync_WhenNextEpisodeIsScheduledWithoutBasis_RemindsAuthorOnce()
+        {
+            // UTC 12:00 是台灣時間 20:00；第四集比較晚發布，不是下一集
+            await AddScheduledEpisodeAsync(4, Now.Date.AddDays(3));
+            await AddScheduledEpisodeAsync(3, Now.Date.AddDays(1).AddHours(12), title: "<第三集>");
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: [(ReaderId, 0)]);
+
+            await using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EndDueAsync(Now);
+                await CreateService(context).EndDueAsync(Now.AddMinutes(10));
+            }
+
+            await using var query = _database.CreateContext();
+            var reminder = await query.Notifications.SingleAsync(n => n.ProfileID == AuthorId);
+            Assert.That(reminder.Type, Is.EqualTo(NotificationType.VotingResult));
+            Assert.That(reminder.Title, Is.EqualTo("《作品》〈第二集〉的投票「下一步」結束了。〈&lt;第三集&gt;〉排定 12/09 20:00 發布，如果是依這場投票寫成，請到編輯頁標記"));
+            Assert.That(reminder.Excerpt, Is.EqualTo("標記後，投票的讀者會在發布時收到通知"));
+            Assert.That(reminder.Url, Is.EqualTo("/Episodes/Edit?id=3"));
+            Assert.That(reminder.CreatedDate, Is.EqualTo(new DateTime(2026, 12, 8, 10, 0, 0)));
+            Assert.That(await query.Notifications.CountAsync(n => n.ProfileID == ReaderId), Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// 達到票數上限、在投票當下結束的投票也要提醒，並沿用呼叫端的交易
+        /// </summary>
+        [Test]
+        public async Task EndIfDueAsync_WhenNumberLimitReachedInCallerTransaction_RemindsAuthor()
+        {
+            await AddScheduledEpisodeAsync(3, Now.AddDays(1));
+            await AddVotingAsync(LimitType.Number, numberLimit: 1, votes: [(ReaderId, 0)], votedAt: Now);
+
+            await using (var context = _database.CreateContext())
+            {
+                await using var transaction = await context.Database.BeginTransactionAsync();
+                await CreateService(context).EndIfDueAsync(VotingId, Now);
+                await transaction.CommitAsync();
+            }
+
+            Assert.That(await GetReminderUrlsAsync(), Is.EqualTo(new[] { "/Episodes/Edit?id=3" }));
+        }
+
+        [TestCase("published")]
+        [TestCase("deleted")]
+        [TestCase("marked")]
+        [TestCase("voting-already-marked")]
+        [TestCase("before-voting")]
+        [TestCase("other-novel")]
+        [TestCase("no-votes")]
+        [TestCase("ended-long-ago")]
+        [TestCase("novel-blocked")]
+        public async Task EndIfDueAsync_WhenReminderIsNotNeeded_DoesNotRemindAuthor(string state)
+        {
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 1, 9, 0, 0), votes: [(ReaderId, 0)], votingId: 99, episodeId: 1);
+            await AddVotingAsync(
+                LimitType.Time,
+                deadLine: new DateTime(2026, 12, state == "ended-long-ago" ? 1 : 8, 9, 0, 0),
+                votes: state == "no-votes" ? [] : [(ReaderId, 0)]);
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Novels.Add(new Novel { NovelID = 2, Title = "別的作品", Introduction = "介紹介紹", ProfileID = AuthorId, CreateTime = new DateTime(2026, 1, 1) });
+                await setup.SaveChangesAsync();
+            }
+
+            await AddScheduledEpisodeAsync(
+                3,
+                state == "published" ? Now : Now.AddDays(1),
+                novelId: state == "other-novel" ? 2 : 1,
+                isDeleted: state == "deleted",
+                basedOnVotingId: state == "marked" ? 99 : null);
+            await using (var setup = _database.CreateContext())
+            {
+                switch (state)
+                {
+                    case "voting-already-marked":
+                        await setup.Episodes.Where(e => e.EpisodeID == 2).ExecuteUpdateAsync(s => s.SetProperty(e => e.BasedOnVotingID, VotingId));
+                        break;
+                    case "before-voting":
+                        await setup.Votings.Where(v => v.VotingID == VotingId).ExecuteUpdateAsync(s => s.SetProperty(v => v.EpisodeID, 3));
+                        break;
+                    case "novel-blocked":
+                        await setup.Novels.Where(n => n.NovelID == 1).ExecuteUpdateAsync(s => s.SetProperty(n => n.Block, true));
+                        break;
+                }
+            }
+
+            await using (var context = _database.CreateContext())
+            {
+                Assert.That(await CreateService(context).EndIfDueAsync(VotingId, Now), Is.True);
+            }
+
+            Assert.That(await GetReminderUrlsAsync(), Is.Empty);
+        }
+
+        [TestCase(false, 1)]
+        [TestCase(true, 2)]
+        public async Task EndDueAsync_WhenTwoVotingsEndBeforeSameEpisode_MergesUnreadReminder(bool isRead, int expected)
+        {
+            await AddScheduledEpisodeAsync(3, Now.AddDays(1));
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 9, 0, 0), votes: [(ReaderId, 0)]);
+            await AddVotingAsync(LimitType.Time, deadLine: new DateTime(2026, 12, 8, 10, 5, 0), votes: [(ReaderId, 0)], votingId: 2);
+
+            await using (var context = _database.CreateContext())
+            {
+                await CreateService(context).EndDueAsync(Now);
+                await context.Notifications.Where(n => n.ProfileID == AuthorId).ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, isRead));
+                await CreateService(context).EndDueAsync(Now.AddMinutes(10));
+            }
+
+            await using var query = _database.CreateContext();
+            var reminders = await query.Notifications.Where(n => n.ProfileID == AuthorId).OrderBy(n => n.Id).ToListAsync();
+            Assert.That(reminders, Has.Count.EqualTo(expected));
+            Assert.That(reminders[^1].CreatedDate, Is.EqualTo(new DateTime(2026, 12, 8, 10, 10, 0)));
+            Assert.That(reminders[^1].Title, Does.Contain(isRead ? "依這場投票寫成" : "依其中一場投票寫成"));
+        }
+
+        /// <summary>
+        /// 作者收到的提醒連到哪些頁面
+        /// </summary>
+        private async Task<string?[]> GetReminderUrlsAsync()
+        {
+            await using var context = _database.CreateContext();
+            return await context.Notifications.Where(n => n.ProfileID == AuthorId).Select(n => n.Url).ToArrayAsync();
+        }
+
+        /// <summary>
+        /// 新增一集排定發布的章節
+        /// </summary>
+        private async Task AddScheduledEpisodeAsync(
+            int episodeId, DateTime publishAt, string title = "下一集", int novelId = 1, bool isDeleted = false, int? basedOnVotingId = null)
+        {
+            await using var context = _database.CreateContext();
+            context.Episodes.Add(new Episode
+            {
+                EpisodeID = episodeId,
+                Title = title,
+                Content = "內容",
+                NovelID = novelId,
+                OwnerID = AuthorId,
+                PublishAt = publishAt,
+                IsScheduled = true,
+                IsDeleted = isDeleted,
+                BasedOnVotingID = basedOnVotingId,
+                UpdateTime = new DateTime(2026, 11, 1),
+            });
+            await context.SaveChangesAsync();
+        }
+
         /// <summary>
         /// 建立以台北時間為伺服器時區的投票結束服務
         /// </summary>
