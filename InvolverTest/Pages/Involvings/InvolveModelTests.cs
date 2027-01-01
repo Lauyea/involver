@@ -25,6 +25,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 using NSubstitute;
 
@@ -204,6 +205,68 @@ namespace InvolverTest.Pages.Involvings
             Assert.That(follow.ProfileMonthlyInvolver || follow.NovelMonthlyInvolver, Is.False);
         }
 
+        [TestCase("Novel.Monthly")]
+        [TestCase("Creator.Monthly")]
+        public async Task OnPostMonthlyInvolve_WhenMonthlyIsClosed_DoesNotCharge(string action)
+        {
+            using (var context = _database.CreateContext())
+            {
+                var result = await PostAsync(context, action, ReaderId, isMonthlyEnabled: null);
+
+                Assert.That(result, Is.InstanceOf<PageResult>());
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That((await check.Profiles.SingleAsync(p => p.ProfileID == ReaderId)).RealCoins, Is.EqualTo(1000m));
+            Assert.That(check.CoinTransactions.Any(), Is.False);
+            Assert.That(check.Involvings.Any(), Is.False);
+            Assert.That(check.Follows.Any(), Is.False);
+        }
+
+        [TestCase("Novel.Cancel")]
+        [TestCase("Creator.Cancel")]
+        public async Task OnPostUnInvolve_WhenMonthlyIsClosed_StillCancels(string action)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, NovelID = WorkId, NovelMonthlyInvolver = true });
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, ProfileID = AuthorId, ProfileMonthlyInvolver = true });
+                await setup.SaveChangesAsync();
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                await PostAsync(context, action, ReaderId, isMonthlyEnabled: null);
+            }
+
+            // 只取消這一個，另一個每月 Involve 不受影響
+            using var check = _database.CreateContext();
+            var remaining = await check.Follows.SingleAsync(f => f.NovelMonthlyInvolver || f.ProfileMonthlyInvolver);
+            Assert.That(remaining.NovelID == null, Is.EqualTo(action == "Novel.Cancel"));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task OnGet_WhenMonthlyIsClosed_KnowsWhetherReaderHasMonthlyInvolve(bool hasMonthlyInvolve)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, NovelID = WorkId, NovelMonthlyInvolver = hasMonthlyInvolve });
+                setup.Follows.Add(new Follow { FollowerID = ReaderId, ProfileID = AuthorId, ProfileMonthlyInvolver = hasMonthlyInvolve });
+                await setup.SaveChangesAsync();
+            }
+
+            using var context = _database.CreateContext();
+            var pages = CreatePages(context, ReaderId, isMonthlyEnabled: null);
+            await pages.Novel.OnGetAsync(WorkId);
+            await pages.Creator.OnGetAsync(AuthorId);
+
+            Assert.That(pages.Novel.IsMonthlyEnabled, Is.False);
+            Assert.That(pages.Novel.HasMonthlyInvolve, Is.EqualTo(hasMonthlyInvolve));
+            Assert.That(pages.Creator.IsMonthlyEnabled, Is.False);
+            Assert.That(pages.Creator.HasMonthlyInvolve, Is.EqualTo(hasMonthlyInvolve));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public async Task OnPostUnInvolve_WhenNovelIsBlocked_StillCancels(bool isBlocked)
@@ -249,24 +312,11 @@ namespace InvolverTest.Pages.Involvings
         /// <param name="context">資料庫內容</param>
         /// <param name="action">動作，見 <see cref="Actions"/></param>
         /// <param name="userId">登入者 ID</param>
+        /// <param name="isMonthlyEnabled">每月 Involve 的設定；null 代表沒有設定（正式環境目前的狀態）</param>
         /// <returns>頁面的回應</returns>
-        private static async Task<IActionResult> PostAsync(ApplicationDbContext context, string action, string userId)
+        private static async Task<IActionResult> PostAsync(ApplicationDbContext context, string action, string userId, bool? isMonthlyEnabled = true)
         {
-            var userManager = Substitute.For<UserManager<InvolverUser>>(
-                Substitute.For<IUserStore<InvolverUser>>(), null, null, null, null, null, null, null, null);
-            userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
-
-            var achievements = Substitute.For<IAchievementService>();
-            achievements.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>())
-                .Returns(_ => new List<Toast>());
-
-            var authorization = Substitute.For<IAuthorizationService>();
-            var coins = new CoinService(context);
-            var input = new Involving { InvolverID = userId, Value = 100 };
-
-            var novel = Prepare(new InvolveNovelModel(context, authorization, userManager, achievements, coins) { Involving = input });
-            var article = Prepare(new InvolveArticleModel(context, authorization, userManager, achievements, coins) { Involving = input });
-            var creator = Prepare(new InvolveCreatorModel(context, authorization, userManager, achievements, coins) { Involving = input });
+            var (novel, article, creator) = CreatePages(context, userId, isMonthlyEnabled);
 
             return action switch
             {
@@ -280,6 +330,38 @@ namespace InvolverTest.Pages.Involvings
                 "Creator.Cancel" => await creator.OnPostUnInvolveAsync(AuthorId, CancellationToken.None),
                 _ => throw new ArgumentOutOfRangeException(nameof(action), action, null),
             };
+        }
+
+        /// <summary>
+        /// 以指定的使用者建立三個 Involve 頁
+        /// </summary>
+        /// <param name="context">資料庫內容</param>
+        /// <param name="userId">登入者 ID</param>
+        /// <param name="isMonthlyEnabled">每月 Involve 的設定；null 代表沒有設定</param>
+        /// <returns>作品、文章與創作者的 Involve 頁</returns>
+        private static (InvolveNovelModel Novel, InvolveArticleModel Article, InvolveCreatorModel Creator) CreatePages(
+            ApplicationDbContext context, string userId, bool? isMonthlyEnabled)
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { [MonthlyInvolve.EnabledConfigKey] = isMonthlyEnabled?.ToString() })
+                .Build();
+            var userManager = Substitute.For<UserManager<InvolverUser>>(
+                Substitute.For<IUserStore<InvolverUser>>(), null, null, null, null, null, null, null, null);
+            userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+
+            var achievements = Substitute.For<IAchievementService>();
+            achievements.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>())
+                .Returns(_ => new List<Toast>());
+
+            var authorization = Substitute.For<IAuthorizationService>();
+            var coins = new CoinService(context);
+            var input = new Involving { InvolverID = userId, Value = 100 };
+
+            var novel = Prepare(new InvolveNovelModel(context, authorization, userManager, achievements, coins, configuration) { Involving = input });
+            var article = Prepare(new InvolveArticleModel(context, authorization, userManager, achievements, coins) { Involving = input });
+            var creator = Prepare(new InvolveCreatorModel(context, authorization, userManager, achievements, coins, configuration) { Involving = input });
+
+            return (novel, article, creator);
         }
 
         /// <summary>

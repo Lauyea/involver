@@ -7,13 +7,13 @@ using Microsoft.AspNetCore.Mvc.Filters;
 namespace Involver.Areas.Identity;
 
 /// <summary>
-/// 帳號管理頁面執行前，先確認登入狀態仍然有效（cookie 裡的 security stamp 和資料庫相同）；失效時登出並導回登入頁。
+/// 帳號管理與後台的頁面執行前，先確認登入狀態仍然有效（cookie 裡的 security stamp 和資料庫相同）；失效時登出並導回登入頁。
 /// 其他頁面由 Identity 定期檢查（<see cref="SecurityStampValidatorOptions.ValidationInterval"/>）。
-/// 這些頁面會變更帳號並續期登入狀態，所以每次都要檢查。
+/// 帳號管理的頁面會變更帳號並續期登入狀態，後台的權限來自登入狀態裡的角色，角色變更後要立刻生效，所以每次都要檢查。
 /// </summary>
 /// <remarks>
-/// 套用在整個 <c>/Account/Manage</c> 資料夾（見 Program.cs）。
-/// 裡面的頁面呼叫會更新 security stamp 的 <see cref="UserManager{TUser}"/> 方法後，要接著呼叫
+/// 套用在 Identity 區域的整個 <c>/Account/Manage</c> 資料夾，以及整個 Admin 區域（見 Program.cs）。
+/// 這些頁面對登入者自己的帳號呼叫會更新 security stamp 的 <see cref="UserManager{TUser}"/> 方法後，要接著呼叫
 /// <see cref="SignInManager{TUser}.RefreshSignInAsync"/>，否則會員在下一頁就會被登出。
 /// </remarks>
 /// <param name="signInManager">登入管理</param>

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace DataAccess.Services
 {
     /// <summary>
-    /// Issue #295：結束投票並通知投票者。章節頁、投下達到上限的一票、排程三個地方都呼叫這裡，
+    /// Issue #295：結束投票並通知投票者，需要時提醒作者標記排定的下一集。章節頁、投下達到上限的一票、排程三個地方都呼叫這裡，
     /// 用條件式更新把 <c>End</c> 從 false 改成 true，只有真正改到的那一次才寫入結束時間並發通知，同時被結束也只通知一次。
     /// 時間：投票期限是伺服器時間，結束時間與 <paramref name="nowUtc"/> 一類的參數是 UTC，比較前用 <paramref name="timeZone"/> 換算。
     /// </summary>
@@ -202,7 +202,8 @@ namespace DataAccess.Services
         }
 
         /// <summary>
-        /// 通知每位投票者自己的選項是否被選中，連到章節的投票區塊。作品的作者自己投的票不通知；
+        /// 先提醒作者標記排定的下一集（見 <see cref="RemindAuthorToMarkBasisAsync"/>），
+        /// 再通知每位投票者自己的選項是否被選中，連到章節的投票區塊。作品的作者自己投的票不通知；
         /// 章節或作品已刪除，或投票所在的評論被封鎖時不通知。投票是讀者一起決定故事往哪走，不是比賽，
         /// 所以用「被選中／另一種可能」，不用勝負的說法（Issue #299）
         /// </summary>
@@ -215,7 +216,8 @@ namespace DataAccess.Services
                     v.Title,
                     v.Policy,
                     v.EpisodeID,
-                    v.Episode!.NovelID,
+                    EpisodeTitle = v.Episode!.Title,
+                    v.Episode.NovelID,
                     Hidden = v.Episode.IsDeleted || v.Episode.Novel!.IsDeleted || v.Episode.Novel.Block
                         || (v.CommentID != null && v.Comment!.Block),
                     NovelTitle = v.Episode.Novel!.Title,
@@ -245,6 +247,9 @@ namespace DataAccess.Services
             {
                 return;
             }
+
+            var subject = $"《{NotificationBuilder.Encode(voting.NovelTitle)}》〈{NotificationBuilder.Encode(voting.EpisodeTitle)}〉的投票「{NotificationBuilder.Encode(voting.Title)}」";
+            await RemindAuthorToMarkBasisAsync(votingId, voting.NovelID, voting.EpisodeID, voting.AuthorId, subject, nowUtc, cancellationToken);
 
             // 私人房間只通知還是成員的投票者（Issue #396）
             var audience = await PrivateNovelAudience.LoadAsync(context, [voting.NovelID], cancellationToken);
@@ -283,6 +288,67 @@ namespace DataAccess.Services
                     vote.OwnerID, NotificationType.VotingResult, title, excerpt, url, null, createdLocal));
             }
 
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        /// <summary>
+        /// 投票結束時，提醒作者標記已經排定的下一集是不是依這場投票寫成。只能標記已經結束的投票，
+        /// 所以投票結束前就排定的章節選不到；忘了回來標記，投票者就收不到「依你參與的投票寫成」的通知（<see cref="FollowUpdateNotifier"/>）。
+        /// 只提醒、不替作者標記。下一集是投票所在章節之後、還沒發布也沒有標記的章節中，最早發布的一集；
+        /// 沒有這樣的章節，或這場投票已經被標記時不提醒。同一集已經有還沒讀的提醒時更新它，不另外新增
+        /// </summary>
+        /// <param name="votingId">投票 ID</param>
+        /// <param name="novelId">作品 ID</param>
+        /// <param name="episodeId">投票所在的章節 ID</param>
+        /// <param name="authorId">作品的作者</param>
+        /// <param name="subject">通知裡對這場投票的稱呼（已編碼）</param>
+        /// <param name="nowUtc">現在時間（UTC）</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task RemindAuthorToMarkBasisAsync(
+            int votingId, int novelId, int episodeId, string authorId, string subject, DateTime nowUtc, CancellationToken cancellationToken)
+        {
+            var next = await context.Episodes
+                .Where(e => e.NovelID == novelId
+                    && e.EpisodeID > episodeId
+                    && !e.IsDeleted
+                    && e.PublishAt > nowUtc
+                    && e.BasedOnVotingID == null
+                    && !context.Episodes.Any(marked => marked.BasedOnVotingID == votingId && !marked.IsDeleted))
+                .OrderBy(e => e.PublishAt)
+                .ThenBy(e => e.EpisodeID)
+                .Select(e => new { e.EpisodeID, e.Title, PublishAt = e.PublishAt!.Value })
+                .AsNoTracking()
+                .FirstOrDefaultAsync(cancellationToken);
+            if (next == null)
+            {
+                return;
+            }
+
+            // 和編輯頁的發布時間一樣顯示台灣時間。不寫「下一集」：中間可能有已經標記其他投票的章節
+            var schedule = $"〈{NotificationBuilder.Encode(next.Title)}〉排定 {EpisodePublishing.UtcToTaiwan(next.PublishAt):MM/dd HH:mm} 發布";
+            var url = $"/Episodes/Edit?id={next.EpisodeID}";
+            var createdLocal = ToLocal(nowUtc);
+
+            // 直接更新資料庫：追蹤中的修改在交易回復後還會留在 DbContext，被呼叫端之後的 SaveChanges 寫進去
+            var mergedTitle = $"{subject}等投票結束了。{schedule}，如果是依其中一場投票寫成，請到編輯頁標記";
+            var merged = await context.Notifications
+                .Where(n => n.ProfileID == authorId && !n.IsRead && n.Type == NotificationType.VotingResult && n.Url == url)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(n => n.Title, mergedTitle)
+                    .SetProperty(n => n.CreatedDate, createdLocal), cancellationToken);
+            if (merged > 0)
+            {
+                return;
+            }
+
+            context.Notifications.Add(NotificationBuilder.Create(
+                authorId,
+                NotificationType.VotingResult,
+                $"{subject}結束了。{schedule}，如果是依這場投票寫成，請到編輯頁標記",
+                "標記後，投票的讀者會在發布時收到通知",
+                url,
+                null,
+                createdLocal));
             await context.SaveChangesAsync(cancellationToken);
         }
 

@@ -22,7 +22,8 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-ICoinService coinService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICoinService coinService,
+IConfiguration configuration) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Involving Involving { get; set; }
@@ -41,6 +42,16 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
     /// </summary>
     public InvolveRefusal? Refusal => InvolveRefusals.Find(IsSelf, Profile);
 
+    /// <summary>
+    /// 是否開放新的每月 Involve，見 <see cref="MonthlyInvolve"/>
+    /// </summary>
+    public bool IsMonthlyEnabled => MonthlyInvolve.IsEnabled(configuration);
+
+    /// <summary>
+    /// 登入者已經設定每月 Involve
+    /// </summary>
+    public bool HasMonthlyInvolve { get; private set; }
+
     private async Task LoadAsync(string id, CancellationToken cancellationToken)
     {
         UserID = UserManager.GetUserId(User);
@@ -50,6 +61,8 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
         Involver = await Context.Profiles
             .Where(p => p.ProfileID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
+        HasMonthlyInvolve = await Context.Follows
+            .AnyAsync(f => f.ProfileID == id && f.FollowerID == UserID && (f.ProfileMonthlyInvolver || f.NovelMonthlyInvolver), cancellationToken);
     }
 
     /// <summary>
@@ -197,6 +210,12 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             return Page();
         }
 
+        if (!IsMonthlyEnabled)
+        {
+            StatusMessage = MonthlyInvolve.ClosedMessage;
+            return Page();
+        }
+
         await using var transaction = await Context.Database.BeginTransactionAsync(cancellationToken);
 
         // 先扣款：扣款會鎖住付款人的資料列直到交易結束，之後讀到的 Follow 才不會因重複送出而重複扣款
@@ -319,6 +338,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             follow.NovelMonthlyInvolver = false;
         }
         await Context.SaveChangesAsync(cancellationToken);
+        HasMonthlyInvolve = false;
         StatusMessage = "UnInvolve成功";
         return Page();
     }
