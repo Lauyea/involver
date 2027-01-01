@@ -126,6 +126,25 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ChangeUserNameAsync_WithTooLongName_ReturnsErrorAndChangesNothing()
+        {
+            using (var context = CreateContext())
+            {
+                var userManager = CreateUserManager(context);
+                var service = new UserAccountService(context, userManager);
+
+                var error = await service.ChangeUserNameAsync((await userManager.FindByIdAsync(UserId))!, new string('a', Parameters.UserNameLength + 1));
+
+                Assert.That(error, Is.EqualTo(UserAccountService.UserNameTooLongMessage));
+            }
+
+            using (var context = CreateContext())
+            {
+                Assert.That(await context.Users.Where(u => u.Id == UserId).Select(u => u.UserName).SingleAsync(), Is.EqualTo("alice"));
+            }
+        }
+
+        [Test]
         public async Task ChangeUserNameAsync_WhenNameTaken_ReturnsErrorAndChangesNothing()
         {
             using (var context = CreateContext())

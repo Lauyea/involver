@@ -113,9 +113,9 @@ namespace Involver.Areas.Identity.Pages.Account
             ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
             if (ModelState.IsValid)
             {
-                if (UserAccountService.IsReservedUserName(Input.UserName))
+                if (UserAccountService.GetNewUserNameError(Input.UserName) is { } userNameError)
                 {
-                    ModelState.AddModelError("Input.UserName", UserAccountService.ReservedUserNameMessage);
+                    ModelState.AddModelError("Input.UserName", userNameError);
                     return Page();
                 }
 

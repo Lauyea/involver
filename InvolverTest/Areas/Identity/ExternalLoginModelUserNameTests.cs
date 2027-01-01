@@ -1,5 +1,8 @@
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+
+using DataAccess.Common;
 
 using Involver.Areas.Identity.Pages.Account;
 using Involver.Services;
@@ -61,6 +64,33 @@ namespace InvolverTest.Areas.Identity
             Assert.That(errorCount, Is.EqualTo(1));
             await using var context = _database.CreateContext();
             Assert.That(await context.Users.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task OnPostConfirmationAsync_WithLongEmailName_ShortensUserName()
+        {
+            var userName = await RegisterAsync($"{new string('a', 64)}@example.test");
+
+            Assert.That(userName, Is.EqualTo(new string('a', Parameters.UserNameLength)));
+        }
+
+        /// <summary>
+        /// 用外部登入註冊
+        /// </summary>
+        /// <param name="email">填寫的 Email</param>
+        /// <returns>建立的帳號的用戶名；沒有建立時為 null</returns>
+        private async Task<string?> RegisterAsync(string email)
+        {
+            _browser.ReturnFromExternalLogin(Provider, $"key-{email}");
+            await _browser.SendAsync(r =>
+            {
+                var page = CreatePage(r);
+                page.Input = new ExternalLoginModel.InputModel { Email = email };
+                return page.OnPostConfirmationAsync(ReturnUrl, CancellationToken.None);
+            });
+
+            await using var context = _database.CreateContext();
+            return await context.Users.Where(u => u.Email == email).Select(u => u.UserName).SingleOrDefaultAsync();
         }
 
         /// <summary>

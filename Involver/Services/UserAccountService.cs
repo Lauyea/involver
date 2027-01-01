@@ -26,24 +26,45 @@ public class UserAccountService(
     public const string ReservedUserNameMessage = $"「{DeletedUserNamePrefix}」開頭的用戶名由系統保留，請換一個";
 
     /// <summary>
+    /// 用戶名超過長度上限時的說明
+    /// </summary>
+    public static readonly string UserNameTooLongMessage = $"用戶名最多 {Parameters.UserNameLength} 個字元";
+
+    /// <summary>
     /// 匿名化後的 Email 網域（RFC 2606 保留網域，不會寄得出去）
     /// </summary>
     public const string DeletedEmailDomain = "deleted.invalid";
 
     /// <summary>
-    /// 是否為保留給已刪除帳號的用戶名（不分大小寫）。註冊、外部登入建立帳號與改用戶名都要檢查
+    /// 是否為保留給已刪除帳號的用戶名（不分大小寫）
     /// </summary>
     /// <param name="userName">會員想使用的用戶名</param>
     /// <returns>保留的用戶名為 true</returns>
     public static bool IsReservedUserName(string? userName) =>
         userName?.StartsWith(DeletedUserNamePrefix, StringComparison.OrdinalIgnoreCase) == true;
 
+    /// <summary>
+    /// 檢查新的用戶名能不能使用（保留的開頭、長度）。註冊、外部登入建立帳號與改用戶名都要檢查。
+    /// Identity 的用戶名可以到 <see cref="Parameters.AccountLookupMaxLength"/> 字，但 Profile 只能存 <see cref="Parameters.UserNameLength"/> 字
+    /// </summary>
+    /// <param name="userName">會員想使用的用戶名</param>
+    /// <returns>不能使用的原因；可以使用時為 null</returns>
+    public static string? GetNewUserNameError(string? userName)
+    {
+        if (IsReservedUserName(userName))
+        {
+            return ReservedUserNameMessage;
+        }
+
+        return userName?.Length > Parameters.UserNameLength ? UserNameTooLongMessage : null;
+    }
+
     /// <inheritdoc />
     public async Task<string?> ChangeUserNameAsync(InvolverUser user, string newUserName, CancellationToken cancellationToken = default)
     {
-        if (IsReservedUserName(newUserName))
+        if (GetNewUserNameError(newUserName) is { } userNameError)
         {
-            return ReservedUserNameMessage;
+            return userNameError;
         }
 
         if (await context.Profiles.AnyAsync(p => p.UserName == newUserName && p.ProfileID != user.Id, cancellationToken))

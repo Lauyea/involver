@@ -2,6 +2,8 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
+
 using Involver.Areas.Identity.Pages.Account;
 using Involver.Services;
 using Involver.Services.Email;
@@ -48,6 +50,16 @@ namespace InvolverTest.Areas.Identity
             var error = await RegisterAsync(userName);
 
             Assert.That(error, Is.EqualTo(UserAccountService.ReservedUserNameMessage));
+            await using var context = _database.CreateContext();
+            Assert.That(await context.Users.AnyAsync(), Is.False);
+        }
+
+        [Test]
+        public async Task OnPostAsync_WithTooLongUserName_ReturnsErrorAndCreatesNoAccount()
+        {
+            var error = await RegisterAsync(new string('a', Parameters.UserNameLength + 1));
+
+            Assert.That(error, Is.EqualTo(UserAccountService.UserNameTooLongMessage));
             await using var context = _database.CreateContext();
             Assert.That(await context.Users.AnyAsync(), Is.False);
         }

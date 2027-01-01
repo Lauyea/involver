@@ -171,6 +171,11 @@ namespace Involver.Areas.Identity.Pages.Account
                 //只取@前字串的作為用戶名
                 string pattern = @"@\S+$";
                 string userNameWithoutAddress = Regex.Replace(Input.Email, pattern, String.Empty);
+                // 使用者在這一頁不能改用戶名，超過上限時截短，不當成錯誤
+                if (userNameWithoutAddress.Length > Parameters.UserNameLength)
+                {
+                    userNameWithoutAddress = userNameWithoutAddress[..Parameters.UserNameLength];
+                }
                 if (UserAccountService.IsReservedUserName(userNameWithoutAddress))
                 {
                     ModelState.AddModelError("Input.Email", $"用戶名取自 Email 的 @ 前面，「{UserAccountService.DeletedUserNamePrefix}」開頭的用戶名由系統保留。請改用其他 Email，或到註冊頁自己取用戶名。");
