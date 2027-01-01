@@ -131,6 +131,19 @@ namespace InvolverTest.Services
             });
         }
 
+        [TestCase("/Preview/AbC-123_x", "/Preview/<token>")]
+        [TestCase("/api/v1/previews/AbC-123_x/content", "/api/v1/previews/<token>/content")]
+        [TestCase("/api/v1/Previews/AbC-123_x/status", "/api/v1/Previews/<token>/status")]
+        [TestCase("POST https://involver.tw/api/v1/previews/AbC-123_x/revoke failed", "POST https://involver.tw/api/v1/previews/<token>/revoke failed")]
+        [TestCase("/Novels/Join/AbC-123_x?from=mail", "/Novels/Join/<token>?from=mail")]
+        [TestCase("/api/v1/previews", "/api/v1/previews")]
+        [TestCase("/Functions/Preview", "/Functions/Preview")]
+        [TestCase("/Novels/Details/3", "/Novels/Details/3")]
+        public void Redact_PathWithLinkToken_HidesOnlyToken(string text, string expected)
+        {
+            Assert.That(ImportantEventExporter.Redact(text), Is.EqualTo(expected));
+        }
+
         [Test]
         public void ToJson_TimestampsFromDatabase_AreWrittenAsUtc()
         {

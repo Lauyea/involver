@@ -21,7 +21,7 @@ public sealed record ImportantEventExportInfo(DateTime ExportedAtUtc, IReadOnlyL
 
 /// <summary>
 /// 把重要事件匯出成 Markdown（貼給 LLM 分析）或 JSON（給程式處理）。
-/// 不輸出使用者 Id 與處理人；訊息、例外與路徑裡的 GUID、Email、預覽連結 token 也會遮蔽，避免把會員資料貼到外部服務。
+/// 不輸出使用者 Id 與處理人；訊息、例外與路徑裡的 GUID、Email、預覽與邀請連結的 token 也會遮蔽，避免把會員資料貼到外部服務。
 /// </summary>
 public static class ImportantEventExporter
 {
@@ -40,10 +40,11 @@ public static class ImportantEventExporter
         RegexOptions.Compiled);
 
     /// <summary>
-    /// 預覽連結的 token（/Preview/{token}），拿到就能看到未公開的內容
+    /// 網址裡的 token：預覽連結（頁面 /Preview/{token} 與 API /api/v1/previews/{token}/…）與私人房間的邀請連結（/Novels/Join/{token}），
+    /// 拿到就能看到未公開的內容
     /// </summary>
-    private static readonly Regex PreviewTokenPattern = new(
-        @"(/Preview/)[^/?#\s""'`]+",
+    private static readonly Regex LinkTokenPattern = new(
+        @"(/Previews?/|/Novels/Join/)[^/?#\s""'`]+",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     /// <summary>
@@ -80,7 +81,7 @@ public static class ImportantEventExporter
         builder.AppendLine($"- 匯出時間：{FormatTime(info.ExportedAtUtc)}");
         builder.AppendLine($"- 篩選：{(info.Filters.Count == 0 ? "無" : string.Join("、", info.Filters))}");
         builder.AppendLine($"- 筆數：{events.Count}{(info.TotalCount > events.Count ? $"（符合條件共 {info.TotalCount} 筆，只匯出最近的 {events.Count} 筆）" : string.Empty)}");
-        builder.AppendLine("- 已移除使用者 Id 與處理人；訊息、例外與路徑裡的 GUID、Email、預覽連結 token 已遮蔽成 <id>、<email>、<token>");
+        builder.AppendLine("- 已移除使用者 Id 與處理人；訊息、例外與路徑裡的 GUID、Email、預覽與邀請連結的 token 已遮蔽成 <id>、<email>、<token>");
         builder.AppendLine();
         builder.AppendLine("> 系統：Involver.tw，ASP.NET Core（.NET 10）Razor Pages、EF Core（SQL Server）、排程是 Azure Functions isolated worker。");
         builder.AppendLine("> 相同的錯誤（EventId、發生位置、例外類型、丟出例外的方法相同）只存一筆並累計次數，內容是最後一次發生的。");
@@ -186,7 +187,7 @@ public static class ImportantEventExporter
     }
 
     /// <summary>
-    /// 遮蔽 GUID、Email 與預覽連結 token
+    /// 遮蔽 GUID、Email，以及預覽與邀請連結的 token
     /// </summary>
     /// <param name="text">文字</param>
     /// <returns>遮蔽後的文字；null 時回傳 null</returns>
@@ -197,7 +198,7 @@ public static class ImportantEventExporter
             return text;
         }
 
-        text = PreviewTokenPattern.Replace(text, "$1<token>");
+        text = LinkTokenPattern.Replace(text, "$1<token>");
         text = EmailPattern.Replace(text, "<email>");
         return GuidPattern.Replace(text, "<id>");
     }
