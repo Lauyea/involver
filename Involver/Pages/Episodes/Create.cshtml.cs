@@ -25,7 +25,8 @@ public class CreateModel(
     UserManager<InvolverUser> userManager,
     IAchievementService achievementService,
     VotingEndService votingEndService,
-    ICharacterRecruitmentService recruitmentService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+    ICharacterRecruitmentService recruitmentService,
+    ILogger<CreateModel> logger) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 新增章節的表單；「依哪次投票寫成」預設選同作品上一集已結束的投票
@@ -184,7 +185,10 @@ public class CreateModel(
                 await transaction.CommitAsync(cancellationToken);
             }
 
-            var toasts = await AchievementService.EvaluateAsync(Novel.ProfileID, AchievementTriggers.EpisodePublished, cancellationToken);
+            // 章節已經存檔，成就失敗只記錄；回報失敗會讓作者重送，多出一章
+            List<Toast> toasts = [];
+            await Context.TryFollowUpAsync(logger, "Episode achievements", emptyEpisode.EpisodeID,
+                async token => toasts = await AchievementService.EvaluateAsync(Novel.ProfileID, AchievementTriggers.EpisodePublished, token), CancellationToken.None);
 
             if (toasts.Count > 0)
             {

@@ -26,6 +26,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 using NSubstitute;
 
@@ -116,6 +117,55 @@ namespace InvolverTest.Pages.Involvings
                 Assert.That(author.MonthlyCoins, Is.GreaterThan(0m));
                 Assert.That(check.CoinTransactions.Count(t => t.CoinType == CoinType.CreatorIncome && t.CounterpartyProfileId == ReaderId), Is.EqualTo(1));
             });
+        }
+
+        /// <summary>
+        /// 已經扣款：成就失敗時仍然顯示成功，讀者才不會重送、再扣一次
+        /// </summary>
+        [TestCaseSource(nameof(Actions))]
+        public async Task OnPost_WhenAchievementsFail_StillSucceeds(string action)
+        {
+            using (var context = _database.CreateContext())
+            {
+                var result = await PostAsync(context, action, ReaderId, failAchievements: true);
+
+                Assert.That(result, Is.InstanceOf<RedirectToPageResult>());
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That(check.CoinTransactions.Count(t => t.CoinType == CoinType.CreatorIncome), Is.EqualTo(1));
+            Assert.That(await check.Involvings.CountAsync(), Is.EqualTo(1));
+        }
+
+        /// <summary>
+        /// 頁面的驗證摘要只顯示沒有對應欄位的錯誤，所以錯誤的 key 要是空字串
+        /// </summary>
+        [TestCase("Novel")]
+        [TestCase("Article")]
+        [TestCase("Creator")]
+        public async Task OnPost_WhenCoinsAreNotEnough_ShowsErrorInSummary(string target)
+        {
+            using (var setup = _database.CreateContext())
+            {
+                await setup.Profiles.Where(p => p.ProfileID == ReaderId).ExecuteUpdateAsync(s => s.SetProperty(p => p.RealCoins, 1m));
+            }
+
+            using (var context = _database.CreateContext())
+            {
+                var pages = CreatePages(context, ReaderId, isMonthlyEnabled: true);
+                (PageModel page, IActionResult result) = target switch
+                {
+                    "Novel" => ((PageModel)pages.Novel, await pages.Novel.OnPostSingleInvolveAsync(WorkId, CancellationToken.None)),
+                    "Article" => (pages.Article, await pages.Article.OnPostAsync(WorkId, CancellationToken.None)),
+                    _ => (pages.Creator, await pages.Creator.OnPostSingleInvolveAsync(AuthorId, CancellationToken.None)),
+                };
+
+                Assert.That(result, Is.InstanceOf<PageResult>());
+                Assert.That(page.ModelState[string.Empty]?.Errors.Single().ErrorMessage, Is.EqualTo("帳戶餘額不足"));
+            }
+
+            using var check = _database.CreateContext();
+            Assert.That(check.CoinTransactions.Any(), Is.False);
         }
 
         [TestCase("Novel.Single", "blocked")]
@@ -313,10 +363,11 @@ namespace InvolverTest.Pages.Involvings
         /// <param name="action">動作，見 <see cref="Actions"/></param>
         /// <param name="userId">登入者 ID</param>
         /// <param name="isMonthlyEnabled">每月 Involve 的設定；null 代表沒有設定（正式環境目前的狀態）</param>
+        /// <param name="failAchievements">成就服務一律丟出例外</param>
         /// <returns>頁面的回應</returns>
-        private static async Task<IActionResult> PostAsync(ApplicationDbContext context, string action, string userId, bool? isMonthlyEnabled = true)
+        private static async Task<IActionResult> PostAsync(ApplicationDbContext context, string action, string userId, bool? isMonthlyEnabled = true, bool failAchievements = false)
         {
-            var (novel, article, creator) = CreatePages(context, userId, isMonthlyEnabled);
+            var (novel, article, creator) = CreatePages(context, userId, isMonthlyEnabled, failAchievements);
 
             return action switch
             {
@@ -338,9 +389,10 @@ namespace InvolverTest.Pages.Involvings
         /// <param name="context">資料庫內容</param>
         /// <param name="userId">登入者 ID</param>
         /// <param name="isMonthlyEnabled">每月 Involve 的設定；null 代表沒有設定</param>
+        /// <param name="failAchievements">成就服務一律丟出例外</param>
         /// <returns>作品、文章與創作者的 Involve 頁</returns>
         private static (InvolveNovelModel Novel, InvolveArticleModel Article, InvolveCreatorModel Creator) CreatePages(
-            ApplicationDbContext context, string userId, bool? isMonthlyEnabled)
+            ApplicationDbContext context, string userId, bool? isMonthlyEnabled, bool failAchievements = false)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { [MonthlyInvolve.EnabledConfigKey] = isMonthlyEnabled?.ToString() })
@@ -351,15 +403,15 @@ namespace InvolverTest.Pages.Involvings
 
             var achievements = Substitute.For<IAchievementService>();
             achievements.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>())
-                .Returns(_ => new List<Toast>());
+                .Returns(_ => failAchievements ? throw new InvalidOperationException("成就失敗") : new List<Toast>());
 
             var authorization = Substitute.For<IAuthorizationService>();
             var coins = new CoinService(context);
             var input = new Involving { InvolverID = userId, Value = 100 };
 
-            var novel = Prepare(new InvolveNovelModel(context, authorization, userManager, achievements, coins, configuration) { Involving = input });
-            var article = Prepare(new InvolveArticleModel(context, authorization, userManager, achievements, coins) { Involving = input });
-            var creator = Prepare(new InvolveCreatorModel(context, authorization, userManager, achievements, coins, configuration) { Involving = input });
+            var novel = Prepare(new InvolveNovelModel(context, authorization, userManager, achievements, coins, configuration, Substitute.For<ILogger<InvolveNovelModel>>()) { Involving = input });
+            var article = Prepare(new InvolveArticleModel(context, authorization, userManager, achievements, coins, Substitute.For<ILogger<InvolveArticleModel>>()) { Involving = input });
+            var creator = Prepare(new InvolveCreatorModel(context, authorization, userManager, achievements, coins, configuration, Substitute.For<ILogger<InvolveCreatorModel>>()) { Involving = input });
 
             return (novel, article, creator);
         }

@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
@@ -25,7 +23,8 @@ IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ICoinService coinService,
-IConfiguration configuration) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IConfiguration configuration,
+ILogger<InvolveNovelModel> logger) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Involving Involving { get; set; }
@@ -77,15 +76,6 @@ IConfiguration configuration) : DI_BasePageModel(context, authorizationService, 
             .FirstOrDefaultAsync(cancellationToken);
         HasMonthlyInvolve = await Context.Follows
             .AnyAsync(f => f.NovelID == id && f.FollowerID == UserID && f.NovelMonthlyInvolver, cancellationToken);
-    }
-
-    /// <summary>
-    /// In 幣是直接以 SQL 更新，追蹤中的實體仍是舊值，重新載入後頁面與成就計算才會拿到最新的餘額
-    /// </summary>
-    private async Task ReloadAfterCoinsChangedAsync()
-    {
-        await Context.Entry(Involver).ReloadAsync();
-        await Context.Entry(Novel).ReloadAsync();
     }
 
     public async Task<IActionResult> OnGetAsync(int id, CancellationToken cancellationToken = default)
@@ -146,7 +136,7 @@ IConfiguration configuration) : DI_BasePageModel(context, authorizationService, 
             CounterpartyProfileId: Novel.ProfileID);
         if (!await coinService.TrySpendAsync(UserID, Involving.Value, spendInfo, cancellationToken: cancellationToken))
         {
-            ModelState.AddModelError(Involving.Value.ToString(), "帳戶餘額不足");
+            ModelState.AddModelError(string.Empty, "帳戶餘額不足");
             return Page();
         }
         await coinService.AddCreatorIncomeAsync(
@@ -155,21 +145,21 @@ IConfiguration configuration) : DI_BasePageModel(context, authorizationService, 
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作直接贊助分潤" }, cancellationToken);
         await coinService.AddNovelCoinsAsync(NovelID, Involving.Value, cancellationToken);
 
-        Involving existingInvolving = await Context.Involvings
+        Involving involving = await Context.Involvings
             .Where(i => i.NovelID == NovelID)
             .Where(i => i.InvolverID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (existingInvolving != null)
+        if (involving != null)
         {
-            existingInvolving.Value = Involving.Value;
-            existingInvolving.MonthlyValue += Involving.Value;
-            existingInvolving.TotalValue += Involving.Value;
-            existingInvolving.LastTime = DateTime.Now;
+            involving.Value = Involving.Value;
+            involving.MonthlyValue += Involving.Value;
+            involving.TotalValue += Involving.Value;
+            involving.LastTime = DateTime.Now;
         }
         else
         {
-            Involving newInvolving = new Involving()
+            involving = new Involving()
             {
                 Value = Involving.Value,
                 MonthlyValue = Involving.Value,
@@ -178,24 +168,14 @@ IConfiguration configuration) : DI_BasePageModel(context, authorizationService, 
                 InvolverID = UserID,
                 NovelID = NovelID
             };
-            Context.Involvings.Add(newInvolving);
+            Context.Involvings.Add(involving);
         }
         await Context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await ReloadAfterCoinsChangedAsync();
         StatusMessage = $"Involve成功，總共{Involving.Value:0.##} In幣，感謝以實體行動鼓勵創作";
 
-        var toasts = await AchievementService.EvaluateAsync(
-            Involver.ProfileID,
-            [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
-
-        // 收到贊助的作者也有成就；通知不顯示給贊助者
-        await AchievementService.EvaluateAsync(Novel.ProfileID, [.. AchievementTriggers.NovelSponsorshipReceived, AchievementMetric.Followers], cancellationToken);
-
-        if (toasts.Count > 0)
-        {
-            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-        }
+        await new InvolveFollowUp(Context, AchievementService, logger).EvaluateAchievementsAsync(
+            involving, Novel.ProfileID, [.. AchievementTriggers.NovelSponsorshipReceived, AchievementMetric.Followers], TempData, CancellationToken.None);
 
         // 成功後轉址，重新整理頁面才不會再送出一次表單、再扣一次款
         return RedirectToPage(new { id = NovelID });
@@ -281,21 +261,21 @@ IConfiguration configuration) : DI_BasePageModel(context, authorizationService, 
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "創作每月贊助分潤" }, cancellationToken);
         await coinService.AddNovelCoinsAsync(NovelID, involveValue, cancellationToken);
 
-        Involving existingInvolving = await Context.Involvings
+        Involving involving = await Context.Involvings
             .Where(i => i.NovelID == NovelID)
             .Where(i => i.InvolverID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (existingInvolving != null)
+        if (involving != null)
         {
-            existingInvolving.Value = involveValue;
-            existingInvolving.MonthlyValue += involveValue;
-            existingInvolving.TotalValue += involveValue;
-            existingInvolving.LastTime = DateTime.Now;
+            involving.Value = involveValue;
+            involving.MonthlyValue += involveValue;
+            involving.TotalValue += involveValue;
+            involving.LastTime = DateTime.Now;
         }
         else
         {
-            Involving newInvolving = new Involving()
+            involving = new Involving()
             {
                 Value = involveValue,
                 MonthlyValue = involveValue,
@@ -304,26 +284,16 @@ IConfiguration configuration) : DI_BasePageModel(context, authorizationService, 
                 InvolverID = UserID,
                 NovelID = NovelID
             };
-            Context.Involvings.Add(newInvolving);
+            Context.Involvings.Add(involving);
         }
 
         await Context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        await ReloadAfterCoinsChangedAsync();
 
         StatusMessage = "每月Involve成功，感謝以實體行動鼓勵創作";
 
-        var toasts = await AchievementService.EvaluateAsync(
-            Involver.ProfileID,
-            [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
-
-        // 收到贊助的作者也有成就；通知不顯示給贊助者
-        await AchievementService.EvaluateAsync(Novel.ProfileID, [.. AchievementTriggers.NovelSponsorshipReceived, AchievementMetric.Followers], cancellationToken);
-
-        if (toasts.Count > 0)
-        {
-            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-        }
+        await new InvolveFollowUp(Context, AchievementService, logger).EvaluateAchievementsAsync(
+            involving, Novel.ProfileID, [.. AchievementTriggers.NovelSponsorshipReceived, AchievementMetric.Followers], TempData, CancellationToken.None);
 
         // 成功後轉址，重新整理頁面才不會再送出一次表單、再扣一次款
         return RedirectToPage(new { id = NovelID });

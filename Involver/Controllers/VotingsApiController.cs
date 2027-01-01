@@ -216,7 +216,9 @@ public class VotingsApiController(
             await transaction.CommitAsync(CancellationToken.None);
             await TryEndVotingAsync(voting.VotingID, CancellationToken.None);
 
-            var freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast], CancellationToken.None);
+            List<Toast> freeVoteToasts = [];
+            await context.TryFollowUpAsync(logger, "Vote achievements", voting.VotingID,
+                async token => freeVoteToasts = await achievementService.EvaluateAsync(userId, [AchievementMetric.VotesCast], token), CancellationToken.None);
             return Ok(new { Toasts = freeVoteToasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
         }
 
@@ -268,15 +270,17 @@ public class VotingsApiController(
         // 這一票達到票數或 In 幣上限時，投票就在這裡結束並通知投票者（Issue #295）
         await TryEndVotingAsync(voting.VotingID, CancellationToken.None);
 
-        // 成就服務會用同一個 DbContext 修改 voter，必須先載入最新餘額，避免以舊值覆寫
-        await context.Entry(voter).ReloadAsync(CancellationToken.None);
+        // 成就服務會用同一個 DbContext 修改 voter，必須先清掉舊的餘額，避免以舊值覆寫
+        context.ChangeTracker.Clear();
 
-        // 用 In 幣投票同時也是贊助作者（上面會建立或更新 Involving）
-        var toasts = await achievementService.EvaluateAsync(
+        // 票已經 commit，成就失敗只記錄，不讓讀者以為投票失敗。用 In 幣投票同時也是贊助作者（上面會建立或更新 Involving）
+        List<Toast> toasts = [];
+        await context.TryFollowUpAsync(logger, "Vote achievements", voting.VotingID, async token => toasts = await achievementService.EvaluateAsync(
             userId,
             [AchievementMetric.VotesCast, AchievementMetric.CoinsSpentOnVotes, .. AchievementTriggers.Sponsored],
-            CancellationToken.None);
-        await achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived, CancellationToken.None);
+            token), CancellationToken.None);
+        await context.TryFollowUpAsync(logger, "Voted author achievements", voting.VotingID,
+            token => achievementService.EvaluateAsync(novel.ProfileID, AchievementTriggers.NovelSponsorshipReceived, token), CancellationToken.None);
 
         return Ok(new { Toasts = toasts, MissionMessage = missionMessage, MissionUrl = missionUrl });
     }
@@ -455,7 +459,10 @@ public class VotingsApiController(
             await TryNotifyVotingOpenedAsync(votingCommentId, CancellationToken.None);
         }
 
-        var toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted], CancellationToken.None);
+        // 投票已經存檔，成就失敗只記錄；回報失敗會讓作者重送，多出一場投票
+        List<Toast> toasts = [];
+        await context.TryFollowUpAsync(logger, "Voting achievements", voting.VotingID,
+            async token => toasts = await achievementService.EvaluateAsync(profile.ProfileID, [AchievementMetric.VotingsHosted], token), CancellationToken.None);
 
         var result = new
         {

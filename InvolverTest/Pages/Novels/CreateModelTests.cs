@@ -27,6 +27,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
 
 using NSubstitute;
@@ -340,7 +341,7 @@ namespace InvolverTest.Pages.Novels
                 ValueProviderFactories = [new FormValueProviderFactory()],
             };
 
-            return new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService, _memberService)
+            return new CreateModel(context, _authorizationService, _userManager, _achievementService, _tagService, _categoryService, _seriesService, _memberService, NullLogger<CreateModel>.Instance)
             {
                 PageContext = pageContext,
                 // 模擬 [BindProperty] 綁定的結果

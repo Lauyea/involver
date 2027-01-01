@@ -111,6 +111,58 @@ namespace InvolverTest.Services
             Assert.That(editor.SideStories.Single().Options.Select(o => o.Value), Is.EqualTo(new[] { "n:20" }));
         }
 
+        /// <summary>
+        /// 標記之後支線改了定位或投票沒有有效票：仍然列出引用讓作者取消，但不能再引用
+        /// </summary>
+        [TestCase("role")]
+        [TestCase("votes-revoked")]
+        public async Task GetEditorAsync_WhenCitationIsOutdated_StillListsItForRemoval(string change)
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            await service.AddAsync(AuthorId, 101, "v:1");
+            if (change == "role")
+            {
+                await context.Novels.Where(n => n.NovelID == CanonId).ExecuteUpdateAsync(s => s.SetProperty(n => n.SeriesRole, NovelSeriesRole.IfStory));
+            }
+            else
+            {
+                await context.Votes.ExecuteUpdateAsync(s => s.SetProperty(v => v.RevokedAt, DateTime.UtcNow));
+            }
+
+            var editor = await service.GetEditorAsync(AuthorId, 101);
+
+            var citation = editor!.Citations.Single();
+            Assert.That(citation.IsOutdated, Is.True);
+            Assert.That((citation.SideStoryTitle, citation.Option.Label), Is.EqualTo(("小說20", "〈投票1〉的結果")));
+            Assert.That(editor.SideStories.SelectMany(s => s.Options).Select(o => o.Value), Does.Not.Contain("v:1"));
+            Assert.That((await service.RemoveAsync(AuthorId, citation.CitationId)).Succeeded, Is.True);
+        }
+
+        /// <summary>
+        /// 小說不再是主線或離開系列：有引用的章節還能打開頁面取消，取消後就和一般章節一樣；不能標記新的引用
+        /// </summary>
+        [TestCase(true)]
+        [TestCase(false)]
+        public async Task GetEditorAsync_WhenNovelIsNoLongerMainLine_OnlyAllowsRemoval(bool leavesSeries)
+        {
+            using var context = _database.CreateContext();
+            var service = CreateService(context);
+            await service.AddAsync(AuthorId, 101, "v:1");
+            await context.Novels.Where(n => n.NovelID == MainLineId).ExecuteUpdateAsync(s => s
+                .SetProperty(n => n.SeriesRole, NovelSeriesRole.IfStory)
+                .SetProperty(n => n.SeriesId, n => leavesSeries ? null : n.SeriesId));
+
+            var editor = await service.GetEditorAsync(AuthorId, 101);
+
+            Assert.That(editor!.CanCite, Is.False);
+            Assert.That(editor.SeriesId == null, Is.EqualTo(leavesSeries));
+            Assert.That(editor.SideStories, Is.Empty);
+            Assert.That((await service.AddAsync(AuthorId, 101, "n:20")).Succeeded, Is.False);
+            Assert.That((await service.RemoveAsync(AuthorId, editor.Citations.Single().CitationId)).Succeeded, Is.True);
+            Assert.That(await service.GetEditorAsync(AuthorId, 101), Is.Null);
+        }
+
         [Test]
         public async Task GetEditorAsync_ForScheduledOrSideStoryEpisode_ReturnsNull()
         {

@@ -651,6 +651,31 @@ namespace InvolverTest.Controllers
             return [.. messages.Select(m => m.MessageID).Order()];
         }
 
+        [Test]
+        public async Task Agree_WhenNotificationFails_StillSucceeds()
+        {
+            await OpenAnkaAsync();
+            int messageId;
+            await using (var setup = _database.CreateContext())
+            {
+                var message = new Message { CommentID = CommentId, ProfileID = UserId, Content = "回覆" };
+                setup.Messages.Add(message);
+                await setup.SaveChangesAsync();
+                messageId = message.MessageID;
+            }
+
+            await using var context = _database.CreateContext();
+            var notificationSetter = Substitute.For<INotificationSetter>();
+            notificationSetter.ForReplyAgreedAsync(default!, default!, default!, default).ThrowsAsyncForAnyArgs(new InvalidOperationException("通知失敗"));
+
+            var result = await CreateController(context, AnkaReaderId, notificationSetter).AgreeAsync(messageId, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>(), "按讚已經存檔，回報失敗的話，再按一次會變成收回");
+            await notificationSetter.ReceivedWithAnyArgs(1).ForReplyAgreedAsync(default!, default!, default!, default);
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Agrees.CountAsync(), Is.EqualTo(1));
+        }
+
         /// <summary>
         /// 在評論上開放安價，並新增一位可以提出安價的讀者
         /// </summary>

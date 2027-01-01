@@ -92,6 +92,30 @@ namespace InvolverTest.Pages.Creator
         }
 
         /// <summary>
+        /// 提示的顏色看訊息的開頭，失敗的訊息要以「錯誤」開頭才會是紅色
+        /// </summary>
+        [TestCase("review")]
+        [TestCase("appearance")]
+        [TestCase("remove-appearance")]
+        public async Task OnPost_WhenFailed_MarksStatusMessageAsError(string action)
+        {
+            var failure = new RecruitmentResult("找不到這則投稿。");
+            _service.ReviewAsync(default!, default, default, default!, default).ReturnsForAnyArgs(failure);
+            _service.AddAppearanceAsync(default!, default, default, default).ReturnsForAnyArgs(failure);
+            _service.RemoveAppearanceAsync(default!, default, default).ReturnsForAnyArgs(failure);
+            var page = CreatePage();
+
+            _ = action switch
+            {
+                "review" => await page.OnPostReviewAsync(1, true, string.Empty, CancellationToken.None),
+                "appearance" => await page.OnPostAppearanceAsync(1, 2, CancellationToken.None),
+                _ => await page.OnPostRemoveAppearanceAsync(1, 1, CancellationToken.None),
+            };
+
+            Assert.That(page.StatusMessage, Is.EqualTo("錯誤：找不到這則投稿。"));
+        }
+
+        /// <summary>
         /// 讓服務回傳有這些投稿的募集
         /// </summary>
         /// <param name="submissions">投稿</param>

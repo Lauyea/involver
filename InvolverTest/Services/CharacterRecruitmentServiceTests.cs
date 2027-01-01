@@ -234,6 +234,21 @@ namespace InvolverTest.Services
             await _notifications.Received(1).ForCharacterSubmittedAsync(AuthorId, CoreId, SideId, "小說2", "嚮導", Arg.Any<CancellationToken>());
         }
 
+        /// <summary>
+        /// 輸入框的字數上限把換行算成一個字，表單送出的是 CRLF：照上限填滿時結尾不能被截掉
+        /// </summary>
+        [Test]
+        public void Truncate_WithLineBreaksAtLimit_KeepsEnding()
+        {
+            var lines = string.Join("\r\n", Enumerable.Repeat("一二三四", 20));
+            var typedLength = lines.Replace("\r\n", "\n").Length;
+
+            var result = CharacterCard.Truncate(lines, typedLength);
+
+            Assert.That(result, Has.Length.EqualTo(typedLength));
+            Assert.That(result, Does.EndWith("一二三四").And.Not.Contain("\r"));
+        }
+
         [Test]
         public async Task SubmitAsync_WhenSanitizedValueIsTooLong_ReturnsErrorWithoutSaving()
         {

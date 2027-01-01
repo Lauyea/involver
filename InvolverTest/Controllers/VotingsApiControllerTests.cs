@@ -235,7 +235,7 @@ namespace InvolverTest.Controllers
         /// <summary>
         /// 建立以指定使用者登入的 controller；userId 為 null 時是未登入
         /// </summary>
-        private VotingsApiController CreateController(ApplicationDbContext context, string? userId)
+        private VotingsApiController CreateController(ApplicationDbContext context, string? userId, bool failAchievements = false)
         {
             var userManager = new UserManager<InvolverUser>(
                 new UserStore<InvolverUser>(context),
@@ -249,7 +249,7 @@ namespace InvolverTest.Controllers
                 NullLogger<UserManager<InvolverUser>>.Instance);
 
             var achievementService = Substitute.For<IAchievementService>();
-            achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
+            achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => failAchievements ? throw new InvalidOperationException("成就失敗") : new List<Toast>());
 
             var identity = userId == null
                 ? new ClaimsIdentity()
@@ -262,6 +262,43 @@ namespace InvolverTest.Controllers
                     HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) }
                 }
             };
+        }
+
+        /// <summary>
+        /// 票與投票都已經存檔：成就失敗時仍然回報成功，讀者才不會以為沒投成，作者也不會重送而多出一場投票
+        /// </summary>
+        [TestCase(FreeVotingId, FreeOptionId, 0)]
+        [TestCase(2, 3, 10)]
+        public async Task CastVote_WhenAchievementsFail_StillSucceeds(int votingId, int optionId, int value)
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Votings.Add(new Voting { VotingID = 2, Title = "付費投票", Policy = PolicyType.Equality, Limit = LimitType.Time, Threshold = 10, DeadLine = DateTime.Now.AddDays(1), EpisodeID = EpisodeId, OwnerID = AuthorId });
+                setup.NormalOptions.Add(new NormalOption { NormalOptionID = 3, Content = "選項三", VotingID = 2 });
+                await setup.SaveChangesAsync();
+            }
+
+            _coinService.TrySpendAsync(ReaderId, value, Arg.Any<CoinTransactionInfo>(), true, Arg.Any<CancellationToken>()).Returns(true);
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, ReaderId, failAchievements: true)
+                .CastVoteAsync(new CastVoteApiViewModel { VotingId = votingId, OptionId = optionId, Value = value, IsVirtual = true });
+
+            Assert.That(result, Is.InstanceOf<OkObjectResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votes.CountAsync(), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CreateVoting_WhenAchievementsFail_StillReturnsCreated()
+        {
+            await using var context = _database.CreateContext();
+
+            var result = await CreateController(context, AuthorId, failAchievements: true).CreateVotingAsync(NewVoting(commentId: null));
+
+            Assert.That(result.Result, Is.InstanceOf<CreatedResult>());
+            await using var check = _database.CreateContext();
+            Assert.That(await check.Votings.CountAsync(), Is.EqualTo(2));
         }
 
         [Test]

@@ -18,6 +18,7 @@ using Involver.Services.Recommendations;
 
 using InvolverTest.Infrastructure;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 using NUnit.Framework;
@@ -118,6 +119,54 @@ namespace InvolverTest.Services
             var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old1");
 
             Assert.That(feed.Votings.Select(v => v.VotingId), Is.EquivalentTo(new[] { 1 }), "排定中的章節還沒發布，它的投票不出現在首頁（Issue #270）");
+        }
+
+        /// <summary>
+        /// 排程還沒算到、改用自選分類推薦時，不感興趣與稍後觀看的作品也不再出現
+        /// </summary>
+        [TestCase(null, new[] { 1, 2 })]
+        [TestCase("dismissed", new[] { 2 })]
+        [TestCase("watch-later", new[] { 2 })]
+        public async Task BuildAsync_ByPreferredCategory_SkipsDismissedAndWatchLater(string? state, int[] expected)
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                var category = new Tag { Name = "奇幻", NormalizedName = "奇幻", IsCategory = true, CategoryScope = CategoryScope.Novel | CategoryScope.Article };
+                setup.Articles.AddRange(
+                    new Article { ArticleID = 1, Title = "文章一", Content = "內容", ProfileID = "author", Tags = [category] },
+                    new Article { ArticleID = 2, Title = "文章二", Content = "內容", ProfileID = "author", Tags = [category] });
+                foreach (var novel in await setup.Novels.Include(n => n.Tags).ToListAsync())
+                {
+                    novel.Tags!.Add(category);
+                }
+
+                await setup.SaveChangesAsync();
+                setup.ProfileCategoryPreferences.Add(new ProfileCategoryPreference { ProfileId = "old3", TagId = category.TagId });
+                if (state == "dismissed")
+                {
+                    setup.RecommendationFeedbacks.AddRange(
+                        new RecommendationFeedback { ProfileId = "old3", ContentType = RecommendationContentType.Novel, ContentId = 1 },
+                        new RecommendationFeedback { ProfileId = "old3", ContentType = RecommendationContentType.Article, ContentId = 1 });
+                }
+                else if (state == "watch-later")
+                {
+                    setup.ContentLists.Add(new ContentList
+                    {
+                        ProfileId = "old3",
+                        Title = "稍後觀看",
+                        Kind = ContentListKind.WatchLater,
+                        Items = [new ContentListItem { NovelId = 1 }, new ContentListItem { ArticleId = 1 }],
+                    });
+                }
+
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync("old3");
+
+            Assert.That(feed.Recommended.Where(c => c.ContentType == RecommendationContentType.Novel).Select(c => c.ContentId), Is.EquivalentTo(expected));
+            Assert.That(feed.Recommended.Where(c => c.ContentType == RecommendationContentType.Article).Select(c => c.ContentId), Is.EquivalentTo(expected));
         }
 
         [Test]

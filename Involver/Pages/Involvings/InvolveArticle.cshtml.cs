@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
@@ -24,7 +22,8 @@ ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
-ICoinService coinService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ICoinService coinService,
+ILogger<InvolveArticleModel> logger) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     [BindProperty]
     public Involving Involving { get; set; }
@@ -122,7 +121,7 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             CounterpartyProfileId: Article.ProfileID);
         if (!await coinService.TrySpendAsync(UserID, Involving.Value, spendInfo, cancellationToken: cancellationToken))
         {
-            ModelState.AddModelError(Involving.Value.ToString(), "帳戶餘額不足");
+            ModelState.AddModelError(string.Empty, "帳戶餘額不足");
             return Page();
         }
         await coinService.AddCreatorIncomeAsync(
@@ -131,21 +130,21 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
             spendInfo with { Type = CoinTransactionType.RevenueShare, CounterpartyProfileId = UserID, Note = "文章直接贊助分潤" }, cancellationToken);
         await coinService.AddArticleCoinsAsync(ArticleID, Involving.Value, cancellationToken);
 
-        Involving existingInvolving = await Context.Involvings
+        Involving involving = await Context.Involvings
             .Where(i => i.ArticleID == ArticleID)
             .Where(i => i.InvolverID == UserID)
             .FirstOrDefaultAsync(cancellationToken);
 
-        if (existingInvolving != null)
+        if (involving != null)
         {
-            existingInvolving.Value = Involving.Value;
-            existingInvolving.MonthlyValue += Involving.Value;
-            existingInvolving.TotalValue += Involving.Value;
-            existingInvolving.LastTime = DateTime.Now;
+            involving.Value = Involving.Value;
+            involving.MonthlyValue += Involving.Value;
+            involving.TotalValue += Involving.Value;
+            involving.LastTime = DateTime.Now;
         }
         else
         {
-            Involving newInvolving = new Involving()
+            involving = new Involving()
             {
                 Value = Involving.Value,
                 MonthlyValue = Involving.Value,
@@ -154,25 +153,13 @@ ICoinService coinService) : DI_BasePageModel(context, authorizationService, user
                 InvolverID = UserID,
                 ArticleID = ArticleID
             };
-            Context.Involvings.Add(newInvolving);
+            Context.Involvings.Add(involving);
         }
         await Context.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        // In 幣是直接以 SQL 更新，重新載入才會拿到最新的已使用 In 幣供成就計算
-        await Context.Entry(Involver).ReloadAsync(cancellationToken);
-
-        var toasts = await AchievementService.EvaluateAsync(
-            Involver.ProfileID,
-            [.. AchievementTriggers.Sponsored, AchievementMetric.CreatorsFollowed, AchievementMetric.NovelsFollowed], cancellationToken);
-
-        // 收到贊助的作者也有成就；通知不顯示給贊助者
-        await AchievementService.EvaluateAsync(Article.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], cancellationToken);
-
-        if (toasts.Count > 0)
-        {
-            TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
-        }
+        await new InvolveFollowUp(Context, AchievementService, logger).EvaluateAchievementsAsync(
+            involving, Article.ProfileID, [AchievementMetric.SponsorshipsReceived, AchievementMetric.Followers], TempData, CancellationToken.None);
 
         return RedirectToPage("/Articles/Details", "OnGet", new { id = Article.ArticleID });
     }

@@ -30,7 +30,8 @@ IAchievementService achievementService,
 ITagService tagService,
 ICategoryService categoryService,
 ISeriesService seriesService,
-INovelMemberService memberService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+INovelMemberService memberService,
+ILogger<CreateModel> logger) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     /// <summary>
     /// 名稱去掉前後空白後的最少字數，和 <see cref="Novel.Title"/> 的 StringLength 一致
@@ -264,12 +265,15 @@ INovelMemberService memberService) : DI_BasePageModel(context, authorizationServ
                 await transaction.CommitAsync(cancellationToken);
             }
 
-            await tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), cancellationToken);
+            // 小說已經存檔，標籤與成就失敗只記錄；回報失敗會讓作者重送，多出一部
+            await Context.TryFollowUpAsync(logger, "Novel tags", emptyNovel.NovelID,
+                token => tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), token), CancellationToken.None);
 
-            var toasts = await AchievementService.EvaluateAsync(
+            List<Toast> toasts = [];
+            await Context.TryFollowUpAsync(logger, "Novel achievements", emptyNovel.NovelID, async token => toasts = await AchievementService.EvaluateAsync(
                 userId,
                 [AchievementMetric.NovelsPublished, AchievementMetric.TagsUsed, AchievementMetric.SeriesCreated, AchievementMetric.NovelsCompleted],
-                cancellationToken);
+                token), CancellationToken.None);
 
             if (toasts.Count > 0)
             {

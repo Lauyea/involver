@@ -22,7 +22,8 @@ public class CreateModel(
 ApplicationDbContext context,
 IAuthorizationService authorizationService,
 UserManager<InvolverUser> userManager,
-IAchievementService achievementService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+IAchievementService achievementService,
+ILogger<CreateModel> logger) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public IActionResult OnGet()
     {
@@ -95,7 +96,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
                 Context.Articles.Add(emptyFeedback);
                 await Context.SaveChangesAsync(cancellationToken);
 
-                var toasts = await AchievementService.EvaluateAsync(Feedback.ProfileID, [AchievementMetric.FeedbacksPosted], cancellationToken);
+                // 意見已經存檔，成就失敗只記錄；回報失敗會讓會員重送，多出一則
+                List<Toast> toasts = [];
+                await Context.TryFollowUpAsync(logger, "Feedback achievements", emptyFeedback.ArticleID,
+                    async token => toasts = await AchievementService.EvaluateAsync(Feedback.ProfileID, [AchievementMetric.FeedbacksPosted], token), CancellationToken.None);
 
                 if (toasts.Count > 0)
                 {

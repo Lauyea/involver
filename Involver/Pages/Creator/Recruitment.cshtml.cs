@@ -95,7 +95,7 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
         var result = await recruitmentService.ReviewAsync(UserId, submissionId, adopt, note, cancellationToken);
         StatusMessage = result.Succeeded
             ? adopt ? "已採用，並通知了投稿人。角色出場時，記得在下方標記章節。" : "已回覆投稿人，謝謝對方的投稿。"
-            : result.ErrorMessage;
+            : $"錯誤：{result.ErrorMessage}";
         return RedirectToPage(null, null, new { novelId = NovelId }, $"submission-{submissionId}");
     }
 
@@ -109,7 +109,7 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
     public async Task<IActionResult> OnPostAppearanceAsync(int submissionId, int episodeId, CancellationToken cancellationToken)
     {
         var result = await recruitmentService.AddAppearanceAsync(UserId, submissionId, episodeId, cancellationToken);
-        StatusMessage = result.Succeeded ? "已標記出場，章節會標明原創者，並通知了投稿人。" : result.ErrorMessage;
+        StatusMessage = result.Succeeded ? "已標記出場，章節會標明原創者，並通知了投稿人。" : $"錯誤：{result.ErrorMessage}";
         return RedirectToPage(null, null, new { novelId = NovelId }, $"submission-{submissionId}");
     }
 
@@ -123,7 +123,7 @@ public class RecruitmentModel(ICharacterRecruitmentService recruitmentService, U
     public async Task<IActionResult> OnPostRemoveAppearanceAsync(int appearanceId, int submissionId, CancellationToken cancellationToken)
     {
         var result = await recruitmentService.RemoveAppearanceAsync(UserId, appearanceId, cancellationToken);
-        StatusMessage = result.Succeeded ? "已取消出場標記。" : result.ErrorMessage;
+        StatusMessage = result.Succeeded ? "已取消出場標記。" : $"錯誤：{result.ErrorMessage}";
         return RedirectToPage(null, null, new { novelId = NovelId }, $"submission-{submissionId}");
     }
 

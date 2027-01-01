@@ -244,6 +244,23 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ForReplyAsync_ForAnka_NotifiesCommenterOnly()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                context.Messages.Add(new Message { MessageID = 1, CommentID = 13, ProfileID = Reader2Id, Content = "先提的安價", IsAnka = true });
+                var message = new Message { MessageID = 2, CommentID = 13, ProfileID = Reader3Id, Content = "新的安價", IsAnka = true };
+                context.Messages.Add(message);
+                await context.SaveChangesAsync();
+
+                await new NotificationSetter(context).ForReplyAsync(message);
+            }
+
+            await using var verify = _database.CreateContext();
+            Assert.That(await verify.Notifications.Select(n => n.ProfileID).ToListAsync(), Is.EqualTo(new[] { ReaderId }));
+        }
+
+        [Test]
         public async Task ForNovelMemberJoinedAsync_WhenSameMemberRejoins_KeepsOneUnreadNotice()
         {
             await using (var context = _database.CreateContext())

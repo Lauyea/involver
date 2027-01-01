@@ -27,7 +27,8 @@ UserManager<InvolverUser> userManager,
 IAchievementService achievementService,
 ITagService tagService,
 ICategoryService categoryService,
-ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
+ISeriesService seriesService,
+ILogger<CreateModel> logger) : DI_BasePageModel(context, authorizationService, userManager, achievementService)
 {
     public async Task<IActionResult> OnGetAsync(CancellationToken cancellationToken)
     {
@@ -193,12 +194,15 @@ ISeriesService seriesService) : DI_BasePageModel(context, authorizationService, 
             Context.Articles.Add(emptyArticle);
             await Context.SaveChangesAsync(cancellationToken);
 
-            await tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), cancellationToken);
+            // 文章已經存檔，標籤與成就失敗只記錄；回報失敗會讓作者重送，多出一篇
+            await Context.TryFollowUpAsync(logger, "Article tags", emptyArticle.ArticleID,
+                token => tagService.PromotePendingTagsAsync(allTags.Select(t => t.TagId), token), CancellationToken.None);
 
-            var toasts = await AchievementService.EvaluateAsync(
+            List<Toast> toasts = [];
+            await Context.TryFollowUpAsync(logger, "Article achievements", emptyArticle.ArticleID, async token => toasts = await AchievementService.EvaluateAsync(
                 Article.ProfileID,
                 [AchievementMetric.ArticlesPublished, AchievementMetric.TagsUsed, AchievementMetric.SeriesCreated],
-                cancellationToken);
+                token), CancellationToken.None);
 
             if (toasts.Count > 0)
             {
