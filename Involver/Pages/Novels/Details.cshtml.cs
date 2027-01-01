@@ -233,23 +233,7 @@ INovelExportService exportService) : DI_BasePageModel(context, authorizationServ
         // 觀看數與觀看紀錄由頁面上的 view-tracker.js 回報（/api/v1/views），爬蟲不會算進來
         if (UserId != null)
         {
-            await AddViewerAsync(cancellationToken);
-        }
-
-        try
-        {
-            await Context.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            if (!NovelExists(Novel.NovelID))
-            {
-                return NotFound();
-            }
-            else
-            {
-                throw;
-            }
+            await RecordViewerAsync(cancellationToken);
         }
 
         SeriesInfo = await seriesService.GetWorkInfoAsync(RecommendationContentType.Novel, Novel.NovelID, cancellationToken);
@@ -446,34 +430,37 @@ INovelExportService exportService) : DI_BasePageModel(context, authorizationServ
     }
 
     /// <summary>
-    /// 記錄目前使用者看過這部小說：已有紀錄就更新觀看時間，沒有就新增一筆（尚未存檔）。
-    /// 直接以 (ProfileID, NovelID) 查 NovelViewers 那一筆，不載入所有看過的人。
+    /// 記錄目前使用者看過這部小說：已有紀錄就更新觀看時間，沒有就新增一筆。
+    /// 第一次打開時可能同時有兩個請求（例如開了兩個分頁），都查不到紀錄而一起新增，後到的會被主鍵擋下；
+    /// 那一筆已經由先到的請求記下，直接忽略
     /// </summary>
     /// <param name="cancellationToken">取消權杖</param>
     /// TODO: 之後可能要與 AddView 合併
-    private async Task AddViewerAsync(CancellationToken cancellationToken)
+    private async Task RecordViewerAsync(CancellationToken cancellationToken)
     {
-        var novelViewer = await Context.Set<NovelViewer>()
-            .FirstOrDefaultAsync(v => v.ProfileID == UserId && v.NovelID == Novel.NovelID, cancellationToken);
+        var viewerRecord = Context.Set<NovelViewer>().Where(v => v.ProfileID == UserId && v.NovelID == Novel.NovelID);
 
-        if (novelViewer != null)
+        var now = DateTime.Now;
+        var updated = await viewerRecord.ExecuteUpdateAsync(s => s.SetProperty(v => v.ViewDate, now), cancellationToken);
+        if (updated > 0)
         {
-            novelViewer.ViewDate = DateTime.Now;
+            return;
         }
-        else
+
+        var novelViewer = new NovelViewer { ProfileID = UserId, NovelID = Novel.NovelID, ViewDate = now };
+        Context.Set<NovelViewer>().Add(novelViewer);
+        try
         {
-            Context.Set<NovelViewer>().Add(new NovelViewer
+            await Context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            Context.Entry(novelViewer).State = EntityState.Detached;
+            if (!await viewerRecord.AnyAsync(cancellationToken))
             {
-                ProfileID = UserId,
-                NovelID = Novel.NovelID,
-                ViewDate = DateTime.Now
-            });
+                throw;
+            }
         }
-    }
-
-    private bool NovelExists(int id)
-    {
-        return Context.Novels.Any(e => e.NovelID == id);
     }
 
     public async Task<IActionResult> OnPostAsync(int id, bool block, CancellationToken cancellationToken = default)
