@@ -6,7 +6,6 @@ using DataAccess.Data;
 using Involver.Areas.Identity.Pages.Account;
 using Involver.Services;
 using Involver.Services.Email;
-using Involver.Services.Profiles;
 
 using InvolverTest.Infrastructure;
 
@@ -85,7 +84,7 @@ namespace InvolverTest.Areas.Identity
 
             var result = await _browser.SendAsync(r =>
             {
-                var page = r.Attach(new LoginWithRecoveryCodeModel(r.SignInManager, NullLogger<LoginWithRecoveryCodeModel>.Instance));
+                var page = r.Attach(new LoginWithRecoveryCodeModel(r.SignInManager, NullLogger<LoginWithRecoveryCodeModel>.Instance, r.CreateSignInCompletion()));
                 page.Input = new LoginWithRecoveryCodeModel.InputModel { RecoveryCode = recoveryCode };
                 return page.OnPostAsync(ReturnUrl);
             });
@@ -126,7 +125,8 @@ namespace InvolverTest.Areas.Identity
             request.UserManager,
             NullLogger<ExternalLoginModel>.Instance,
             Substitute.For<IAccountEmailService>(),
-            Substitute.For<IProfileSetupService>(),
+            new UserAccountService(request.Context, request.UserManager),
+            request.CreateSignInCompletion(),
             new ConfigurationBuilder().AddInMemoryCollection([new(RegistrationSettings.EnabledKey, "true")]).Build()));
     }
 }

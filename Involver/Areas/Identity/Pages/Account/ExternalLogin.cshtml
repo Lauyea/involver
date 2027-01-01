@@ -19,8 +19,9 @@
             <div asp-validation-summary="All" class="text-danger"></div>
             <div class="mb-3">
                 <label asp-for="Input.Email"></label>
-                <input asp-for="Input.Email" class="form-control" />
+                <input asp-for="Input.Email" class="form-control" aria-describedby="email-help" />
                 <span asp-validation-for="Input.Email" class="text-danger"></span>
+                <div id="email-help" class="form-text">用戶名取自 Email 的 @@ 前面，已經有人使用時會加上數字。註冊後可以在帳號資料改一次。</div>
             </div>
             <button type="submit" class="btn btn-primary">註冊</button>
         </form>

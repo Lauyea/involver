@@ -1,3 +1,4 @@
+using System;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,8 +10,10 @@ using Involver.Services.Profiles;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 using NUnit.Framework;
 
@@ -40,20 +43,34 @@ namespace InvolverTest.Pages
         public async Task OnGetAsync_WithValidToken_ConfirmsAndCreatesProfile()
         {
             _userManager.ConfirmEmailAsync(_user, Token).Returns(IdentityResult.Success);
-            var page = new ConfirmEmailModel(_userManager, _profileSetup);
+            var page = CreatePage();
 
             await page.OnGetAsync(UserId, Encode(Token), CancellationToken.None);
 
             Assert.That(page.IsConfirmed, Is.True);
             Assert.That(page.WasAlreadyConfirmed, Is.False);
+            Assert.That(page.IsProfileMissing, Is.False);
             await _profileSetup.Received(1).EnsureProfileAsync(_user, Arg.Any<CancellationToken>());
+        }
+
+        [Test]
+        public async Task OnGetAsync_WhenProfileCreationFails_ConfirmsAndTellsMember()
+        {
+            _userManager.ConfirmEmailAsync(_user, Token).Returns(IdentityResult.Success);
+            _profileSetup.EnsureProfileAsync(_user, Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("database error"));
+            var page = CreatePage();
+
+            await page.OnGetAsync(UserId, Encode(Token), CancellationToken.None);
+
+            Assert.That(page.IsConfirmed, Is.True);
+            Assert.That(page.IsProfileMissing, Is.True);
         }
 
         [Test]
         public async Task OnGetAsync_WhenTokenInvalid_DoesNotCreateProfile()
         {
             _userManager.ConfirmEmailAsync(_user, Token).Returns(IdentityResult.Failed(new IdentityError { Code = "InvalidToken" }));
-            var page = new ConfirmEmailModel(_userManager, _profileSetup);
+            var page = CreatePage();
 
             await page.OnGetAsync(UserId, Encode(Token), CancellationToken.None);
 
@@ -64,7 +81,7 @@ namespace InvolverTest.Pages
         [Test]
         public async Task OnGetAsync_WhenCodeIsNotBase64Url_DoesNotCreateProfile()
         {
-            var page = new ConfirmEmailModel(_userManager, _profileSetup);
+            var page = CreatePage();
 
             await page.OnGetAsync(UserId, "%%%", CancellationToken.None);
 
@@ -77,7 +94,7 @@ namespace InvolverTest.Pages
         public async Task OnGetAsync_WhenClickedAgainAfterConfirmation_ShowsAlreadyConfirmed()
         {
             _user.EmailConfirmed = true;
-            var page = new ConfirmEmailModel(_userManager, _profileSetup);
+            var page = CreatePage();
 
             await page.OnGetAsync(UserId, Encode(Token), CancellationToken.None);
 
@@ -91,13 +108,19 @@ namespace InvolverTest.Pages
         public async Task OnGetAsync_WhenUserNotFound_ShowsInvalidLink()
         {
             _userManager.FindByIdAsync("deleted-user").Returns((InvolverUser?)null);
-            var page = new ConfirmEmailModel(_userManager, _profileSetup);
+            var page = CreatePage();
 
             await page.OnGetAsync("deleted-user", Encode(Token), CancellationToken.None);
 
             Assert.That(page.IsConfirmed, Is.False);
             await _profileSetup.DidNotReceiveWithAnyArgs().EnsureProfileAsync(default!, default);
         }
+
+        /// <summary>
+        /// 建立驗證 Email 的頁面
+        /// </summary>
+        /// <returns>頁面</returns>
+        private ConfirmEmailModel CreatePage() => new(_userManager, _profileSetup, NullLogger<ConfirmEmailModel>.Instance);
 
         private static string Encode(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
     }

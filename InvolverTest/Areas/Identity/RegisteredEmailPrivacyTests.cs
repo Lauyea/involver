@@ -9,7 +9,6 @@ using Involver.Areas.Identity.Pages.Account;
 using Involver.Common;
 using Involver.Services;
 using Involver.Services.Email;
-using Involver.Services.Profiles;
 
 using InvolverTest.Infrastructure;
 
@@ -170,7 +169,8 @@ namespace InvolverTest.Areas.Identity
             return _browser.SendAsync(async r =>
             {
                 var page = r.Attach(new ExternalLoginModel(
-                    r.SignInManager, r.UserManager, NullLogger<ExternalLoginModel>.Instance, _accountEmails, Substitute.For<IProfileSetupService>(), CreateConfiguration()));
+                    r.SignInManager, r.UserManager, NullLogger<ExternalLoginModel>.Instance, _accountEmails,
+                    new UserAccountService(r.Context, r.UserManager), r.CreateSignInCompletion(), CreateConfiguration()));
                 page.Input = new ExternalLoginModel.InputModel { Email = email };
                 return (await page.OnPostConfirmationAsync("/", CancellationToken.None), GetErrors(page));
             });

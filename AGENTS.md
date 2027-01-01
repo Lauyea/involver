@@ -94,6 +94,7 @@
 | 誰看得到、誰能互動、誰能發言（刪除、封鎖、私人房間與成員、排定發布） | `ContentVisibility` 的 `WhereReadable`、`WhereInteractable`、`WhereCommentable`，觀看者用 `User.ToContentViewer`，公開列表用 `ContentViewer.Anonymous`；不要自己組合 `IsDeleted`、`Block`、`Visibility`、`PublishAt` | `Pages/Episodes/Details.cshtml.cs` |
 | 被封鎖的會員 | 全站的寫入預設擋下（`BannedMemberFilter`），不必自己檢查；要放行才標 `[AllowBannedMember]` | `Controllers/FollowsApiController.cs` |
 | 存檔後的附帶工作（任務、通知、成就）失敗只記錄 | `TryFollowUpAsync` | `Extensions/FollowUpWorkExtensions.cs` |
+| 登入成功後的處理（補建 Profile、登入時間、每日任務、成就、回到原本的頁面） | `ISignInCompletion.CompleteAsync`；新增登入方式時也要呼叫 | `Areas/Identity/Pages/Account/Login.cshtml.cs` |
 | 會員寫入的次數上限 | 所有寫入 API 預設依會員 ID 限流（`MemberWriteLimiter`），不必自己檢查；會新增內容或自動送出紀錄的 API 要標 `[MemberWriteGroup]` | `Controllers/CommentsApiController.cs` |
 | JSON 序列化與解析 | `System.Text.Json` | |
 | 匯出 CSV | `CsvHelper` | `Helpers/CsvHelper.cs` |

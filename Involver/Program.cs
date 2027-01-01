@@ -195,6 +195,7 @@ services.AddScoped<IViewRecordService, ViewRecordService>();
 services.AddScoped<Involver.Services.Shares.ShareTrackingService>();
 services.AddScoped<IUserAccountService, UserAccountService>();
 services.AddScoped<IProfileSetupService, ProfileSetupService>();
+services.AddScoped<ISignInCompletion, SignInCompletion>();
 services.AddScoped<ITagService, TagService>();
 services.AddScoped<ICategoryService, CategoryService>();
 services.AddScoped<ISeriesService, SeriesService>();
@@ -310,7 +311,7 @@ services.ConfigureApplicationCookie(options =>
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return Task.CompletedTask;
         }
-        context.Response.Redirect("/Identity/Account/Login");
+        context.Response.Redirect(LoginRedirect.GetLoginUrl(context.Request));
         return Task.CompletedTask;
     };
 

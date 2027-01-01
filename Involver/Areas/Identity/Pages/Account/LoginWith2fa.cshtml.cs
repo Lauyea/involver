@@ -22,11 +22,16 @@ namespace Involver.Areas.Identity.Pages.Account
     {
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly ILogger<LoginWith2faModel> _logger;
+        private readonly ISignInCompletion _signInCompletion;
 
-        public LoginWith2faModel(SignInManager<InvolverUser> signInManager, ILogger<LoginWith2faModel> logger)
+        public LoginWith2faModel(
+            SignInManager<InvolverUser> signInManager,
+            ILogger<LoginWith2faModel> logger,
+            ISignInCompletion signInCompletion)
         {
             _signInManager = signInManager;
             _logger = logger;
+            _signInCompletion = signInCompletion;
         }
 
         [BindProperty]
@@ -64,14 +69,25 @@ namespace Involver.Areas.Identity.Pages.Account
             return Page();
         }
 
-        public async Task<IActionResult> OnPostAsync(bool rememberMe, string returnUrl = null)
+        /// <summary>
+        /// 送出驗證器 App 的驗證碼
+        /// </summary>
+        /// <param name="rememberMe">是否記住登入</param>
+        /// <param name="returnUrl">登入後導回的網址</param>
+        /// <param name="cancellationToken">取消權杖。只在開始前檢查，<see cref="SignInManager{TUser}"/> 的方法不接受參數</param>
+        /// <returns>登入成功時導回原本的頁面；失敗時留在這一頁或轉到鎖定說明</returns>
+        public async Task<IActionResult> OnPostAsync(bool rememberMe, string returnUrl = null, CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // 驗證碼輸錯時留在這一頁，再送出一次也要回到原本的頁面
+            ReturnUrl = returnUrl;
+            RememberMe = rememberMe;
+
             if (!ModelState.IsValid)
             {
                 return Page();
             }
-
-            returnUrl = returnUrl ?? Url.Content("~/");
 
             var user = await _signInManager.GetTwoFactorAuthenticationUserAsync();
             if (user == null)
@@ -86,7 +102,7 @@ namespace Involver.Areas.Identity.Pages.Account
             if (result.Succeeded)
             {
                 _logger.LogInformation("User with ID '{UserId}' logged in with 2fa.", user.Id);
-                return LocalRedirect(returnUrl);
+                return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
             }
             else if (result.IsLockedOut)
             {

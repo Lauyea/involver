@@ -1,5 +1,7 @@
 #nullable enable
 
+using System.Security.Cryptography;
+
 using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.ArticleModel;
@@ -26,24 +28,60 @@ public class UserAccountService(
     public const string ReservedUserNameMessage = $"「{DeletedUserNamePrefix}」開頭的用戶名由系統保留，請換一個";
 
     /// <summary>
+    /// 用戶名超過長度上限時的說明
+    /// </summary>
+    public static readonly string UserNameTooLongMessage = $"用戶名最多 {Parameters.UserNameLength} 個字元";
+
+    /// <summary>
+    /// Email 的 @ 前面沒有可以使用的字元時，用戶名的開頭
+    /// </summary>
+    private const string FallbackUserName = "user";
+
+    /// <summary>
+    /// 用戶名撞名時，後面加上的數字最少幾位
+    /// </summary>
+    private const int MinSuffixDigits = 4;
+
+    /// <summary>
+    /// 用戶名撞名時，後面加上的數字最多幾位
+    /// </summary>
+    private const int MaxSuffixDigits = 9;
+
+    /// <summary>
     /// 匿名化後的 Email 網域（RFC 2606 保留網域，不會寄得出去）
     /// </summary>
     public const string DeletedEmailDomain = "deleted.invalid";
 
     /// <summary>
-    /// 是否為保留給已刪除帳號的用戶名（不分大小寫）。註冊、外部登入建立帳號與改用戶名都要檢查
+    /// 是否為保留給已刪除帳號的用戶名（不分大小寫）
     /// </summary>
     /// <param name="userName">會員想使用的用戶名</param>
     /// <returns>保留的用戶名為 true</returns>
     public static bool IsReservedUserName(string? userName) =>
         userName?.StartsWith(DeletedUserNamePrefix, StringComparison.OrdinalIgnoreCase) == true;
 
+    /// <summary>
+    /// 檢查新的用戶名能不能使用（保留的開頭、長度）。註冊、外部登入建立帳號與改用戶名都要檢查。
+    /// Identity 的用戶名可以到 <see cref="Parameters.AccountLookupMaxLength"/> 字，但 Profile 只能存 <see cref="Parameters.UserNameLength"/> 字
+    /// </summary>
+    /// <param name="userName">會員想使用的用戶名</param>
+    /// <returns>不能使用的原因；可以使用時為 null</returns>
+    public static string? GetNewUserNameError(string? userName)
+    {
+        if (IsReservedUserName(userName))
+        {
+            return ReservedUserNameMessage;
+        }
+
+        return userName?.Length > Parameters.UserNameLength ? UserNameTooLongMessage : null;
+    }
+
     /// <inheritdoc />
     public async Task<string?> ChangeUserNameAsync(InvolverUser user, string newUserName, CancellationToken cancellationToken = default)
     {
-        if (IsReservedUserName(newUserName))
+        if (GetNewUserNameError(newUserName) is { } userNameError)
         {
-            return ReservedUserNameMessage;
+            return userNameError;
         }
 
         if (await context.Profiles.AnyAsync(p => p.UserName == newUserName && p.ProfileID != user.Id, cancellationToken))
@@ -68,6 +106,32 @@ public class UserAccountService(
 
         await transaction.CommitAsync(cancellationToken);
         return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<string> CreateUserNameFromEmailAsync(string email, CancellationToken cancellationToken = default)
+    {
+        // 「'」「!」等字元在 Email 合法，但不能用在用戶名
+        var allowedCharacters = userManager.Options.User.AllowedUserNameCharacters;
+        var baseName = string.Concat(email
+            .TakeWhile(c => c != '@')
+            .Where(c => string.IsNullOrEmpty(allowedCharacters) || allowedCharacters.Contains(c))
+            .Take(Parameters.UserNameLength));
+        if (baseName.Length == 0)
+        {
+            baseName = FallbackUserName;
+        }
+
+        // 每試一次多一位數字，很快就會找到沒有人使用的。最後一個不再檢查，建立帳號時 Identity 會再確認一次
+        var userName = baseName;
+        for (var digits = MinSuffixDigits; digits <= MaxSuffixDigits && await IsUserNameTakenAsync(userName, exceptUserId: null, cancellationToken); digits++)
+        {
+            // 不加連字號：「deleted」加上「-數字」會變成系統保留的開頭
+            var suffix = RandomNumberGenerator.GetString("0123456789", digits);
+            userName = $"{baseName[..Math.Min(baseName.Length, Parameters.UserNameLength - suffix.Length)]}{suffix}";
+        }
+
+        return userName;
     }
 
     /// <inheritdoc />
@@ -187,15 +251,26 @@ public class UserAccountService(
         string[] candidates = [$"{DeletedUserNamePrefix}{id[..12]}", $"{DeletedUserNamePrefix}{id}"];
         foreach (var name in candidates)
         {
-            var normalizedName = userManager.NormalizeName(name);
-            var isTaken = await context.Users.AnyAsync(u => u.NormalizedUserName == normalizedName && u.Id != user.Id, cancellationToken)
-                || await context.Profiles.AnyAsync(p => p.UserName == name && p.ProfileID != user.Id, cancellationToken);
-            if (!isTaken)
+            if (!await IsUserNameTakenAsync(name, user.Id, cancellationToken))
             {
                 return name;
             }
         }
 
         return $"{DeletedUserNamePrefix}{Guid.NewGuid():N}";
+    }
+
+    /// <summary>
+    /// 用戶名是否已經有人使用，AspNetUsers 與 Profiles 都要檢查
+    /// </summary>
+    /// <param name="userName">用戶名</param>
+    /// <param name="exceptUserId">不算在內的帳號；沒有時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    /// <returns>已經有人使用時為 true</returns>
+    private async Task<bool> IsUserNameTakenAsync(string userName, string? exceptUserId, CancellationToken cancellationToken)
+    {
+        var normalizedName = userManager.NormalizeName(userName);
+        return await context.Users.AnyAsync(u => u.NormalizedUserName == normalizedName && u.Id != exceptUserId, cancellationToken)
+            || await context.Profiles.AnyAsync(p => p.UserName == userName && p.ProfileID != exceptUserId, cancellationToken);
     }
 }

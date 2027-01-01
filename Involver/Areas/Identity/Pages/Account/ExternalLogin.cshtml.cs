@@ -5,7 +5,6 @@ using System.Linq;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Encodings.Web;
-using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 using DataAccess.Common;
@@ -14,7 +13,6 @@ using DataAccess.Data;
 using Involver.Common;
 using Involver.Services;
 using Involver.Services.Email;
-using Involver.Services.Profiles;
 using Involver.Services.Recaptcha;
 
 using Microsoft.AspNetCore.Authorization;
@@ -35,7 +33,8 @@ namespace Involver.Areas.Identity.Pages.Account
         private readonly SignInManager<InvolverUser> _signInManager;
         private readonly UserManager<InvolverUser> _userManager;
         private readonly IAccountEmailService _accountEmails;
-        private readonly IProfileSetupService _profileSetup;
+        private readonly IUserAccountService _userAccountService;
+        private readonly ISignInCompletion _signInCompletion;
         private readonly ILogger<ExternalLoginModel> _logger;
         private readonly IConfiguration _configuration;
 
@@ -44,14 +43,16 @@ namespace Involver.Areas.Identity.Pages.Account
             UserManager<InvolverUser> userManager,
             ILogger<ExternalLoginModel> logger,
             IAccountEmailService accountEmails,
-            IProfileSetupService profileSetup,
+            IUserAccountService userAccountService,
+            ISignInCompletion signInCompletion,
             IConfiguration configuration)
         {
             _signInManager = signInManager;
             _userManager = userManager;
             _logger = logger;
             _accountEmails = accountEmails;
-            _profileSetup = profileSetup;
+            _userAccountService = userAccountService;
+            _signInCompletion = signInCompletion;
             _configuration = configuration;
         }
 
@@ -110,8 +111,10 @@ namespace Involver.Areas.Identity.Pages.Account
             var result = await _signInManager.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: false);
             if (result.Succeeded)
             {
-                _logger.LogInformation("{Name} logged in with {LoginProvider} provider.", info.Principal.Identity.Name, info.LoginProvider);
-                return LocalRedirect(returnUrl);
+                // 不記錄外部服務提供的名稱，可能是真實姓名
+                _logger.LogInformation("User logged in with {LoginProvider} provider.", info.LoginProvider);
+                var user = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
+                return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
             }
             if (result.RequiresTwoFactor)
             {
@@ -168,10 +171,9 @@ namespace Involver.Areas.Identity.Pages.Account
 
             if (ModelState.IsValid)
             {
-                //只取@前字串的作為用戶名
-                string pattern = @"@\S+$";
-                string userNameWithoutAddress = Regex.Replace(Input.Email, pattern, String.Empty);
-                if (UserAccountService.IsReservedUserName(userNameWithoutAddress))
+                // 使用者在這一頁不能改用戶名，所以撞名或太長時自動調整，不當成錯誤
+                var userName = await _userAccountService.CreateUserNameFromEmailAsync(Input.Email, cancellationToken);
+                if (UserAccountService.GetNewUserNameError(userName) != null)
                 {
                     ModelState.AddModelError("Input.Email", $"用戶名取自 Email 的 @ 前面，「{UserAccountService.DeletedUserNamePrefix}」開頭的用戶名由系統保留。請改用其他 Email，或到註冊頁自己取用戶名。");
                     LoginProvider = info.LoginProvider;
@@ -181,7 +183,7 @@ namespace Involver.Areas.Identity.Pages.Account
 
                 // Google 已經驗證過、而且跟填寫的相同的 Email，直接視為已驗證，不用再寄驗證信
                 var emailVerifiedByProvider = ExternalLoginClaims.IsVerifiedEmail(info.Principal, Input.Email);
-                var user = new InvolverUser { UserName = userNameWithoutAddress, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider, CreatedAt = DateTime.UtcNow };
+                var user = new InvolverUser { UserName = userName, Email = Input.Email, EmailConfirmed = emailVerifiedByProvider, CreatedAt = DateTime.UtcNow };
                 var result = await _userManager.CreateAsync(user);
                 if (result.Succeeded)
                 {
@@ -192,9 +194,9 @@ namespace Involver.Areas.Identity.Pages.Account
 
                         if (emailVerifiedByProvider)
                         {
-                            await _profileSetup.EnsureProfileAsync(user, CancellationToken.None);
+                            // Profile 由登入後的處理建立
                             await _signInManager.SignInAsync(user, isPersistent: false, info.LoginProvider);
-                            return LocalRedirect(returnUrl);
+                            return await _signInCompletion.CompleteAsync(this, user, returnUrl, CancellationToken.None);
                         }
 
                         // 還沒驗證 Email 不能登入（以前這裡會先登入，帳號卻沒有 Profile）

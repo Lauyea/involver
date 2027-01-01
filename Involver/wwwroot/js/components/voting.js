@@ -392,7 +392,8 @@ const app = createApp({
                 }
                 else if (response.status === 401) {
                     alert('請先登入，才能建立投票。');
-                    window.location.href = '/Identity/Account/Login';
+                    const returnUrl = window.location.pathname + window.location.search;
+                    window.location.href = `/Identity/Account/Login?returnUrl=${encodeURIComponent(returnUrl)}`;
                 } else {
                     const errorText = getErrorText(await response.text());
                     try {
