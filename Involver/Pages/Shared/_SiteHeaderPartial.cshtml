@@ -1,3 +1,4 @@
+@model string
 @inject SignInManager<InvolverUser> SignInManager
 @using Involver.Models.ViewModels.Navigation
 
@@ -5,6 +6,7 @@
     頁首：品牌、主要入口（首頁、創作、討論、工具）與右側動作（搜尋、建立、通知、頭像）。
     手機寬度（md 以下）主要入口改由 _BottomNavPartial 的底部導覽列提供，頁首只留品牌與動作。
     工具開放給未登入的訪客使用，所以放在主要入口並標示「免登入」。
+    Model 是登入頁的網址，帶著目前的頁面當 returnUrl（_Layout 組出來的）；爬蟲不用逐頁跟進，所以加 nofollow。
 *@
 @{
     var requestPath = Context.Request.Path.Value;
@@ -128,7 +130,7 @@
                 else
                 {
                     <li class="nav-item">
-                        <a class="nav-link site-header__login" asp-area="Identity" asp-page="/Account/Login">登入</a>
+                        <a class="nav-link site-header__login" href="@Model" rel="nofollow">登入</a>
                     </li>
                     <li class="nav-item d-none d-sm-block">
                         <a class="btn btn-primary site-header__register" asp-area="Identity" asp-page="/Account/Register">免費註冊</a>

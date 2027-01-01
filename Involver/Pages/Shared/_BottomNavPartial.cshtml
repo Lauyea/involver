@@ -1,8 +1,10 @@
+@model string
 @inject SignInManager<InvolverUser> SignInManager
 
 @*
     手機的底部導覽列（M3 的 navigation bar）：md 以下取代頁首的主要入口。
     最後一格是「我的」：登入後連到自己的個人檔案，未登入時連到登入頁。
+    Model 是登入頁的網址，帶著目前的頁面當 returnUrl（_Layout 組出來的）。
 *@
 @{
     var requestPath = Context.Request.Path.Value ?? "/";
@@ -45,7 +47,7 @@
             else
             {
                 <a class="bottom-nav__item @(isMineActive ? "bottom-nav__item--active" : null)"
-                   asp-area="Identity" asp-page="/Account/Login"
+                   href="@Model" rel="nofollow"
                    aria-current="@(isMineActive ? "page" : null)">
                     <span class="bottom-nav__icon" aria-hidden="true"><i class="fa-solid fa-right-to-bracket"></i></span>
                     <span class="bottom-nav__label">登入</span>
