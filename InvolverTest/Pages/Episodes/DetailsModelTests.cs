@@ -14,6 +14,7 @@ using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Helpers;
+using Involver.Models.ViewModels;
 using Involver.Pages.Episodes;
 using Involver.Services;
 using Involver.Services.Recommendations;
@@ -88,8 +89,8 @@ namespace InvolverTest.Pages.Episodes
             var result = await page.OnGetAsync(3, null, CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
-            Assert.That(page.PreviousEpisode?.EpisodeID, Is.EqualTo(1));
-            Assert.That(page.NextEpisode?.EpisodeID, Is.EqualTo(5));
+            Assert.That(page.PreviousEpisode?.EpisodeId, Is.EqualTo(1));
+            Assert.That(page.NextEpisode?.EpisodeId, Is.EqualTo(5));
         }
 
         [Test]
@@ -116,8 +117,27 @@ namespace InvolverTest.Pages.Episodes
             var result = await page.OnGetAsync(2, null, CancellationToken.None);
 
             Assert.That(result, Is.InstanceOf<PageResult>());
-            Assert.That(page.PreviousEpisode?.EpisodeID, Is.EqualTo(1));
-            Assert.That(page.NextEpisode?.EpisodeID, Is.EqualTo(3));
+            Assert.That(page.PreviousEpisode?.EpisodeId, Is.EqualTo(1));
+            Assert.That(page.NextEpisode?.EpisodeId, Is.EqualTo(3));
+        }
+
+        [Test]
+        public async Task OnGetAsync_WithDeletedAndScheduledEpisodes_CountsOnlyVisibleEpisodes()
+        {
+            SeedEpisodes((1, false), (2, true), (3, false), (4, false), (5, false));
+            using (var setup = _database.CreateContext())
+            {
+                setup.Episodes.Single(e => e.EpisodeID == 5).PublishAt = DateTime.UtcNow.AddDays(1);
+                setup.SaveChanges();
+            }
+
+            using var context = _database.CreateContext();
+            var page = CreatePage(context);
+
+            await page.OnGetAsync(3, null, CancellationToken.None);
+
+            Assert.That((page.EpisodeNumber, page.EpisodeCount), Is.EqualTo((2, 3)));
+            Assert.That(page.GetReaderNav("章節導覽").Next, Is.EqualTo(new ReaderNavViewModel.EpisodeLink(4, "第 4 章")));
         }
 
         [Test]

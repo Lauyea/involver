@@ -2,7 +2,7 @@
 using DataAccess.Data;
 using DataAccess.Services;
 
-using Involver.Extensions;
+using Involver.Helpers;
 using Involver.Models.ViewModels.Feed;
 
 using Microsoft.AspNetCore.Identity;
@@ -89,7 +89,7 @@ namespace Involver.Pages.Feed
                 {
                     a.ArticleID,
                     a.Title,
-                    a.Content,
+                    ContentHead = a.Content.Substring(0, ArticlePreviewHelper.SourceLength),
                     a.ImageUrl,
                     a.ProfileID,
                     AuthorName = a.Profile!.UserName,
@@ -106,12 +106,15 @@ namespace Involver.Pages.Feed
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
 
+            var previews = await ArticlePreviewHelper.BuildAsync(
+                context.Articles, rows.ToDictionary(a => a.ArticleID, a => a.ContentHead), PreviewLength, cancellationToken);
+
             Articles = rows
                 .Select(a => new FollowedArticleViewModel
                 {
                     ArticleId = a.ArticleID,
                     Title = a.Title,
-                    Preview = a.Content.ToPlainTextPreview(PreviewLength),
+                    Preview = previews[a.ArticleID],
                     ImageUrl = string.IsNullOrWhiteSpace(a.ImageUrl) ? null : a.ImageUrl,
                     AuthorId = a.ProfileID,
                     AuthorName = a.AuthorName,

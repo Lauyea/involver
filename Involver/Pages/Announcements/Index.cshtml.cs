@@ -36,7 +36,10 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
     /// </summary>
     public const int NewDays = 7;
 
-    public PaginatedList<Article> Announcements { get; set; }
+    /// <summary>
+    /// 本頁的公告與分頁資訊
+    /// </summary>
+    public PaginatedList<PostListRow> Announcements { get; private set; }
 
     /// <summary>
     /// 目前的搜尋文字
@@ -63,7 +66,7 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
     /// </summary>
     /// <param name="announcement">公告</param>
     /// <returns>是新公告時為 true</returns>
-    public static bool IsNew(Article announcement) => announcement.UpdateTime > DateTime.Now.AddDays(-NewDays);
+    public static bool IsNew(PostListRow announcement) => announcement.UpdateTime > DateTime.Now.AddDays(-NewDays);
 
     public async Task OnGetAsync(
         string currentFilter,
@@ -82,7 +85,6 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
         CurrentFilter = searchString;
 
         var announcements = Context.Articles
-            .Include(a => a.Profile)
             .WhereReadable(User.ToContentViewer(UserManager.GetUserId(User)))
             .Where(a => a.Type == ArticleType.Announcement)
             .Where(a => a.IsDeleted == false);
@@ -102,8 +104,19 @@ IMissionService missionService) : DI_BasePageModel(context, authorizationService
 
         await CheckMissionViewAnnouncementAsync(cancellationToken);
 
-        Announcements = await PaginatedList<Article>.CreateAsync(
-            announcements.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
+        // 只取列表要顯示的欄位，不讀整篇內文
+        var rows = announcements
+            .Select(a => new PostListRow
+            {
+                ArticleID = a.ArticleID,
+                Title = a.Title,
+                UpdateTime = a.UpdateTime,
+                TotalViews = a.TotalViews,
+                Block = a.Block,
+            })
+            .AsNoTracking();
+        Announcements = await PaginatedList<PostListRow>.CreateAsync(
+            rows, pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
 
         var ids = Announcements.Select(a => a.ArticleID).ToList();
         CommentCounts = await Context.Comments

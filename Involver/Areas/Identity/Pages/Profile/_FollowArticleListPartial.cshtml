@@ -1,6 +1,6 @@
-@model IEnumerable<DataAccess.Models.ArticleModel.Article>
+@model IEnumerable<Involver.Models.ViewModels.Lists.PostListRow>
 
-@foreach (Article article in Model)
+@foreach (var article in Model)
 {
     <div class="row">
         <div class="col-md-5">
@@ -10,7 +10,7 @@
             </a>
         </div>
         <div class="col-md-4">
-            @Html.DisplayFor(modelItem => article.Profile.UserName)
+            @Html.DisplayFor(modelItem => article.AuthorName)
         </div>
         <div class="col-md-3" title="@article.UpdateTime">
             @Involver.Helpers.TimePeriodHelper.Get(article.UpdateTime)

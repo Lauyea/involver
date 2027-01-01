@@ -1,7 +1,7 @@
 @using DataAccess.Common
-@model IEnumerable<DataAccess.Models.Comment>
+@model IEnumerable<Involver.Models.ViewModels.Profiles.InteractionRow>
 
-@foreach (Comment comment in Model)
+@foreach (var comment in Model)
 {
     <div class="row">
         <div class="col-md-5">
@@ -12,19 +12,19 @@
             {
                 <a asp-page="/Novels/Details"
                    asp-route-id="@comment.NovelID"
-                   asp-fragment="CommentHead">@Html.DisplayFor(modelItem => comment.Novel.Title)</a>
+                   asp-fragment="CommentHead">@Html.DisplayFor(modelItem => comment.WorkTitle)</a>
             }
             else if (comment.EpisodeID != null)
             {
                 <a asp-page="/Episodes/Details"
                    asp-route-id="@comment.EpisodeID"
-                   asp-fragment="CommentHead">@Html.DisplayFor(modelItem => comment.Episode.Title)</a>
+                   asp-fragment="CommentHead">@Html.DisplayFor(modelItem => comment.WorkTitle)</a>
             }
             else if (comment.ArticleID != null)
             {
                 <a asp-page="/Articles/Details"
                    asp-route-id="@comment.ArticleID"
-                   asp-fragment="CommentHead">@Html.DisplayFor(modelItem => comment.Article.Title)</a>
+                   asp-fragment="CommentHead">@Html.DisplayFor(modelItem => comment.WorkTitle)</a>
             }
         </div>
         <div class="col-md-3" title="@comment.UpdateTime">

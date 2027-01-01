@@ -77,7 +77,7 @@
                         }
                     </h2>
                     <p class="post-list__meta">
-                        <span><i class="far fa-user" aria-hidden="true"></i>@item.Profile?.UserName</span>
+                        <span><i class="far fa-user" aria-hidden="true"></i>@item.AuthorName</span>
                         <span title="@item.UpdateTime.ToString("yyyy/MM/dd HH:mm")"><i class="far fa-clock" aria-hidden="true"></i>@TimePeriodHelper.Get(item.UpdateTime)</span>
                         <span><i class="far fa-comment" aria-hidden="true"></i>@Model.CommentCounts.GetValueOrDefault(item.ArticleID) 則評論</span>
                     </p>

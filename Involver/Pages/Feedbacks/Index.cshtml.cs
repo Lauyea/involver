@@ -42,7 +42,10 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
     /// </summary>
     public string CurrentStatus { get; set; }
 
-    public PaginatedList<Article> Feedbacks { get; set; }
+    /// <summary>
+    /// 本頁的意見回饋與分頁資訊
+    /// </summary>
+    public PaginatedList<PostListRow> Feedbacks { get; private set; }
 
     /// <summary>
     /// 本頁各回報的評論數（ArticleID → 評論數）
@@ -83,7 +86,6 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         CurrentStatus = status is PendingStatus or AcceptedStatus ? status : null;
 
         var feedbacks = Context.Articles
-                    .Include(f => f.Profile)
                     .Where(f => f.Type == ArticleType.Feedback)
                     .Where(f => f.IsDeleted == false);
 
@@ -108,8 +110,20 @@ IAchievementService achievementService) : DI_BasePageModel(context, authorizatio
         // 被封鎖的只有作者與管理者看得到
         feedbacks = feedbacks.WhereReadable(User.ToContentViewer(currentUserId));
 
-        Feedbacks = await PaginatedList<Article>.CreateAsync(
-            feedbacks.AsNoTracking(), pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
+        // 只取列表要顯示的欄位，不讀整篇內文
+        var rows = feedbacks
+            .Select(f => new PostListRow
+            {
+                ArticleID = f.ArticleID,
+                Title = f.Title,
+                AuthorName = f.Profile.UserName,
+                UpdateTime = f.UpdateTime,
+                Block = f.Block,
+                Accept = f.Accept,
+            })
+            .AsNoTracking();
+        Feedbacks = await PaginatedList<PostListRow>.CreateAsync(
+            rows, pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
 
         var ids = Feedbacks.Select(f => f.ArticleID).ToList();
         CommentCounts = await Context.Comments
