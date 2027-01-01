@@ -85,7 +85,7 @@ description: Involver 的 UI 修改流程：改 .cshtml 版面、site.css／feed
   - 外部腳本加 `defer`、`async` 或用 `type="module"`。
   - 第三方的 CSS 不是首屏必要的，改用 `rel="preload" as="style"` 加 `onload`，並附 `<noscript>` 備援（寫法見 `_Layout` 的 Noto Sans TC）。
   - 真的必須在第一次繪製前載入的（Bootstrap、Font Awesome、深色模式切換），在上一行加 `@* felint-ignore html-render-blocking：原因 *@`。
-- **第三方腳本只在用到的地方載入**：不要放進每一頁都會載入的 `site.js` 或 `_Layout`。只有某些頁面用到的，放在那一頁的 `@section Scripts`（例如 Facebook SDK 只在有分享按鈕的頁面）。藏在選單裡的，等使用者打開時才載入（例如頁首的 Google 自訂搜尋，見 `site.js` 的 `initSiteSearch`）。
+- **第三方腳本只在用到的地方載入**：不要放進每一頁都會載入的 `site.js` 或 `_Layout`。只有某些頁面用到的，放在那一頁的 `@section Scripts`（例如 reCAPTCHA 只在要驗證的表單頁）。一般連結就做得到的不要載入 SDK（例如「分享到 Facebook」）。藏在選單裡的，等使用者打開時才載入（例如頁首的 Google 自訂搜尋，見 `site.js` 的 `initSiteSearch`）。
 - **只有部分頁面用到的 CSS、JS 不要放進 `_Layout`**，放在該頁的 `@section Styles`／`Scripts`。
 - **圖片**（FrontendLint：`html-img-loading`）：
   - 每個 `<img>` 都寫明 `loading`。首屏的主要圖片用 `loading="eager"`，最大的那張（LCP）再加 `fetchpriority="high"`；其他用 `loading="lazy"`。
