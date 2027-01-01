@@ -1,10 +1,10 @@
-import { createApp } from 'vue';
 import { sendJsonAsync } from '/js/api-client.js';
 
 /**
  * 「加入清單」對話框（Issue #286）。全站共用一份，由 _Layout 在登入時載入。
  * 作品頁與作品卡片上帶 data-add-to-list 的按鈕都會開啟它；卡片可能由無限捲動後來才插入，所以用事件委派。
- * Vue app 在第一次開啟時才掛載，沒用到的頁面不必編譯模板；模板放在 <template data-content-list-dialog-template> 裡。
+ * Vue（約 170 KB）在第一次開啟時才載入並掛載，沒用到的頁面不必下載；模板放在 <template data-content-list-dialog-template> 裡，
+ * 載入期間先打開對話框，顯示 _ContentListDialogPartial 輸出的「載入中」。
  * 稍後觀看有變動時發出 content-list:watch-later 事件，讓卡片上的稍後觀看按鈕跟著更新。
  */
 
@@ -13,10 +13,16 @@ const LOGIN_PATH = '/Identity/Account/Login';
 const dialogElement = document.querySelector('[data-content-list-dialog]');
 
 /**
- * 掛載後的 Vue 元件；第一次開啟前是 null
- * @type {Object|null}
+ * 載入 Vue 並掛載對話框的結果；第一次開啟前、或上次載入失敗時是 null
+ * @type {Promise<Object>|null}
  */
-let dialog = null;
+let dialogPromise = null;
+
+/**
+ * 打開對話框的「加入清單」按鈕；對話框關著時是 null
+ * @type {HTMLElement|null}
+ */
+let opener = null;
 
 /**
  * 導向登入頁，登入後回到這一頁
@@ -33,17 +39,18 @@ const redirectToLogin = () => {
 const isUnauthorized = (error) => error.message.endsWith(' 401');
 
 /**
- * 建立對話框的 Vue app 並掛載
+ * 建立對話框的 Vue app，掛載到 .modal-content（取代裡面的「載入中」）。
+ * .modal-dialog 不能換掉：Bootstrap 打開時就記住了它
+ * @param {Function} createApp - Vue 的 createApp
  * @returns {Object} 掛載後的元件
  */
-const mountDialog = () => createApp({
+const mountDialog = (createApp) => createApp({
   template: dialogElement.querySelector('template[data-content-list-dialog-template]').innerHTML,
   data() {
     return {
       contentType: 0,
       contentId: 0,
       title: '',
-      opener: null,
       // 每次開啟加一；較早開啟的請求晚回來時，用它判斷結果已經過時
       openCount: 0,
       lists: [],
@@ -58,17 +65,9 @@ const mountDialog = () => createApp({
   },
   watch: {},
   computed: {},
-  mounted() {
-    // 程式開啟的 modal 關閉時不會自動把焦點還給按鈕，要自己還
-    dialogElement.addEventListener('hidden.bs.modal', () => {
-      if (this.opener?.isConnected) {
-        this.opener.focus();
-      }
-    });
-  },
   methods: {
     /**
-     * 開啟對話框並載入自己的清單
+     * 換成按下的那部作品，並載入自己的清單
      * @param {HTMLElement} button - 按下的「加入清單」按鈕，作品資訊在它的 data-* 上
      * @returns {Promise<void>}
      */
@@ -76,13 +75,11 @@ const mountDialog = () => createApp({
       this.contentType = Number.parseInt(button.dataset.contentType, 10);
       this.contentId = Number.parseInt(button.dataset.contentId, 10);
       this.title = button.dataset.contentTitle;
-      this.opener = button;
       this.openCount += 1;
       this.lists = [];
       this.error = null;
       this.status = '';
       this.isCreating = false;
-      bootstrap.Modal.getOrCreateInstance(dialogElement).show();
       await this.getListsAsync();
     },
 
@@ -274,14 +271,63 @@ const mountDialog = () => createApp({
       }
     },
   },
-}).mount(dialogElement);
+}).mount(dialogElement.querySelector('.modal-content'));
+
+/**
+ * 取得掛載好的對話框元件；第一次呼叫時才載入 Vue，載入失敗時下次再試
+ * @returns {Promise<Object>} 掛載後的元件
+ */
+const getDialogAsync = () => {
+  dialogPromise ??= import('vue').then(({ createApp }) => mountDialog(createApp)).catch((error) => {
+    dialogPromise = null;
+    throw error;
+  });
+  return dialogPromise;
+};
+
+/**
+ * 打開對話框；Vue 還沒載入時先顯示「載入中」
+ * @param {HTMLElement} button - 按下的「加入清單」按鈕
+ * @returns {Promise<void>}
+ */
+const openDialogAsync = async (button) => {
+  const status = dialogElement.querySelector('[data-content-list-dialog-status]');
+  if (status) {
+    status.textContent = '載入中…';
+  }
+  opener = button;
+  bootstrap.Modal.getOrCreateInstance(dialogElement).show();
+
+  try {
+    const dialog = await getDialogAsync();
+    // 載入期間關掉了，或又從別部作品打開
+    if (opener !== button) {
+      return;
+    }
+    // 掛載時換掉了「載入中」的關閉按鈕；焦點原本在上面的話移回對話框，Esc 與 Tab 才有作用
+    if (!dialogElement.contains(document.activeElement)) {
+      dialogElement.focus();
+    }
+    await dialog.openAsync(button);
+  } catch (error) {
+    console.error('加入清單對話框載入失敗：', error);
+    if (status) {
+      status.textContent = '載入失敗，請關閉後再試一次。';
+    }
+  }
+};
+
+// 程式開啟的 modal 關閉時不會自動把焦點還給按鈕，要自己還
+dialogElement?.addEventListener('hidden.bs.modal', () => {
+  if (opener?.isConnected) {
+    opener.focus();
+  }
+  opener = null;
+});
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest('[data-add-to-list]');
-  if (!button || !dialogElement) {
-    return;
+  if (button && dialogElement) {
+    openDialogAsync(button);
   }
-
-  dialog ??= mountDialog();
-  dialog.openAsync(button);
 });

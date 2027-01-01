@@ -1,5 +1,3 @@
-import { createChart, destroyChart } from '/js/charts/chart-theme.js';
-
 /** 彈窗元素 ID */
 const MODAL_ID = 'viewRecordModal';
 
@@ -20,23 +18,25 @@ const getViewRecordAsync = async (type, id) => {
 };
 
 /**
- * 建立彈窗的 HTML 結構；標題以 textContent 填入，避免 XSS
- * @param {string} title - 作品或文章標題
+ * 建立彈窗的 HTML 結構，一開始顯示載入中；作品標題等資料回來後再以 textContent 填入，避免 XSS
  * @returns {HTMLElement} 彈窗元素
  */
-const buildModal = (title) => {
+const buildModal = () => {
   const wrapper = document.createElement('div');
   wrapper.innerHTML = `
     <div class="modal fade" id="${MODAL_ID}" tabindex="-1" aria-labelledby="${MODAL_ID}Label" aria-hidden="true">
       <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title" id="${MODAL_ID}Label"></h5>
-            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto me-2" data-view-record-toggle>切換檢視</button>
+            <h5 class="modal-title" id="${MODAL_ID}Label">過去 30 日觀看紀錄</h5>
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-auto me-2 d-none" data-view-record-toggle>切換檢視</button>
             <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
           </div>
           <div class="modal-body">
-            <div class="view-record__body" data-view-record-combined>
+            <p class="text-center text-body-secondary py-3 mb-0" role="status" data-view-record-status>
+              <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>正在載入觀看紀錄…
+            </p>
+            <div class="view-record__body d-none" data-view-record-combined>
               <canvas></canvas>
             </div>
             <div class="d-none" data-view-record-separate>
@@ -49,9 +49,7 @@ const buildModal = (title) => {
       </div>
     </div>`;
 
-  const modal = wrapper.firstElementChild;
-  modal.querySelector('.modal-title').textContent = `${title} - 過去 30 日觀看紀錄`;
-  return modal;
+  return wrapper.firstElementChild;
 };
 
 /**
@@ -96,24 +94,26 @@ const buildLineConfig = (labels, label, data, colorIndex, beginAtZero) => ({
 });
 
 /**
- * 開啟觀看紀錄彈窗；關閉時銷毀圖表並移除彈窗
- * @param {string} type - novel 或 article
- * @param {string} id - 作品或文章 ID
+ * 在彈窗裡畫出觀看紀錄，並讓「切換檢視」按鈕可以用
+ * @param {HTMLElement} modal - 已經顯示的彈窗（Chart.js 要量得到畫布的尺寸）
+ * @param {object} record - 觀看紀錄
+ * @param {{ createChart: Function, destroyChart: Function }} chartTheme - chart-theme.js 模組
+ * @returns {Function} 銷毀目前圖表的函式
  */
-const openViewRecordModalAsync = async (type, id) => {
-  const record = await getViewRecordAsync(type, id);
-
-  document.getElementById(MODAL_ID)?.remove();
-  const modal = buildModal(record.title);
-  document.body.appendChild(modal);
-
+const renderRecord = (modal, record, { createChart, destroyChart }) => {
   const combined = modal.querySelector('[data-view-record-combined]');
   const separate = modal.querySelector('[data-view-record-separate]');
+  const toggle = modal.querySelector('[data-view-record-toggle]');
   let charts = [];
   let isCombined = true;
 
-  const render = () => {
+  const destroyCharts = () => {
     charts.forEach(destroyChart);
+    charts = [];
+  };
+
+  const render = () => {
+    destroyCharts();
     combined.classList.toggle('d-none', !isCombined);
     separate.classList.toggle('d-none', isCombined);
 
@@ -129,31 +129,68 @@ const openViewRecordModalAsync = async (type, id) => {
     ];
   };
 
-  modal.querySelector('[data-view-record-toggle]').addEventListener('click', () => {
+  toggle.addEventListener('click', () => {
     isCombined = !isCombined;
     render();
   });
 
-  modal.addEventListener('shown.bs.modal', render, { once: true });
+  modal.querySelector('.modal-title').textContent = `${record.title} - 過去 30 日觀看紀錄`;
+  toggle.classList.remove('d-none');
+  render();
+  modal.querySelector('[data-view-record-status]').remove();
+  return destroyCharts;
+};
+
+/**
+ * 開啟觀看紀錄彈窗。先打開並顯示載入中，再載入 Chart.js（約 530 KB）與觀看紀錄；
+ * 關閉時銷毀圖表、移除彈窗，並把焦點還給按鈕
+ * @param {HTMLElement} trigger - 按下的按鈕，data-type 是 novel 或 article，data-id 是作品或文章 ID
+ * @returns {Promise<void>}
+ */
+const openViewRecordModalAsync = async (trigger) => {
+  const modal = buildModal();
+  document.body.appendChild(modal);
+
+  let isClosed = false;
+  let destroyCharts = () => {};
+  const shown = new Promise((resolve) => {
+    modal.addEventListener('shown.bs.modal', resolve, { once: true });
+  });
   modal.addEventListener('hidden.bs.modal', () => {
-    charts.forEach(destroyChart);
+    isClosed = true;
+    destroyCharts();
     bootstrap.Modal.getInstance(modal)?.dispose();
     modal.remove();
+    trigger.focus();
   }, { once: true });
-
   new bootstrap.Modal(modal).show();
+
+  try {
+    const [record, chartTheme] = await Promise.all([
+      getViewRecordAsync(trigger.dataset.type, trigger.dataset.id),
+      import('/js/charts/chart-theme.js'),
+      shown,
+    ]);
+    if (!isClosed) {
+      destroyCharts = renderRecord(modal, record, chartTheme);
+    }
+  } catch (error) {
+    console.error(error);
+    const status = modal.querySelector('[data-view-record-status]');
+    if (status) {
+      status.textContent = '觀看紀錄載入失敗，請稍後再試。';
+    }
+  }
 };
 
 // 事件委派：列表以無限滾動載入的項目也能觸發
 document.addEventListener('click', (event) => {
   const trigger = event.target.closest('.view-chart-trigger');
-  if (!trigger) {
+  // 淡入、淡出時背景還點得到，不要再開第二個
+  if (!trigger || document.getElementById(MODAL_ID)) {
     return;
   }
 
   event.preventDefault();
-  openViewRecordModalAsync(trigger.dataset.type, trigger.dataset.id).catch((error) => {
-    console.error(error);
-    alert('觀看紀錄載入失敗，請稍後再試。');
-  });
+  openViewRecordModalAsync(trigger);
 });

@@ -1,3 +1,4 @@
+@using Microsoft.AspNetCore.Http.Extensions
 @inject Microsoft.AspNetCore.Http.IHttpContextAccessor HttpContextAccessor
 @inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider FileVersionProvider
 <!DOCTYPE html>
@@ -114,17 +115,25 @@
 @{
     // 章節、文章與預覽頁擋下正文的右鍵與選取；輸入框與編輯器由 site.js 放行
     string protectContentClass = ViewData["ReturnRightFunction"] != null ? "content-protected" : null;
+
+    // 頁首與手機底部的「登入」：登入後回到目前的頁面。
+    // 登入、註冊等帳號頁不把自己當成 returnUrl，只沿用網址上原本的（必須是站內網址）
+    string loginReturnUrl = Context.Request.Query["returnUrl"];
+    if (!Context.Request.Path.StartsWithSegments("/Identity/Account"))
+    {
+        // handler 不重新執行；ref 是分享連結的來源，留著的話登入後會把同一位讀者再算一次
+        var returnQuery = new QueryBuilder(Context.Request.Query
+            .Where(q => !q.Key.Equals("handler", StringComparison.OrdinalIgnoreCase) && !q.Key.Equals("ref", StringComparison.OrdinalIgnoreCase)));
+        loginReturnUrl = $"{Context.Request.PathBase}{Context.Request.Path}{returnQuery}";
+    }
+
+    var loginUrl = Url.Page("/Account/Login", new { area = "Identity", returnUrl = Url.IsLocalUrl(loginReturnUrl) ? loginReturnUrl : null });
 }
 
 <body id="layout-body" class="@protectContentClass">
-    <div class="text-center" style="position: absolute;top: 15rem;right: 50%;z-index:100;">
-        <div id="loading" class="spinner-border text-warning" style="width: 3rem; height: 3rem;" role="status">
-            <span class="sr-only">Loading...</span>
-        </div>
-    </div>
     <a class="skip-link visually-hidden-focusable" href="#main-content">跳到主要內容</a>
     @await Component.InvokeAsync("AnnouncementBanner")
-    <partial name="_SiteHeaderPartial" />
+    <partial name="_SiteHeaderPartial" model="loginUrl" />
     @if (Context.Items.ContainsKey(Involver.Views.Shared.Components.UserMenu.UserMenuViewComponent.BannedItemKey))
     {
         <partial name="_BannedNoticePartial" />
@@ -148,7 +157,7 @@
         </main>
     </div>
     <partial name="_SiteFooterPartial" />
-    <partial name="_BottomNavPartial" />
+    <partial name="_BottomNavPartial" model="loginUrl" />
 
     <environment include="Development">
         <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.js"></script>

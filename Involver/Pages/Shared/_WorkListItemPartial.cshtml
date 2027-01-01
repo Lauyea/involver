@@ -75,7 +75,8 @@
             </span>
         }
         <div class="work-item__sparkline" title="最近 7 天觀看趨勢" aria-hidden="true">
-            <canvas data-sparkline="@Model.ChartType" data-id="@Model.Id"></canvas>
+            @* 捲到畫面上才畫圖；先寫尺寸，還沒畫的畫布（預設 300×150）才不會超出格子 *@
+            <canvas data-sparkline="@Model.ChartType" data-id="@Model.Id" width="96" height="32"></canvas>
         </div>
         @if (!Model.Blocked)
         {

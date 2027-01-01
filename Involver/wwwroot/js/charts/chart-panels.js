@@ -1,4 +1,5 @@
-import { createChart } from '/js/charts/chart-theme.js';
+/** 圖表離畫面多遠就先開始載入 */
+const PRELOAD_MARGIN = '200px';
 
 /**
  * 數字加上千分位
@@ -73,17 +74,43 @@ const buildConfig = (panel) => {
 };
 
 /**
- * 初始化頁面上所有 ChartPanel 的圖表
+ * 在圖表的位置顯示文字（載入中、失敗）
+ * @param {HTMLCanvasElement} canvas - 畫布
+ * @param {string} text - 要顯示的文字
+ * @returns {HTMLElement} 顯示文字的元素
  */
-const initChartPanels = () => {
-  document.querySelectorAll('canvas[data-chart-config]').forEach((canvas) => {
-    try {
-      const panel = JSON.parse(canvas.dataset.chartConfig);
-      createChart(canvas, buildConfig(panel));
-    } catch (error) {
-      console.error('圖表設定無法解析：', error);
-    }
-  });
+const showMessage = (canvas, text) => {
+  const message = document.createElement('p');
+  message.className = 'position-absolute top-50 start-50 translate-middle mb-0 text-body-secondary';
+  message.textContent = text;
+  canvas.after(message);
+  return message;
 };
 
-initChartPanels();
+/**
+ * 載入 Chart.js 並畫出一個 ChartPanel；載入期間與失敗時在圖表的位置顯示文字
+ * @param {HTMLCanvasElement} canvas - 帶有 data-chart-config 的畫布
+ * @returns {Promise<void>}
+ */
+const renderPanelAsync = async (canvas) => {
+  const message = showMessage(canvas, '圖表載入中…');
+  try {
+    const { createChart } = await import('/js/charts/chart-theme.js');
+    createChart(canvas, buildConfig(JSON.parse(canvas.dataset.chartConfig)));
+    message.remove();
+  } catch (error) {
+    console.error('圖表無法顯示：', error);
+    message.setAttribute('role', 'alert');
+    message.textContent = '圖表載入失敗，請重新整理頁面再試一次。';
+  }
+};
+
+// Chart.js 約 530 KB，圖表快捲到畫面上才載入
+const observer = new IntersectionObserver((entries) => {
+  entries.filter((entry) => entry.isIntersecting).forEach(({ target }) => {
+    observer.unobserve(target);
+    renderPanelAsync(target);
+  });
+}, { rootMargin: PRELOAD_MARGIN });
+
+document.querySelectorAll('canvas[data-chart-config]').forEach((canvas) => observer.observe(canvas));
