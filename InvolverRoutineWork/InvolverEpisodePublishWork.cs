@@ -44,9 +44,6 @@ namespace InvolverEpisodePublishWork
         {
             try
             {
-                // For use ef core to excute raw SQL
-                await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken);
-
                 var updated = await new ScheduledEpisodePublisher(_context).UpdateNovelTimesAsync(DateTime.UtcNow, cancellationToken);
                 if (updated > 0)
                 {

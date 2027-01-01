@@ -46,9 +46,6 @@ namespace InvolverFollowNotificationWork
         {
             try
             {
-                // For use ef core to excute raw SQL
-                await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken);
-
                 var nowUtc = DateTime.UtcNow;
                 // Functions 的時區和網站一樣是台灣時間（infra 的 websiteTimeZone），投票期限與通知時間都用伺服器時間
                 // 結束投票失敗時，新章節與新文章的通知照常發送，最後再讓這次執行標記為失敗

@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace DataAccess.Models.Dashboard
 {
     /// <summary>
-    /// 全站每日快照。由每日排程在歸零 DailyView 之前寫入前一天的資料，每天一筆。
+    /// 全站每日快照。由每日排程寫入前一天的資料，寫入後不再重寫，每天一筆。
     /// 「天」以伺服器時間（與 DateTime.Now 相同）切分；In 幣流水帳是 UTC，計算時換算成同一段時間。
     /// 存量欄位（總數）是快照當下的值，流量欄位（新註冊、瀏覽、金額）是那一天的合計；
     /// 每日新增的章節、留言沒有建立時間，由前後兩天的總數相減。

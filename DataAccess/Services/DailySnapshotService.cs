@@ -2,6 +2,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.Dashboard;
 using DataAccess.Models.StatisticalData;
+using DataAccess.Services.RoutineWork;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -16,8 +17,8 @@ namespace DataAccess.Services
 
     /// <summary>
     /// 計算並寫入每日快照（<see cref="DailySiteStat"/>、<see cref="DailyContentStat"/>）。
-    /// 由每日排程在歸零 DailyView 之前呼叫；瀏覽數取自當下的 DailyView，所以順序不能顛倒。
-    /// 重跑同一天會先刪除該天既有的快照再寫入。
+    /// 瀏覽數取自當下的 DailyView，寫入快照的同時從 DailyView 扣掉，兩者在同一個交易。
+    /// 一天只寫一次：重跑時 DailyView 已經是隔天的瀏覽數，不能拿來重寫前一天的快照。
     /// </summary>
     /// <param name="context">資料庫內容</param>
     /// <param name="timeZone">伺服器時區，預設為 <see cref="TimeZoneInfo.Local"/>（測試時可指定）</param>
@@ -26,34 +27,66 @@ namespace DataAccess.Services
         private readonly TimeZoneInfo _timeZone = timeZone ?? TimeZoneInfo.Local;
 
         /// <summary>
-        /// 計算並寫入指定日期的快照
+        /// 計算並寫入指定日期的快照，並把寫進快照的瀏覽數從 DailyView 扣掉
         /// </summary>
         /// <param name="date">日期</param>
         /// <param name="cancellationToken">取消權杖</param>
-        /// <returns>寫入結果</returns>
-        public async Task<DailySnapshotResult> WriteSnapshotAsync(DateOnly date, CancellationToken cancellationToken = default)
+        /// <returns>寫入結果；這一天已經有快照時為 null，不做任何事</returns>
+        public Task<DailySnapshotResult?> WriteSnapshotAsync(DateOnly date, CancellationToken cancellationToken = default) =>
+            RoutineTransaction.ExecuteAsync(context, "DailySnapshot", token => WriteIfMissingAsync(date, token), cancellationToken);
+
+        /// <summary>
+        /// 這一天還沒有快照時才寫入（在交易中呼叫）
+        /// </summary>
+        /// <param name="date">日期</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>寫入結果；已經有快照時為 null</returns>
+        private async Task<DailySnapshotResult?> WriteIfMissingAsync(DateOnly date, CancellationToken cancellationToken)
         {
+            if (await context.DailySiteStats.AnyAsync(s => s.Date == date, cancellationToken))
+            {
+                return null;
+            }
+
             var window = SnapshotWindow.For(date, _timeZone);
             var transactions = await LoadSupportAndIncomeTransactionsAsync(window, cancellationToken);
 
             var site = await CalculateSiteStatAsync(window, transactions, cancellationToken);
             var contents = await CalculateContentStatsAsync(window, transactions, cancellationToken);
 
-            await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-
-            await context.DailySiteStats
-                .Where(s => s.Date == date)
-                .ExecuteDeleteAsync(cancellationToken);
-            await context.DailyContentStats
-                .Where(s => s.Date == date)
-                .ExecuteDeleteAsync(cancellationToken);
+            // 全站與各作品的瀏覽數是分兩次讀的，中間可能有新的瀏覽；以各作品的為準，和下面扣掉的數字一致
+            site.Views = contents.Sum(c => c.Views);
 
             context.DailySiteStats.Add(site);
             context.DailyContentStats.AddRange(contents);
             await context.SaveChangesAsync(cancellationToken);
+            await SubtractSnapshotViewsAsync(date, cancellationToken);
 
-            await transaction.CommitAsync(cancellationToken);
             return new DailySnapshotResult(site, contents.Count);
+        }
+
+        /// <summary>
+        /// 從 DailyView 扣掉寫進快照的瀏覽數。不直接歸零：讀取之後才發生的瀏覽要留給下一天
+        /// </summary>
+        /// <param name="date">快照日期</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        private async Task SubtractSnapshotViewsAsync(DateOnly date, CancellationToken cancellationToken)
+        {
+            var viewed = context.DailyContentStats.Where(s => s.Date == date && s.Views > 0);
+
+            var novels = viewed.Where(s => s.ContentType == ContentStatType.Novel);
+            await context.Novels
+                .Where(n => novels.Any(s => s.ContentId == n.NovelID))
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(n => n.DailyView, n => n.DailyView - novels.Where(x => x.ContentId == n.NovelID).Select(x => x.Views).First()),
+                    cancellationToken);
+
+            var articles = viewed.Where(s => s.ContentType == ContentStatType.Article);
+            await context.Articles
+                .Where(a => articles.Any(s => s.ContentId == a.ArticleID))
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(a => a.DailyView, a => a.DailyView - articles.Where(x => x.ContentId == a.ArticleID).Select(x => x.Views).First()),
+                    cancellationToken);
         }
 
         /// <summary>

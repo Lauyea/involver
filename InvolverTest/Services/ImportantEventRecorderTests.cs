@@ -65,6 +65,32 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task RecordOncePerPeriodAsync_WhenRunAgainInSamePeriod_KeepsCountAndHandledStatus()
+        {
+            using var context = _database.CreateContext();
+            var recorder = new ImportantEventRecorder(context);
+            await recorder.RecordOncePerPeriodAsync(Entry("first", Now), Now.AddHours(-1));
+            await context.ImportantEvents.ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, ImportantEventStatus.Acknowledged));
+            context.ChangeTracker.Clear();
+
+            var repeated = await recorder.RecordOncePerPeriodAsync(Entry("again", Now.AddMinutes(5)), Now.AddHours(-1));
+            var sameDay = await context.ImportantEvents.AsNoTracking().SingleAsync();
+            context.ChangeTracker.Clear();
+            var nextDay = await recorder.RecordOncePerPeriodAsync(Entry("next day", Now.AddDays(1)), Now.AddHours(23));
+            var later = await context.ImportantEvents.AsNoTracking().SingleAsync();
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(repeated, Is.False);
+                Assert.That(sameDay.OccurrenceCount, Is.EqualTo(1));
+                Assert.That(sameDay.Status, Is.EqualTo(ImportantEventStatus.Acknowledged));
+                Assert.That(nextDay, Is.True);
+                Assert.That(later.OccurrenceCount, Is.EqualTo(2));
+                Assert.That(later.Status, Is.EqualTo(ImportantEventStatus.Open));
+            });
+        }
+
+        [Test]
         public async Task RecordAsync_DifferentExceptionType_StoresSeparateRows()
         {
             using (var context = _database.CreateContext())

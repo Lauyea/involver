@@ -64,8 +64,6 @@ namespace InvolverRecommendationWork
         /// <param name="cancellationToken">取消權杖</param>
         private async Task ComputeAsync(CancellationToken cancellationToken)
         {
-            // For use ef core to excute raw SQL
-            await _context.Database.ExecuteSqlRawAsync("USE [Involver]", cancellationToken);
             _context.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
 
             var result = await new RecommendationEngine(_context).RunAsync(DateTime.Now, cancellationToken);

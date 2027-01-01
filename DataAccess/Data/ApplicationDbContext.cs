@@ -144,6 +144,11 @@ namespace DataAccess.Data
         public DbSet<ImportantEvent> ImportantEvents { get; set; }
 
         /// <summary>
+        /// 排程步驟在某個週期的完成紀錄
+        /// </summary>
+        public DbSet<RoutineWorkRun> RoutineWorkRuns { get; set; }
+
+        /// <summary>
         /// Data Protection 金鑰（Antiforgery、登入 cookie、TempData 加密用）。
         /// 存在資料庫，容器重新部署後舊的 cookie 與表單仍然有效
         /// </summary>
@@ -1017,6 +1022,11 @@ namespace DataAccess.Data
             // 訂單列表依付款時間篩選
             modelBuilder.Entity<Payment>()
                 .HasIndex(e => e.PaymentTime);
+
+            // 同一個步驟在同一個週期只會完成一次
+            modelBuilder.Entity<RoutineWorkRun>()
+                .HasIndex(e => new { e.Step, e.Period })
+                .IsUnique();
 
             // 重要事件：相同指紋只存一筆；後台依狀態與最後發生時間查詢
             modelBuilder.Entity<ImportantEvent>(e =>
