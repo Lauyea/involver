@@ -40,7 +40,8 @@ namespace Involver.Services.NotificationSetterService
         Task ForAnkaDeadlineChangedAsync(int commentId, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// 有人在評論底下留言時，通知評論者，以及之前在同一則評論留言過的人
+        /// 有人在評論底下留言時，通知評論者，以及之前在同一則評論留言過的人。
+        /// 同一則評論還沒讀的留言通知只保留一則，內容是最新的留言，標題寫出有幾個人留言（Issue #487）
         /// </summary>
         /// <param name="message">剛建立的留言（留言者為 <see cref="Message.ProfileID"/>）</param>
         /// <param name="cancellationToken">取消權杖</param>

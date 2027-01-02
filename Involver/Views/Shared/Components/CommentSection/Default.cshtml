@@ -153,21 +153,29 @@
                         </div>
                     </section>
 
-                    @* 評論投票（Issue #426）：這裡只放摘要，按下按鈕在對話框投票 *@
+                    @* 評論投票（Issue #426）：按下按鈕在對話框投票。投過或截止後直接列出簡易結果，還沒投的人看不到（Issue #487） *@
                     <section v-if="comment.voting" class="anka-panel" :aria-label="'投票，' + comment.voting.title">
                         <p class="anka-panel__title">{{ comment.voting.title }}</p>
-                        <p class="anka-panel__status">
+                        <div class="anka-panel__status">
                             <span class="anka-badge" :class="{ 'anka-badge--open': comment.voting.isOpen }">{{ comment.voting.isOpen ? '投票中' : '投票已截止' }}</span>
                             <span v-if="comment.voting.isOpen && comment.voting.endsAt !== null" class="anka-panel__countdown" role="timer"><i class="far fa-clock me-1" aria-hidden="true"></i>剩餘 {{ getRemainingText(comment.voting) }}</span>
                             <span>{{ getVotingStatusText(comment.voting) }}</span>
                             <span v-if="comment.voting.hasVoted"><i class="fas fa-check me-1" aria-hidden="true"></i>你投過了</span>
-                        </p>
-                        <div class="anka-panel__actions">
-                            <button type="button" class="btn btn-sm" :class="comment.voting.isOpen && !comment.voting.hasVoted ? 'btn-primary' : 'btn-outline-primary'"
+                            <button type="button" class="btn btn-sm anka-panel__status-action" :class="comment.voting.isOpen && !comment.voting.hasVoted ? 'btn-primary' : 'btn-outline-primary'"
                                     :data-open-voting="comment.voting.votingId" aria-haspopup="dialog" @@click="showVoting($event, comment.voting)">
-                                {{ comment.voting.isOpen && !comment.voting.hasVoted ? '投票' : '看結果' }}
+                                {{ comment.voting.isOpen && !comment.voting.hasVoted ? '投票' : '看詳細' }}
                             </button>
                         </div>
+                        <ul v-if="comment.voting.results" class="vote-brief" aria-label="投票結果">
+                            <li v-for="option in comment.voting.results.options" :key="option.optionId" class="vote-brief__item" :class="{ 'vote-brief__item--winner': option.isWinner }">
+                                <span class="vote-brief__text">
+                                    <template v-if="option.isMine"><i class="fas fa-check me-1" aria-hidden="true"></i><span class="visually-hidden">你投的：</span></template>{{ option.content }}<span v-if="option.isWinner" class="visually-hidden">（最高票）</span>
+                                </span>
+                                <span class="vote-brief__track" aria-hidden="true"><span class="vote-brief__bar" :style="{ width: getVotingPercent(comment.voting.results, option) + '%' }"></span></span>
+                                <span class="vote-brief__value">{{ getVotingPercent(comment.voting.results, option) }}%</span>
+                            </li>
+                            <li v-if="comment.voting.results.hiddenOptionsCount > 0" class="vote-brief__more">還有 {{ comment.voting.results.hiddenOptionsCount }} 個選項</li>
+                        </ul>
                     </section>
 
                     <!-- Control Menu -->
@@ -492,7 +500,7 @@
                         <form v-else data-js-submit @@submit.prevent="createNewMessageAsync">
                             <div class="mb-3">
                                 <label for="@(Model.InstanceId)-message-content" class="form-label">新增留言</label>
-                                <textarea v-model="newMessageContent" id="@(Model.InstanceId)-message-content" class="form-control" rows="3" maxlength="@Parameters.MessageLength" aria-describedby="@(Model.InstanceId)-message-content-length"></textarea>
+                                <textarea v-model="newMessageContent" ref="messageTextarea" id="@(Model.InstanceId)-message-content" class="form-control" rows="3" maxlength="@Parameters.MessageLength" aria-describedby="@(Model.InstanceId)-message-content-length"></textarea>
                                 <p id="@(Model.InstanceId)-message-content-length" class="form-text text-end mb-0">{{ newMessageContent.length }} / @Parameters.MessageLength 字</p>
                             </div>
                             @* 讀者提出安價（Issue #403）：開放期間、不是作者時顯示，每人一則 *@

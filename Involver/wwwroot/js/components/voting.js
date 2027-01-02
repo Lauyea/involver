@@ -3,6 +3,7 @@ import { getCsrfHeaders } from '/js/api-client.js';
 import { createCountdownTimer, getCountdownEnd, getCountdownText } from '/js/countdown.js';
 import { hideModalAsync } from '/js/modal.js';
 import { CREATE_VOTING_EVENT, OPEN_VOTING_EVENT, VOTINGS_CHANGED_EVENT, notifyVotingsChanged } from '/js/voting-events.js';
+import { getVotingPercent } from '/js/components/voting-percent.js';
 import { VOTING_TEMPLATES, findVotingTemplate, getTemplateDeadline } from '/js/components/voting-templates.js';
 
 /** 未登入時選好的選項，登入回來後還原用（sessionStorage 的 key） */
@@ -148,12 +149,12 @@ const app = createApp({
         },
         /**
          * 投票對話框的標題，標明是哪一種投票
-         * @returns {string} 「評論投票」「章節投票」；還沒載入時是「投票」
+         * @returns {string} 「評論區投票」「章節投票」；還沒載入時是「投票」
          */
         dialogTitle() {
             const [voting] = this.dialogVotings;
             if (!voting) return '投票';
-            return voting.commentID ? '評論投票' : '章節投票';
+            return voting.commentID ? '評論區投票' : '章節投票';
         },
         /**
          * 投票對話框裡的投票所在的評論
@@ -236,19 +237,7 @@ const app = createApp({
         getDisplayText(voting, option) {
             return voting.policy === 1 ? `${option.totalCoins} In幣` : `${option.votesCount} 票`;
         },
-        getPercent(voting, option) {
-            if (voting.policy === 1) {
-                const totalCoins = voting.totalCoins;
-                if (totalCoins === 0) return '0';
-                const ratio = (option.totalCoins / totalCoins) * 100;
-                return ratio.toFixed(0);
-            } else {
-                const totalNumber = voting.totalNumber;
-                if (totalNumber === 0) return '0';
-                const ratio = (option.votesCount / totalNumber) * 100;
-                return ratio.toFixed(0);
-            }
-        },
+        getPercent: getVotingPercent,
         async castVoteAsync(votingId) {
             if (!this.isAuthenticated) {
                 this.showLoginPrompt(votingId);

@@ -39,7 +39,14 @@ public sealed record CommentTarget(string Section, int Id, string KindLabel, str
     /// <param name="messageId">要找的回覆 ID；沒有指定時只打開留言，顯示最新的回覆</param>
     public string RepliesUrl(int commentId, int? messageId = null) => messageId == null
         ? $"{DetailsUrl}#comment-{commentId}-messages"
-        : $"{DetailsUrl}#comment-{commentId}-message-{messageId}";
+        : $"{RepliesUrlPrefix(commentId)}-{messageId}";
+
+    /// <summary>
+    /// 同一則評論的 <see cref="RepliesUrl"/> 共同的開頭，用來找同一則評論的留言通知：
+    /// 後面接「-回覆 ID」，只打開留言的（2027-01-01 以前的通知）接「s」
+    /// </summary>
+    /// <param name="commentId">評論 ID</param>
+    public string RepliesUrlPrefix(int commentId) => $"{DetailsUrl}#comment-{commentId}-message";
 }
 
 /// <summary>
