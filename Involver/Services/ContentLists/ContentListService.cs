@@ -383,7 +383,8 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
             return ContentListCommandResult.Invalid("只有稍後觀看可以移除已觀看的作品");
         }
 
-        // 只算加入之後才看的：加入前就看過、想再看一次的作品不會被移除
+        // 只算加入之後才看的：加入前就看過、想再看一次的作品不會被移除。
+        // 私人房間不能加入清單；加入之後才改成私人的，在裡面讀的不算（Issue #488）
         var watched = await context.ContentListItems
             .Where(i => i.ContentListId == listId)
             .Where(i =>
@@ -392,7 +393,7 @@ public class ContentListService(ApplicationDbContext context) : IContentListServ
                 || (i.NovelId != null && context.Set<NovelViewer>()
                     .Any(v => v.ProfileID == ownerId && v.NovelID == i.NovelId && v.ViewDate >= i.AddedTime))
                 || (i.NovelId != null && context.EpisodeReads
-                    .Any(r => r.ProfileId == ownerId && r.Episode!.NovelID == i.NovelId && r.LastReadAt >= i.AddedTime)))
+                    .Any(r => !r.IsPrivate && r.ProfileId == ownerId && r.Episode!.NovelID == i.NovelId && r.LastReadAt >= i.AddedTime)))
             .ToListAsync(cancellationToken);
 
         if (watched.Count > 0)

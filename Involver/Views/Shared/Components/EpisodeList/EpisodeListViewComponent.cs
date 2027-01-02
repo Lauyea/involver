@@ -71,11 +71,14 @@ namespace Involver.Views.Shared.Components.EpisodeList
             }
 
             var episodeIds = episodes.Select(e => e.EpisodeID).ToList();
-            var reads = await _context.EpisodeReads
-                .Where(r => r.ProfileId == userId && episodeIds.Contains(r.EpisodeId))
-                .Select(r => new { r.EpisodeId, r.ReachedEnd })
-                .AsNoTracking()
-                .ToDictionaryAsync(r => r.EpisodeId, r => r.ReachedEnd, cancellationToken);
+            // 同一章可能有公開與私人房間的兩筆紀錄，任一筆讀完就算讀完（Issue #488）
+            var reads = (await _context.EpisodeReads
+                    .Where(r => r.ProfileId == userId && episodeIds.Contains(r.EpisodeId))
+                    .Select(r => new { r.EpisodeId, r.ReachedEnd })
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .GroupBy(r => r.EpisodeId)
+                .ToDictionary(g => g.Key, g => g.Any(r => r.ReachedEnd));
 
             foreach (var episode in episodes)
             {

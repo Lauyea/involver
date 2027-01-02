@@ -1,5 +1,6 @@
 using DataAccess.Data;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 
 using Involver.Common;
 using Involver.Models.ViewModels.Feed;
@@ -60,7 +61,7 @@ public class ArticlesModel(
         }
 
         IsOwner = UserManager.GetUserId(User) == id;
-        Cards = await readingService.GetWorksAsync(id, RecommendationContentType.Article, 1, cancellationToken);
+        Cards = await readingService.GetWorksAsync(id, ContentViewer.Anonymous, RecommendationContentType.Article, 1, cancellationToken);
         Series = await seriesService.GetAuthorSeriesAsync(id, onlyWithWorks: true, cancellationToken);
         return Page();
     }
@@ -76,7 +77,7 @@ public class ArticlesModel(
     {
         var cards = string.IsNullOrEmpty(id)
             ? []
-            : await readingService.GetWorksAsync(id, RecommendationContentType.Article, pageIndex, cancellationToken);
+            : await readingService.GetWorksAsync(id, ContentViewer.Anonymous, RecommendationContentType.Article, pageIndex, cancellationToken);
         return Partial("_WorkCardListPartial", cards);
     }
 }

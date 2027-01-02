@@ -205,6 +205,35 @@ namespace InvolverTest.Services
             Assert.That(input.Readings, Has.Exactly(1).Matches<ReadingRecord>(r => r!.NovelId == 2 && r.ReachedEnd));
         }
 
+        // 改成公開以後，在私人房間時的閱讀也不算（Issue #488）
+        [Test]
+        public async Task LoadInputAsync_WithReadsInPrivateNovels_IgnoresThem()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                foreach (var (profileId, episodeId) in new[] { ("reader", 1), ("fan", 2) })
+                {
+                    setup.EpisodeReads.Add(new EpisodeRead
+                    {
+                        ProfileId = profileId,
+                        EpisodeId = episodeId,
+                        IsPrivate = true,
+                        FirstReadAt = Now.AddDays(-2),
+                        LastReadAt = Now.AddDays(-2),
+                        ReachedEnd = true,
+                        ReachedEndAt = Now.AddDays(-2),
+                    });
+                }
+
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var input = await new RecommendationEngine(context).LoadInputAsync(Now);
+
+            Assert.That(input.Readings, Is.EqualTo(new[] { new ReadingRecord("fan", 2, true) }));
+        }
+
         [Test]
         public async Task LoadInputAsync_NovelWithOnlyScheduledEpisodes_IsExcludedUntilPublished()
         {

@@ -1,3 +1,4 @@
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models.Recommendation;
 using DataAccess.Services;
@@ -7,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Services.Recommendations;
 
 /// <summary>
-/// 章節閱讀紀錄（<see cref="EpisodeRead"/>）：進入章節時記錄開始閱讀，看到結尾時標記讀完
+/// 章節閱讀紀錄（<see cref="EpisodeRead"/>）：進入章節時記錄開始閱讀，看到結尾時標記讀完。
+/// 在私人房間裡讀的另存一筆（<see cref="EpisodeRead.IsPrivate"/>），只給讀者自己看進度（Issue #488）
 /// </summary>
 public interface IEpisodeReadService
 {
@@ -16,8 +18,9 @@ public interface IEpisodeReadService
     /// </summary>
     /// <param name="profileId">會員</param>
     /// <param name="episodeId">章節 ID</param>
+    /// <param name="isPrivate">作品目前是私人房間</param>
     /// <param name="cancellationToken">取消權杖</param>
-    Task RecordOpenAsync(string profileId, int episodeId, CancellationToken cancellationToken = default);
+    Task RecordOpenAsync(string profileId, int episodeId, bool isPrivate, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 標記會員讀到章節結尾
@@ -25,7 +28,7 @@ public interface IEpisodeReadService
     /// <param name="profileId">會員</param>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="cancellationToken">取消權杖</param>
-    /// <returns>章節不存在、不公開，或會員還沒開啟過這個章節時回傳 false</returns>
+    /// <returns>章節不存在、還沒發布、這位會員不能互動（例如不是私人房間的成員），或還沒開啟過這個章節時回傳 false</returns>
     Task<bool> MarkReachedEndAsync(string profileId, int episodeId, CancellationToken cancellationToken = default);
 }
 
@@ -33,13 +36,13 @@ public interface IEpisodeReadService
 public class EpisodeReadService(ApplicationDbContext context, ILogger<EpisodeReadService> logger) : IEpisodeReadService
 {
     /// <inheritdoc />
-    public async Task RecordOpenAsync(string profileId, int episodeId, CancellationToken cancellationToken = default)
+    public async Task RecordOpenAsync(string profileId, int episodeId, bool isPrivate, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
         var now = DateTime.Now;
 
         var updated = await context.EpisodeReads
-            .Where(r => r.ProfileId == profileId && r.EpisodeId == episodeId)
+            .Where(r => r.ProfileId == profileId && r.EpisodeId == episodeId && r.IsPrivate == isPrivate)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastReadAt, now), cancellationToken);
 
         if (updated == 0)
@@ -48,6 +51,7 @@ public class EpisodeReadService(ApplicationDbContext context, ILogger<EpisodeRea
             {
                 ProfileId = profileId,
                 EpisodeId = episodeId,
+                IsPrivate = isPrivate,
                 FirstReadAt = now,
                 LastReadAt = now,
             }, cancellationToken);
@@ -59,18 +63,23 @@ public class EpisodeReadService(ApplicationDbContext context, ILogger<EpisodeRea
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
 
-        // 和開啟章節時一樣，不公開的章節不算閱讀
-        var exists = await context.Episodes
-            .WhereReadable(ContentViewer.Anonymous, DateTime.UtcNow)
-            .AnyAsync(e => e.EpisodeID == episodeId, cancellationToken);
-        if (!exists)
+        // 和開啟章節時一樣：已刪除、被封鎖、排定中的章節，以及管理者查看沒有加入的私人房間，都不算閱讀
+        var nowUtc = DateTime.UtcNow;
+        var episode = await context.Episodes
+            .WhereInteractable(profileId, nowUtc)
+            .WherePublished(nowUtc)
+            .Where(e => e.EpisodeID == episodeId)
+            .Select(e => new { IsPrivate = e.Novel.Visibility == NovelVisibility.MembersOnly })
+            .AsNoTracking()
+            .FirstOrDefaultAsync(cancellationToken);
+        if (episode == null)
         {
             return false;
         }
 
         var now = DateTime.Now;
         var updated = await context.EpisodeReads
-            .Where(r => r.ProfileId == profileId && r.EpisodeId == episodeId)
+            .Where(r => r.ProfileId == profileId && r.EpisodeId == episodeId && r.IsPrivate == episode.IsPrivate)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(r => r.ReachedEnd, true)
                 .SetProperty(r => r.ReachedEndAt, r => r.ReachedEndAt ?? now)

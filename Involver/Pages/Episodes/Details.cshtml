@@ -89,8 +89,8 @@
     </div>
     @if (Model.UserID != null)
     {
-        @* 看到這個標記就算讀到結尾（讀完率），由 episode-read.js 回報。排定中的章節不記閱讀紀錄 *@
-        @if (!Model.IsSchedulePending && !Model.StatusNotice.IsHidden && !Model.IsPrivate)
+        @* 看到這個標記就算讀到結尾（閱讀進度與讀完率），由 episode-read.js 回報 *@
+        @if (Model.TracksReading)
         {
             <div class="episode-end-marker" data-episode-id="@Model.Episode.EpisodeID" aria-hidden="true"></div>
         }
@@ -141,7 +141,7 @@
 
 @section Scripts{
     <script type="module" src="~/js/episode-reader.js" asp-append-version="true"></script>
-    @if (Model.UserID != null && !Model.IsSchedulePending && !Model.StatusNotice.IsHidden && !Model.IsPrivate)
+    @if (Model.TracksReading)
     {
         <script type="module" src="~/js/recommendations/episode-read.js" asp-append-version="true"></script>
     }

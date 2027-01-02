@@ -4,10 +4,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 using DataAccess.Services.Recommendations;
 
 using Involver.Models.ViewModels.Profiles;
@@ -17,6 +19,7 @@ using Involver.Services.Recommendations;
 
 using InvolverTest.Infrastructure;
 
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
 using NUnit.Framework;
@@ -150,9 +153,139 @@ namespace InvolverTest.Services
             await using var context = _database.CreateContext();
             var service = CreateService(context);
 
-            var works = await service.GetWorksAsync(Author, RecommendationContentType.Novel, 1);
+            var works = await service.GetWorksAsync(Author, ContentViewer.Anonymous, RecommendationContentType.Novel, 1);
 
             Assert.That(works.Select(c => c.ContentId), Is.EquivalentTo(new[] { 1, 2, 3, 4, 5, 7, 8 }));
+        }
+
+        /// <summary>
+        /// 作者的「創作」頁：私人房間（7）與被封鎖的私人房間（8）只列給作者本人與小說管理者，成員也看不到（Issue #488）
+        /// </summary>
+        /// <param name="viewerId">觀看者；未登入時為 null</param>
+        /// <param name="canModerate">是不是小說管理者</param>
+        /// <param name="expected">看不看得到私人房間</param>
+        [TestCase(Author, false, true)]
+        [TestCase("manager", true, true)]
+        [TestCase(Reader, false, false)]
+        [TestCase("stranger", false, false)]
+        [TestCase(null, false, false)]
+        public async Task GetWorksAsync_WithPrivateNovels_ListsThemOnlyToAuthorAndManagers(string? viewerId, bool canModerate, bool expected)
+        {
+            await MakePrivateAsync(7, Reader);
+            await MakePrivateAsync(8, Reader);
+            await using var context = _database.CreateContext();
+            context.Novels.Find(8)!.Block = true;
+            // 公開的作品被封鎖後，這一頁照舊不列
+            context.Novels.Find(1)!.Block = true;
+            await context.SaveChangesAsync();
+
+            var works = await CreateService(context).GetWorksAsync(Author, new ContentViewer(viewerId, canModerate), RecommendationContentType.Novel, 1);
+
+            Assert.That(works.Select(c => c.ContentId), Is.EqualTo(expected ? new[] { 2, 3, 4, 5, 7, 8 } : [2, 3, 4, 5]));
+            Assert.That(works.Where(c => c.IsPrivate).Select(c => (c.ContentId, c.Blocked)), Is.EqualTo(expected ? new[] { (7, false), (8, true) } : []));
+        }
+
+        [Test]
+        public async Task GetWorksAsync_OnNextPage_AppliesSamePrivateRule()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                for (var id = 101; id < 101 + Parameters.PageSize; id++)
+                {
+                    AddNovel(setup, id, DateTime.Now);
+                }
+
+                await setup.SaveChangesAsync();
+            }
+
+            // 更新時間最舊，排在第二頁的最後
+            await MakePrivateAsync(100 + Parameters.PageSize, Reader);
+            await using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            var forManager = await service.GetWorksAsync(Author, new ContentViewer("manager", CanModerateNovels: true), RecommendationContentType.Novel, 2);
+            var forMember = await service.GetWorksAsync(Author, new ContentViewer(Reader), RecommendationContentType.Novel, 2);
+
+            Assert.That(forManager.Select(c => c.ContentId), Does.Contain(100 + Parameters.PageSize));
+            Assert.That(forMember.Select(c => c.ContentId), Is.Not.Empty.And.Not.Contain(100 + Parameters.PageSize));
+        }
+
+        // 個人檔案首頁的「最近作品」只列公開的，作者本人看也一樣
+        [Test]
+        public async Task GetLatestWorksAsync_WithPrivateNovel_ExcludesIt()
+        {
+            await MakePrivateAsync(1, Reader);
+            await using var context = _database.CreateContext();
+
+            var works = await CreateService(context).GetLatestWorksAsync(Author, 20);
+
+            Assert.That(works.Select(c => c.ContentId), Is.EquivalentTo(new[] { 2, 3, 4, 5, 7, 8 }));
+        }
+
+        [Test]
+        public async Task GetBookshelfAsync_WhenMemberLeavesAndRejoinsPrivateNovel_KeepsProgress()
+        {
+            await MakePrivateAsync(3, Reader);
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Episodes.Add(new Episode { EpisodeID = 32, Title = "第 32 集", Content = "內容", NovelID = 3, OwnerID = Author, UpdateTime = DateTime.Now });
+                AddRead(setup, 31, DateTime.Now.AddHours(-1), reachedEnd: true, isPrivate: true);
+                await setup.SaveChangesAsync();
+            }
+
+            var joined = await GetBookshelfItemAsync(3);
+            await using (var context = _database.CreateContext())
+            {
+                await context.NovelMembers.ExecuteDeleteAsync();
+            }
+
+            var left = await GetBookshelfItemAsync(3);
+            await MakePrivateAsync(3, Reader);
+            var rejoined = await GetBookshelfItemAsync(3);
+
+            Assert.That(joined!.Card.IsPrivate, Is.True);
+            Assert.That(joined.Card.EpisodeId, Is.EqualTo(32));
+            Assert.That(left, Is.Null, "離開後看不到作品，就算還有追蹤也不列");
+            Assert.That(rejoined!.Card.EpisodeId, Is.EqualTo(32), "進度還在");
+        }
+
+        // 私人改公開後重新打開第一集、還沒讀到結尾：之前已經讀完，接下來還是第二集
+        [Test]
+        public async Task GetBookshelfAsync_WithPublicAndPrivateReads_MergesProgress()
+        {
+            await using (var setup = _database.CreateContext())
+            {
+                AddRead(setup, 21, DateTime.Now.AddDays(-3), reachedEnd: true, isPrivate: true);
+                await setup.SaveChangesAsync();
+            }
+
+            var item = await GetBookshelfItemAsync(2);
+
+            Assert.That((item!.Card.EpisodeId, item.ReadCount), Is.EqualTo(((int?)22, 1)));
+        }
+
+        /// <summary>
+        /// 讀者書架上的一部作品
+        /// </summary>
+        /// <param name="novelId">作品</param>
+        /// <returns>書架項目；不在書架上時為 null</returns>
+        private async Task<BookshelfItemViewModel?> GetBookshelfItemAsync(int novelId)
+        {
+            await using var context = _database.CreateContext();
+            return (await CreateService(context).GetBookshelfAsync(Reader)).SingleOrDefault(b => b.Card.ContentId == novelId);
+        }
+
+        /// <summary>
+        /// 把作品改成私人房間，並加入一位成員
+        /// </summary>
+        /// <param name="novelId">作品</param>
+        /// <param name="memberId">成員</param>
+        private async Task MakePrivateAsync(int novelId, string memberId)
+        {
+            await using var context = _database.CreateContext();
+            context.Novels.Find(novelId)!.Visibility = NovelVisibility.MembersOnly;
+            context.NovelMembers.Add(new NovelMember { NovelId = novelId, ProfileId = memberId });
+            await context.SaveChangesAsync();
         }
 
         private static ProfileReadingService CreateService(ApplicationDbContext context)
@@ -200,12 +333,13 @@ namespace InvolverTest.Services
             }
         }
 
-        private static void AddRead(ApplicationDbContext context, int episodeId, DateTime readAt, bool reachedEnd)
+        private static void AddRead(ApplicationDbContext context, int episodeId, DateTime readAt, bool reachedEnd, bool isPrivate = false)
         {
             context.EpisodeReads.Add(new EpisodeRead
             {
                 ProfileId = Reader,
                 EpisodeId = episodeId,
+                IsPrivate = isPrivate,
                 FirstReadAt = readAt,
                 LastReadAt = readAt,
                 ReachedEnd = reachedEnd,

@@ -319,8 +319,9 @@ namespace DataAccess.Services.Recommendations
                 .Select(i => (i.ProfileId, i.NovelId is { } novelId ? ContentKey.Novel(novelId) : ContentKey.Article(i.ArticleId!.Value)))
                 .ToList();
 
+            // 私人房間裡的閱讀不算（Issue #488）
             var readings = await context.EpisodeReads
-                .Where(r => !r.Episode!.IsDeleted)
+                .Where(r => !r.IsPrivate && !r.Episode!.IsDeleted)
                 .Select(r => new ReadingRecord(r.ProfileId, r.Episode!.NovelID, r.ReachedEnd))
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);

@@ -168,13 +168,14 @@ namespace InvolverTest.Services
         /// <summary>
         /// 新增使用者的章節閱讀紀錄
         /// </summary>
-        private static void AddRead(ApplicationDbContext context, Episode episode, DateTime? reachedEndAt, bool reachedEnd = true)
+        private static void AddRead(ApplicationDbContext context, Episode episode, DateTime? reachedEndAt, bool reachedEnd = true, string readerId = UserId, bool isPrivate = false)
         {
             var readAt = reachedEndAt ?? new DateTime(2026, 1, 1, 12, 0, 0);
             context.EpisodeReads.Add(new EpisodeRead
             {
-                ProfileId = UserId,
+                ProfileId = readerId,
                 EpisodeId = episode.EpisodeID,
+                IsPrivate = isPrivate,
                 FirstReadAt = readAt,
                 LastReadAt = readAt,
                 ReachedEnd = reachedEnd,
@@ -259,6 +260,57 @@ namespace InvolverTest.Services
             context.Involvings.Add(new Involving { InvolverID = OtherId, NovelID = own.NovelID, Value = 5, MonthlyValue = 5, TotalValue = 5 });
             await context.SaveChangesAsync();
             await context.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, NovelVisibility.MembersOnly));
+        }
+
+        /// <summary>
+        /// 在私人房間裡的閱讀不計入（Issue #488），作品改成公開以後也一樣；公開後重新讀過才計入
+        /// </summary>
+        /// <param name="metric">指標</param>
+        [TestCase(AchievementMetric.NovelsOpened)]
+        [TestCase(AchievementMetric.EpisodesReadToEnd)]
+        [TestCase(AchievementMetric.CompletedNovelsRead)]
+        [TestCase(AchievementMetric.CategoriesRead)]
+        [TestCase(AchievementMetric.EpisodeReadSoonAfterPublish)]
+        [TestCase(AchievementMetric.EpisodeReadLateNight)]
+        [TestCase(AchievementMetric.UniqueReaders)]
+        public async Task GetValueAsync_ForReadsInPrivateNovels_CountsOnlyReadsAfterTheyBecomePublic(AchievementMetric metric)
+        {
+            // 台灣時間凌晨，章節剛發布
+            var readAt = new DateTime(2026, 1, 1, 2, 5, 0);
+            int othersEpisodeId, ownEpisodeId;
+            using (var context = _database.CreateContext())
+            {
+                var others = AddNovel(context, end: true);
+                others.Visibility = NovelVisibility.MembersOnly;
+                others.Tags = [new Tag { Name = "奇幻", NormalizedName = "奇幻", IsCategory = true, CategoryScope = CategoryScope.Novel }];
+                var own = AddNovel(context, ownerId: UserId);
+                own.Visibility = NovelVisibility.MembersOnly;
+                var othersEpisode = AddEpisode(context, others);
+                othersEpisode.UpdateTime = readAt.AddMinutes(-5);
+                var ownEpisode = AddEpisode(context, own);
+                AddRead(context, othersEpisode, readAt, isPrivate: true);
+                AddRead(context, ownEpisode, readAt, readerId: OtherId, isPrivate: true);
+                (othersEpisodeId, ownEpisodeId) = (othersEpisode.EpisodeID, ownEpisode.EpisodeID);
+            }
+
+            var inPrivate = await GetValueAsync(metric);
+            using (var context = _database.CreateContext())
+            {
+                await context.Novels.ExecuteUpdateAsync(s => s.SetProperty(n => n.Visibility, NovelVisibility.Public));
+            }
+
+            var afterOpened = await GetValueAsync(metric);
+            using (var context = _database.CreateContext())
+            {
+                AddRead(context, context.Episodes.Single(e => e.EpisodeID == othersEpisodeId), readAt);
+                AddRead(context, context.Episodes.Single(e => e.EpisodeID == ownEpisodeId), readAt, readerId: OtherId);
+            }
+
+            var afterRereading = await GetValueAsync(metric);
+
+            Assert.That(inPrivate, Is.Zero);
+            Assert.That(afterOpened, Is.Zero, "公開以前的閱讀不算");
+            Assert.That(afterRereading, Is.EqualTo(1));
         }
 
         [Test]

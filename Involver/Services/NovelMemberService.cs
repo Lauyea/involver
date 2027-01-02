@@ -297,7 +297,7 @@ public class NovelMemberService(ApplicationDbContext context, INotificationSette
 
             context.NovelMembers.Add(new NovelMember { NovelId = novelId, ProfileId = profileId, JoinedAt = DateTime.UtcNow });
 
-            // 追蹤作品：私人房間不列在作品列表，成員從追蹤的作品找到它，新章節與新回合的通知也看追蹤
+            // 追蹤作品：書架、首頁的繼續閱讀，以及新章節與新回合的通知都看追蹤
             if (!await context.Follows.AnyAsync(f => f.NovelID == novelId && f.FollowerID == profileId, cancellationToken))
             {
                 context.Follows.Add(new Follow { FollowerID = profileId, NovelID = novelId, UpdateTime = DateTime.Now });

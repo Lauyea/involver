@@ -48,6 +48,7 @@ namespace InvolverTest.Pages.Episodes
         private SqliteTestDatabase _database = null!;
         private UserManager<InvolverUser> _userManager = null!;
         private IAchievementService _achievementService = null!;
+        private IEpisodeReadService _episodeReadService = null!;
         private RenderedContentCache _contentCache = null!;
 
         [SetUp]
@@ -68,6 +69,7 @@ namespace InvolverTest.Pages.Episodes
                 Substitute.For<IUserStore<InvolverUser>>(), null, null, null, null, null, null, null, null);
             _userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns((string?)null);
 
+            _episodeReadService = Substitute.For<IEpisodeReadService>();
             _achievementService = Substitute.For<IAchievementService>();
             _achievementService.EvaluateAsync(Arg.Any<string>(), Arg.Any<IReadOnlyCollection<AchievementMetric>>(), Arg.Any<CancellationToken>()).Returns(_ => new List<Toast>());
         }
@@ -215,6 +217,43 @@ namespace InvolverTest.Pages.Episodes
             Assert.That(result, Is.InstanceOf<PageResult>());
             Assert.That(page.CanComment, Is.EqualTo(expected));
             Assert.That(page.CanCreateVoting, Is.EqualTo(expected));
+        }
+
+        /// <summary>
+        /// 私人房間記作者與成員的閱讀進度；沒有加入的管理者進來查看不記（Issue #488）
+        /// </summary>
+        /// <param name="userId">觀看者</param>
+        /// <param name="isMember">讀者是不是成員</param>
+        /// <param name="expected">記不記閱讀進度</param>
+        [TestCase(AuthorId, false, true)]
+        [TestCase(ReaderId, true, true)]
+        [TestCase(ReaderId, false, false)]
+        public async Task OnGetAsync_InPrivateNovel_RecordsReadingOnlyForAuthorAndMembers(string userId, bool isMember, bool expected)
+        {
+            SeedEpisodes((1, false));
+            SeedReader();
+            using (var seed = _database.CreateContext())
+            {
+                seed.Novels.Single().Visibility = NovelVisibility.MembersOnly;
+                if (isMember)
+                {
+                    seed.NovelMembers.Add(new NovelMember { NovelId = NovelId, ProfileId = ReaderId });
+                }
+
+                seed.SaveChanges();
+            }
+
+            _userManager.GetUserId(Arg.Any<ClaimsPrincipal>()).Returns(userId);
+            using var context = _database.CreateContext();
+            var page = CreatePage(context);
+            page.HttpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim(ClaimTypes.Role, Involver.Authorization.Novel.Novels.NovelManagersRole)], "test"));
+
+            var result = await page.OnGetAsync(1, null, CancellationToken.None);
+
+            Assert.That(result, Is.InstanceOf<PageResult>());
+            Assert.That(page.TracksReading, Is.EqualTo(expected));
+            await _episodeReadService.Received(expected ? 1 : 0).RecordOpenAsync(userId, 1, true, Arg.Any<CancellationToken>());
         }
 
         [Test]
@@ -471,7 +510,7 @@ namespace InvolverTest.Pages.Episodes
                 _userManager,
                 _achievementService,
                 Substitute.For<IMissionService>(),
-                Substitute.For<IEpisodeReadService>(),
+                _episodeReadService,
                 Substitute.For<ISeriesService>(),
                 new SideStoryService(context),
                 Substitute.For<ICharacterRecruitmentService>(),

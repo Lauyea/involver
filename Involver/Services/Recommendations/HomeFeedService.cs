@@ -46,12 +46,13 @@ public interface IHomeFeedService
     Task SavePreferredCategoriesAsync(string profileId, IEnumerable<int> tagIds, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 讀取作品卡片需要的欄位（排除刪除、封鎖）。個人檔案的作品、書架也用這個組卡片
+    /// 讀取作品卡片需要的欄位，只包含觀看者看得到的作品。個人檔案的作品、書架也用這個組卡片
     /// </summary>
     /// <param name="ids">作品 ID</param>
+    /// <param name="viewer">觀看者；公開的區塊與會快取的結果一律用 <see cref="ContentViewer.Anonymous"/></param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>以作品 ID 為鍵的卡片；找不到或不能顯示的作品不會出現</returns>
-    Task<Dictionary<int, ContentCardViewModel>> LoadNovelCardsAsync(IEnumerable<int> ids, CancellationToken cancellationToken = default);
+    Task<Dictionary<int, ContentCardViewModel>> LoadNovelCardsAsync(IEnumerable<int> ids, ContentViewer viewer, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 讀取文章卡片需要的欄位（只限一般文章，排除刪除、封鎖）
@@ -144,7 +145,12 @@ public class HomeFeedService(
                 .. sequelNovels.Select(s => s.Id),
                 .. candidates.Where(r => r.ContentType == RecommendationContentType.Novel).Select(r => r.ContentId),
             ],
+            ContentViewer.Anonymous,
             cancellationToken);
+
+        // 繼續閱讀也列出自己是作者或成員的私人房間（Issue #488）；另外讀，推薦與續作的卡片維持只有公開的作品
+        var privateCards = await LoadNovelCardsAsync(
+            unread.Select(u => u.NovelId).Where(id => !novelCards.ContainsKey(id)), new ContentViewer(profileId), cancellationToken);
         var articleCards = await LoadArticleCardsAsync(
             [
                 .. sequelArticles.Select(s => s.Id),
@@ -153,7 +159,7 @@ public class HomeFeedService(
             cancellationToken);
 
         var continueReading = MergeContinueReading(
-            BuildContinueReading(unread, novelCards),
+            BuildContinueReading(unread, novelCards.Concat(privateCards).ToDictionary()),
             BuildNewSequels(sequelNovels, novelCards, sequelArticles, articleCards));
 
         // 喜歡的分類只列小說適用的分類，只適用文章的分類不顯示
@@ -183,7 +189,8 @@ public class HomeFeedService(
 
         return new HomeFeedViewModel
         {
-            ContinueReading = continueReading.Select((c, i) => c.At(FeedSection.ContinueReading, i)).ToList(),
+            // 私人房間的卡片不設區塊，home-feed.js 就不記錄曝光與點擊，不影響點擊率的統計（Issue #488）
+            ContinueReading = continueReading.Select((c, i) => c.IsPrivate ? c : c.At(FeedSection.ContinueReading, i)).ToList(),
             HasFollowedNovels = followedNovelIds.Count > 0,
             Votings = votings,
             Recommended = recommended.Select((c, i) => c.At(FeedSection.Recommended, i)).ToList(),
@@ -235,7 +242,7 @@ public class HomeFeedService(
             .Take(TrendingPageCount)
             .ToList();
 
-        var cards = await LoadNovelCardsAsync(ranked, cancellationToken);
+        var cards = await LoadNovelCardsAsync(ranked, ContentViewer.Anonymous, cancellationToken);
         var result = ranked
             .Where(cards.ContainsKey)
             .Select(id => cards[id])
@@ -253,7 +260,7 @@ public class HomeFeedService(
                 .Select(n => n.NovelID)
                 .Take(TrendingPageCount - result.Count)
                 .ToListAsync(cancellationToken);
-            var fillCards = await LoadNovelCardsAsync(fillIds, cancellationToken);
+            var fillCards = await LoadNovelCardsAsync(fillIds, ContentViewer.Anonymous, cancellationToken);
             result.AddRange(fillIds.Where(fillCards.ContainsKey).Select(id => fillCards[id]));
         }
 
@@ -389,9 +396,11 @@ public class HomeFeedService(
 
         var followedNovelIds = follows.Select(f => f.NovelId).ToList();
         var since = DateTime.Now.AddDays(-ContinueReadingDays);
+        var nowUtc = DateTime.UtcNow;
         var episodes = await context.Episodes
-            .WherePublished(DateTime.UtcNow)
-            .Where(e => followedNovelIds.Contains(e.NovelID) && !e.IsDeleted && e.UpdateTime >= since)
+            .WhereInteractable(profileId, nowUtc)
+            .WherePublished(nowUtc)
+            .Where(e => followedNovelIds.Contains(e.NovelID) && e.UpdateTime >= since)
             .Where(e => !context.EpisodeReads.Any(r => r.ProfileId == profileId && r.EpisodeId == e.EpisodeID))
             .Select(e => new { e.EpisodeID, e.NovelID, e.Title, e.UpdateTime })
             .AsNoTracking()
@@ -439,6 +448,7 @@ public class HomeFeedService(
                     EpisodeId = x.NextEpisodeId,
                     EpisodeTitle = x.NextEpisodeTitle,
                     Compact = true,
+                    IsPrivate = card.IsPrivate,
                 };
             })
             .ToList();
@@ -640,7 +650,7 @@ public class HomeFeedService(
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var novelCards = await LoadNovelCardsAsync(novels.Select(n => n.NovelID), cancellationToken);
+        var novelCards = await LoadNovelCardsAsync(novels.Select(n => n.NovelID), ContentViewer.Anonymous, cancellationToken);
         var articleCards = await LoadArticleCardsAsync(articles.Select(a => a.ArticleID), cancellationToken);
 
         return novels
@@ -731,14 +741,14 @@ public class HomeFeedService(
             .Take(DiscoverCount)
             .ToListAsync(cancellationToken);
 
-        var cards = await LoadNovelCardsAsync(ids, cancellationToken);
+        var cards = await LoadNovelCardsAsync(ids, ContentViewer.Anonymous, cancellationToken);
         var result = ids.Where(cards.ContainsKey).Select(id => cards[id]).ToList();
         cache.Set(NewestCacheKey, result, DiscoverCacheDuration);
         return result;
     }
 
     /// <inheritdoc />
-    public async Task<Dictionary<int, ContentCardViewModel>> LoadNovelCardsAsync(IEnumerable<int> ids, CancellationToken cancellationToken = default)
+    public async Task<Dictionary<int, ContentCardViewModel>> LoadNovelCardsAsync(IEnumerable<int> ids, ContentViewer viewer, CancellationToken cancellationToken = default)
     {
         var idList = ids.Distinct().ToList();
         if (idList.Count == 0)
@@ -747,7 +757,7 @@ public class HomeFeedService(
         }
 
         var rows = await context.Novels
-            .WhereReadable(ContentViewer.Anonymous)
+            .WhereReadable(viewer)
             .Where(n => idList.Contains(n.NovelID))
             .Select(n => new
             {
@@ -757,6 +767,8 @@ public class HomeFeedService(
                 n.ProfileID,
                 AuthorName = n.Profile!.UserName,
                 n.UpdateTime,
+                n.Visibility,
+                n.Block,
                 Category = n.Tags!
                     .Where(t => t.IsCategory && (t.CategoryScope & CategoryScope.Novel) != 0)
                     .OrderBy(t => t.CategoryOrder)
@@ -789,6 +801,8 @@ public class HomeFeedService(
             Tags = n.Tags,
             UpdatedAt = n.UpdateTime,
             Badge = SequelBadge(positions, n.NovelID, "部"),
+            IsPrivate = n.Visibility == NovelVisibility.MembersOnly,
+            Blocked = n.Block,
         });
     }
 

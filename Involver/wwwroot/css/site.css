@@ -1605,6 +1605,40 @@ button.accept-policy {
     padding: 0 .5rem;
 }
 
+.content-card__flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem;
+}
+
+/* 作品的狀態標記（完結、私人房間、已封鎖）：作品卡片、/Novels 列表與詳情頁共用 */
+.work-flag {
+    align-items: center;
+    background-color: var(--md-secondary-container);
+    border-radius: 8px;
+    color: var(--md-on-secondary-container);
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 500;
+    gap: 4px;
+    padding: 2px 8px;
+}
+
+.work-flag--success {
+    background-color: var(--md-success-container);
+    color: var(--md-on-success-container);
+}
+
+.work-flag--error {
+    background-color: var(--md-error-container);
+    color: var(--md-on-error-container);
+}
+
+.work-flag--tertiary {
+    background-color: var(--md-tertiary-container);
+    color: var(--md-on-tertiary-container);
+}
+
 .content-card__title {
     -webkit-box-orient: vertical;
     display: -webkit-box;

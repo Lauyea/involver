@@ -66,7 +66,7 @@ INovelExportService exportService) : DI_BasePageModel(context, authorizationServ
     public bool CanViewMembers { get; private set; }
 
     /// <summary>
-    /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
+    /// 作品是私人房間：不輸出分享資訊、不記觀看，也不能加入清單
     /// </summary>
     public bool IsPrivate => Novel.Visibility == NovelVisibility.MembersOnly;
 
@@ -263,10 +263,12 @@ INovelExportService exportService) : DI_BasePageModel(context, authorizationServ
         {
             // 只看目前還看得到的章節：讀過的章節之後被改成排定發布時，不要把讀者帶到 404
             var visibleIds = visibleEpisodes.Select(e => e.EpisodeID);
-            var lastRead = await Context.EpisodeReads
-                .Where(r => r.ProfileId == UserId && visibleIds.Contains(r.EpisodeId))
+            // 同一章可能有公開與私人房間的兩筆紀錄，任一筆讀完就算讀完（Issue #488）
+            var myReads = Context.EpisodeReads.Where(r => r.ProfileId == UserId);
+            var lastRead = await myReads
+                .Where(r => visibleIds.Contains(r.EpisodeId))
                 .OrderByDescending(r => r.LastReadAt)
-                .Select(r => new { r.EpisodeId, r.ReachedEnd, r.Episode.Title })
+                .Select(r => new { r.EpisodeId, ReachedEnd = myReads.Any(o => o.EpisodeId == r.EpisodeId && o.ReachedEnd), r.Episode.Title })
                 .AsNoTracking()
                 .FirstOrDefaultAsync(cancellationToken);
 
