@@ -2845,6 +2845,12 @@ nav.comment-pager {
     margin-bottom: 8px;
 }
 
+/* 投票按鈕放在狀態同一行的右邊，放不下時才換行（Issue #487） */
+.anka-panel__status-action {
+    margin-left: auto;
+    min-height: 40px;
+}
+
 .anka-panel__countdown {
     font-variant-numeric: tabular-nums;
     font-weight: 600;
@@ -2929,6 +2935,78 @@ nav.comment-pager {
 
 .anka-panel__actions .btn {
     min-height: 40px;
+}
+
+/* 評論裡的簡易投票結果（Issue #487）：一個選項一行，依序是文字、長條、百分比 */
+.vote-brief {
+    display: grid;
+    gap: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.vote-brief__item {
+    align-items: center;
+    column-gap: 12px;
+    display: grid;
+    font-size: .875rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 3em;
+}
+
+.vote-brief__item--winner {
+    font-weight: 700;
+}
+
+/* 選項最多 60 字，只顯示兩行 */
+.vote-brief__text {
+    -webkit-box-orient: vertical;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.vote-brief__track {
+    background-color: var(--md-surface-container-highest);
+    border-radius: 999px;
+    height: 8px;
+    overflow: hidden;
+}
+
+.vote-brief__bar {
+    background-color: var(--md-primary);
+    border-radius: 999px;
+    display: block;
+    height: 100%;
+}
+
+.vote-brief__value {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+/* 手機寬度：長條移到下一列，文字才有足夠的寬度 */
+@media (max-width: 575.98px) {
+    .vote-brief__item {
+        grid-template-columns: minmax(0, 1fr) auto;
+        row-gap: 4px;
+    }
+
+    .vote-brief__track {
+        grid-column: 1 / -1;
+        grid-row: 2;
+    }
+}
+
+.vote-brief__more {
+    color: var(--md-on-surface-variant);
+    font-size: .875rem;
+}
+
+/* 手機鍵盤打開時剩下的高度很少，先收起視窗底部的「關閉」，右上角還有一個（Issue #487） */
+.message-modal--keyboard .modal-footer {
+    display: none;
 }
 
 /* 作者過濾安價時的「顯示全部留言」開關（Issue #425） */

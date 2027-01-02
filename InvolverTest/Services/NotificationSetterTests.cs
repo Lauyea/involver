@@ -261,6 +261,139 @@ namespace InvolverTest.Services
         }
 
         [Test]
+        public async Task ForReplyAsync_WithFiveUnreadReplies_KeepsOneNoticePerRecipient()
+        {
+            // reader2 先留過言，之後 reader3 與作者輪流留了 5 則
+            await ReplyAsync(1, Reader2Id);
+            for (var id = 2; id <= 6; id++)
+            {
+                await ReplyAsync(id, id % 2 == 0 ? Reader3Id : AuthorId);
+            }
+
+            await using var verify = _database.CreateContext();
+            var forCommenter = await verify.Notifications.SingleAsync(n => n.ProfileID == ReaderId);
+            var forReader2 = await verify.Notifications.SingleAsync(n => n.ProfileID == Reader2Id);
+
+            Assert.That(forCommenter.Title, Is.EqualTo("等 3 人在你對章節《第一章》的評論底下留言"));
+            Assert.That(forReader2.Title, Is.EqualTo("等 2 人在章節《第一章》的一則評論底下留言"));
+            foreach (var notification in new[] { forCommenter, forReader2 })
+            {
+                Assert.That((notification.ActorID, notification.Excerpt, notification.Url, notification.IsRead),
+                    Is.EqualTo((Reader3Id, "留言6", "/Episodes/Details?id=1#comment-13-message-6", false)));
+            }
+        }
+
+        [Test]
+        public async Task ForReplyAsync_WhenSamePersonRepliesAgain_KeepsSinglePersonTitle()
+        {
+            await ReplyAsync(1, Reader3Id);
+            await ReplyAsync(2, Reader3Id);
+
+            await using var verify = _database.CreateContext();
+            Assert.That((await verify.Notifications.SingleAsync()).Title, Is.EqualTo("在你對章節《第一章》的評論底下留言"));
+        }
+
+        [Test]
+        public async Task ForReplyAsync_AfterRead_AddsNewNoticeAndCountsFromThere()
+        {
+            await ReplyAsync(1, Reader2Id);
+            await ReplyAsync(2, Reader3Id);
+            await using (var context = _database.CreateContext())
+            {
+                await context.Notifications.ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true));
+            }
+
+            await ReplyAsync(3, AuthorId);
+            await ReplyAsync(4, Reader3Id);
+
+            await using var verify = _database.CreateContext();
+            var notifications = await verify.Notifications.Where(n => n.ProfileID == ReaderId).OrderBy(n => n.Id).ToListAsync();
+            Assert.That(notifications.Select(n => (n.IsRead, n.Url)), Is.EqualTo(new[]
+            {
+                (true, "/Episodes/Details?id=1#comment-13-message-2"),
+                (false, "/Episodes/Details?id=1#comment-13-message-4")
+            }));
+            Assert.That(notifications[1].Title, Does.StartWith("等 2 人"), "讀過的人不再算進去");
+        }
+
+        [Test]
+        public async Task ForReplyAsync_WithUnreadFromBeforeMerging_RemovesExtraOnes()
+        {
+            await using (var context = _database.CreateContext())
+            {
+                foreach (var suffix in new[] { "messages", "message-2" })
+                {
+                    context.Notifications.Add(new Notification { ProfileID = ReaderId, Type = NotificationType.Reply, Url = $"/Episodes/Details?id=1#comment-13-{suffix}" });
+                }
+
+                // 另一則評論，以及同一則留言的按讚通知都不合併
+                context.Notifications.Add(new Notification { ProfileID = ReaderId, Type = NotificationType.Reply, Url = "/Episodes/Details?id=1#comment-130-message-1" });
+                context.Notifications.Add(new Notification { ProfileID = ReaderId, Type = NotificationType.ReplyAgreed, Url = "/Episodes/Details?id=1#comment-13-message-1" });
+                await context.SaveChangesAsync();
+            }
+
+            await ReplyAsync(3, Reader3Id);
+
+            await using var verify = _database.CreateContext();
+            var urls = await verify.Notifications.Where(n => n.ProfileID == ReaderId).Select(n => n.Url).ToListAsync();
+            Assert.That(urls, Is.EquivalentTo(new[]
+            {
+                "/Episodes/Details?id=1#comment-13-message-3",
+                "/Episodes/Details?id=1#comment-130-message-1",
+                "/Episodes/Details?id=1#comment-13-message-1"
+            }));
+        }
+
+        [Test]
+        public async Task ForReplyAsync_WithReadNoticeWithoutMessageId_CountsFromItsTime()
+        {
+            // 2027-01-01 以前的通知網址沒有留言 ID
+            var readAt = new DateTime(2026, 12, 30, 12, 0, 0);
+            await using (var context = _database.CreateContext())
+            {
+                context.Messages.Add(new Message { MessageID = 1, CommentID = 13, ProfileID = Reader2Id, Content = "讀過的留言", UpdateTime = readAt });
+                context.Notifications.Add(new Notification { ProfileID = ReaderId, Type = NotificationType.Reply, Url = "/Episodes/Details?id=1#comment-13-messages", CreatedDate = readAt, IsRead = true });
+                await context.SaveChangesAsync();
+            }
+
+            await ReplyAsync(2, Reader3Id);
+            await ReplyAsync(3, AuthorId);
+
+            await using var verify = _database.CreateContext();
+            var unread = await verify.Notifications.SingleAsync(n => n.ProfileID == ReaderId && !n.IsRead);
+            Assert.That(unread.Title, Does.StartWith("等 2 人"));
+        }
+
+        [Test]
+        public async Task ForReplyAsync_WithAnkas_CountsThemForCommenterOnly()
+        {
+            await ReplyAsync(1, Reader2Id);
+            await ReplyAsync(2, AuthorId);
+            await ReplyAsync(3, Reader3Id, isAnka: true);
+            await ReplyAsync(4, AuthorId);
+
+            await using var verify = _database.CreateContext();
+            var titles = await verify.Notifications.Where(n => n.ProfileID != AuthorId).ToDictionaryAsync(n => n.ProfileID, n => n.Title);
+            Assert.That(titles[ReaderId], Does.StartWith("等 3 人"));
+            Assert.That(titles[Reader2Id], Is.EqualTo("也在章節《第一章》的一則評論底下留言"));
+        }
+
+        /// <summary>
+        /// 在章節評論底下留言並送出通知，內容是「留言」加上 ID
+        /// </summary>
+        /// <param name="id">留言 ID</param>
+        /// <param name="profileId">留言的人</param>
+        /// <param name="isAnka">是不是安價</param>
+        private async Task ReplyAsync(int id, string profileId, bool isAnka = false)
+        {
+            await using var context = _database.CreateContext();
+            var message = new Message { MessageID = id, CommentID = 13, ProfileID = profileId, Content = $"留言{id}", UpdateTime = DateTime.Now, IsAnka = isAnka };
+            context.Messages.Add(message);
+            await context.SaveChangesAsync();
+            await new NotificationSetter(context).ForReplyAsync(message);
+        }
+
+        [Test]
         public async Task ForNovelMemberJoinedAsync_WhenSameMemberRejoins_KeepsOneUnreadNotice()
         {
             await using (var context = _database.CreateContext())

@@ -1,6 +1,7 @@
 import { createApp, markRaw } from 'vue';
 import { getCsrfHeaders } from '/js/api-client.js';
 import { createCountdownTimer, getCountdownEnd, getCountdownText } from '/js/countdown.js';
+import { getVotingPercent } from '/js/components/voting-percent.js';
 import { checkDiceSyntax } from '/js/dice-syntax.js';
 import { hideModalAsync } from '/js/modal.js';
 import { toTaiwanInputValue } from '/js/taiwan-time.js';
@@ -17,6 +18,9 @@ const MAX_UI_DICE_SIDES = 999;
 
 /** 開放安價的預設截止時間（分鐘）：安價通常很即時（Issue #403） */
 const ANKA_DEFAULT_MINUTES = 10;
+
+/** 畫面少了這麼多高度（px）就當成手機鍵盤打開了；瀏覽器的網址列收合不會到這個高度 */
+const KEYBOARD_MIN_HEIGHT = 150;
 
 /**
  * 安價的預設截止時間，格式符合 <input type="datetime-local">（台灣時間，精確到分鐘）
@@ -178,6 +182,8 @@ const createCommentSectionApp = (el) => createApp({
             currentCommentForMessages: null,
             /** @type {boolean} - Flag to indicate if messages are currently being loaded from the API. */
             isLoadingMessages: false,
+            isMessageModalShown: false, // 回覆視窗的開啟動畫已經結束
+            isMessageFormFocusPending: false, // 從「提出安價」打開，等載入完再把焦點移到輸入框
             /** @type {string} - The content of the new message being typed in the modal form. */
             newMessageContent: '',
             /** @type {boolean} - 留言送出中，避免連點建立兩則 */
@@ -334,10 +340,19 @@ const createCommentSectionApp = (el) => createApp({
 
         // Bootstrap 在開啟動畫結束時把焦點移到視窗，要跳到的回覆如果已經載入，再移回去
         this.$refs.messageModal.addEventListener('shown.bs.modal', () => {
+            this.isMessageModalShown = true;
             if (this.highlightedMessageId) {
                 this.getMessageElement(this.highlightedMessageId)?.focus({ preventScroll: true });
             }
+            this.focusMessageForm();
         });
+        this.$refs.messageModal.addEventListener('hidden.bs.modal', () => {
+            this.isMessageModalShown = false;
+            this.isMessageFormFocusPending = false;
+            this.fitMessageModalToKeyboard();
+        });
+        window.visualViewport?.addEventListener('resize', this.fitMessageModalToKeyboard);
+        window.visualViewport?.addEventListener('scroll', this.fitMessageModalToKeyboard);
 
         const commentModalEl = this.$refs.commentModal;
         if (commentModalEl) {
@@ -485,6 +500,10 @@ const createCommentSectionApp = (el) => createApp({
             // 選單項目關閉後看不到，焦點要回到打開選單的按鈕
             openCreateVoting(comment.commentID, el.querySelector(`#comment-${comment.commentID} [data-bs-toggle="dropdown"]`));
         },
+        /**
+         * 簡易投票結果的百分比，和投票卡片同一套算法
+         */
+        getVotingPercent,
         /**
          * 投票摘要的說明文字
          * @param {Object} voting - 評論裡的投票摘要
@@ -1098,7 +1117,7 @@ const createCommentSectionApp = (el) => createApp({
         /**
          * 打開一則評論的回覆視窗並載入回覆：預設是最新的一段；作者過濾安價時載入全部的安價，載完才能抽選
          * @param {Object} comment - 評論
-         * @param {boolean} [isSubmittingAnka=false] - 從「提出安價」打開：先勾好「這是安價」，直接送出就會進入抽選（Issue #425）
+         * @param {boolean} [isSubmittingAnka=false] - 從「提出安價」打開：先勾好「這是安價」，直接送出就會進入抽選（Issue #425），載入後捲到輸入框（Issue #487）
          * @param {number|null} [messageId=null] - 要跳到的回覆 ID，例如通知連到的那一則
          */
         async getMessagesAsync(comment, isSubmittingAnka = false, messageId = null) {
@@ -1113,6 +1132,7 @@ const createCommentSectionApp = (el) => createApp({
             this.isMessageMissing = false;
             this.highlightedMessageId = null;
             this.newMessageIsAnka = isSubmittingAnka;
+            this.isMessageFormFocusPending = isSubmittingAnka;
             this.ankaReviews = {};
             this.isAnkaListComplete = false;
             this.isAllMessagesLoaded = false;
@@ -1151,6 +1171,45 @@ const createCommentSectionApp = (el) => createApp({
             }
             if (messageId && requestId === this.messagesRequestId && !this.messagesError) {
                 this.showLoadedMessage(messageId);
+            }
+            await this.$nextTick();
+            this.focusMessageForm();
+        },
+        /**
+         * 從「提出安價」打開時，捲到輸入框並取得焦點。要等留言載入、視窗也打開完：
+         * Bootstrap 在開啟動畫結束時會把焦點移到視窗，太早取得會被搶走
+         */
+        focusMessageForm() {
+            if (!this.isMessageFormFocusPending || !this.isMessageModalShown || this.isLoadingMessages) return;
+            this.isMessageFormFocusPending = false;
+            this.$refs.messageTextarea?.focus({ preventScroll: true });
+            this.scrollToMessageForm();
+        },
+        /**
+         * 捲到回覆視窗的最下面：輸入框、「這是安價」與送出按鈕都在那裡
+         */
+        scrollToMessageForm() {
+            const body = this.$refs.messageModalBody;
+            body.scrollTop = body.scrollHeight;
+        },
+        /**
+         * 手機鍵盤打開時，把回覆視窗縮到鍵盤上方，輸入框與送出按鈕才不會被擋住；鍵盤收起或視窗關閉後還原。
+         * 鍵盤只改變 visual viewport，CSS 的高度單位不會跟著變
+         * @param {Event} [event] - visualViewport 的 resize 或 scroll
+         */
+        fitMessageModalToKeyboard(event) {
+            const { visualViewport } = window;
+            const modal = this.$refs.messageModal;
+            if (!visualViewport || !modal) return;
+            // 用手指放大畫面時 visual viewport 也會變小，不是鍵盤
+            const isKeyboardOpen = this.isMessageModalShown && visualViewport.scale < 1.01
+                && document.documentElement.clientHeight - visualViewport.height > KEYBOARD_MIN_HEIGHT;
+            modal.classList.toggle('message-modal--keyboard', isKeyboardOpen);
+            modal.style.height = isKeyboardOpen ? `${visualViewport.height}px` : '';
+            modal.style.top = isKeyboardOpen ? `${visualViewport.offsetTop}px` : '';
+            // 只在高度改變時捲過去：平移畫面也會觸發 scroll，讀者往上看留言時不能被拉回來
+            if (isKeyboardOpen && event?.type === 'resize' && document.activeElement === this.$refs.messageTextarea) {
+                this.scrollToMessageForm();
             }
         },
         /**

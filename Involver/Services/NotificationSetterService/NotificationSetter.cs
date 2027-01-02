@@ -176,48 +176,144 @@ namespace Involver.Services.NotificationSetterService
             var excerpt = ToExcerpt(message.Content);
             var workTitle = $"{target.KindLabel}《{Encode(target.Title)}》";
 
+            var recipients = new List<ReplyRecipient>();
+
             // 評論者：有人在你的評論底下留言
-            if (comment.ProfileID != actorId && canReceive(comment.ProfileID))
+            if (comment.ProfileID != actorId)
             {
-                context.Notifications.Add(Create(
-                    comment.ProfileID,
-                    NotificationType.Reply,
-                    $"在你對{workTitle}的評論底下留言",
-                    excerpt,
-                    url,
-                    actorId));
+                recipients.Add(new ReplyRecipient(comment.ProfileID, null));
             }
 
+            // 之前在同一則評論留言過的人：讓對話可以接續下去。
             // 安價是交給評論者抽選的，不是接續對話：只通知評論者，否則每多一則安價，先前提過安價的人都會再收到一則
-            if (message.IsAnka)
+            if (!message.IsAnka)
             {
-                await context.SaveChangesAsync(cancellationToken);
+                recipients.AddRange(await context.Messages
+                    .Where(m => m.CommentID == comment.CommentID
+                        && m.MessageID != message.MessageID
+                        && m.ProfileID != null
+                        && m.ProfileID != actorId
+                        && m.ProfileID != comment.ProfileID)
+                    .GroupBy(m => m.ProfileID)
+                    .Select(g => new ReplyRecipient(g.Key, g.Min(m => m.MessageID)))
+                    .ToListAsync(cancellationToken));
+            }
+
+            recipients.RemoveAll(r => !canReceive(r.ProfileId));
+            if (recipients.Count == 0)
+            {
                 return;
             }
 
-            // 之前在同一則評論留言過的人：讓對話可以接續下去
-            var participantIds = await context.Messages
-                .Where(m => m.CommentID == comment.CommentID
-                    && m.MessageID != message.MessageID
-                    && m.ProfileID != null
-                    && m.ProfileID != actorId
-                    && m.ProfileID != comment.ProfileID)
-                .Select(m => m.ProfileID)
-                .Distinct()
-                .ToListAsync(cancellationToken);
+            // 同一則評論還沒讀的留言通知只留一則，內容是最新的留言（Issue #487）
+            var urlPrefix = target.RepliesUrlPrefix(comment.CommentID);
+            var recipientIds = recipients.Select(r => r.ProfileId).ToList();
+            var unreadByRecipient = (await context.Notifications
+                    .Where(n => n.Type == NotificationType.Reply
+                        && !n.IsRead
+                        && n.Url.StartsWith(urlPrefix)
+                        && recipientIds.Contains(n.ProfileID))
+                    .OrderByDescending(n => n.Id)
+                    .ToListAsync(cancellationToken))
+                .ToLookup(n => n.ProfileID);
+            var actorCounts = await CountUnreadReplyActorsAsync(
+                message,
+                [.. recipients.Where(r => unreadByRecipient.Contains(r.ProfileId))],
+                urlPrefix,
+                cancellationToken);
 
-            foreach (var participantId in participantIds.Where(canReceive))
+            var extraIds = new List<int>();
+            foreach (var recipient in recipients)
             {
-                context.Notifications.Add(Create(
-                    participantId,
-                    NotificationType.Reply,
-                    $"也在{workTitle}的一則評論底下留言",
-                    excerpt,
-                    url,
-                    actorId));
+                // 畫面會接在最新留言的人後面，例如「小明 等 3 人在你對章節《…》的評論底下留言」
+                var others = actorCounts.GetValueOrDefault(recipient.ProfileId, 1) is > 1 and var count ? $"等 {count} 人" : null;
+                var title = recipient.IsCommenter
+                    ? $"{others}在你對{workTitle}的評論底下留言"
+                    : $"{others ?? "也"}在{workTitle}的一則評論底下留言";
+
+                var unread = unreadByRecipient[recipient.ProfileId].ToList();
+                AddOrUpdate(unread.FirstOrDefault(), Create(recipient.ProfileId, NotificationType.Reply, title, excerpt, url, actorId));
+                extraIds.AddRange(unread.Skip(1).Select(n => n.Id));
             }
 
             await context.SaveChangesAsync(cancellationToken);
+
+            // 合併之前留下的，或兩則留言同時送出而多出來的未讀通知。直接在資料庫刪除，別的請求先刪掉也不會失敗
+            if (extraIds.Count > 0)
+            {
+                await context.Notifications
+                    .Where(n => extraIds.Contains(n.Id) && !n.IsRead)
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+        }
+
+        /// <summary>
+        /// 留言通知的收件人
+        /// </summary>
+        /// <param name="ProfileId">會員 ID</param>
+        /// <param name="FirstMessageId">他在這則評論底下的第一則留言，之後的留言才會通知他；評論者為 null，全部都會通知</param>
+        private sealed record ReplyRecipient(string ProfileId, int? FirstMessageId)
+        {
+            /// <summary>
+            /// 是不是評論者本人
+            /// </summary>
+            public bool IsCommenter => FirstMessageId == null;
+        }
+
+        /// <summary>
+        /// 算出合併後的通知包含幾個人的留言：從每個收件人上次讀過的留言通知之後算起，包含最新的這一則
+        /// </summary>
+        /// <param name="message">最新的留言</param>
+        /// <param name="recipients">有未讀通知的收件人</param>
+        /// <param name="urlPrefix">這則評論的留言通知，網址共同的開頭</param>
+        /// <param name="cancellationToken">取消權杖</param>
+        /// <returns>收件人對應的人數</returns>
+        private async Task<Dictionary<string, int>> CountUnreadReplyActorsAsync(Message message, IReadOnlyCollection<ReplyRecipient> recipients, string urlPrefix, CancellationToken cancellationToken)
+        {
+            if (recipients.Count == 0)
+            {
+                return [];
+            }
+
+            var recipientIds = recipients.Select(r => r.ProfileId).ToList();
+            var readNotices = (await context.Notifications
+                    .Where(n => n.Type == NotificationType.Reply
+                        && n.IsRead
+                        && n.Url.StartsWith(urlPrefix)
+                        && recipientIds.Contains(n.ProfileID))
+                    .Select(n => new { n.ProfileID, n.Url, n.CreatedDate })
+                    .AsNoTracking()
+                    .ToListAsync(cancellationToken))
+                .Select(n => (n.ProfileID, n.CreatedDate, MessageId: int.TryParse(n.Url.AsSpan(urlPrefix.Length).TrimStart('-'), out var id) ? id : (int?)null))
+                .ToLookup(n => n.ProfileID);
+
+            // 2027-01-01 以前的通知網址沒有留言 ID，改用通知的時間判斷讀到哪裡
+            var ranges = recipients
+                .Select(r => (
+                    Recipient: r,
+                    AfterId: Math.Max(r.FirstMessageId ?? 0, readNotices[r.ProfileId].Max(n => n.MessageId) ?? 0),
+                    AfterTime: readNotices[r.ProfileId].Where(n => n.MessageId == null).Max(n => (DateTime?)n.CreatedDate) ?? DateTime.MinValue))
+                .ToList();
+            var minAfterId = ranges.Min(r => r.AfterId);
+            var replies = await context.Messages
+                .Where(m => m.CommentID == message.CommentID
+                    && m.MessageID > minAfterId
+                    && m.MessageID <= message.MessageID
+                    && m.ProfileID != null
+                    && !m.Block)
+                .Select(m => new { m.MessageID, m.ProfileID, m.UpdateTime, m.IsAnka })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken);
+
+            // 安價只通知評論者，其他人的人數不算
+            return ranges.ToDictionary(
+                r => r.Recipient.ProfileId,
+                r => replies
+                    .Where(m => m.MessageID > r.AfterId && m.UpdateTime > r.AfterTime)
+                    .Where(m => m.ProfileID != r.Recipient.ProfileId && (r.Recipient.IsCommenter || !m.IsAnka))
+                    .Select(m => m.ProfileID)
+                    .Distinct()
+                    .Count());
         }
 
         /// <inheritdoc />

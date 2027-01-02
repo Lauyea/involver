@@ -141,6 +141,80 @@ namespace InvolverTest.Services
             Assert.That(forAnonymous.Select(v => v.HasVoted), Is.All.Null);
         }
 
+        [Test]
+        public async Task GetByCommentsAsync_WhenOpenAndNotVoted_HidesResults()
+        {
+            await AddVotingAsync(1, commentId: 10, configure: v => v.NormalOptions!.First().Votes = [new Vote { OwnerID = ReaderId, Value = 0 }]);
+
+            await using var context = _database.CreateContext();
+            var service = CreateService(context);
+
+            Assert.That((await service.GetByCommentsAsync([10], null))[10].Results, Is.Null, "未登入");
+            Assert.That((await service.GetByCommentsAsync([10], AuthorId))[10].Results, Is.Null, "還沒投的作者");
+        }
+
+        [Test]
+        public async Task GetByCommentsAsync_WhenOpenAndVoted_ReturnsResultsWithoutWinner()
+        {
+            await AddVotingAsync(1, commentId: 10, configure: v => v.NormalOptions!.Last().Votes =
+            [
+                new Vote { OwnerID = ReaderId, Value = 0 },
+                new Vote { OwnerID = AuthorId, Value = 0, RevokedAt = DateTime.UtcNow }
+            ]);
+
+            await using var context = _database.CreateContext();
+            var results = (await CreateService(context).GetByCommentsAsync([10], ReaderId))[10].Results;
+
+            Assert.That(results.TotalNumber, Is.EqualTo(1));
+            Assert.That(results.HiddenOptionsCount, Is.Zero);
+            Assert.That(results.Options.Select(o => (o.Content, o.VotesCount, o.IsMine, o.IsWinner)),
+                Is.EqualTo(new[] { ("往北走", 0, false, false), ("往南走", 1, true, false) }));
+        }
+
+        [Test]
+        public async Task GetByCommentsAsync_WhenClosed_ShowsWinnerToAnonymous()
+        {
+            await AddVotingAsync(1, commentId: 10, configure: v =>
+            {
+                v.End = true;
+                v.NormalOptions!.Last().Votes = [new Vote { OwnerID = ReaderId, Value = 0 }];
+            });
+
+            await using var context = _database.CreateContext();
+            var results = (await CreateService(context).GetByCommentsAsync([10], null))[10].Results;
+
+            Assert.That(results.Options.Select(o => (o.IsMine, o.IsWinner)), Is.EqualTo(new[] { (false, false), (false, true) }));
+        }
+
+        [TestCase(4, new[] { "選項1", "選項2", "選項3", "選項4" }, 0)]
+        [TestCase(5, new[] { "選項5", "選項4", "選項3" }, 2)]
+        public async Task GetByCommentsAsync_WithManyOptions_ListsTopThreeOnly(int count, string[] listed, int hidden)
+        {
+            await AddVotingAsync(1, commentId: 10, configure: v =>
+            {
+                v.End = true;
+                v.Policy = PolicyType.Liberty;
+                v.NormalOptions = [.. Enumerable.Range(1, count).Select(i => new NormalOption { Content = $"選項{i}", TotalCoins = i * 10 })];
+            });
+
+            await using var context = _database.CreateContext();
+            var results = (await CreateService(context).GetByCommentsAsync([10], null))[10].Results;
+
+            Assert.That(results.Options.Select(o => o.Content), Is.EqualTo(listed));
+            Assert.That(results.HiddenOptionsCount, Is.EqualTo(hidden));
+            Assert.That(results.TotalCoins, Is.EqualTo(Enumerable.Range(1, count).Sum() * 10), "總數包含沒有列出的選項");
+        }
+
+        [Test]
+        public async Task GetByEpisodeAsync_WhenClosed_OmitsResults()
+        {
+            await AddVotingAsync(1, commentId: 10, configure: v => v.End = true);
+
+            await using var context = _database.CreateContext();
+
+            Assert.That((await CreateService(context).GetByEpisodeAsync(EpisodeId, null)).Single().Results, Is.Null);
+        }
+
         /// <summary>
         /// 建立「現在」固定為 <see cref="Now"/> 的服務
         /// </summary>

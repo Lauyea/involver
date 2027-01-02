@@ -25,10 +25,7 @@ namespace DataAccess.Services
         /// <returns>領先的選項</returns>
         public static IReadOnlyList<OptionTally> GetLeaders(PolicyType policy, IEnumerable<OptionTally> options)
         {
-            var ranked = (policy == PolicyType.Equality
-                    ? options.OrderByDescending(o => o.Votes).ThenByDescending(o => o.Coins)
-                    : options.OrderByDescending(o => o.Coins).ThenByDescending(o => o.Votes))
-                .ToList();
+            var ranked = Rank(policy, options);
 
             var leader = ranked.FirstOrDefault();
             if (leader == null || (leader.Votes == 0 && leader.Coins == 0))
@@ -38,6 +35,20 @@ namespace DataAccess.Services
 
             return ranked
                 .TakeWhile(o => o.Votes == leader.Votes && o.Coins == leader.Coins)
+                .ToList();
+        }
+
+        /// <summary>
+        /// 把選項由高到低排列，比較方式和 <see cref="GetLeaders"/> 相同；平手的維持原本的順序
+        /// </summary>
+        /// <param name="policy">投票模式</param>
+        /// <param name="options">各選項的得票</param>
+        /// <returns>排好的選項</returns>
+        public static IReadOnlyList<OptionTally> Rank(PolicyType policy, IEnumerable<OptionTally> options)
+        {
+            return (policy == PolicyType.Equality
+                    ? options.OrderByDescending(o => o.Votes).ThenByDescending(o => o.Coins)
+                    : options.OrderByDescending(o => o.Coins).ThenByDescending(o => o.Votes))
                 .ToList();
         }
     }

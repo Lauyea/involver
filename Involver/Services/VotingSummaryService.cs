@@ -17,7 +17,7 @@ namespace Involver.Services;
 public interface IVotingSummaryService
 {
     /// <summary>
-    /// 取得放在這些評論裡的投票
+    /// 取得放在這些評論裡的投票，看得到結果的附上簡易結果（Issue #487）
     /// </summary>
     /// <param name="commentIds">評論 ID</param>
     /// <param name="currentUserId">目前的使用者；未登入時為 null</param>
@@ -26,7 +26,7 @@ public interface IVotingSummaryService
     Task<Dictionary<int, VotingSummaryDto>> GetByCommentsAsync(IReadOnlyCollection<int> commentIds, string? currentUserId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 取得一章的所有投票，章節投票與評論投票都包含，依建立順序排列。章節能不能看由呼叫端先檢查
+    /// 取得一章的所有投票，章節投票與評論投票都包含，依建立順序排列，不含簡易結果。章節能不能看由呼叫端先檢查
     /// </summary>
     /// <param name="episodeId">章節 ID</param>
     /// <param name="currentUserId">目前的使用者；未登入時為 null</param>
@@ -40,6 +40,16 @@ public interface IVotingSummaryService
 /// <param name="timeProvider">目前時間</param>
 public class VotingSummaryService(ApplicationDbContext context, TimeProvider timeProvider) : IVotingSummaryService
 {
+    /// <summary>
+    /// 簡易結果最多列出幾個選項；超過時只列最高的 <see cref="TopOptionsCount"/> 個，最後一行留給「還有 N 個選項」
+    /// </summary>
+    private const int MaxListedOptions = 4;
+
+    /// <summary>
+    /// 選項太多時列出最高的幾個
+    /// </summary>
+    private const int TopOptionsCount = 3;
+
     /// <inheritdoc />
     public async Task<Dictionary<int, VotingSummaryDto>> GetByCommentsAsync(IReadOnlyCollection<int> commentIds, string? currentUserId, CancellationToken cancellationToken = default)
     {
@@ -52,6 +62,7 @@ public class VotingSummaryService(ApplicationDbContext context, TimeProvider tim
             context.Votings.Where(v => v.CommentID != null && commentIds.Contains(v.CommentID.Value)),
             currentUserId,
             cancellationToken);
+        await AddResultsAsync(votings, currentUserId, cancellationToken);
         return votings.ToDictionary(v => v.CommentId!.Value);
     }
 
@@ -101,5 +112,69 @@ public class VotingSummaryService(ApplicationDbContext context, TimeProvider tim
             VotesCount = v.VotesCount,
             HasVoted = currentUserId == null ? null : v.HasVoted
         })];
+    }
+
+    /// <summary>
+    /// 替看得到結果的投票（投過了，或已經截止）加上簡易結果。全部投票的選項一次查完
+    /// </summary>
+    /// <param name="votings">投票摘要</param>
+    /// <param name="currentUserId">目前的使用者；未登入時為 null</param>
+    /// <param name="cancellationToken">取消權杖</param>
+    private async Task AddResultsAsync(List<VotingSummaryDto> votings, string? currentUserId, CancellationToken cancellationToken)
+    {
+        var visible = votings.Where(v => !v.IsOpen || v.HasVoted == true).ToList();
+        if (visible.Count == 0)
+        {
+            return;
+        }
+
+        var votingIds = visible.Select(v => v.VotingId).ToList();
+        var options = (await context.NormalOptions
+                .Where(o => votingIds.Contains(o.VotingID))
+                .OrderBy(o => o.NormalOptionID)
+                .Select(o => new
+                {
+                    o.VotingID,
+                    o.Voting!.Policy,
+                    Tally = new OptionTally(o.NormalOptionID, o.Content, o.Votes!.Count(x => x.RevokedAt == null), o.TotalCoins),
+                    IsMine = currentUserId != null && o.Votes!.Any(x => x.OwnerID == currentUserId)
+                })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken))
+            .ToLookup(o => o.VotingID);
+
+        foreach (var voting in visible)
+        {
+            var all = options[voting.VotingId].ToList();
+            if (all.Count == 0)
+            {
+                continue;
+            }
+
+            var policy = all[0].Policy;
+            var tallies = all.Select(o => o.Tally).ToList();
+            var winnerIds = voting.IsOpen ? [] : VotingOutcome.GetLeaders(policy, tallies).Select(o => o.OptionId).ToHashSet();
+            var mineIds = all.Where(o => o.IsMine).Select(o => o.Tally.OptionId).ToHashSet();
+            var listed = tallies.Count <= MaxListedOptions
+                ? tallies
+                : VotingOutcome.Rank(policy, tallies).Take(TopOptionsCount).ToList();
+
+            voting.Results = new VotingResultsDto
+            {
+                Policy = policy,
+                TotalNumber = tallies.Sum(o => o.Votes),
+                TotalCoins = tallies.Sum(o => o.Coins),
+                HiddenOptionsCount = tallies.Count - listed.Count,
+                Options = [.. listed.Select(o => new VotingResultOptionDto
+                {
+                    OptionId = o.OptionId,
+                    Content = o.Content,
+                    VotesCount = o.Votes,
+                    TotalCoins = o.Coins,
+                    IsMine = mineIds.Contains(o.OptionId),
+                    IsWinner = winnerIds.Contains(o.OptionId)
+                })]
+            };
+        }
     }
 }
