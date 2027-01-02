@@ -42,4 +42,7 @@ public sealed class NovelListRow
 
     /// <summary>是否被封鎖</summary>
     public bool Blocked { get; init; }
+
+    /// <summary>是不是私人房間</summary>
+    public bool IsPrivate { get; init; }
 }

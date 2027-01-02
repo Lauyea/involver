@@ -2062,6 +2062,9 @@ namespace DataAccess.Migrations
                     b.Property<DateTime>("FirstReadAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<bool>("IsPrivate")
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("LastReadAt")
                         .HasColumnType("datetime2");
 
@@ -2082,7 +2085,7 @@ namespace DataAccess.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EpisodeId"), new[] { "ReachedEnd" });
 
-                    b.HasIndex("ProfileId", "EpisodeId")
+                    b.HasIndex("ProfileId", "EpisodeId", "IsPrivate")
                         .IsUnique();
 
                     b.ToTable("EpisodeReads");

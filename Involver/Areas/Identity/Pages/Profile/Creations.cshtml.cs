@@ -2,6 +2,7 @@ using DataAccess.Data;
 using DataAccess.Models.Recommendation;
 
 using Involver.Common;
+using Involver.Extensions;
 using Involver.Models.ViewModels.Feed;
 using Involver.Services;
 using Involver.Services.Profiles;
@@ -14,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Involver.Areas.Identity.Pages.Profile;
 
 /// <summary>
-/// 個人檔案的作品分頁：發表的創作，以作品卡片顯示，捲到底載入更多
+/// 個人檔案的作品分頁：發表的創作，以作品卡片顯示，捲到底載入更多。私人房間只列給作者本人與小說管理者（Issue #488）
 /// </summary>
 [AllowAnonymous]
 public class CreationsModel(
@@ -59,8 +60,9 @@ public class CreationsModel(
             return NotFound();
         }
 
-        IsOwner = UserManager.GetUserId(User) == id;
-        Cards = await readingService.GetWorksAsync(id, RecommendationContentType.Novel, 1, cancellationToken);
+        var viewer = User.ToContentViewer(UserManager.GetUserId(User));
+        IsOwner = viewer.ProfileId == id;
+        Cards = await readingService.GetWorksAsync(id, viewer, RecommendationContentType.Novel, 1, cancellationToken);
         Series = await seriesService.GetAuthorSeriesAsync(id, onlyWithWorks: true, cancellationToken);
         return Page();
     }
@@ -76,7 +78,7 @@ public class CreationsModel(
     {
         var cards = string.IsNullOrEmpty(id)
             ? []
-            : await readingService.GetWorksAsync(id, RecommendationContentType.Novel, pageIndex, cancellationToken);
+            : await readingService.GetWorksAsync(id, User.ToContentViewer(UserManager.GetUserId(User)), RecommendationContentType.Novel, pageIndex, cancellationToken);
         return Partial("_WorkCardListPartial", cards);
     }
 }

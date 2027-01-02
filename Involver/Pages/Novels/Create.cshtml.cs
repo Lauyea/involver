@@ -280,7 +280,7 @@ ILogger<CreateModel> logger) : DI_BasePageModel(context, authorizationService, u
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
             }
 
-            // 私人房間不在作品列表裡，直接到作品頁打開成員名單，讓作者邀請成員
+            // 私人房間要先邀請成員，直接到作品頁打開成員名單
             return emptyNovel.Visibility == NovelVisibility.MembersOnly
                 ? RedirectToPage("./Details", pageHandler: null, routeValues: new { id = emptyNovel.NovelID }, fragment: "members")
                 : RedirectToPage("./Index");

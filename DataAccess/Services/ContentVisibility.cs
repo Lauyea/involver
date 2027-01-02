@@ -186,6 +186,17 @@ namespace DataAccess.Services
             => query.Where(NovelInteractable(profileId));
 
         /// <summary>
+        /// 指向的小說能互動的資料，例如追蹤
+        /// </summary>
+        /// <typeparam name="T">資料的型別</typeparam>
+        /// <param name="query">查詢</param>
+        /// <param name="novel">指向小說的導覽屬性；一定要有值（可為 null 的外鍵要先篩掉 null）</param>
+        /// <param name="profileId">要互動的會員；私人房間只有作者與成員可以</param>
+        /// <returns>這位會員能互動的小說的資料</returns>
+        public static IQueryable<T> WhereNovelInteractable<T>(this IQueryable<T> query, Expression<Func<T, Novel>> novel, string? profileId)
+            => query.Where(On(novel, NovelInteractable(profileId)));
+
+        /// <summary>
         /// 能發言的小說（評論）
         /// </summary>
         /// <param name="query">小說查詢</param>
@@ -201,6 +212,40 @@ namespace DataAccess.Services
         /// <returns>所有人都能看的小說</returns>
         public static IQueryable<Novel> WhereNotPrivate(this IQueryable<Novel> query)
             => query.Where(NovelNotPrivate);
+
+        /// <summary>
+        /// 能列在作品列表與搜尋結果的小說：公開的，以及觀看者自己是作者或成員的私人房間。
+        /// 管理者沒有加入的私人房間不列，要管理時從作者的「創作」頁找（<see cref="WhereListedInCreations"/>，Issue #488）
+        /// </summary>
+        /// <param name="query">小說查詢</param>
+        /// <param name="viewer">觀看者</param>
+        /// <returns>能列出的小說；包含作者自己被封鎖的，以及管理者看得到的已刪除與被封鎖的</returns>
+        public static IQueryable<Novel> WhereListed(this IQueryable<Novel> query, ContentViewer viewer)
+        {
+            query = query.WhereReadable(viewer);
+            var profileId = viewer.ProfileId;
+            return profileId == null
+                ? query.WhereNotPrivate()
+                : query.Where(n => n.Visibility == NovelVisibility.Public
+                    || n.ProfileID == profileId
+                    || n.Members!.Any(m => m.ProfileId == profileId));
+        }
+
+        /// <summary>
+        /// 列在作者「創作」頁的小說：所有人都看得到的；作者本人與管理者另外看得到這位作者的私人房間，包含被封鎖的，
+        /// 管理者才找得到它來解除封鎖。這一頁是作者的公開門面，私人房間的成員在這裡看不到（Issue #488）
+        /// </summary>
+        /// <param name="query">小說查詢</param>
+        /// <param name="authorId">作者</param>
+        /// <param name="viewer">觀看者</param>
+        /// <returns>這位作者要列出的小說</returns>
+        public static IQueryable<Novel> WhereListedInCreations(this IQueryable<Novel> query, string authorId, ContentViewer viewer)
+        {
+            query = query.Where(n => n.ProfileID == authorId);
+            return viewer.ProfileId == authorId || viewer.CanModerateNovels
+                ? query.Where(Or(NovelOpen, n => !n.IsDeleted && n.Visibility == NovelVisibility.MembersOnly))
+                : query.Where(NovelOpen);
+        }
 
         /// <summary>
         /// 會員對一部小說能不能互動、能不能發言，給詳情頁決定要不要顯示按鈕。公開又沒有限制發言的小說不必查成員名單

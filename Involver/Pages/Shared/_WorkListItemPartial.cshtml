@@ -7,7 +7,7 @@
     list 是 Material Design 3 的 list item（縮圖在左、數據在右，手機寬度數據換到下方），grid 是卡片。
     同一份標記兩種版面共用，所以切換時不必重新載入，也不會有兩份迷你趨勢圖。
     「稍後觀看」「加入清單」沿用 _ContentCoverActionsPartial，放在數據區：列表版面排在數據列，卡片版面用 CSS 疊回封面右上角。
-    被封鎖的作品不顯示。
+    被封鎖的作品與私人房間不顯示。
 *@
 <article class="work-item">
     <div class="work-item__cover">
@@ -17,7 +17,7 @@
     </div>
 
     <div class="work-item__body">
-        @if (Model.SequelLabel != null || Model.Ended || Model.Blocked)
+        @if (Model.SequelLabel != null || Model.Ended || Model.IsPrivate || Model.Blocked)
         {
             <div class="work-item__flags">
                 @if (Model.SequelLabel != null)
@@ -27,6 +27,10 @@
                 @if (Model.Ended)
                 {
                     <span class="work-flag work-flag--success"><i class="fas fa-flag-checkered" aria-hidden="true"></i>完結</span>
+                }
+                @if (Model.IsPrivate)
+                {
+                    <span class="work-flag" title="只有作者、成員與網站管理者看得到"><i class="fas fa-user-lock" aria-hidden="true"></i>私人房間</span>
                 }
                 @if (Model.Blocked)
                 {
@@ -78,7 +82,7 @@
             @* 捲到畫面上才畫圖；先寫尺寸，還沒畫的畫布（預設 300×150）才不會超出格子 *@
             <canvas data-sparkline="@Model.ChartType" data-id="@Model.Id" width="96" height="32"></canvas>
         </div>
-        @if (!Model.Blocked)
+        @if (!Model.Blocked && !Model.IsPrivate)
         {
             <partial name="_ContentCoverActionsPartial" model="new ContentCoverActionsViewModel { ContentType = Model.ContentType, ContentId = Model.Id, Title = Model.Title }" />
         }

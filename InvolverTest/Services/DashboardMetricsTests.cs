@@ -285,6 +285,67 @@ namespace InvolverTest.Services
             Assert.That(ratio.Percent, Is.EqualTo(50m));
         }
 
+        // 私人房間裡的閱讀另存一筆，不算進營運統計（Issue #488）
+        [Test]
+        public async Task CountReadToVoteAsync_WithReadsInPrivateNovels_IgnoresThem()
+        {
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: WeekStart.AddDays(-1));
+                AddVoting(context, 1, episodeId: 1, endedAt: null, voterIds: [ReaderId]);
+                AddRead(context, ReaderId, 1, reachedEndAt: WeekStart.AddDays(1), isPrivate: true);
+                AddRead(context, Reader2Id, 1, reachedEndAt: WeekStart.AddDays(1), isPrivate: true);
+                AddRead(context, Reader2Id, 1, reachedEndAt: WeekStart.AddDays(2));
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var ratio = await DashboardMetrics.CountReadToVoteAsync(query, WeekStart, End, TimeZoneInfo.Utc);
+
+            Assert.That(ratio, Is.EqualTo(new MetricRatio(0, 1)));
+        }
+
+        [Test]
+        public async Task CountReturnAfterVoteAsync_WithReadsInPrivateNovels_IgnoresThem()
+        {
+            var cohortStart = End.AddDays(-14);
+            var nextPublishedAt = cohortStart.AddDays(2);
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: cohortStart.AddDays(-3));
+                AddVoting(context, 1, episodeId: 1, endedAt: cohortStart.AddDays(1), voterIds: [ReaderId, Reader2Id]);
+                AddEpisode(context, 2, novelId: 1, publishAt: nextPublishedAt, basedOnVotingId: 1);
+                AddRead(context, ReaderId, 2, firstReadAt: nextPublishedAt.AddDays(1), isPrivate: true);
+                // 同一章兩種紀錄都有時，只看公開的那一筆：太晚才讀，不算回訪
+                AddRead(context, Reader2Id, 2, firstReadAt: nextPublishedAt.AddDays(1), isPrivate: true);
+                AddRead(context, Reader2Id, 2, firstReadAt: nextPublishedAt.AddDays(8));
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var ratio = await DashboardMetrics.CountReturnAfterVoteAsync(query, cohortStart, End.AddDays(-7), TimeZoneInfo.Utc);
+
+            Assert.That(ratio, Is.EqualTo(new MetricRatio(0, 2)));
+        }
+
+        [Test]
+        public async Task CountReaderToCreatorsAsync_WithReadsInPrivateNovels_IgnoresThem()
+        {
+            var monthStart = End.AddDays(-30);
+            using (var context = _database.CreateContext())
+            {
+                AddEpisode(context, 1, novelId: 1, publishAt: monthStart.AddDays(-10));
+                AddRead(context, ReaderId, 1, firstReadAt: monthStart.AddDays(1), isPrivate: true);
+                context.Novels.Add(new Novel { NovelID = 3, Title = "讀者的作品", Introduction = "介紹介紹", ProfileID = ReaderId, CreateTime = monthStart.AddDays(2) });
+                await context.SaveChangesAsync();
+            }
+
+            using var query = _database.CreateContext();
+            var ratio = await DashboardMetrics.CountReaderToCreatorsAsync(query, monthStart, End, TimeZoneInfo.Utc);
+
+            Assert.That(ratio, Is.EqualTo(new MetricRatio(0, 1)));
+        }
+
         [Test]
         public async Task CountReadToVoteAsync_WhenVotingEndedBeforeReading_DoesNotCount()
         {
@@ -633,13 +694,14 @@ namespace InvolverTest.Services
         /// <summary>
         /// 新增閱讀紀錄；有讀到結尾的時間就視為讀完
         /// </summary>
-        private static void AddRead(ApplicationDbContext context, string profileId, int episodeId, DateTime? reachedEndAt = null, DateTime? firstReadAt = null)
+        private static void AddRead(ApplicationDbContext context, string profileId, int episodeId, DateTime? reachedEndAt = null, DateTime? firstReadAt = null, bool isPrivate = false)
         {
             var first = firstReadAt ?? reachedEndAt!.Value;
             context.EpisodeReads.Add(new EpisodeRead
             {
                 ProfileId = profileId,
                 EpisodeId = episodeId,
+                IsPrivate = isPrivate,
                 FirstReadAt = first,
                 LastReadAt = reachedEndAt ?? first,
                 ReachedEnd = reachedEndAt != null,

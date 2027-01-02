@@ -633,8 +633,8 @@ namespace DataAccess.Data
         {
             modelBuilder.Entity<EpisodeRead>(r =>
             {
-                // 每人每章一筆；也用來查「某人讀過哪些章節」
-                r.HasIndex(e => new { e.ProfileId, e.EpisodeId }).IsUnique();
+                // 每人每章，公開與私人房間的閱讀各一筆（Issue #488）；也用來查「某人讀過哪些章節」
+                r.HasIndex(e => new { e.ProfileId, e.EpisodeId, e.IsPrivate }).IsUnique();
                 // 讀完率依章節彙總
                 r.HasIndex(e => e.EpisodeId).IncludeProperties(e => e.ReachedEnd);
                 // 帳號不會被實體刪除；章節刪除時連帶刪除閱讀紀錄

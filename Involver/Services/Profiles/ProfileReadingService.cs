@@ -17,7 +17,8 @@ namespace Involver.Services.Profiles;
 public interface IProfileReadingService
 {
     /// <summary>
-    /// 書架：追蹤中的作品與閱讀進度，依閱讀中、未開始、已讀完分組後，各組依最近的動態排序
+    /// 書架：追蹤中的作品與閱讀進度，依閱讀中、未開始、已讀完分組後，各組依最近的動態排序。
+    /// 包含自己是作者或成員的私人房間（Issue #488），所以只能顯示給本人
     /// </summary>
     /// <param name="profileId">讀者</param>
     /// <param name="cancellationToken">取消權杖</param>
@@ -25,14 +26,16 @@ public interface IProfileReadingService
     Task<List<BookshelfItemViewModel>> GetBookshelfAsync(string profileId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 某位會員發表的創作或一般文章，依更新時間由新到舊分頁
+    /// 某位會員發表的創作或一般文章，依更新時間由新到舊分頁。
+    /// 創作的私人房間只列給作者本人與小說管理者（<see cref="ContentVisibility.WhereListedInCreations"/>）
     /// </summary>
     /// <param name="profileId">作者</param>
+    /// <param name="viewer">觀看者</param>
     /// <param name="type">創作或文章</param>
     /// <param name="pageIndex">頁碼，從 1 開始</param>
     /// <param name="cancellationToken">取消權杖</param>
     /// <returns>作品卡片</returns>
-    Task<List<ContentCardViewModel>> GetWorksAsync(string profileId, RecommendationContentType type, int pageIndex, CancellationToken cancellationToken = default);
+    Task<List<ContentCardViewModel>> GetWorksAsync(string profileId, ContentViewer viewer, RecommendationContentType type, int pageIndex, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// 某位會員最近更新的創作與文章（混合）
@@ -61,7 +64,7 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
 
         var novelIds = await context.Follows
             .Where(f => f.FollowerID == profileId && f.NovelID != null)
-            .WhereNovelReadable(f => f.Novel!, ContentViewer.Anonymous)
+            .WhereNovelInteractable(f => f.Novel!, profileId)
             .OrderByDescending(f => f.Novel!.UpdateTime)
             .Select(f => f.NovelID!.Value)
             .Take(MaxBookshelfCount)
@@ -72,7 +75,8 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
             return [];
         }
 
-        var cards = await homeFeedService.LoadNovelCardsAsync(novelIds, cancellationToken);
+        // 只用會員身分，不用管理者的權限：管理者沒有加入的私人房間不會出現在書架
+        var cards = await homeFeedService.LoadNovelCardsAsync(novelIds, new ContentViewer(profileId), cancellationToken);
 
         // 排定中、尚未發布的章節不列入（Issue #270）
         var episodes = await context.Episodes
@@ -82,11 +86,14 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var reads = await context.EpisodeReads
-            .Where(r => r.ProfileId == profileId && novelIds.Contains(r.Episode!.NovelID) && !r.Episode.IsDeleted)
-            .Select(r => new { r.EpisodeId, r.LastReadAt, r.ReachedEnd })
-            .AsNoTracking()
-            .ToDictionaryAsync(r => r.EpisodeId, cancellationToken);
+        // 同一章可能有公開與私人房間的兩筆紀錄：取最近閱讀的時間，任一筆讀完就算讀完（Issue #488）
+        var reads = (await context.EpisodeReads
+                .Where(r => r.ProfileId == profileId && novelIds.Contains(r.Episode!.NovelID) && !r.Episode.IsDeleted)
+                .Select(r => new { r.EpisodeId, r.LastReadAt, r.ReachedEnd })
+                .AsNoTracking()
+                .ToListAsync(cancellationToken))
+            .GroupBy(r => r.EpisodeId)
+            .ToDictionary(g => g.Key, g => (LastReadAt: g.Max(r => r.LastReadAt), ReachedEnd: g.Any(r => r.ReachedEnd)));
 
         var episodesByNovel = episodes.ToLookup(e => e.NovelID);
         var items = new List<(BookshelfItemViewModel Item, DateTime Activity)>();
@@ -176,10 +183,11 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
         Badge = badge,
         EpisodeId = next?.EpisodeID,
         EpisodeTitle = next?.Title,
+        IsPrivate = card.IsPrivate,
     };
 
     /// <inheritdoc />
-    public async Task<List<ContentCardViewModel>> GetWorksAsync(string profileId, RecommendationContentType type, int pageIndex, CancellationToken cancellationToken = default)
+    public async Task<List<ContentCardViewModel>> GetWorksAsync(string profileId, ContentViewer viewer, RecommendationContentType type, int pageIndex, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(profileId);
         var skip = (Math.Max(pageIndex, 1) - 1) * Parameters.PageSize;
@@ -187,15 +195,14 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
         if (type == RecommendationContentType.Novel)
         {
             var novelIds = await context.Novels
-                .WhereReadable(ContentViewer.Anonymous)
-                .Where(n => n.ProfileID == profileId)
+                .WhereListedInCreations(profileId, viewer)
                 .OrderByDescending(n => n.UpdateTime)
                 .ThenByDescending(n => n.NovelID)
                 .Skip(skip)
                 .Take(Parameters.PageSize)
                 .Select(n => n.NovelID)
                 .ToListAsync(cancellationToken);
-            var novels = await homeFeedService.LoadNovelCardsAsync(novelIds, cancellationToken);
+            var novels = await homeFeedService.LoadNovelCardsAsync(novelIds, viewer, cancellationToken);
             return novelIds.Where(novels.ContainsKey).Select(id => novels[id]).ToList();
         }
 
@@ -232,7 +239,7 @@ public class ProfileReadingService(ApplicationDbContext context, IHomeFeedServic
             .Select(a => a.ArticleID)
             .ToListAsync(cancellationToken);
 
-        var novels = await homeFeedService.LoadNovelCardsAsync(novelIds, cancellationToken);
+        var novels = await homeFeedService.LoadNovelCardsAsync(novelIds, ContentViewer.Anonymous, cancellationToken);
         var articles = await homeFeedService.LoadArticleCardsAsync(articleIds, cancellationToken);
         return novels.Values
             .Concat(articles.Values)

@@ -182,11 +182,8 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
         var currentUserId = UserManager.GetUserId(User);
         var viewer = User.ToContentViewer(currentUserId);
 
-        // 被封鎖的只有作者與管理者看得到
-        novels = novels.WhereReadable(viewer);
-
-        // 私人房間不列在作品列表與搜尋結果，成員、作者與管理者也一樣（Issue #396）
-        novels = novels.WhereNotPrivate();
+        // 被封鎖的只有作者與管理者看得到；私人房間只列給作者與成員，沒有加入的管理者也不列（Issue #488）
+        novels = novels.WhereListed(viewer);
 
         // 不顯示軟刪除的資料
         novels = novels.Where(n => n.IsDeleted == false);
@@ -197,8 +194,8 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
         }
         else
         {
-            // 總數短暫快取；有搜尋或一般會員（看得到自己被封鎖的作品）時每次重算
-            var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, viewer.CanModerateNovels, currentUserId);
+            // 只有未登入時快取總數。登入的人看得到自己加入的私人房間，每個人的總數不同，管理者也不能共用一份（Issue #488）
+            var countKey = ListCountCache.BuildKey("novels", searchString, categoryFilter, canSeeBlocked: false, currentUserId);
             var count = await ListCountCache.GetOrCountAsync(cache, countKey, novels, cancellationToken);
             Novels = await PaginatedList<NovelListRow>.CreateAsync(
                 SelectRows(novels), count, pageIndex ?? 1, Parameters.ArticlePageSize, cancellationToken);
@@ -212,7 +209,8 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
 
     /// <summary>
     /// 依 In 幣排序的一頁：先比本月，同分再比總累積，不計目前不可信帳號的虛擬 In 幣票（Issue #327）。
-    /// 名次是快取的，看不看得到每次都重新查詢，所以剛被封鎖或刪除的作品不會出現
+    /// 名次是快取的，看不看得到每次都重新查詢，所以剛被封鎖或刪除的作品不會出現。
+    /// 私人房間的 In 幣不列入比較，不論由多到少或由少到多都排在最後（Issue #488）
     /// </summary>
     /// <param name="novels">觀看者看得到、符合搜尋與分類的作品</param>
     /// <param name="pageIndex">頁碼（從 1 開始）；超出範圍時改成最接近的有效頁碼</param>
@@ -227,12 +225,13 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
     {
         var trustDays = (await recommendationSettings.GetActiveAsync(cancellationToken)).Settings.TrustMinAccountAgeDays;
         var ranks = await NovelCoinRanking.GetRanksAsync(Context, cache, trustDays, cancellationToken);
-        var ids = await novels
-            .Select(n => n.NovelID)
+        var candidates = await novels
+            .Select(n => new { n.NovelID, IsPrivate = n.Visibility == NovelVisibility.MembersOnly })
             .ToListAsync(cancellationToken);
 
-        pageIndex = Math.Clamp(pageIndex, 1, Math.Max(1, (int)Math.Ceiling(ids.Count / (double)Parameters.ArticlePageSize)));
-        var pageIds = NovelCoinRanking.SortByRank(ids, ranks, descending)
+        pageIndex = Math.Clamp(pageIndex, 1, Math.Max(1, (int)Math.Ceiling(candidates.Count / (double)Parameters.ArticlePageSize)));
+        var pageIds = NovelCoinRanking.SortByRank(candidates.Where(n => !n.IsPrivate).Select(n => n.NovelID), ranks, descending)
+            .Concat(candidates.Where(n => n.IsPrivate).Select(n => n.NovelID).OrderDescending())
             .Skip((pageIndex - 1) * Parameters.ArticlePageSize)
             .Take(Parameters.ArticlePageSize)
             .ToList();
@@ -240,7 +239,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
             .ToListAsync(cancellationToken);
 
         return new PaginatedList<NovelListRow>(
-            rows.OrderBy(r => pageIds.IndexOf(r.Id)).ToList(), ids.Count, pageIndex, Parameters.ArticlePageSize);
+            rows.OrderBy(r => pageIds.IndexOf(r.Id)).ToList(), candidates.Count, pageIndex, Parameters.ArticlePageSize);
     }
 
     /// <summary>
@@ -264,6 +263,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
                 MonthlyCoins = n.MonthlyCoins,
                 Ended = n.End,
                 Blocked = n.Block,
+                IsPrivate = n.Visibility == NovelVisibility.MembersOnly,
             })
             .AsNoTracking();
 
@@ -288,6 +288,7 @@ IMemoryCache cache) : DI_BasePageModel(context, authorizationService, userManage
             SequelLabel = SequelPositions.TryGetValue(n.Id, out var position) ? $"第 {position} 部" : null,
             Ended = n.Ended,
             Blocked = n.Blocked,
+            IsPrivate = n.IsPrivate,
         }).ToList();
 
         CurrentCategoryName = Categories.FirstOrDefault(c => c.TagId.ToString() == CurrentType)?.Name;

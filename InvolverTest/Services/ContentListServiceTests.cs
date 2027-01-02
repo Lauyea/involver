@@ -402,6 +402,35 @@ namespace InvolverTest.Services
             Assert.That(remaining.Select(i => i.ArticleId), Is.EqualTo(new int?[] { ArticleId }));
         }
 
+        /// <summary>
+        /// 加入清單之後作品才改成私人房間：在裡面讀的不算看過（Issue #488）
+        /// </summary>
+        /// <param name="isPrivate">是不是在私人房間裡讀的</param>
+        /// <param name="expected">移除幾部</param>
+        [TestCase(true, 0)]
+        [TestCase(false, 1)]
+        public async Task RemoveWatchedAsync_WithEpisodeRead_IgnoresReadsInPrivateNovels(bool isPrivate, int expected)
+        {
+            using var context = _database.CreateContext();
+            var service = new ContentListService(context);
+            var listId = await service.GetOrCreateWatchLaterIdAsync(OwnerId);
+            await service.AddItemAsync(OwnerId, listId, RecommendationContentType.Novel, NovelId);
+            var readAt = DateTime.Now.AddMinutes(5);
+            context.EpisodeReads.Add(new EpisodeRead
+            {
+                ProfileId = OwnerId,
+                Episode = new Episode { Title = "章節", Content = "內容", NovelID = NovelId },
+                IsPrivate = isPrivate,
+                FirstReadAt = readAt,
+                LastReadAt = readAt,
+            });
+            await context.SaveChangesAsync();
+
+            var result = await service.RemoveWatchedAsync(OwnerId, listId);
+
+            Assert.That(result.Count, Is.EqualTo(expected));
+        }
+
         [Test]
         public async Task RemoveWatchedAsync_OnCustomList_ReturnsInvalid()
         {

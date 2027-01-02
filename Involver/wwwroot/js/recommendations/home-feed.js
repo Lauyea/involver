@@ -11,6 +11,8 @@ const API_BASE = '/api/v1/recommendations';
 const FLUSH_DELAY_MS = 1000;
 const MAX_BATCH_SIZE = 60;
 const VISIBLE_RATIO = 0.5;
+// 要記曝光與點擊的卡片。沒有設區塊的（私人房間）不記；Razor 對空值的 data-* 屬性會輸出空字串，所以也要排除
+const TRACKED_CARD_SELECTOR = '.content-card[data-section]:not([data-section=""])';
 
 const feed = document.getElementById('home-feed');
 
@@ -177,7 +179,7 @@ const requireSelection = (form) => {
 
 if (feed) {
   const feedRequestId = feed.dataset.feedRequestId;
-  const cards = feed.querySelectorAll('.content-card[data-section]');
+  const cards = feed.querySelectorAll(TRACKED_CARD_SELECTOR);
 
   if ('IntersectionObserver' in window) {
     const tracker = new ImpressionTracker(feedRequestId);
@@ -197,7 +199,7 @@ if (feed) {
     }
 
     const link = event.target.closest('[data-feed-link]');
-    const card = link?.closest('.content-card[data-section]');
+    const card = link?.closest(TRACKED_CARD_SELECTOR);
     if (card) {
       createClickAsync(feedRequestId, card);
     }

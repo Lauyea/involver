@@ -98,6 +98,16 @@ public class ContentCardViewModel
     public bool Compact { get; init; }
 
     /// <summary>
+    /// 是不是私人房間（Issue #488）：標「私人房間」，而且不能加入清單與稍後觀看
+    /// </summary>
+    public bool IsPrivate { get; init; }
+
+    /// <summary>
+    /// 是不是被封鎖；只有作者與管理者會看到
+    /// </summary>
+    public bool Blocked { get; init; }
+
+    /// <summary>
     /// 複製一份並設定區塊與位置
     /// </summary>
     /// <param name="section">區塊</param>
@@ -123,6 +133,8 @@ public class ContentCardViewModel
         SettingVersion = SettingVersion,
         Dismissible = Dismissible,
         Compact = Compact,
+        IsPrivate = IsPrivate,
+        Blocked = Blocked,
     };
 }
 

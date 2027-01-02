@@ -311,7 +311,7 @@ INotificationSetter notificationSetter) : DI_BasePageModel(context, authorizatio
                 TempData["Toasts"] = JsonSerializer.Serialize(toasts, JsonConfig.CamelCase);
             }
 
-            // 私人房間不在作品列表裡，回到作品頁
+            // 別人在作品列表看不到私人房間，回到作品頁
             return novelToUpdate.Visibility == NovelVisibility.MembersOnly
                 ? RedirectToPage("./Details", new { id = novelToUpdate.NovelID })
                 : RedirectToPage("./Index");

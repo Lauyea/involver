@@ -10,6 +10,7 @@ using DataAccess.Common;
 using DataAccess.Data;
 using DataAccess.Models;
 using DataAccess.Models.NovelModel;
+using DataAccess.Models.Recommendation;
 
 using Involver.Pages.Novels;
 using Involver.Services;
@@ -151,6 +152,38 @@ public class DetailsModelTests
 
         Assert.That(result, Is.InstanceOf<PageResult>());
         Assert.That(GetViewDates(), Is.Empty);
+    }
+
+    /// <summary>
+    /// 在私人房間讀完第一章，主要按鈕接到第二章；改成公開後重新打開第一章（還沒讀完），進度也不會倒退（Issue #488）
+    /// </summary>
+    /// <param name="hasPublicRead">有沒有公開後的紀錄</param>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task OnGetAsync_AfterReadingInPrivateNovel_ContinuesWithNextEpisode(bool hasPublicRead)
+    {
+        using (var setup = _database.CreateContext())
+        {
+            for (var id = 1; id <= 2; id++)
+            {
+                setup.Episodes.Add(new Episode { EpisodeID = id, Title = $"第 {id} 章", Content = "內容", NovelID = NovelId, OwnerID = AuthorId });
+            }
+
+            setup.EpisodeReads.Add(new EpisodeRead { ProfileId = MemberId, EpisodeId = 1, IsPrivate = true, LastReadAt = OldViewDate, ReachedEnd = true, ReachedEndAt = OldViewDate });
+            if (hasPublicRead)
+            {
+                setup.Novels.Single().Visibility = NovelVisibility.Public;
+                setup.EpisodeReads.Add(new EpisodeRead { ProfileId = MemberId, EpisodeId = 1, LastReadAt = OldViewDate.AddDays(1) });
+            }
+
+            setup.SaveChanges();
+        }
+
+        using var context = _database.CreateContext();
+        var page = CreatePage(context, MemberId);
+        await page.OnGetAsync(NovelId, null, null, CancellationToken.None);
+
+        Assert.That((page.ReadLabel, page.ReadEpisodeId), Is.EqualTo(("繼續閱讀", (int?)2)));
     }
 
     /// <summary>

@@ -127,9 +127,15 @@ RenderedContentCache contentCache) : DI_BasePageModel(context, authorizationServ
     public NovelAccess Access { get; private set; }
 
     /// <summary>
-    /// 作品是私人房間：不輸出分享資訊、不記觀看與閱讀紀錄，也不能加入清單
+    /// 作品是私人房間：不輸出分享資訊、不記觀看，也不能加入清單
     /// </summary>
     public bool IsPrivate => Novel.Visibility == NovelVisibility.MembersOnly;
+
+    /// <summary>
+    /// 要不要記登入者的閱讀進度，和 <see cref="IEpisodeReadService.MarkReachedEndAsync"/> 的條件一致：
+    /// 不公開與排定中的章節不記；私人房間只記作者與成員的，管理者進來查看不算（Issue #488）
+    /// </summary>
+    public bool TracksReading => UserID != null && Access.CanInteract && !StatusNotice.IsHidden && !IsSchedulePending;
 
     /// <summary>
     /// 章節排定中、尚未發布（Issue #270）。只有作者與可以編輯小說的管理員看得到這種章節
@@ -306,9 +312,9 @@ RenderedContentCache contentCache) : DI_BasePageModel(context, authorizationServ
         }
 
         // 章節閱讀紀錄（讀完率）：進入章節記為開始閱讀，讀到結尾由前端另外回報
-        if (UserID != null && !StatusNotice.IsHidden && !IsPrivate)
+        if (TracksReading)
         {
-            await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID, cancellationToken);
+            await episodeReadService.RecordOpenAsync(UserID, Episode.EpisodeID, IsPrivate, cancellationToken);
         }
 
         // 第一次打開章節也算打開了一部創作

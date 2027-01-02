@@ -169,7 +169,8 @@ namespace DataAccess.Services
             CancellationToken cancellationToken = default)
         {
             var reads = await context.EpisodeReads
-                .Where(r => r.ReachedEnd
+                .Where(r => !r.IsPrivate
+                    && r.ReachedEnd
                     && r.ReachedEndAt >= localStart
                     && r.ReachedEndAt < localEnd
                     && r.Episode!.Votings!.Any())
@@ -249,7 +250,7 @@ namespace DataAccess.Services
             var episodeIds = loops.Select(l => l.NextEpisodeId).Distinct().ToList();
             var voterIds = pairs.Select(p => p.VoterId).Distinct().ToList();
             var reads = await context.EpisodeReads
-                .Where(r => episodeIds.Contains(r.EpisodeId) && voterIds.Contains(r.ProfileId))
+                .Where(r => !r.IsPrivate && episodeIds.Contains(r.EpisodeId) && voterIds.Contains(r.ProfileId))
                 .Select(r => new { r.ProfileId, r.EpisodeId, r.FirstReadAt })
                 .AsNoTracking()
                 .ToListAsync(cancellationToken);
@@ -314,7 +315,7 @@ namespace DataAccess.Services
 
             var creatorIds = newCreators.Select(c => c.ProfileId).ToList();
             var firstReads = await context.EpisodeReads
-                .Where(r => creatorIds.Contains(r.ProfileId))
+                .Where(r => !r.IsPrivate && creatorIds.Contains(r.ProfileId))
                 .GroupBy(r => r.ProfileId)
                 .Select(g => new { ProfileId = g.Key, FirstReadAt = g.Min(r => r.FirstReadAt) })
                 .AsNoTracking()

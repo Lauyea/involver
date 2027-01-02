@@ -91,6 +91,34 @@ namespace InvolverTest.Services
             _database.Dispose();
         }
 
+        [TestCase("訪客", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("會員", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("成員", Open, MembersComment, Scheduled, EpisodeDeleted, Private)]
+        [TestCase("作者", Open, MembersComment, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Private, PrivateAndBlocked)]
+        [TestCase("管理者", Open, MembersComment, Scheduled, EpisodeDeleted, Blocked, BlockedAndScheduled, Deleted, BlockedAndDeleted)]
+        public async Task WhereListed_Novels_ListsPrivateOnlyToAuthorAndMembers(string viewer, params string[] expected)
+        {
+            await using var context = _database.CreateContext();
+
+            var novels = await context.Novels.WhereListed(Viewers[viewer]).Select(n => n.Title).ToListAsync();
+
+            Assert.That(novels, Is.EquivalentTo(expected));
+        }
+
+        [TestCase("訪客", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("會員", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("成員", Open, MembersComment, Scheduled, EpisodeDeleted)]
+        [TestCase("作者", Open, MembersComment, Scheduled, EpisodeDeleted, Private, PrivateAndBlocked)]
+        [TestCase("管理者", Open, MembersComment, Scheduled, EpisodeDeleted, Private, PrivateAndBlocked)]
+        public async Task WhereListedInCreations_Novels_ListsPrivateOnlyToAuthorAndManagers(string viewer, params string[] expected)
+        {
+            await using var context = _database.CreateContext();
+
+            var novels = await context.Novels.WhereListedInCreations(AuthorId, Viewers[viewer]).Select(n => n.Title).ToListAsync();
+
+            Assert.That(novels, Is.EquivalentTo(expected));
+        }
+
         [TestCase("訪客", Open)]
         [TestCase("會員", Open)]
         [TestCase("作者", Open, Blocked)]

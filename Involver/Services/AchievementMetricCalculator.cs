@@ -64,11 +64,11 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             // 用會員的瀏覽紀錄（每篇一筆，一直保留），不用 Views：它是統計用的，每日排程只留 30 天
             AchievementMetric.ArticlesRead => await context.Set<ArticleViewer>()
                 .CountAsync(v => v.ProfileID == profileId && v.Article!.Type == ArticleType.General, cancellationToken),
-            AchievementMetric.EpisodesReadToEnd => await context.EpisodeReads
+            AchievementMetric.EpisodesReadToEnd => await PublicReads()
                 .CountAsync(r => r.ProfileId == profileId && r.ReachedEnd, cancellationToken),
             AchievementMetric.CompletedNovelsRead => await CountCompletedNovelsReadAsync(profileId, cancellationToken),
             // 從自己的閱讀紀錄出發，不掃描全站的分類與作品
-            AchievementMetric.CategoriesRead => await context.EpisodeReads
+            AchievementMetric.CategoriesRead => await PublicReads()
                 .Where(r => r.ProfileId == profileId)
                 .SelectMany(r => r.Episode!.Novel!.Tags!.Where(t => t.IsCategory))
                 .Select(t => t.TagId)
@@ -136,7 +136,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             AchievementMetric.WeeklyPublishStreak => GetLongestWeeklyStreak(await GetPublishTimesInTaiwanAsync(profileId, cancellationToken)),
             AchievementMetric.EpisodePublishedLateNight => (await GetPublishTimesAsync(profileId, UserUtcOffset(profileId), cancellationToken))
                 .Count(IsLateNight),
-            AchievementMetric.UniqueReaders => await context.EpisodeReads
+            AchievementMetric.UniqueReaders => await PublicReads()
                 .Where(r => r.ReachedEnd && r.Episode!.OwnerID == profileId && r.ProfileId != profileId)
                 .Select(r => r.ProfileId)
                 .Distinct()
@@ -223,8 +223,16 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
         localTime.Hour >= LateNightStartHour && localTime.Hour < LateNightEndHour;
 
     // 私人房間（Issue #396）裡的活動都不計入成就：別人看不到，容易用分身帳號互刷。下面的查詢都先排除它。
-    // 閱讀與觀看的指標不必另外排除，因為私人房間不寫入 EpisodeReads 與 Views；改成私人之前的公開閱讀照常計入。
-    // 依作品目前的可見度計算，私人改公開後會開始計入
+    // 依作品目前的可見度計算，私人改公開後會開始計入。
+    // 閱讀的指標例外，一律從 PublicReads 出發：依讀的當時是不是私人房間判斷，所以改成私人之前的公開閱讀照常計入，
+    // 私人改公開後要重新讀過才計入（Issue #488）。觀看不必排除，因為私人房間不寫入 Views
+
+    /// <summary>
+    /// 在公開的作品裡的章節閱讀紀錄
+    /// </summary>
+    /// <returns>閱讀紀錄查詢</returns>
+    private IQueryable<DataAccess.Models.Recommendation.EpisodeRead> PublicReads() =>
+        context.EpisodeReads.Where(r => !r.IsPrivate);
 
     /// <summary>
     /// 這位會員的評論，不含私人房間裡的
@@ -291,7 +299,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
         var viewed = context.Views
             .Where(v => v.UserId == profileId && v.NovelId != null)
             .Select(v => v.NovelId!.Value);
-        var read = context.EpisodeReads
+        var read = PublicReads()
             .Where(r => r.ProfileId == profileId)
             .Select(r => r.Episode!.NovelID);
 
@@ -306,7 +314,8 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
         var nowUtc = timeProvider.GetUtcNow().UtcDateTime;
 
         // 只檢查自己讀到結尾過的作品，不掃描全站的完結作品
-        var readNovelIds = context.EpisodeReads
+        var publicReads = PublicReads();
+        var readNovelIds = publicReads
             .Where(r => r.ProfileId == profileId && r.ReachedEnd)
             .Select(r => r.Episode!.NovelID)
             .Distinct();
@@ -316,7 +325,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
             .Where(n => n.Episodes!.Any(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc)))
             .Where(n => n.Episodes!
                 .Where(e => !e.IsDeleted && (e.PublishAt == null || e.PublishAt <= nowUtc))
-                .All(e => context.EpisodeReads.Any(r => r.EpisodeId == e.EpisodeID && r.ProfileId == profileId && r.ReachedEnd)))
+                .All(e => publicReads.Any(r => r.EpisodeId == e.EpisodeID && r.ProfileId == profileId && r.ReachedEnd)))
             .CountAsync(cancellationToken);
     }
 
@@ -329,7 +338,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
         var utcToLocal = UtcToServerLocalMinutes();
         var window = SoonAfterPublishWindow.TotalMinutes;
 
-        return await context.EpisodeReads
+        return await PublicReads()
             .Where(r => r.ProfileId == profileId && r.ReachedEnd && r.ReachedEndAt != null && r.Episode!.OwnerID != profileId)
             .Select(r => new
             {
@@ -347,7 +356,7 @@ public class AchievementMetricCalculator(ApplicationDbContext context, TimeProvi
     {
         var toUser = ServerLocalToUserMinutes(profileId);
 
-        return await context.EpisodeReads
+        return await PublicReads()
             .Where(r => r.ProfileId == profileId && r.ReachedEnd && r.ReachedEndAt != null)
             .Select(r => r.ReachedEndAt!.Value.AddMinutes(toUser).Hour)
             .CountAsync(hour => hour >= LateNightStartHour && hour < LateNightEndHour, cancellationToken);

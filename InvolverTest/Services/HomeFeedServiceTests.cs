@@ -11,6 +11,7 @@ using DataAccess.Models.ArticleModel;
 using DataAccess.Models.ContentListModel;
 using DataAccess.Models.NovelModel;
 using DataAccess.Models.Recommendation;
+using DataAccess.Services;
 using DataAccess.Services.Recommendations;
 
 using Involver.Services;
@@ -204,7 +205,7 @@ namespace InvolverTest.Services
             await AddSequelAsync();
 
             await using var context = _database.CreateContext();
-            var cards = await CreateService(context, new RecommendationSettings()).LoadNovelCardsAsync([1, 2, 3]);
+            var cards = await CreateService(context, new RecommendationSettings()).LoadNovelCardsAsync([1, 2, 3], ContentViewer.Anonymous);
 
             Assert.That(cards[1].Badge, Is.EqualTo("第 1 部"));
             Assert.That(cards[3].Badge, Is.EqualTo("第 2 部"));
@@ -234,6 +235,36 @@ namespace InvolverTest.Services
             Assert.That(feed.HasFollowedNovels, Is.True);
             Assert.That((card.ContentId, card.Title, card.Badge, card.EpisodeId, card.EpisodeTitle), Is.EqualTo((1, "真的熱門", "2 集未讀", (int?)12, "第 12 章")));
             Assert.That(card.UpdatedAt, Is.EqualTo(now.AddHours(-7)));
+        }
+
+        // 繼續閱讀列出自己加入的私人房間；離開的人就算還有追蹤也看不到，而且不會佔掉其他作品的位置（Issue #488）
+        [TestCase("old1", new[] { 1, 2 })]
+        [TestCase("old2", new[] { 2 })]
+        public async Task BuildAsync_WithFollowedPrivateNovel_ShowsItOnlyToMembers(string profileId, int[] expected)
+        {
+            var now = DateTime.Now;
+            await using (var setup = _database.CreateContext())
+            {
+                setup.Novels.Find(1)!.Visibility = NovelVisibility.MembersOnly;
+                setup.NovelMembers.Add(new NovelMember { NovelId = 1, ProfileId = "old1" });
+                foreach (var novelId in new[] { 1, 2 })
+                {
+                    setup.Episodes.Add(new Episode { EpisodeID = 10 + novelId, Title = "新章節", Content = "內容", NovelID = novelId, OwnerID = "author", UpdateTime = now.AddHours(-novelId) });
+                    setup.Follows.Add(new Follow { FollowerID = profileId, NovelID = novelId, UpdateTime = now.AddHours(-20) });
+                }
+
+                // 推薦是之前算好的，作品後來才改成私人：成員也不會在「為你推薦」看到
+                setup.UserRecommendations.Add(new UserRecommendation { ProfileId = profileId, ContentType = RecommendationContentType.Novel, ContentId = 1, Rank = 0, Reason = "理由" });
+                await setup.SaveChangesAsync();
+            }
+
+            await using var context = _database.CreateContext();
+            var feed = await CreateService(context, new RecommendationSettings()).BuildAsync(profileId);
+
+            Assert.That(feed.ContinueReading.Select(c => c.ContentId), Is.EqualTo(expected));
+            Assert.That(feed.ContinueReading.Where(c => c.IsPrivate).Select(c => c.ContentId), Is.EqualTo(expected.Where(id => id == 1)));
+            Assert.That(feed.ContinueReading.Where(c => c.Section != null).Select(c => c.ContentId), Is.EqualTo(new[] { 2 }), "私人房間的卡片不記曝光與點擊");
+            Assert.That(feed.Recommended.Concat(feed.Trending).Concat(feed.Newest).Select(c => c.ContentId), Does.Not.Contain(1));
         }
 
         [Test]

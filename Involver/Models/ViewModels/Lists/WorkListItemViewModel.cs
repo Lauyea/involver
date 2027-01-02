@@ -91,6 +91,11 @@ public class WorkListItemViewModel
     public bool Blocked { get; init; }
 
     /// <summary>
+    /// 是不是私人房間（只有小說；只會列給作者與成員）
+    /// </summary>
+    public bool IsPrivate { get; init; }
+
+    /// <summary>
     /// 是否為小說
     /// </summary>
     public bool IsNovel => ContentType == RecommendationContentType.Novel;
